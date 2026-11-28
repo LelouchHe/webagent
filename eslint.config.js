@@ -168,7 +168,7 @@ export default tseslint.config(
         {
           patterns: [
             {
-              group: ["**/store.ts", "**/task-manager.ts"],
+              group: ["**/store/**", "**/task-manager.ts"],
               message:
                 "MCP code must use TaskOps from api/tasks.ts instead of importing local domain services.",
             },
@@ -227,7 +227,7 @@ export default tseslint.config(
           patterns: [
             noEntrypointDependency,
             {
-              group: ["**/host/**", "**/store.ts", "**/task-manager.ts"],
+              group: ["**/host/**", "**/store/**", "**/task-manager.ts"],
               message:
                 "api/** is a thin contract layer and cannot depend on entrypoints, Host implementations, or local persistence/runtime services.",
             },
@@ -267,7 +267,7 @@ export default tseslint.config(
                 "**/host/remote/**",
                 "**/host/tasks.ts",
                 "**/host/link-sync.ts",
-                "**/store.ts",
+                "**/store/**",
                 "**/task-manager.ts",
               ],
               message:
@@ -289,7 +289,7 @@ export default tseslint.config(
             noEntrypointDependency,
             {
               group: [
-                "**/store.ts",
+                "**/store/**",
                 "**/task-manager.ts",
                 "**/host/local/**",
                 "**/local/**",
@@ -334,7 +334,7 @@ export default tseslint.config(
               group: [
                 "node:*",
                 "better-sqlite3",
-                "**/store.ts",
+                "**/store/**",
                 "**/task-manager.ts",
                 "**/host/**",
               ],
@@ -475,7 +475,6 @@ export default tseslint.config(
     rules: { "max-lines": ["error", maxLines(1500)] },
   },
   ...Object.entries({
-    "src/store.ts": 3013,
     "src/http/routes.ts": 3521,
     "src/task-manager.ts": 3279,
     "public/js/events.ts": 2323,
