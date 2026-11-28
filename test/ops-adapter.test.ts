@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { afterEach, describe, it } from "node:test";
 import { gzipSync } from "node:zlib";
 import { createOpsAdapter } from "../src/http/ops-adapter.ts";
-import { Store } from "../src/store.ts";
+import { Store } from "../src/store/index.ts";
 
 function rawHttpRequest(
   port: number,

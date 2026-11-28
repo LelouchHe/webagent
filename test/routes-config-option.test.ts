@@ -4,7 +4,7 @@ import http from "node:http";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { Store } from "../src/store.ts";
+import { Store } from "../src/store/index.ts";
 import { createRequestHandler } from "../src/http/routes.ts";
 import { createTaskManager } from "../src/task-manager.ts";
 import type { AgentEvent, ConfigOption } from "../src/types.ts";

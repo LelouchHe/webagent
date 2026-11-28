@@ -13,7 +13,7 @@ import { spawnSync } from "node:child_process";
 import { describe, it } from "node:test";
 import Database from "better-sqlite3";
 import { LegacyDatabaseError } from "../src/legacy-database.ts";
-import { Store } from "../src/store.ts";
+import { Store } from "../src/store/index.ts";
 
 function sha256(path: string): string {
   return createHash("sha256").update(readFileSync(path)).digest("hex");

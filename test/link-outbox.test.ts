@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import type { LinkEnvelope } from "../src/shared/link-envelope.ts";
 import { SyncOutbox } from "../src/shared/sync/index.ts";
-import { Store } from "../src/store.ts";
+import { Store } from "../src/store/index.ts";
 
 describe("link outbox", () => {
   let dir: string;

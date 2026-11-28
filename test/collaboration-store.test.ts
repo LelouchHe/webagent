@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import type Database from "better-sqlite3";
-import { Store, type CollaborationMessageInput } from "../src/store.ts";
+import { Store, type CollaborationMessageInput } from "../src/store/index.ts";
 import { RUNTIME_MESSAGE_KINDS } from "../src/collaboration-message.ts";
 
 describe("Store collaboration records", () => {

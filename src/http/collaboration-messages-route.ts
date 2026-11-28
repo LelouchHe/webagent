@@ -5,7 +5,7 @@ import { COLLABORATION_MESSAGE_NAMESPACE, opIdentity } from "../op-identity.ts";
 import { parseClientOpIdHeader } from "./ops-adapter.ts";
 import type { CollaborationDeliveryStatus } from "../shared/delivery-status.ts";
 import type { SseManager } from "../sse-manager.ts";
-import type { Store } from "../store.ts";
+import type { Store } from "../store/index.ts";
 import type { TaskManager } from "../task-manager.ts";
 
 export interface CollaborationMessageRouteContext {

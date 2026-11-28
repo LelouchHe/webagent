@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { emptyExecutionSlot, Store } from "../src/store.ts";
+import { emptyExecutionSlot, Store } from "../src/store/index.ts";
 import { AgentUnavailableError } from "../src/agent-registry.ts";
 import { TaskBusyError, TaskManager } from "../src/task-manager.ts";
 import { TaskStateManager } from "../src/task-state.ts";

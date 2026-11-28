@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Store } from "../src/store.ts";
+import { Store } from "../src/store/index.ts";
 import { AttachmentDispatcher } from "../src/attachment-dispatch.ts";
 import { resolveTasksAnchor } from "../src/tasks-anchor.ts";
 import { png } from "./image-bytes.ts";

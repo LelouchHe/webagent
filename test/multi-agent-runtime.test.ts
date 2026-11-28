@@ -9,7 +9,7 @@ import { AgentRegistry } from "../src/agent-registry.ts";
 import { CapabilityStore } from "../src/mcp/capability.ts";
 import { createMcpSessionCapabilities } from "../src/mcp/server.ts";
 import { ExecutionAuthority } from "../src/execution-authority.ts";
-import { emptyExecutionSlot, Store } from "../src/store.ts";
+import { emptyExecutionSlot, Store } from "../src/store/index.ts";
 import { TaskStateManager } from "../src/task-state.ts";
 import { TaskManager } from "../src/task-manager.ts";
 

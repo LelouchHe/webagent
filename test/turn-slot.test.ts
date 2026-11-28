@@ -6,7 +6,7 @@ import http from "node:http";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { Store } from "../src/store.ts";
+import { Store } from "../src/store/index.ts";
 import type { TaskManager } from "../src/task-manager.ts";
 import { TaskManager as TaskManagerClass } from "../src/task-manager.ts";
 import { turnOriginForDeliveryBatch } from "../src/task-manager.ts";

@@ -1,4 +1,4 @@
-import type { CollaborationMessageRow, TaskRow } from "./store.ts";
+import type { CollaborationMessageRow, TaskRow } from "./store/index.ts";
 
 export type CollaborationRelation = "self" | "parent" | "child";
 

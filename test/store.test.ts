@@ -8,7 +8,7 @@ import {
   emptyExecutionSlot,
   isEmptyExecutionSlot,
   Store,
-} from "../src/store.ts";
+} from "../src/store/index.ts";
 import { generateShareToken } from "../src/tokens.ts";
 
 describe("Store", () => {

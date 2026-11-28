@@ -8,7 +8,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import Database from "better-sqlite3";
 import { HostConnection } from "../src/host/remote/connection.ts";
 import { HostRegistry } from "../src/host/remote/registry.ts";
-import { Store } from "../src/store.ts";
+import { Store } from "../src/store/index.ts";
 import {
   SingleAgentEnvironment,
   TaskBusyError,

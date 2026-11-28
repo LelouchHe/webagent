@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Store } from "../src/store.ts";
+import { Store } from "../src/store/index.ts";
 import { projectTaskHistoryRow } from "../src/task-history.ts";
 import { extractToolCallContent } from "../public/js/event-interpreter.ts";
 import { setupDOM, teardownDOM, resetState } from "./frontend-setup.ts";

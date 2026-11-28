@@ -5,7 +5,7 @@ import type {
   CollaborationMessageInput,
   CollaborationMessageRow,
   TaskRow,
-} from "../store.ts";
+} from "./types.ts";
 import type { StoreInternal } from "./internal.ts";
 
 export interface IdempotentCollaborationMessageInput {

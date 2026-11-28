@@ -1,4 +1,4 @@
-import type { Store } from "./store.ts";
+import type { Store } from "./store/index.ts";
 import { log } from "./log.ts";
 
 const mlog = log.scope("msg");

@@ -12,7 +12,7 @@ import { StaticAgentEnvironment } from "../src/agent-registry.ts";
 import { ExecutionAdapter } from "../src/execution-adapter.ts";
 import { ExecutionAuthority } from "../src/execution-authority.ts";
 import { SseManager } from "../src/sse-manager.ts";
-import { Store } from "../src/store.ts";
+import { Store } from "../src/store/index.ts";
 import { TaskStateManager } from "../src/task-state.ts";
 import { TaskManager, type DeliveryBridge } from "../src/task-manager.ts";
 import { createRequestHandler } from "../src/http/routes.ts";

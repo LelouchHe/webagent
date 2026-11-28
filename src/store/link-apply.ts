@@ -16,7 +16,7 @@ import type {
   LinkRemoteRole,
   OutboxCategory,
   OutboxRow,
-} from "../store.ts";
+} from "./types.ts";
 import {
   emptyLinkApplyEffects,
   stringifyLinkData,

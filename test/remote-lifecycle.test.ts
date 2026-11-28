@@ -18,7 +18,7 @@ import {
   parseLinkEnvelope,
 } from "../src/shared/link-envelope.ts";
 import { SseManager } from "../src/sse-manager.ts";
-import { Store } from "../src/store.ts";
+import { Store } from "../src/store/index.ts";
 import {
   SingleAgentEnvironment,
   TaskManager,

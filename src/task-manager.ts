@@ -16,7 +16,7 @@ import {
   type TaskRow,
   type Store,
   type WorkflowStatus,
-} from "./store.ts";
+} from "./store/index.ts";
 import { shouldArm } from "./task-collaboration.ts";
 import {
   runSynchronizedDelete,

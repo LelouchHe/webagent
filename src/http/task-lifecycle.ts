@@ -10,7 +10,7 @@ import {
 import type { TokenRecord } from "../auth-store.ts";
 import { HTTP_STATUS } from "../http-status.ts";
 import { AgentUnavailableError } from "../agent-registry.ts";
-import type { Store, TaskRow } from "../store.ts";
+import type { Store, TaskRow } from "../store/index.ts";
 import {
   TaskDeleteStateChangedError,
   TaskRemoteDeleteError,

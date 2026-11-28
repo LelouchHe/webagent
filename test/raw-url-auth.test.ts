@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AuthStore } from "../src/auth-store.ts";
 import { createRequestHandler } from "../src/http/routes.ts";
-import { Store } from "../src/store.ts";
+import { Store } from "../src/store/index.ts";
 import { createTaskManager } from "../src/task-manager.ts";
 
 function request(

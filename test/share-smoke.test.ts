@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { Store } from "../src/store.ts";
+import { Store } from "../src/store/index.ts";
 import { handleShareRoutes, type ShareRouteDeps } from "../src/share/routes.ts";
 import type { Config } from "../src/config.ts";
 

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { isAbsolute, resolve } from "node:path";
 import { AgentUnavailableError } from "../../agent-registry.ts";
-import type { Store, TaskRow } from "../../store.ts";
+import type { Store, TaskRow } from "../../store/index.ts";
 import { collaborationRelation } from "../../task-collaboration.ts";
 import {
   TaskConfigOverrideError,

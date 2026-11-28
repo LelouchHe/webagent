@@ -2,7 +2,7 @@ import { fileURLToPath } from "node:url";
 import { basename } from "node:path";
 import { attachmentDescriptor } from "./agent-image.ts";
 import { parseImageAttachment } from "./shared/tool-content.ts";
-import type { EventRow, Store } from "./store.ts";
+import type { EventRow, Store } from "./store/index.ts";
 import type { AgentImageAttachment, MarkdownImageReference } from "./types.ts";
 
 function canonicalFileUri(raw: unknown): string | null {

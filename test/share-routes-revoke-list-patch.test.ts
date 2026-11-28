@@ -10,7 +10,7 @@ import {
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { Store } from "../src/store.ts";
+import { Store } from "../src/store/index.ts";
 import { waitFor } from "./fixtures.ts";
 import {
   handleShareRoutes,

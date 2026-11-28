@@ -7,7 +7,7 @@
  *
  * Mirrors the shape of `message-cleanup.ts` (immediate + interval + unref).
  */
-import type { Store } from "../store.ts";
+import type { Store } from "../store/index.ts";
 import { log } from "../log.ts";
 
 const slog = log.scope("share");

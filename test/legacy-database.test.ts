@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import Database from "better-sqlite3";
 
-import { Store } from "../src/store.ts";
+import { Store } from "../src/store/index.ts";
 import {
   detectLegacyDatabase,
   LegacyDatabaseError,

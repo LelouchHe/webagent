@@ -21,7 +21,7 @@
 import { decodedBase64Bytes, storeImageBytes } from "./agent-image.ts";
 import { log } from "./log.ts";
 import { classifyToolContentItem } from "./shared/tool-content.ts";
-import type { Store } from "./store.ts";
+import type { Store } from "./store/index.ts";
 import type { ToolContentItem } from "./types.ts";
 
 const ilog = log.scope("tool-result-image");

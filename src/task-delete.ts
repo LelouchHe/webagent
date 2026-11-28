@@ -1,5 +1,5 @@
 import type { RemoteTaskDeleteAttempt, RemoteTaskDeleter } from "./host/api.ts";
-import type { Store } from "./store.ts";
+import type { Store } from "./store/index.ts";
 
 export type { RemoteTaskDeleteAttempt, RemoteTaskDeleter };
 

@@ -16,7 +16,7 @@ import {
 import { createLocalTaskOps } from "./fixtures.ts";
 import type { TaskOps } from "../src/api/tasks.ts";
 import { ExecutionAuthority } from "../src/execution-authority.ts";
-import { Store } from "../src/store.ts";
+import { Store } from "../src/store/index.ts";
 import { TaskStateManager } from "../src/task-state.ts";
 import { TaskManager } from "../src/task-manager.ts";
 

@@ -4,7 +4,7 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it, beforeEach, afterEach } from "node:test";
-import { Store } from "../src/store.ts";
+import { Store } from "../src/store/index.ts";
 import { createTaskManager } from "../src/task-manager.ts";
 import { SseManager } from "../src/sse-manager.ts";
 import { ClientRegistry } from "../src/client-registry.ts";

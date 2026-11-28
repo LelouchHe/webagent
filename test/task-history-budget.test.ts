@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
-import { Store } from "../src/store.ts";
+import { Store } from "../src/store/index.ts";
 import { createTaskManager, type TaskManager } from "../src/task-manager.ts";
 import {
   TASK_HISTORY_LIMITS,
