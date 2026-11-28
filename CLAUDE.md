@@ -10,7 +10,7 @@ SQLite (`better-sqlite3`), Zod, and esbuild.
 - `server.ts` — HTTP server bootstrap
 - `http/routes.ts` — static files, REST API, SSE dispatch, and uploads
 - `event-handler.ts` — ACP event routing and SSE broadcast
-- `task-manager.ts` — live tasks, buffers, bash processes, and model cache
+- `task/` — live tasks, buffers, bash processes, and model cache
 - `bridge.ts` — ACP agent subprocess lifecycle
 - `store/` — SQLite persistence
 - `push-service.ts` — Web Push delivery and visibility suppression

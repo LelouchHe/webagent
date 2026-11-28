@@ -123,7 +123,7 @@ The frontend is a standard browser client that talks to the server over REST + S
 | -------------------- | ----------------------------------------------------------- |
 | `routes.ts`          | REST API + static files ([full API reference](docs/api.md)) |
 | `event-handler.ts`   | ACP event routing → SSE broadcast                           |
-| `task-manager.ts` | Task state, buffers, bash processes                      |
+| `task/`              | Task state, buffers, bash processes                         |
 | `bridge.ts`          | ACP bridge — agent subprocess lifecycle                     |
 | `store/`             | SQLite persistence (WAL mode)                               |
 | `daemon.ts`          | Background service with crash recovery                      |

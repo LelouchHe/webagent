@@ -79,7 +79,7 @@ Turn boundaries are the only clock:
 4. A cancelled turn triggers nothing.
 
 The reminder is a runtime-injected turn asking for one typed update; its text
-is `handoffReminderText()` in [`src/task-manager.ts`](../src/task-manager.ts).
+is `handoffReminderText()` in [`src/task/delivery.ts`](../src/task/delivery.ts).
 It is queued through the normal delivery path, so it is held while the target's
 turn runs and drained at its boundary like any other message. A runtime message
 is not correspondence: the recipient sees exactly one row, written at drain,

@@ -52,7 +52,7 @@ The entrypoint contracts live in [Client Architecture](client.md) and
                                       v           v
  +--------------------------------------------------------------------------+
  | Domain core                                                              |
- |  TaskManager (task-manager.ts): tasks, prompts, buffers, deliveries,     |
+ |  TaskManager (task/): tasks, prompts, buffers, deliveries,               |
  |    bash processes, rotation, deletion                                    |
  |  Store (store/): SQLite persistence of tasks and raw ACP events          |
  |  ExecutionAuthority, TaskState, ObligationController, TaskTreeLock       |
@@ -153,7 +153,7 @@ before any of this on every launch path, and
 
 | Module | Responsibility |
 | --- | --- |
-| `src/task-manager.ts` | Live task runtime: creation (one entry point for REST create, inbox consume, and `task_create`), prompt submission slots, chunk buffers, collaboration delivery drain, bash processes, compaction and clear rotation, deletion and Root replacement. Real live-only facts broadcast through callbacks injected by `server.ts`; persisted facts publish from Store's outer commit. |
+| `src/task/` | Live task runtime (`index.ts` facade + `types.ts`, `bash.ts`, `turns.ts`, `config-warm.ts`, `delivery.ts`, `create.ts`, `execution.ts`, `lifecycle.ts`): creation (one entry point for REST create, inbox consume, and `task_create`), prompt submission slots, chunk buffers, collaboration delivery drain, bash processes, compaction and clear rotation, deletion and Root replacement. Real live-only facts broadcast through callbacks injected by `server.ts`; persisted facts publish from Store's outer commit. |
 | `src/store/` | SQLite persistence: tasks, bindings, raw ACP events, messages and deliveries, attachments, shares, push subscriptions, HTTP `ops` records, recent paths. See [Database Schema](../schema.md). |
 | `src/store/` | Store collaborators: `ops.ts` (`OpsStore`: bounded-TTL `ops` claim, complete, and sweep), `collaboration-messages.ts` (REST collaboration message create-or-replay by derived Message id), and for multi-host persistence `remote-relations.ts` (`remote_tasks`), `link-outbox.ts` (`outbox`, `outbox_cursors`, push cursor), `link-apply.ts` (inbound apply, receipts, notices, rejection and timeout failures), and `internal.ts` (the `StoreInternal` handle they share). See [Multi-host](./multi-host.md). |
 | `src/execution-authority.ts` | Which execution may still write to a task: the binding, the per-task generation (not persisted), and the lease validated at the write boundaries. |
@@ -412,8 +412,9 @@ implementation; the entrypoints may use only the neutral
 `TaskCreateHost` port for create; `src/task-ops.ts` is linted against concrete
 Host imports. MCP also cannot import Store or
 TaskManager. Core and host modules cannot import either entrypoint except in the
-assembly root, with `src/task-manager.ts` retaining only its two named legacy MCP
-imports. `src/http/routes.ts` has one line-level exception for the legacy host
+assembly root (`src/server.ts`), and external callers may import `src/store/`
+and `src/task/` only through their `index.ts` entrypoints. `src/http/routes.ts`
+has one line-level exception for the legacy host
 protocol version constant, to be removed when that fact moves to a neutral host
 contract. `src/api/tasks.ts` is neutral; `src/host/local/` and
 `src/host/remote/` cannot import each other; `src/host/remote/` cannot import
