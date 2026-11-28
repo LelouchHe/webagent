@@ -325,8 +325,8 @@ export function resolveRootIdentity(db: Database.Database): {
   const stored = db
     .prepare(
       `SELECT root_task_id AS id,
-              EXISTS(SELECT 1 FROM remote_tasks WHERE remote_role = 'parent') AS has_external_parents
-       FROM workspace WHERE id = 1`,
+                EXISTS(SELECT 1 FROM remote_tasks WHERE remote_role = 'parent') AS has_external_parents
+         FROM workspace WHERE id = 1`,
     )
     .get() as { id: string; has_external_parents: number } | undefined;
   if (stored) {
