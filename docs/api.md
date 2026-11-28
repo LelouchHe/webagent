@@ -2369,7 +2369,7 @@ This means:
 
 ### Event Storage and Aggregation
 
-Events are stored in the `events` table with auto-incrementing `seq` numbers per task (see `src/store.ts` — `Store.saveEvent()`). The `data` column is JSON.
+Events are stored in the `events` table with auto-incrementing `seq` numbers per task (see `src/store/events.ts` — `Store.saveEvent()`). The `data` column is JSON.
 
 **Buffer flush logic** (see `src/event-handler.ts` — `handleAgentEvent()`):
 
@@ -2410,7 +2410,7 @@ Uses `gzipSync` from `node:zlib` for simplicity (synchronous, single-threaded se
 
 When a task is resumed after a server or agent restart, WebAgent restores the ACP task without sending a continuation prompt. Completion is unknown when a `user_message` has no subsequent terminal event (`prompt_done` or `error`), and automatically continuing could repeat non-idempotent tool actions. The user can inspect the restored state and explicitly ask the agent to continue.
 
-`Store.hasInterruptedTurn()` in `src/store.ts` retains the detection primitive for future UI or explicit retry flows.
+`Store.hasInterruptedTurn()` in `src/store/events.ts` retains the detection primitive for future UI or explicit retry flows.
 
 ### Autopilot Mode
 
@@ -2427,7 +2427,7 @@ When a task's mode includes `#autopilot`, the server auto-approves permission re
 
 ## Database Schema
 
-SQLite database at `{data_dir}/webagent.db`. WAL mode enabled. See `src/store.ts` for schema initialization and the pre-1.0 reset policy.
+SQLite database at `{data_dir}/webagent.db`. WAL mode enabled. See `src/store/schema.ts` for schema initialization and the pre-1.0 reset policy.
 
 ### `tasks`
 

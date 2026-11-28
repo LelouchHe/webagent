@@ -12,7 +12,7 @@ SQLite (`better-sqlite3`), Zod, and esbuild.
 - `event-handler.ts` — ACP event routing and SSE broadcast
 - `task-manager.ts` — live tasks, buffers, bash processes, and model cache
 - `bridge.ts` — ACP agent subprocess lifecycle
-- `store.ts` — SQLite persistence
+- `store/` — SQLite persistence
 - `push-service.ts` — Web Push delivery and visibility suppression
 - `daemon.ts` — background service management
 - `types.ts` — shared types and validation schemas

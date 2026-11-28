@@ -195,7 +195,7 @@ Pass `X-Client-Op-Id: <uuid>` (1..128 chars) for at-most-once HTTP retries withi
 | ------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------- |
 | Zod schema, `from_ref` regex                                             | `src/types.ts` (`MessageIngressSchema`)                                                                         |
 | REST routes (`POST`, `GET`, `consume`, `ack`)                            | `src/http/routes.ts`                                                                                                 |
-| DB operations (`consumeMessageTx`, `findBySupersede`, `deleteOlderThan`) | `src/store.ts`                                                                                                  |
+| DB operations (`consumeMessageTx`, `findBySupersede`, `deleteOlderThan`) | `src/store/` (`index.ts`, `inbox.ts`)                                                                           |
 | Push tag derivation, `task:<id>` routing                              | `src/push-service.ts` (`sendForMessage`, `tagToTopic`)                                                          |
 | Inbox slash tree (`/inbox`, `/inbox dismiss`) + actions              | `public/js/slash-commands.ts` (`listInbox`, `consumeInbox`, `ackInbox`)                                         |
 | Direct `/inbox <q>` and `/inbox dismiss <q>` execution                   | `public/js/slash-exec.ts`                                                                                       |

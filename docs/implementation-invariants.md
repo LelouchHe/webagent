@@ -44,7 +44,7 @@ The operational form of that sentence:
 - **At most one current execution binding per live task, globally** — not one
   per agent. `agent_sessions` still carries a per-`(agent_key, task_id)` unique
   index, so the constraint is enforced at the application write boundary
-  (`attach` / `replace` / `detach` in `src/store.ts`), not by the schema. A
+  (`attach` / `replace` / `detach` in `src/store/tasks.ts`), not by the schema. A
   rotation replaces the binding; it never adds another one. *Why:* two bindings
   for one task means two executions writing one transcript and two answers to
   "who owns this task". Tombstones kept for a share and an unmaterialized Root

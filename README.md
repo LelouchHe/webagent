@@ -125,7 +125,7 @@ The frontend is a standard browser client that talks to the server over REST + S
 | `event-handler.ts`   | ACP event routing → SSE broadcast                           |
 | `task-manager.ts` | Task state, buffers, bash processes                      |
 | `bridge.ts`          | ACP bridge — agent subprocess lifecycle                     |
-| `store.ts`           | SQLite persistence (WAL mode)                               |
+| `store/`             | SQLite persistence (WAL mode)                               |
 | `daemon.ts`          | Background service with crash recovery                      |
 | `mcp/`               | MCP task tools injected into agent sessions                 |
 | `host/`              | `TaskOps` port, local adapter, and host connections         |
