@@ -276,6 +276,8 @@ describe("ESLint architecture dependency boundary matrix", () => {
       ["test/ops-store.test.ts", "../src/task/turns.ts"],
       ["scripts/create-token.ts", "../src/store/tasks.ts"],
       ["scripts/create-token.ts", "../src/task/turns.ts"],
+      ["public/js/state.ts", "../../src/store/types.ts"],
+      ["public/js/state.ts", "../../src/task/types.ts"],
     ] as const) {
       const errors = await restrictedImportErrors(
         file,

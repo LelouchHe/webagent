@@ -1206,4 +1206,22 @@ describe("turn slot", () => {
       assert.equal(tasks.liveTasks.has(swept), false);
     });
   });
+
+  it("already-live ensureResumed runs its continuation before a subsequently queued microtask", async () => {
+    const id = createTask("live-microtask");
+    assert.equal(tasks.liveTasks.has(id), true);
+
+    const order: string[] = [];
+    const done = tasks.ensureResumed(bridge, id).then(() => {
+      order.push("resumed");
+    });
+    queueMicrotask(() => {
+      order.push("queued");
+    });
+    await done;
+    await new Promise<void>((resolve) => {
+      queueMicrotask(resolve);
+    });
+    assert.deepEqual(order, ["resumed", "queued"]);
+  });
 });

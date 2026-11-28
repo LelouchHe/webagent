@@ -441,6 +441,12 @@ export default tseslint.config(
     },
     rules: {
       "no-console": "error",
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: packageEntrypointPatterns,
+        },
+      ],
       // Ban direct `dom.input.value = ...` assignment. Programmatic value
       // writes don't fire the "input" event, which means the send button,
       // slash menu, and bash-mode toggle silently go out of sync. Always

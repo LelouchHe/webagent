@@ -490,9 +490,7 @@ export class TaskManager implements ObligationHost {
       },
       resolveTaskExecution,
       warmTaskExecution: (taskId) => this.warmTaskExecution(taskId),
-      restartBridge: async (bridge) => {
-        await bridge.restart!.call(bridge, this);
-      },
+      restartBridge: (bridge) => bridge.restart!.call(bridge, this),
     });
 
     // One structural choke point: the Store emits exactly one fact per created
@@ -572,7 +570,7 @@ export class TaskManager implements ObligationHost {
     return this.create.resolveTaskCwd(cwd, fallback);
   }
 
-  async createTask(
+  createTask(
     bridge: SessionBridge,
     cwd?: string,
     inheritFromTaskId?: string,
@@ -582,17 +580,17 @@ export class TaskManager implements ObligationHost {
     return this.create.createTask(bridge, cwd, inheritFromTaskId, source, opts);
   }
 
-  async createDeferredRemoteTask(
+  createDeferredRemoteTask(
     ...args: Parameters<TaskCreateController["createDeferredRemoteTask"]>
   ) {
     return this.create.createDeferredRemoteTask(...args);
   }
 
-  async clearTask(...args: Parameters<TaskLifecycleController["clearTask"]>) {
+  clearTask(...args: Parameters<TaskLifecycleController["clearTask"]>) {
     return this.lifecycle.clearTask(...args);
   }
 
-  async resolveTaskExecution(taskId: string): Promise<TaskExecution> {
+  resolveTaskExecution(taskId: string): Promise<TaskExecution> {
     return this.execution.resolveTaskExecution(taskId);
   }
 
@@ -600,7 +598,7 @@ export class TaskManager implements ObligationHost {
     return this.execution.existingTaskExecution(taskId);
   }
 
-  async warmTaskExecution(taskId: string): Promise<void> {
+  warmTaskExecution(taskId: string): Promise<void> {
     return this.configWarm.warmTaskExecution(taskId);
   }
 
@@ -620,11 +618,11 @@ export class TaskManager implements ObligationHost {
     this.configWarm.setRuntimeWarmBroadcast(...args);
   }
 
-  async ensureTaskLive(taskId: string): Promise<TaskExecution> {
+  ensureTaskLive(taskId: string): Promise<TaskExecution> {
     return this.execution.ensureTaskLive(taskId);
   }
 
-  async ensureRootLive(): Promise<TaskRow> {
+  ensureRootLive(): Promise<TaskRow> {
     return this.execution.ensureRootLive();
   }
 
@@ -632,11 +630,11 @@ export class TaskManager implements ObligationHost {
     return this.execution.defaultAgentId;
   }
 
-  async resolveDefaultTransport(): Promise<DeliveryBridge> {
+  resolveDefaultTransport(): Promise<DeliveryBridge> {
     return this.execution.resolveDefaultTransport();
   }
 
-  async resolveAgentTransport(agentId: string): Promise<DeliveryBridge> {
+  resolveAgentTransport(agentId: string): Promise<DeliveryBridge> {
     return this.execution.resolveAgentTransport(agentId);
   }
 
@@ -644,7 +642,7 @@ export class TaskManager implements ObligationHost {
     return this.execution.isAgentConfigured(agentId);
   }
 
-  async reloadAgent(taskId?: string): Promise<void> {
+  reloadAgent(taskId?: string): Promise<void> {
     return this.lifecycle.reloadAgent(taskId);
   }
 
@@ -672,11 +670,11 @@ export class TaskManager implements ObligationHost {
     return this.create.consumeMessage(bridge, messageId, inheritFromTaskId);
   }
 
-  async resumeTask(bridge: SessionBridge, taskId: string): Promise<AgentEvent> {
+  resumeTask(bridge: SessionBridge, taskId: string): Promise<AgentEvent> {
     return this.execution.resumeTask(bridge, taskId);
   }
 
-  async ensureResumed(bridge: SessionBridge, taskId: string): Promise<void> {
+  ensureResumed(bridge: SessionBridge, taskId: string): Promise<void> {
     return this.execution.ensureResumed(bridge, taskId);
   }
 
@@ -716,11 +714,11 @@ export class TaskManager implements ObligationHost {
     this.lifecycle.setRemoteTaskDeleter(deleter);
   }
 
-  async exitRoot(bridge?: SessionBridge) {
+  exitRoot(bridge?: SessionBridge) {
     return this.lifecycle.exitRoot(bridge);
   }
 
-  async deleteTask(...args: Parameters<TaskLifecycleController["deleteTask"]>) {
+  deleteTask(...args: Parameters<TaskLifecycleController["deleteTask"]>) {
     return this.lifecycle.deleteTask(...args);
   }
 
@@ -796,7 +794,7 @@ export class TaskManager implements ObligationHost {
     return this.turns.cancelPendingPromptSubmission(taskId);
   }
 
-  async cancelTaskExecution(
+  cancelTaskExecution(
     taskId: string,
     bridge: Pick<AgentBridge, "cancel"> | null,
     cancelTimeoutMs: number,
@@ -910,7 +908,7 @@ export class TaskManager implements ObligationHost {
     this.delivery.emitObligationNotice(notice);
   }
 
-  async drainCollaborationDeliveries(
+  drainCollaborationDeliveries(
     taskId: string,
     providedBridge?: DeliveryBridge | null,
   ): Promise<boolean> {
@@ -935,11 +933,11 @@ export class TaskManager implements ObligationHost {
     this.bash.requestBashStop(taskId);
   }
 
-  async stopBashProc(taskId: string): Promise<void> {
+  stopBashProc(taskId: string): Promise<void> {
     return this.bash.stopBashProc(taskId);
   }
 
-  async stopBashForAgent(agentId: string): Promise<void> {
+  stopBashForAgent(agentId: string): Promise<void> {
     return this.bash.stopBashForAgent(agentId);
   }
 
