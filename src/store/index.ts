@@ -52,12 +52,8 @@ import {
   type WorkflowStatus,
 } from "./types.ts";
 
-export {
-  emptyExecutionSlot,
-  isEmptyExecutionSlot,
-  MessageNotFoundError,
-} from "./types.ts";
-export type * from "./types.ts";
+export * from "./types.ts";
+export * from "./ops.ts";
 
 export class Store {
   private readonly db: Database.Database;
