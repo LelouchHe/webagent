@@ -8,7 +8,7 @@ import { AgentBridge } from "../src/bridge.ts";
 import { handleAgentEvent } from "../src/event-handler.ts";
 import { CapabilityStore } from "../src/mcp/capability.ts";
 import { createMcpSessionCapabilities } from "../src/mcp/server.ts";
-import { Store } from "../src/store.ts";
+import { Store } from "../src/store/index.ts";
 import { createTaskManager } from "../src/task-manager.ts";
 import type { AgentEvent } from "../src/types.ts";
 import { makeEventHandlerConfig, waitFor } from "./fixtures.ts";

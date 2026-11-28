@@ -2,7 +2,7 @@
 
 WebAgent persists state to a single SQLite database at `<data_dir>/webagent.db`
 (`better-sqlite3`, WAL journal mode). All tables are created by
-`src/store.ts` `initializeSchema()`, which runs on every server start. This is
+`src/store/schema.ts` `initializeSchema()`, which runs on every server start. This is
 not a compatibility migration layer: pre-1.0 data directories with an old
 schema must be backed up and removed before starting a new release.
 
@@ -103,7 +103,7 @@ PK: `(agent_key, agent_session_id)`. A partial unique index on
 `(agent_key, task_id)` ensures a WebAgent task holds at most one current
 binding **per agent**. That is a storage guard, not the authority: the
 authoritative rule — one current binding per task **globally** — is enforced by
-the application write boundary in `src/store.ts` (`attachAgentSession` refuses a
+the application write boundary in `src/store/tasks.ts` (`attachAgentSession` refuses a
 second attach, `replaceAgentSession` is the only way the binding moves,
 `detachAgentSession` removes it). Never read the per-agent index as permission
 for two agents to bind one task at the same time.
@@ -586,6 +586,6 @@ procedure or back up and reset.
 ## Schema Coverage Test
 
 `test/schema-coverage.test.ts` parses `CREATE TABLE` statements out of
-`src/store.ts` at test time and asserts every table name appears as a heading
+`src/store/schema.ts` at test time and asserts every table name appears as a heading
 in this document. If you add a new table, this test will fail until you add a
 section for it here.

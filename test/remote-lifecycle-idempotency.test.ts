@@ -16,7 +16,7 @@ import { CapabilityStore } from "../src/mcp/capability.ts";
 import { createMcpSessionCapabilities } from "../src/mcp/server.ts";
 import { withRequestErrorBoundary } from "../src/request-boundary.ts";
 import { SseManager } from "../src/sse-manager.ts";
-import { Store } from "../src/store.ts";
+import { Store } from "../src/store/index.ts";
 import { TaskRemoteDeleteError } from "../src/task-delete.ts";
 import { TaskManager } from "../src/task-manager.ts";
 import { TaskStateManager } from "../src/task-state.ts";

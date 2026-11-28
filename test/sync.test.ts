@@ -605,7 +605,7 @@ describe("shared/sync", () => {
   it("enforces the shared/sync dependency boundary in lint", async () => {
     const eslint = new ESLint({ cwd: resolve(".") });
     const [result] = await eslint.lintText(
-      'import { Store } from "../../store.ts";\nexport const store = Store;\n',
+      'import { Store } from "../../store/index.ts";\nexport const store = Store;\n',
       { filePath: resolve("src/shared/sync/request.ts") },
     );
     assert.ok(result);

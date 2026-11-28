@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import type { ConfigOption } from "../src/types.ts";
-import { emptyExecutionSlot, Store } from "../src/store.ts";
+import { emptyExecutionSlot, Store } from "../src/store/index.ts";
 import {
   createTaskManager,
   type DeliveryBridge,

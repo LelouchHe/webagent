@@ -8,7 +8,7 @@ import type {
   DeletedExternalParent,
   TaskDelete,
   UnarchiveTaskResult,
-} from "../store.ts";
+} from "./types.ts";
 import { stringifyLinkData, type StoreInternal } from "./internal.ts";
 import type { LinkOutboxStore } from "./link-outbox.ts";
 import type { RemoteRelationsStore } from "./remote-relations.ts";
@@ -556,6 +556,43 @@ export class TaskLifecycleStore {
           externalParent.remoteTaskId,
         ) !== undefined
     );
+  }
+
+  /**
+   * Hard-delete events + tasks row for a task that has been soft-
+   * deleted and whose last share was just revoked. No-op if the task
+   * is still live (deleted_at IS NULL) or still has active shares.
+   * Returns true if a tombstone was reaped.
+   */
+  reapTombstoneIfOrphaned(taskId: string): boolean {
+    const reaped = this.store.db.transaction(() =>
+      this.reapTombstoneIfOrphanedTransaction(taskId),
+    )();
+    if (!reaped) return false;
+    this.store.broadcastDeliveryStatus(reaped.failedDeliveryIds);
+    return true;
+  }
+
+  reapTombstoneIfOrphanedTransaction(taskId: string): {
+    failedDeliveryIds: string[];
+  } | null {
+    if (this.store.isRootTaskId(taskId)) return null;
+    const row = this.store.db
+      .prepare("SELECT id FROM tasks WHERE id = ? AND deleted_at IS NOT NULL")
+      .get(taskId) as { id: string } | undefined;
+    if (!row) return null;
+    const remaining = (
+      this.store.db
+        .prepare("SELECT COUNT(*) AS n FROM shares WHERE task_id = ?")
+        .get(taskId) as { n: number }
+    ).n;
+    if (remaining > 0) return null;
+    this.store.reparentChildrenToRoot(taskId);
+    const failedDeliveryIds =
+      this.store.failOutstandingDeliveriesForDeletedTask(taskId);
+    this.store.db.prepare("DELETE FROM events WHERE task_id = ?").run(taskId);
+    this.store.db.prepare("DELETE FROM tasks WHERE id = ?").run(taskId);
+    return { failedDeliveryIds };
   }
 
   private enqueueChildLeftInTransaction(

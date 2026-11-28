@@ -12,7 +12,7 @@ import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { homedir, tmpdir } from "node:os";
-import { emptyExecutionSlot, Store } from "../src/store.ts";
+import { emptyExecutionSlot, Store } from "../src/store/index.ts";
 import { generateShareToken } from "../src/tokens.ts";
 import type { TaskManager } from "../src/task-manager.ts";
 import {

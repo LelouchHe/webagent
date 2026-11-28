@@ -11,7 +11,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { Store } from "../src/store.ts";
+import { Store } from "../src/store/index.ts";
 import { storeAgentImage } from "../src/agent-image.ts";
 import { createTaskManager } from "../src/task-manager.ts";
 import { waitFor } from "./fixtures.ts";

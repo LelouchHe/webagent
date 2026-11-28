@@ -54,7 +54,7 @@ The entrypoint contracts live in [Client Architecture](client.md) and
  | Domain core                                                              |
  |  TaskManager (task-manager.ts): tasks, prompts, buffers, deliveries,     |
  |    bash processes, rotation, deletion                                    |
- |  Store (store.ts): SQLite persistence of tasks and raw ACP events        |
+ |  Store (store/): SQLite persistence of tasks and raw ACP events          |
  |  ExecutionAuthority, TaskState, ObligationController, TaskTreeLock       |
  +------------------------------------+-------------------------------------+
                                       |
@@ -154,7 +154,7 @@ before any of this on every launch path, and
 | Module | Responsibility |
 | --- | --- |
 | `src/task-manager.ts` | Live task runtime: creation (one entry point for REST create, inbox consume, and `task_create`), prompt submission slots, chunk buffers, collaboration delivery drain, bash processes, compaction and clear rotation, deletion and Root replacement. Real live-only facts broadcast through callbacks injected by `server.ts`; persisted facts publish from Store's outer commit. |
-| `src/store.ts` | SQLite persistence: tasks, bindings, raw ACP events, messages and deliveries, attachments, shares, push subscriptions, HTTP `ops` records, recent paths. See [Database Schema](../schema.md). |
+| `src/store/` | SQLite persistence: tasks, bindings, raw ACP events, messages and deliveries, attachments, shares, push subscriptions, HTTP `ops` records, recent paths. See [Database Schema](../schema.md). |
 | `src/store/` | Store collaborators: `ops.ts` (`OpsStore`: bounded-TTL `ops` claim, complete, and sweep), `collaboration-messages.ts` (REST collaboration message create-or-replay by derived Message id), and for multi-host persistence `remote-relations.ts` (`remote_tasks`), `link-outbox.ts` (`outbox`, `outbox_cursors`, push cursor), `link-apply.ts` (inbound apply, receipts, notices, rejection and timeout failures), and `internal.ts` (the `StoreInternal` handle they share). See [Multi-host](./multi-host.md). |
 | `src/execution-authority.ts` | Which execution may still write to a task: the binding, the per-task generation (not persisted), and the lease validated at the write boundaries. |
 | `src/task-state.ts` | Per-task runtime state (busy, streaming, pending permissions, plan): a snapshot on connect plus incremental `state_patch` events. |
@@ -172,7 +172,7 @@ transaction:
         │  store.<method>(…) / store.ops.<method>(…)
         ▼
  ┌─────────────────────────────────────────────────────────────────────┐
- │ Store (store.ts)  tasks, bindings, events, messages and deliveries,  │
+ │ Store (store/)    tasks, bindings, events, messages and deliveries,  │
  │                   attachments, shares …; writeOutbox / outbox flush; │
  │                   ops: OpsStore (store/ops.ts — ops table, 24h TTL); │
  │                   thin delegates for the link and relation API        │

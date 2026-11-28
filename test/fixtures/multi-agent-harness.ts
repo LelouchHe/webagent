@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { SseManager } from "../../src/sse-manager.ts";
-import { Store } from "../../src/store.ts";
+import { Store } from "../../src/store/index.ts";
 import { TaskStateManager } from "../../src/task-state.ts";
 import { ExecutionAuthority } from "../../src/execution-authority.ts";
 

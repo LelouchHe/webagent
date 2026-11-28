@@ -13,7 +13,7 @@ import type {
   SyncFeedEntry,
   SyncFeedTransport,
 } from "../src/shared/sync/index.ts";
-import { Store } from "../src/store.ts";
+import { Store } from "../src/store/index.ts";
 
 describe("dormant link sync handlers", () => {
   let dir: string;

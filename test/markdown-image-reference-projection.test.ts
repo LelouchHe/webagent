@@ -9,7 +9,7 @@ import {
   projectMarkdownImageReferences,
   projectShareMarkdownImageReferences,
 } from "../src/markdown-image-references.ts";
-import { Store } from "../src/store.ts";
+import { Store } from "../src/store/index.ts";
 import { REAL_PNG } from "./tool-result-images-harness.ts";
 import { setupDOM, teardownDOM } from "./frontend-setup.ts";
 

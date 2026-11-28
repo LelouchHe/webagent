@@ -8,7 +8,7 @@ import {
   isEmptyExecutionSlot,
   type PendingCompactSummary,
   type Store,
-} from "../store.ts";
+} from "../store/index.ts";
 import type { TaskManager } from "../task-manager.ts";
 import { AgentUnavailableError } from "../agent-registry.ts";
 import type { SseManager } from "../sse-manager.ts";

@@ -2,7 +2,7 @@ import { readFile, realpath } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 import { isUpstreamImageMime } from "./attachments.ts";
 import { isInsideTaskAttachments } from "./tasks-anchor.ts";
-import type { Store } from "./store.ts";
+import type { Store } from "./store/index.ts";
 
 /**
  * What the client sends per attachment in a prompt body. The server NEVER

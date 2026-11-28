@@ -1,7 +1,7 @@
 import { describe, it, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { SseManager } from "../src/sse-manager.ts";
-import type { Store } from "../src/store.ts";
+import type { Store } from "../src/store/index.ts";
 import { stripRawOutputImageData } from "../src/tool-result-image.ts";
 import type { ToolContentItem } from "../src/types.ts";
 import {

@@ -7,7 +7,7 @@ import {
 import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
-import type { Store } from "./store.ts";
+import type { Store } from "./store/index.ts";
 import type { ClientRegistry } from "./client-registry.ts";
 import { log } from "./log.ts";
 import { HTTP_STATUS } from "./http-status.ts";

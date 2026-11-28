@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { Store } from "../src/store.ts";
+import { Store } from "../src/store/index.ts";
 import { TaskManager } from "../src/task-manager.ts";
 import { TaskStateManager, type StatePatchEvent } from "../src/task-state.ts";
 import { ExecutionAdapter } from "../src/execution-adapter.ts";

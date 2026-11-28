@@ -9,7 +9,7 @@ import {
   HTML_ENTRYPOINTS,
   CSP_POLICY,
 } from "../src/http/routes.ts";
-import { Store } from "../src/store.ts";
+import { Store } from "../src/store/index.ts";
 
 /**
  * Security invariant: Every HTML entrypoint registered in HTML_ENTRYPOINTS

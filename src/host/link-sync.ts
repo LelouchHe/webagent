@@ -17,7 +17,7 @@ import {
   type SyncRequestTransport,
   type SyncTimer,
 } from "../shared/sync/index.ts";
-import type { LinkApplyEffects, OutboxRow, Store } from "../store.ts";
+import type { LinkApplyEffects, OutboxRow, Store } from "../store/index.ts";
 
 export interface LinkWatchObserver {
   entry(entry: SyncFeedEntry<LinkEnvelope>): void | Promise<void>;

@@ -10,7 +10,7 @@ import type {
   OutboxCategory,
   OutboxInput,
   OutboxRow,
-} from "../store.ts";
+} from "./types.ts";
 import { stringifyLinkData, type StoreInternal } from "./internal.ts";
 
 export class LinkOutboxStore {

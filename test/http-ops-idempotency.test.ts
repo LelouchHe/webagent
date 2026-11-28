@@ -25,7 +25,7 @@ import type { PushService } from "../src/push-service.ts";
 import { withRequestErrorBoundary } from "../src/request-boundary.ts";
 import type { SseManager } from "../src/sse-manager.ts";
 import { TicketStore } from "../src/sse-ticket.ts";
-import { Store } from "../src/store.ts";
+import { Store } from "../src/store/index.ts";
 import { OPS_TTL_MS } from "../src/store/ops.ts";
 import { TaskManager } from "../src/task-manager.ts";
 import { createTaskOpsCore } from "../src/task-ops.ts";

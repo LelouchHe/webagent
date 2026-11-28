@@ -25,7 +25,7 @@
  * NOT escape HTML — raw text flows through to the viewer which renders
  * with html:false / DOMPurify.
  */
-import type { EventRow } from "../store.ts";
+import type { EventRow } from "../store/index.ts";
 import { HTTP_STATUS } from "../http-status.ts";
 
 /**

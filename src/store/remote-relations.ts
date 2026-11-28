@@ -4,7 +4,7 @@ import {
   emptyExecutionSlot,
   type LinkRemoteRole,
   type TaskRow,
-} from "../store.ts";
+} from "./types.ts";
 import type { StoreInternal } from "./internal.ts";
 
 export class RemoteRelationsStore {

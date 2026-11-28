@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { AgentRegistry } from "../src/agent-registry.ts";
 import { AgentBridge } from "../src/bridge.ts";
-import { Store } from "../src/store.ts";
+import { Store } from "../src/store/index.ts";
 
 /**
  * One agent, one process.

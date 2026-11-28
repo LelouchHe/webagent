@@ -16,7 +16,7 @@ import type {
   SyncFeedEntry,
   SyncFeedTransport,
 } from "../src/shared/sync/index.ts";
-import { Store } from "../src/store.ts";
+import { Store } from "../src/store/index.ts";
 import {
   SingleAgentEnvironment,
   TaskManager,

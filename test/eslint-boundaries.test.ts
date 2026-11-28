@@ -42,6 +42,14 @@ describe("ESLint architecture dependency boundary matrix", () => {
         "src/task-manager.ts",
         'import type { RemoteTaskDeleter } from "./host/api.ts";\nexport type X = RemoteTaskDeleter;\n',
       ],
+      [
+        "src/store/index.ts",
+        'import type { TaskHost } from "../host/api.ts";\nexport type X = TaskHost;\n',
+      ],
+      [
+        "src/store/tasks.ts",
+        'import type { TaskHost } from "../host/api.ts";\nexport type X = TaskHost;\n',
+      ],
     ] as const) {
       const errors = await restrictedImportErrors(file, code);
       assert.deepEqual(
@@ -60,7 +68,8 @@ describe("ESLint architecture dependency boundary matrix", () => {
       ["src/task-ops.ts", "./host/link-sync.ts"],
       ["src/task-manager.ts", "./host/local/adapter.ts"],
       ["src/task-manager.ts", "./host/tasks.ts"],
-      ["src/store.ts", "./host/tasks.ts"],
+      ["src/store/index.ts", "../host/tasks.ts"],
+      ["src/store/tasks.ts", "../host/local/adapter.ts"],
     ] as const) {
       const errors = await restrictedImportErrors(
         file,
@@ -112,11 +121,15 @@ describe("ESLint architecture dependency boundary matrix", () => {
     }
   });
 
-  it("forbids TaskManager and Host modules from importing HTTP or MCP entrypoints", async () => {
+  it("forbids TaskManager, Store, and Host modules from importing HTTP or MCP entrypoints", async () => {
     for (const [file, specifier] of [
       ["src/task-manager.ts", "./mcp/server.ts"],
       ["src/task-manager.ts", "./mcp/capability.ts"],
       ["src/task-manager.ts", "./http/routes.ts"],
+      ["src/store/index.ts", "../http/routes.ts"],
+      ["src/store/index.ts", "../mcp/server.ts"],
+      ["src/store/tasks.ts", "../http/routes.ts"],
+      ["src/store/tasks.ts", "../mcp/server.ts"],
       ["src/host/tasks.ts", "../mcp/server.ts"],
       ["src/host/tasks.ts", "../http/routes.ts"],
     ] as const) {
@@ -147,7 +160,8 @@ describe("ESLint architecture dependency boundary matrix", () => {
       "./remote/registry.ts",
       "./tasks.ts",
       "./link-sync.ts",
-      "../store.ts",
+      "../store/index.ts",
+      "../store/ops.ts",
       "../task-manager.ts",
     ]) {
       const importErrors = await restrictedImportErrors(
@@ -165,6 +179,38 @@ describe("ESLint architecture dependency boundary matrix", () => {
       assert.ok(
         reexportErrors.length > 0,
         `src/host/api.ts must not be allowed to re-export ${specifier}`,
+      );
+    }
+  });
+
+  it("forbids restricted layers from importing or re-exporting store/index.ts or deep store submodules", async () => {
+    for (const [file, specifier] of [
+      ["src/api/tasks.ts", "../store/index.ts"],
+      ["src/api/tasks.ts", "../store/ops.ts"],
+      ["src/mcp/tools.ts", "../store/index.ts"],
+      ["src/mcp/tools.ts", "../store/ops.ts"],
+      ["src/host/remote/registry.ts", "../../store/index.ts"],
+      ["src/host/remote/registry.ts", "../../store/ops.ts"],
+      ["src/host/api.ts", "../store/index.ts"],
+      ["src/host/api.ts", "../store/ops.ts"],
+      ["src/shared/sync/request.ts", "../../store/index.ts"],
+      ["src/shared/sync/request.ts", "../../store/ops.ts"],
+    ] as const) {
+      const importErrors = await restrictedImportErrors(
+        file,
+        `import type * as x from "${specifier}";\nexport type X = typeof x;\n`,
+      );
+      assert.ok(
+        importErrors.length > 0,
+        `${file} must not be allowed to import ${specifier}`,
+      );
+      const reexportErrors = await restrictedImportErrors(
+        file,
+        `export type * from "${specifier}";\n`,
+      );
+      assert.ok(
+        reexportErrors.length > 0,
+        `${file} must not be allowed to re-export ${specifier}`,
       );
     }
   });

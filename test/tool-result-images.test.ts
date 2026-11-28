@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { storeToolResultImages } from "../src/tool-result-image.ts";
 import { classifyToolContentItem } from "../src/shared/tool-content.ts";
 import { enrichEventForDisplay } from "../src/attachment-labels.ts";
-import type { Store } from "../src/store.ts";
+import type { Store } from "../src/store/index.ts";
 import type { ToolContentItem } from "../src/types.ts";
 import {
   LIMIT,

@@ -17,7 +17,7 @@ import { TaskManager, type DeliveryBridge } from "../src/task-manager.ts";
 import { TaskStateManager } from "../src/task-state.ts";
 import { StaticAgentEnvironment } from "../src/agent-registry.ts";
 import { ExecutionAuthority } from "../src/execution-authority.ts";
-import { Store } from "../src/store.ts";
+import { Store } from "../src/store/index.ts";
 
 /**
  * The MCP control plane is where a capability's authority has to be real.

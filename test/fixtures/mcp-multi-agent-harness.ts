@@ -22,7 +22,7 @@ import {
   StaticAgentEnvironment,
 } from "../../src/agent-registry.ts";
 import { ExecutionAuthority } from "../../src/execution-authority.ts";
-import { Store } from "../../src/store.ts";
+import { Store } from "../../src/store/index.ts";
 import { SseManager } from "../../src/sse-manager.ts";
 import { createRequestHandler } from "../../src/http/routes.ts";
 import { handleAgentEvent } from "../../src/event-handler.ts";
