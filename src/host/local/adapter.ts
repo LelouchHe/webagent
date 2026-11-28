@@ -7,7 +7,7 @@ import {
   TaskConfigOverrideError,
   type DeliveryBridge,
   type TaskManager,
-} from "../../task-manager.ts";
+} from "../../task/index.ts";
 import { expandHomePath, abbreviateHomePath } from "../../home-path.ts";
 import { errorMessage } from "../../types.ts";
 import { isoFromMillis, isoFromMillisOrNull } from "../../shared/time.ts";

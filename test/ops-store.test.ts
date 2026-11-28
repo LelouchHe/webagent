@@ -10,8 +10,7 @@ import { pathToFileURL } from "node:url";
 import Database from "better-sqlite3";
 import { AuthStore } from "../src/auth-store.ts";
 import { OPS_NAMESPACE, opIdentity } from "../src/op-identity.ts";
-import { Store } from "../src/store/index.ts";
-import { OPS_TTL_MS } from "../src/store/ops.ts";
+import { OPS_TTL_MS, Store } from "../src/store/index.ts";
 
 const ROOT = process.cwd();
 

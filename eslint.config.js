@@ -36,6 +36,35 @@ const noEntrypointDependency = {
     "Core and host code cannot depend on HTTP or MCP entrypoints; assemble them in server.ts.",
 };
 
+const coreHostPortOnly = {
+  group: ["**/host/**", "!**/host/api.ts"],
+  message:
+    "Core code may import only the neutral Host port from host/api.ts, not concrete Host implementations.",
+};
+
+function packageEntrypointOnly(pkg) {
+  return {
+    group: [`**/${pkg}/**`, `!**/${pkg}/index.ts`],
+    message: `Import ${pkg}/ only through ${pkg}/index.ts; internal submodules are private.`,
+  };
+}
+
+function noOwnPackageIndex(pkg) {
+  return {
+    group: ["./index.ts", `**/${pkg}/index.ts`],
+    message: `${pkg}/ submodules must import sibling modules directly, not through ${pkg}/index.ts.`,
+  };
+}
+
+const packageEntrypointPatterns = [
+  packageEntrypointOnly("store"),
+  packageEntrypointOnly("task"),
+];
+
+function withPackageEntrypoints(patterns, extra = packageEntrypointPatterns) {
+  return [...patterns, ...extra];
+}
+
 export default tseslint.config(
   {
     ignores: [
@@ -168,7 +197,7 @@ export default tseslint.config(
         {
           patterns: [
             {
-              group: ["**/store/**", "**/task-manager.ts"],
+              group: ["**/store/**", "**/task/**"],
               message:
                 "MCP code must use TaskOps from api/tasks.ts instead of importing local domain services.",
             },
@@ -185,7 +214,19 @@ export default tseslint.config(
       "no-restricted-imports": [
         "error",
         {
-          patterns: entrypointBoundary("mcp"),
+          patterns: withPackageEntrypoints(entrypointBoundary("mcp")),
+        },
+      ],
+    },
+  },
+
+  {
+    files: ["src/server.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: packageEntrypointPatterns,
         },
       ],
     },
@@ -200,19 +241,55 @@ export default tseslint.config(
       "src/api/**/*.ts",
       "src/host/**/*.ts",
       "src/shared/sync/**/*.ts",
+      "src/store/**/*.ts",
+      "src/task/**/*.ts",
     ],
     rules: {
       "no-restricted-imports": [
         "error",
         {
-          patterns: [
+          patterns: withPackageEntrypoints([
             noEntrypointDependency,
-            {
-              group: ["**/host/**", "!**/host/api.ts"],
-              message:
-                "Core code may import only the neutral Host port from host/api.ts, not concrete Host implementations.",
-            },
-          ],
+            coreHostPortOnly,
+          ]),
+        },
+      ],
+    },
+  },
+
+  {
+    files: ["src/store/**/*.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: withPackageEntrypoints(
+            [
+              noEntrypointDependency,
+              coreHostPortOnly,
+              noOwnPackageIndex("store"),
+            ],
+            [packageEntrypointOnly("task")],
+          ),
+        },
+      ],
+    },
+  },
+
+  {
+    files: ["src/task/**/*.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: withPackageEntrypoints(
+            [
+              noEntrypointDependency,
+              coreHostPortOnly,
+              noOwnPackageIndex("task"),
+            ],
+            [packageEntrypointOnly("store")],
+          ),
         },
       ],
     },
@@ -227,7 +304,7 @@ export default tseslint.config(
           patterns: [
             noEntrypointDependency,
             {
-              group: ["**/host/**", "**/store/**", "**/task-manager.ts"],
+              group: ["**/host/**", "**/store/**", "**/task/**"],
               message:
                 "api/** is a thin contract layer and cannot depend on entrypoints, Host implementations, or local persistence/runtime services.",
             },
@@ -243,7 +320,7 @@ export default tseslint.config(
       "no-restricted-imports": [
         "error",
         {
-          patterns: [noEntrypointDependency],
+          patterns: withPackageEntrypoints([noEntrypointDependency]),
         },
       ],
     },
@@ -268,7 +345,7 @@ export default tseslint.config(
                 "**/host/tasks.ts",
                 "**/host/link-sync.ts",
                 "**/store/**",
-                "**/task-manager.ts",
+                "**/task/**",
               ],
               message:
                 "host/api.ts is a thin Host port contract and cannot import or re-export concrete Host implementations or local services.",
@@ -290,7 +367,7 @@ export default tseslint.config(
             {
               group: [
                 "**/store/**",
-                "**/task-manager.ts",
+                "**/task/**",
                 "**/host/local/**",
                 "**/local/**",
               ],
@@ -309,14 +386,14 @@ export default tseslint.config(
       "no-restricted-imports": [
         "error",
         {
-          patterns: [
+          patterns: withPackageEntrypoints([
             noEntrypointDependency,
             {
               group: ["**/host/remote/**", "**/remote/**"],
               message:
                 "Local host code cannot depend on remote host implementations.",
             },
-          ],
+          ]),
         },
       ],
     },
@@ -335,7 +412,7 @@ export default tseslint.config(
                 "node:*",
                 "better-sqlite3",
                 "**/store/**",
-                "**/task-manager.ts",
+                "**/task/**",
                 "**/host/**",
               ],
               message:
@@ -364,6 +441,12 @@ export default tseslint.config(
     },
     rules: {
       "no-console": "error",
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: packageEntrypointPatterns,
+        },
+      ],
       // Ban direct `dom.input.value = ...` assignment. Programmatic value
       // writes don't fire the "input" event, which means the send button,
       // slash menu, and bash-mode toggle silently go out of sync. Always
@@ -423,6 +506,24 @@ export default tseslint.config(
       "@typescript-eslint/no-floating-promises": "off",
       "@typescript-eslint/no-misused-promises": "off",
       "no-console": "off",
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: packageEntrypointPatterns,
+        },
+      ],
+    },
+  },
+
+  {
+    files: ["scripts/**/*.{ts,js,mjs}"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: packageEntrypointPatterns,
+        },
+      ],
     },
   },
 
@@ -476,7 +577,6 @@ export default tseslint.config(
   },
   ...Object.entries({
     "src/http/routes.ts": 3521,
-    "src/task-manager.ts": 3279,
     "public/js/events.ts": 2323,
     "src/bridge.ts": 1046,
     "public/js/slash-commands.ts": 1020,

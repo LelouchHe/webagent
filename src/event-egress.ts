@@ -1,6 +1,6 @@
 import type Database from "better-sqlite3";
 import type { EventRow, Store } from "./store/index.ts";
-import type { TaskManager } from "./task-manager.ts";
+import type { TaskManager } from "./task/index.ts";
 import { attachCollaborationDeliveryStatus } from "./collaboration-message.ts";
 import { enrichStoredEventsForDisplay } from "./attachment-labels.ts";
 import { reSignAttachmentUrlsInJson } from "./auth.ts";

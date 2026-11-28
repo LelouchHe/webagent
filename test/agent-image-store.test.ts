@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { Store } from "../src/store/index.ts";
 import { storeAgentImage } from "../src/agent-image.ts";
-import { createTaskManager } from "../src/task-manager.ts";
+import { createTaskManager } from "../src/task/index.ts";
 import { waitFor } from "./fixtures.ts";
 import { jpeg, png, webp } from "./image-bytes.ts";
 

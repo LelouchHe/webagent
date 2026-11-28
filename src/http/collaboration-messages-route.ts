@@ -6,7 +6,7 @@ import { parseClientOpIdHeader } from "./ops-adapter.ts";
 import type { CollaborationDeliveryStatus } from "../shared/delivery-status.ts";
 import type { SseManager } from "../sse-manager.ts";
 import type { Store } from "../store/index.ts";
-import type { TaskManager } from "../task-manager.ts";
+import type { TaskManager } from "../task/index.ts";
 
 export interface CollaborationMessageRouteContext {
   req: IncomingMessage;

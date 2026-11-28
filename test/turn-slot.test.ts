@@ -7,9 +7,9 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { Store } from "../src/store/index.ts";
-import type { TaskManager } from "../src/task-manager.ts";
-import { TaskManager as TaskManagerClass } from "../src/task-manager.ts";
-import { turnOriginForDeliveryBatch } from "../src/task-manager.ts";
+import type { TaskManager } from "../src/task/index.ts";
+import { TaskManager as TaskManagerClass } from "../src/task/index.ts";
+import { turnOriginForDeliveryBatch } from "../src/task/index.ts";
 import { TaskStateManager } from "../src/task-state.ts";
 import { ExecutionAuthority } from "../src/execution-authority.ts";
 import type { AgentEnvironment } from "../src/agent-registry.ts";
@@ -1205,5 +1205,23 @@ describe("turn slot", () => {
       );
       assert.equal(tasks.liveTasks.has(swept), false);
     });
+  });
+
+  it("already-live ensureResumed runs its continuation before a subsequently queued microtask", async () => {
+    const id = createTask("live-microtask");
+    assert.equal(tasks.liveTasks.has(id), true);
+
+    const order: string[] = [];
+    const done = tasks.ensureResumed(bridge, id).then(() => {
+      order.push("resumed");
+    });
+    queueMicrotask(() => {
+      order.push("queued");
+    });
+    await done;
+    await new Promise<void>((resolve) => {
+      queueMicrotask(resolve);
+    });
+    assert.deepEqual(order, ["resumed", "queued"]);
   });
 });

@@ -2358,7 +2358,7 @@ This means:
                         └──────────────────────┘
 ```
 
-**Key implementation details** (see `src/task-manager.ts`):
+**Key implementation details** (see `src/task/`):
 
 - `liveTasks` Set tracks which tasks have active ACP connections
 - `restoringTasks` Set suppresses event storage during ACP restore (prevents duplicate events)

@@ -9,7 +9,7 @@ import {
   type PendingCompactSummary,
   type Store,
 } from "../store/index.ts";
-import type { TaskManager } from "../task-manager.ts";
+import type { TaskManager } from "../task/index.ts";
 import { AgentUnavailableError } from "../agent-registry.ts";
 import type { SseManager } from "../sse-manager.ts";
 import type { Config } from "../config.ts";
@@ -23,7 +23,7 @@ import {
   TaskBusyError,
   TaskNotFoundError,
   TaskTreeBusyError,
-} from "../task-manager.ts";
+} from "../task/index.ts";
 import { randomUUID } from "node:crypto";
 import { createWriteStream } from "node:fs";
 import { handleShareRoutes } from "../share/routes.ts";

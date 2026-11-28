@@ -55,7 +55,7 @@ The historical term "WebAgent Session" is **obsolete**; it means `task`.
 | SSE | payload field | payload `session_id` identifying the product entity | `task_id` |
 | Frontend | URL hash | `#<task-id>` (Root included) | unchanged — the hash carries only the id, so bookmarks and deep links survive |
 | Frontend | modules | `session-actions.ts`, `session-navigation.ts`, `session-state.ts`, `sessions-anchor.ts` | `task-actions.ts`, `task-navigation.ts`, `task-state.ts`, `tasks-anchor.ts` |
-| Backend | module | `src/session-manager.ts` | `src/task-manager.ts` (class `SessionManager` → `TaskManager`) |
+| Backend | module | `src/session-manager.ts` | `src/task/` (class `SessionManager` → `TaskManager`) |
 | Backend | identifiers | `clearSession`, `loadSession`, `deleteEmptySessions`, `session title generation` | `clearTask`, `loadTask`, `deleteEmptyTasks`, `silent compact summary` |
 | Commands | slash menu | `/new /switch /archive /rename /exit /clear /compact` | unchanged (no `session` in the words); help copy says "task" |
 | MCP | control plane | `task_*` | `task_list`, `task_query`, `task_read`, `task_cancel`, `task_create`, `task_send`, `task_update` |

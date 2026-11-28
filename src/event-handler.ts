@@ -1,6 +1,6 @@
 import type { AgentBridge } from "./bridge.ts";
 import type { Store } from "./store/index.ts";
-import type { TaskManager } from "./task-manager.ts";
+import type { TaskManager } from "./task/index.ts";
 import type { PushService } from "./push-service.ts";
 import type { SseManager } from "./sse-manager.ts";
 import type { ClientRegistry } from "./client-registry.ts";

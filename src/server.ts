@@ -6,7 +6,7 @@ import { loadConfig } from "./config.ts";
 import { setLogLevel, log } from "./log.ts";
 import { AgentBridge } from "./bridge.ts";
 import { Store } from "./store/index.ts";
-import { TaskManager, createObligationController } from "./task-manager.ts";
+import { TaskManager, createObligationController } from "./task/index.ts";
 import { TaskStateManager } from "./task-state.ts";
 import { AgentRegistry } from "./agent-registry.ts";
 import { ExecutionAuthority } from "./execution-authority.ts";

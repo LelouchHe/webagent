@@ -21,7 +21,7 @@ import {
 } from "../src/op-identity.ts";
 import { SseManager } from "../src/sse-manager.ts";
 import { Store } from "../src/store/index.ts";
-import { TaskManager } from "../src/task-manager.ts";
+import { TaskManager } from "../src/task/index.ts";
 import { createTaskOpsCore } from "../src/task-ops.ts";
 import { TaskStateManager } from "../src/task-state.ts";
 import { mockBridgeStubs } from "./fixtures.ts";

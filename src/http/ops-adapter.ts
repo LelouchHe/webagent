@@ -12,7 +12,7 @@ import type {
   OpsStore,
   StoredOpHeaders,
   StoredOpResponse,
-} from "../store/ops.ts";
+} from "../store/index.ts";
 
 const olog = log.scope("ops");
 

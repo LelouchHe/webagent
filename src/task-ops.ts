@@ -1,5 +1,5 @@
 import type { Store } from "./store/index.ts";
-import type { TaskManager } from "./task-manager.ts";
+import type { TaskManager } from "./task/index.ts";
 import type {
   AgentCaller,
   Caller,

@@ -14,12 +14,12 @@ import { join } from "node:path";
 import { homedir, tmpdir } from "node:os";
 import { emptyExecutionSlot, Store } from "../src/store/index.ts";
 import { generateShareToken } from "../src/tokens.ts";
-import type { TaskManager } from "../src/task-manager.ts";
+import type { TaskManager } from "../src/task/index.ts";
 import {
   TaskBusyError,
   TaskNotFoundError,
   createTaskManager,
-} from "../src/task-manager.ts";
+} from "../src/task/index.ts";
 import { CapabilityStore } from "../src/mcp/capability.ts";
 import {
   createMcpEndpoint,

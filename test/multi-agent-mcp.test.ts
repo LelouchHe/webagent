@@ -13,7 +13,7 @@ import {
 } from "../src/mcp/server.ts";
 import type { AgentCaller, TaskOps } from "../src/api/tasks.ts";
 import { createLocalTaskOps } from "./fixtures.ts";
-import { TaskManager, type DeliveryBridge } from "../src/task-manager.ts";
+import { TaskManager, type DeliveryBridge } from "../src/task/index.ts";
 import { TaskStateManager } from "../src/task-state.ts";
 import { StaticAgentEnvironment } from "../src/agent-registry.ts";
 import { ExecutionAuthority } from "../src/execution-authority.ts";

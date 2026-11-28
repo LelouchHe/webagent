@@ -15,7 +15,7 @@ import { createTaskOpsCore } from "../../src/task-ops.ts";
 import { createTaskHost } from "../../src/host/tasks.ts";
 import { HostRegistry } from "../../src/host/remote/registry.ts";
 import type { TaskOps } from "../../src/api/tasks.ts";
-import { TaskManager, type DeliveryBridge } from "../../src/task-manager.ts";
+import { TaskManager, type DeliveryBridge } from "../../src/task/index.ts";
 import { TaskStateManager } from "../../src/task-state.ts";
 import {
   AgentUnavailableError,
