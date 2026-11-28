@@ -14,7 +14,7 @@ import { ExecutionAuthority } from "../src/execution-authority.ts";
 import { SseManager } from "../src/sse-manager.ts";
 import { Store } from "../src/store/index.ts";
 import { TaskStateManager } from "../src/task-state.ts";
-import { TaskManager, type DeliveryBridge } from "../src/task-manager.ts";
+import { TaskManager, type DeliveryBridge } from "../src/task/index.ts";
 import { createRequestHandler } from "../src/http/routes.ts";
 import { signAttachmentUrl } from "../src/auth.ts";
 

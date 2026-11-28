@@ -18,7 +18,7 @@ import type { TaskOps } from "../src/api/tasks.ts";
 import { ExecutionAuthority } from "../src/execution-authority.ts";
 import { Store } from "../src/store/index.ts";
 import { TaskStateManager } from "../src/task-state.ts";
-import { TaskManager } from "../src/task-manager.ts";
+import { TaskManager } from "../src/task/index.ts";
 
 /**
  * A real ACP agent process connecting to `/mcp` from inside `session/new`.

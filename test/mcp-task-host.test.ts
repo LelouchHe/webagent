@@ -4,8 +4,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { isEmptyExecutionSlot, Store } from "../src/store/index.ts";
-import type { TaskManager } from "../src/task-manager.ts";
-import { createTaskManager } from "../src/task-manager.ts";
+import type { TaskManager } from "../src/task/index.ts";
+import { createTaskManager } from "../src/task/index.ts";
 import { createLocalTaskHost } from "../src/host/local/adapter.ts";
 import {
   TaskRemoteCreateConfigError,

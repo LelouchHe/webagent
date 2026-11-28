@@ -21,7 +21,7 @@ import {
   SingleAgentEnvironment,
   TaskManager,
   createTaskManager,
-} from "../src/task-manager.ts";
+} from "../src/task/index.ts";
 import { ExecutionAuthority } from "../src/execution-authority.ts";
 import { TaskStateManager } from "../src/task-state.ts";
 import { mockBridgeStubs } from "./fixtures.ts";

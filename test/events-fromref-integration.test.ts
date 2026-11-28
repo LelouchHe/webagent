@@ -8,8 +8,8 @@ import {
   projectStoredEvents,
   toEventFeedEntries,
 } from "../src/event-egress.ts";
-import type { TaskManager } from "../src/task-manager.ts";
-import { createTaskManager } from "../src/task-manager.ts";
+import type { TaskManager } from "../src/task/index.ts";
+import { createTaskManager } from "../src/task/index.ts";
 import { handleAgentEvent } from "../src/event-handler.ts";
 import type { AgentEvent } from "../src/types.ts";
 import { png } from "./image-bytes.ts";

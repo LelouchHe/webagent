@@ -4,7 +4,7 @@ import { homedir } from "node:os";
 import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { EventRow, Store } from "../store/index.ts";
-import type { TaskManager } from "../task-manager.ts";
+import type { TaskManager } from "../task/index.ts";
 import type { Config } from "../config.ts";
 import type { ShareRow } from "../store/index.ts";
 import { generateShareToken } from "../tokens.ts";

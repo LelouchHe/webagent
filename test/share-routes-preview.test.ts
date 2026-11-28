@@ -7,7 +7,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { Store } from "../src/store/index.ts";
 import { handleShareRoutes, type ShareRouteDeps } from "../src/share/routes.ts";
 import type { Config } from "../src/config.ts";
-import type { TaskManager } from "../src/task-manager.ts";
+import type { TaskManager } from "../src/task/index.ts";
 
 interface MockRes {
   res: ServerResponse;

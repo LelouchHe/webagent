@@ -13,7 +13,7 @@ import {
   TaskRemoteCreateConfigError,
 } from "../api/tasks.ts";
 import type { Store } from "../store/index.ts";
-import { TaskNotFoundError } from "../task-manager.ts";
+import { TaskNotFoundError } from "../task/index.ts";
 import type { LocalTaskHost } from "./local/adapter.ts";
 import type { HostRegistry, RemoteTaskTarget } from "./remote/registry.ts";
 

@@ -18,7 +18,7 @@ import { withRequestErrorBoundary } from "../src/request-boundary.ts";
 import { SseManager } from "../src/sse-manager.ts";
 import { Store } from "../src/store/index.ts";
 import { TaskRemoteDeleteError } from "../src/task-delete.ts";
-import { TaskManager } from "../src/task-manager.ts";
+import { TaskManager } from "../src/task/index.ts";
 import { TaskStateManager } from "../src/task-state.ts";
 import { createLocalTaskOps, mockBridgeStubs } from "./fixtures.ts";
 

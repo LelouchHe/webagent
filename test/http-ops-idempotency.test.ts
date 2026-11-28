@@ -27,7 +27,7 @@ import type { SseManager } from "../src/sse-manager.ts";
 import { TicketStore } from "../src/sse-ticket.ts";
 import { Store } from "../src/store/index.ts";
 import { OPS_TTL_MS } from "../src/store/ops.ts";
-import { TaskManager } from "../src/task-manager.ts";
+import { TaskManager } from "../src/task/index.ts";
 import { createTaskOpsCore } from "../src/task-ops.ts";
 import { TaskStateManager } from "../src/task-state.ts";
 import type { AgentEvent, PendingPermission } from "../src/types.ts";

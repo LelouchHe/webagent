@@ -11,7 +11,7 @@ import type {
   RawInput,
   ToolContentItem,
 } from "./types.ts";
-import type { TaskManager } from "./task-manager.ts";
+import type { TaskManager } from "./task/index.ts";
 
 import type {
   AttachmentDispatcher,

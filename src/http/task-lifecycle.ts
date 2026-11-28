@@ -20,7 +20,7 @@ import {
   TaskBusyError,
   TaskNotFoundError,
   type TaskManager,
-} from "../task-manager.ts";
+} from "../task/index.ts";
 import type { SseManager } from "../sse-manager.ts";
 
 export function cancelHttpStatus(status: TaskCancelOutcome["status"]): number {

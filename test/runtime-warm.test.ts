@@ -9,7 +9,7 @@ import {
   createTaskManager,
   type DeliveryBridge,
   type TaskManager,
-} from "../src/task-manager.ts";
+} from "../src/task/index.ts";
 
 /**
  * A read answers immediately; the warm-up it starts reports back.

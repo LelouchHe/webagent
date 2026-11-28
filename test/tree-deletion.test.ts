@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { emptyExecutionSlot, Store } from "../src/store/index.ts";
 import { AgentUnavailableError } from "../src/agent-registry.ts";
-import { TaskBusyError, TaskManager } from "../src/task-manager.ts";
+import { TaskBusyError, TaskManager } from "../src/task/index.ts";
 import { TaskStateManager } from "../src/task-state.ts";
 import { ExecutionAdapter } from "../src/execution-adapter.ts";
 import { StaticAgentEnvironment } from "../src/agent-registry.ts";
