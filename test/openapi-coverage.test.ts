@@ -141,6 +141,14 @@ function extractVarBoundRoutes(code: string, routes: Set<string>): void {
       for (const method of extractMethodsFromExpr(m[1])) methods.add(method);
     }
 
+    const methodFirstIfRe = new RegExp(
+      `if\\s*\\(\\s*([^\\n{]+?)\\s*&&\\s*${vm.name}\\b`,
+      "g",
+    );
+    for (const m of tailSlice.matchAll(methodFirstIfRe)) {
+      for (const method of extractMethodsFromExpr(m[1])) methods.add(method);
+    }
+
     const blockIfRe = new RegExp(`if\\s*\\(\\s*${vm.name}\\s*\\)\\s*\\{`);
     const blockMatch = tailSlice.match(blockIfRe);
     if (blockMatch?.index !== undefined) {
@@ -154,6 +162,12 @@ function extractVarBoundRoutes(code: string, routes: Set<string>): void {
     );
     const guardMatch = tailSlice.match(guardRe);
     if (guardMatch) methods.add(guardMatch[1]);
+
+    if (methods.size === 0) {
+      throw new Error(
+        `Unrecognized route matcher for "${vm.name}" (${vm.paths.join(", ")}): no HTTP method extracted (fail closed)`,
+      );
+    }
 
     for (const p of vm.paths) {
       for (const method of methods) {
@@ -171,6 +185,12 @@ export function extractRoutesFromCode(rawSrc: string): Set<string> {
     /(?:url|path)\s*===\s*"(\/(?:api|s)[^"]*)"\s*&&\s*(?:req\.)?method\s*===\s*"(GET|POST|PUT|PATCH|DELETE)"/g,
   )) {
     routes.add(`${m[2]} ${normalizePath(m[1])}`);
+  }
+
+  for (const m of code.matchAll(
+    /(?:req\.)?method\s*===\s*"(GET|POST|PUT|PATCH|DELETE)"\s*&&\s*(?:url|path)\s*===\s*"(\/(?:api|s)[^"]*)"/g,
+  )) {
+    routes.add(`${m[1]} ${normalizePath(m[2])}`);
   }
 
   for (const m of code.matchAll(
@@ -238,16 +258,12 @@ export function extractOpenApiRoutes(
 
 export function extractImplementedCodeRoutes(rootDir: string): Set<string> {
   const routes = new Set<string>();
-  const files = [
-    "src/http/admin.ts",
-    "src/http/events.ts",
-    "src/http/tasks.ts",
-    "src/http/task-writes.ts",
-    "src/http/attachments.ts",
-    "src/http/files.ts",
-    "src/http/inbox.ts",
-    "src/share/routes.ts",
-  ];
+  const httpDir = join(rootDir, "src/http");
+  const httpFiles = readdirSync(httpDir)
+    .filter((f) => f.endsWith(".ts"))
+    .sort()
+    .map((f) => `src/http/${f}`);
+  const files = [...httpFiles, "src/share/routes.ts"];
   for (const rel of files) {
     const src = readFileSync(join(rootDir, rel), "utf-8");
     for (const route of extractRoutesFromCode(src)) {
@@ -518,6 +534,41 @@ describe("OpenAPI bidirectional route coverage", () => {
             !isGenericUnmatched404,
             `OpenAPI route ${method} ${pathKey} fell through as unmatched 404 (status=${resp.status}, body=${resp.body})`,
           );
+          if (method === "GET" && pathKey === "/s/_/{file}") {
+            assert.equal(
+              resp.status,
+              200,
+              "GET /s/_/{file} must hit the real share asset handler and serve styles.css",
+            );
+            assert.ok(resp.body.includes("body"));
+          }
+        }
+      }
+
+      // Full ClientOpId classification check against ops-adapter policy
+      const OPS_REJECTED_OR_PEER_WRITE_ROUTES = new Set([
+        "POST /api/v1/tokens",
+        "POST /api/v1/sse-ticket",
+        "POST /api/v1/tasks/{id}/attachments",
+        "POST /api/v1/link/entries",
+      ]);
+      for (const [pathKey, item] of Object.entries(paths)) {
+        if (!pathKey.startsWith("/api/")) continue;
+        for (const methodKey of ["post", "put", "patch", "delete"]) {
+          const op = item[methodKey] as
+            { parameters?: Array<{ $ref?: string }> } | undefined;
+          if (!op) continue;
+          const key = `${methodKey.toUpperCase()} ${pathKey}`;
+          const hasClientOpId = (op.parameters ?? []).some(
+            (p) => p.$ref === "#/components/parameters/ClientOpId",
+          );
+          const shouldHaveClientOpId =
+            !OPS_REJECTED_OR_PEER_WRITE_ROUTES.has(key);
+          assert.equal(
+            hasClientOpId,
+            shouldHaveClientOpId,
+            `OpenAPI ${key} ClientOpId declaration mismatch (expected ${shouldHaveClientOpId})`,
+          );
         }
       }
 
@@ -681,6 +732,27 @@ describe("OpenAPI bidirectional route coverage", () => {
       "DELETE /api/v1/widgets/:param",
       "POST /api/v1/unregistered-injected",
     ]);
+
+    // Method-first order is also extracted and caught
+    const methodFirstRoutes = extractRoutesFromCode(`
+      const m = path.match(/^\\/api\\/v1\\/tasks\\/([^/]+)\\/hidden$/);
+      if (req.method === "GET" && m) return true;
+      if (req.method === "POST" && url === "/api/v1/method-first") return true;
+    `);
+    assert.deepEqual([...methodFirstRoutes].sort(), [
+      "GET /api/v1/tasks/:param/hidden",
+      "POST /api/v1/method-first",
+    ]);
+
+    // Unrecognized /api/ matcher without extractable HTTP method fails closed
+    assert.throws(
+      () =>
+        extractRoutesFromCode(`
+          const rogue = path.match(/^\\/api\\/v1\\/rogue$/);
+          if (rogue) handleUnknownMethod(req);
+        `),
+      /Unrecognized route matcher/,
+    );
   });
 
   it("resolves every $ref in openapi.json and dynamically discovered contracts/schemas/*.json", () => {

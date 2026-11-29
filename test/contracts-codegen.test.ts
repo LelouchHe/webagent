@@ -41,11 +41,31 @@ const CONTRACTS_DIR = join(ROOT, "src/contracts");
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const RFC3339_DATETIME_RE =
-  /^\d{4}-\d{2}-\d{2}[Tt]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:[Zz]|[+-]\d{2}:\d{2})$/;
+  /^(\d{4})-(\d{2})-(\d{2})[Tt](\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(?:[Zz]|([+-])(\d{2}):(\d{2}))$/;
 
 function isValidRfc3339DateTime(value: string): boolean {
-  if (!RFC3339_DATETIME_RE.test(value)) return false;
-  return !Number.isNaN(Date.parse(value));
+  const m = RFC3339_DATETIME_RE.exec(value);
+  if (!m) return false;
+  const year = Number(m[1]);
+  const month = Number(m[2]);
+  const day = Number(m[3]);
+  const hour = Number(m[4]);
+  const minute = Number(m[5]);
+  const second = Number(m[6]);
+  if (month < 1 || month > 12) return false;
+  if (hour > 23 || minute > 59 || second > 59) return false;
+  if (m[7]) {
+    const offH = Number(m[8]);
+    const offM = Number(m[9]);
+    if (offH > 23 || offM > 59) return false;
+  }
+  // Exact calendar day check (rejects normalized non-existent dates like 2026-02-31)
+  const check = new Date(Date.UTC(year, month - 1, day));
+  return (
+    check.getUTCFullYear() === year &&
+    check.getUTCMonth() === month - 1 &&
+    check.getUTCDate() === day
+  );
 }
 
 function matchesJsonType(value: unknown, typeName: string): boolean {
@@ -637,6 +657,52 @@ describe("contracts codegen", () => {
           `Parity mismatch for ${group.domain}#${group.def} (${label}): JSON Schema=${jsResult}, Zod=${zodResult}`,
         );
       }
+    }
+
+    // Fail-closed on non-enum/non-const defaults (prevents out-of-bounds default bypass)
+    assert.throws(
+      () =>
+        compileSchemaExpr(
+          {
+            type: "object",
+            additionalProperties: false,
+            properties: {
+              s: { type: "string", minLength: 2, default: "a" },
+            },
+          },
+          "common",
+          registry,
+          new Map(),
+          "BadStringDefault",
+        ),
+      /default is only supported on optional enum or const/,
+    );
+    assert.throws(
+      () =>
+        compileSchemaExpr(
+          {
+            type: "object",
+            additionalProperties: false,
+            properties: {
+              n: { type: "integer", minimum: 0, maximum: 10, default: 11 },
+            },
+          },
+          "common",
+          registry,
+          new Map(),
+          "BadIntDefault",
+        ),
+      /default is only supported on optional enum or const/,
+    );
+
+    // Calendar-invalid date & leap second rejected consistently by both oracle and Zod
+    const isoDef = registry.files.get("common")?.defs.IsoTimestamp as Record<
+      string,
+      unknown
+    >;
+    for (const badTs of ["2026-02-31T14:00:00Z", "2016-12-31T23:59:60Z"]) {
+      assert.equal(validateStringConstraints(badTs, isoDef), false);
+      assert.equal(IsoTimestampSchema.safeParse(badTs).success, false);
     }
 
     // Separate default-value resolution checks

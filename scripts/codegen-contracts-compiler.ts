@@ -442,19 +442,9 @@ function assertValidDefaultValue(
     }
     return;
   }
-  const typeTag = typeof resolved.type === "string" ? resolved.type : null;
-  if (
-    (typeTag === "string" && typeof val !== "string") ||
-    (typeTag === "boolean" && typeof val !== "boolean") ||
-    (typeTag === "number" && typeof val !== "number") ||
-    (typeTag === "integer" &&
-      (typeof val !== "number" || !Number.isSafeInteger(val))) ||
-    (typeTag === "null" && val !== null)
-  ) {
-    throw new Error(
-      `${ctx}: default value ${JSON.stringify(val)} does not match type "${typeTag}" (fail closed)`,
-    );
-  }
+  throw new Error(
+    `${ctx}: default is only supported on optional enum or const schemas (fail closed)`,
+  );
 }
 
 function compileOneOfSchema(

@@ -365,7 +365,7 @@
             }
           },
           "400": {
-            "description": "Invalid JSON or protocol violation (code: link_protocol_error)",
+            "description": "Invalid JSON, invalid request format, or protocol violation (code: link_protocol_error)",
             "content": {
               "application/json": {
                 "schema": {
@@ -375,7 +375,7 @@
             }
           },
           "403": {
-            "description": "Host scope required (reason: host_scope)",
+            "description": "Host scope required (error: Forbidden)",
             "content": {
               "application/json": {
                 "schema": {
@@ -441,12 +441,7 @@
               }
             }
           }
-        },
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/ClientOpId"
-          }
-        ]
+        }
       }
     },
     "/api/v1/tokens/{name}": {
@@ -1517,9 +1512,6 @@
             "schema": {
               "type": "string"
             }
-          },
-          {
-            "$ref": "#/components/parameters/ClientOpId"
           }
         ],
         "requestBody": {
