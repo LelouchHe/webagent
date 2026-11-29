@@ -22,6 +22,8 @@ jobs:
 
       - run: npm run format:check
 
+      - run: npm run codegen:check
+
       - run: npm run lint
 
       - run: npm run typecheck

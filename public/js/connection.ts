@@ -274,10 +274,10 @@ function startTaskFeedConsumer(
         }
         let snap: TaskSnapshot;
         try {
-          snap = (await api.getSnapshot(taskId, {
+          snap = await api.getSnapshot(taskId, {
             warm: true,
             signal,
-          })) as unknown as TaskSnapshot;
+          });
         } catch (err) {
           catchingUp = false;
           if (

@@ -1,34 +1,48 @@
 import type * as acp from "@agentclientprotocol/sdk";
 import { z } from "zod";
-import type { CollaborationDeliveryStatus } from "./shared/delivery-status.ts";
-import type {
-  TaskUpdateStatus,
-  WorkflowStatus,
-} from "./shared/workflow-status.ts";
+import {
+  InboxMessageIngressSchema,
+  type AgentCommand,
+  type AgentCommandSnapshot,
+  type AgentImageAttachment,
+  type CollaborationDeliveryStatus,
+  type ConfigBooleanOption,
+  type ConfigOption,
+  type ConfigSelectOption,
+  type ConfigValue,
+  type ContextUsage,
+  type ExternalParentTaskSummary,
+  type InboxMessageIngress,
+  type MarkdownImageReference,
+  type PlanEntry,
+  type RemoteChildTaskSummary,
+  type SharedEvent,
+  type StoredEvent,
+  type TaskDetail,
+  type TaskListEntry,
+  type TaskSummary,
+} from "./contracts/index.ts";
+import type { TaskUpdateStatus } from "./shared/workflow-status.ts";
 
-// --- Config option (subset of ACP TaskConfigOption we care about) ---
-
-export type ConfigValue = string | boolean;
-
-export interface ConfigSelectOption {
-  /** Older stored/test events may omit type; options[] implies select. */
-  type?: "select";
-  id: string;
-  name: string;
-  category?: string | null;
-  currentValue: string;
-  options: Array<{ value: string; name: string; [key: string]: unknown }>;
-}
-
-export interface ConfigBooleanOption {
-  type: "boolean";
-  id: string;
-  name: string;
-  category?: string | null;
-  currentValue: boolean;
-}
-
-export type ConfigOption = ConfigSelectOption | ConfigBooleanOption;
+export type {
+  AgentCommand,
+  AgentCommandSnapshot,
+  AgentImageAttachment,
+  ConfigBooleanOption,
+  ConfigOption,
+  ConfigSelectOption,
+  ConfigValue,
+  ContextUsage,
+  ExternalParentTaskSummary,
+  MarkdownImageReference,
+  PlanEntry,
+  RemoteChildTaskSummary,
+  SharedEvent,
+  StoredEvent,
+  TaskDetail,
+  TaskListEntry,
+  TaskSummary,
+};
 
 /**
  * An ACP image block as the agent sent it: base64, exactly as received.
@@ -42,31 +56,6 @@ export interface AgentImageBlock {
   mimeType: string;
   /** Base64-encoded image bytes. */
   data: string;
-}
-
-/**
- * A stored agent image. Deliberately the same shape as one entry of a
- * `user_message`'s `attachments[]`: same `kind`/`attachmentId`/`displayName`/
- * `mimeType`/`path`/`width`/`height`, same unsigned base `path` (egress re-signs
- * it), same attachment row and cleanup.
- */
-export interface AgentImageAttachment {
-  kind: "image";
-  attachmentId: string;
-  displayName: string;
-  mimeType: string;
-  /** Unsigned base path; `reSignAttachmentUrlsInJson` appends `?sig=&exp=`. */
-  path: string;
-  width?: number | null;
-  height?: number | null;
-}
-
-/** A verified local image source associated with a same-task attachment. */
-export interface MarkdownImageReference {
-  /** Canonical local file URI. Never accepted as authority to read the path. */
-  sourceUri: string;
-  /** Validated same-task attachment descriptor with an unsigned base path. */
-  attachment: AgentImageAttachment;
 }
 
 // --- Shared interfaces used by both frontend and backend ---
@@ -91,20 +80,6 @@ export interface Logger {
   scope(name: string): Logger;
 }
 
-export interface PlanEntry {
-  status: string;
-  content: string;
-}
-
-export interface ContextUsage {
-  used: number;
-  size: number;
-  cost?: {
-    amount: number;
-    currency: string;
-  } | null;
-}
-
 /** rawInput payload attached to tool_call events. */
 export type RawInput =
   | string
@@ -116,116 +91,6 @@ export type RawInput =
       new_str?: string | null;
       file_text?: string | null;
     };
-
-/** Task summary returned by GET /api/v1/tasks. */
-/** Local task summary returned by GET /api/v1/tasks. */
-export interface TaskSummary {
-  id: string;
-  cwd: string;
-  /** Home-abbreviated display form (e.g. `~/x`), server-abbreviated at egress. */
-  cwdDisplay?: string;
-  title: string | null;
-  model: string | null;
-  mode: string | null;
-  reasoningEffort: string | null;
-  source: string;
-  /** ISO-8601 UTC with an explicit `Z`. */
-  createdAt: string;
-  /** ISO-8601 UTC with an explicit `Z`. */
-  lastActiveAt: string;
-  /** ISO-8601 UTC with an explicit `Z`, or null when live. */
-  deletedAt: string | null;
-  parentId: string | null;
-  /** Current workflow status for task navigation menus. */
-  workflowStatus?: WorkflowStatus;
-  /** True when a user-originated prompt or collaboration input exists. */
-  hasUserInput?: boolean;
-  /** Agent that carries this task's current execution; null when unbound. */
-  agentId?: string | null;
-  /**
-   * True for this workspace's Root. Computed at egress from the server's Root
-   * identity, so a client never has to recognise Root by its id.
-   */
-  isRoot: boolean;
-  /**
-   * True when this task belongs to an archived tree. An egress fact, not a
-   * column: the server derives it from the structure. Clients that show the
-   * active tree (`/switch`, startup) filter on it; topology reads keep these
-   * rows so collaboration paths still resolve inside an archived tree.
-   */
-  archived?: boolean;
-}
-
-/** Thin remote child summary returned by GET /api/v1/tasks. */
-export interface RemoteChildTaskSummary {
-  id: string;
-  host: string;
-  parentId: string;
-  title: string | null;
-  workflowStatus?: WorkflowStatus;
-  unreachable?: true;
-}
-
-/** External parent placeholder returned by GET /api/v1/tasks. */
-export interface ExternalParentTaskSummary {
-  id: string;
-  host: null;
-  parentId: null;
-  title: null;
-}
-
-/** Discriminated union of entries returned by GET /api/v1/tasks. */
-export type TaskListEntry =
-  TaskSummary | RemoteChildTaskSummary | ExternalParentTaskSummary;
-
-/** Detailed task record returned by GET /api/v1/tasks/:id. */
-export interface TaskDetail {
-  id: string;
-  cwd: string;
-  cwdDisplay?: string;
-  title: string | null;
-  source: string;
-  model: string | null;
-  mode: string | null;
-  parentId: string | null;
-  /**
-   * The parent's confirmed binding. Only meaningful with `parentId`; `null`
-   * means the parent exists but has no binding. Lets a client compare the
-   * task's agent with what it should have inherited without a second read.
-   */
-  parentAgentId?: string | null;
-  /** Agent that carries this task's current execution; null when unbound. */
-  agentId?: string | null;
-  /** True when this task belongs to an archived tree (derived, not stored). */
-  archived: boolean;
-  configOptions: ConfigOption[];
-}
-
-/** Stored event row returned by GET /api/v1/tasks/:id/events. */
-export interface StoredEvent {
-  id: number;
-  taskId: string;
-  seq: number;
-  type: string;
-  data: string;
-  fromRef: string;
-  /** ISO-8601 UTC with an explicit `Z`. */
-  createdAt: string;
-}
-
-/**
- * Sanitized event shape returned by share preview and public viewer endpoints.
- * Intentionally omits task/sender identifiers (`taskId`, `fromRef`); `data` is
- * a parsed, sanitized object and `createdAt` is epoch milliseconds.
- */
-export interface SharedEvent {
-  id?: number;
-  seq: number;
-  type: string;
-  data: Record<string, unknown>;
-  /** Epoch milliseconds. */
-  createdAt?: number;
-}
 
 /**
  * Pending permission request tracked in memory.
@@ -247,18 +112,6 @@ export interface PendingPermission {
 export interface PendingPermissionExecution {
   agentId: string;
   lease: { taskId: string; generation: number };
-}
-
-export interface AgentCommand {
-  name: string;
-  description: string;
-  input?: { hint: string };
-}
-
-export interface AgentCommandSnapshot {
-  epoch: string;
-  revision: number;
-  commands: AgentCommand[];
 }
 
 // --- Agent events (server → client) ---
@@ -634,23 +487,9 @@ export interface NormalizedEventsResponse {
 
 // --- Inbox message ingress (Stage B primitive) ---
 
-const FROM_REF_ALLOWED = /^(cron|external):[A-Za-z0-9._\-+/]{1,120}$/;
+export const MessageIngressSchema = InboxMessageIngressSchema;
 
-export const MessageIngressSchema = z.object({
-  from_ref: z.string().min(1).max(128).regex(FROM_REF_ALLOWED, {
-    message:
-      "from_ref must start with 'cron:' or 'external:' (reserved values and 'task:<id>' rejected in MVP)",
-  }),
-  from_label: z.string().max(64).optional(),
-  to: z.union([z.literal("user"), z.string().regex(/^task:[^\s]+$/)]),
-  deliver: z.enum(["silent", "inapp", "push"]).default("push"),
-  dedup_key: z.string().max(128).optional(),
-  title: z.string().min(1).max(256),
-  body: z.string().max(64 * 1024),
-  cwd: z.string().max(4096).optional(),
-});
-
-export type MessageIngressInput = z.infer<typeof MessageIngressSchema>;
+export type MessageIngressInput = InboxMessageIngress;
 
 export const MessageEventDataSchema = z.object({
   message_id: z.string().min(1),

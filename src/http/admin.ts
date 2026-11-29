@@ -1,3 +1,12 @@
+import {
+  CreateTokenRequestSchema,
+  OPENAPI_DOCUMENT_JSON,
+  PushRegisterClientRequestSchema,
+  PushSubscribeRequestSchema,
+  PushUnsubscribeRequestSchema,
+  ReloadAgentRequestSchema,
+  VisibilityRequestSchema,
+} from "../contracts/index.ts";
 import { HTTP_STATUS } from "../http-status.ts";
 import { isoFromMillis, isoFromMillisOrNull } from "../shared/time.ts";
 import { errorMessage } from "../types.ts";
@@ -157,24 +166,25 @@ function handleTokensList(ctx: RouteContext): void {
 async function handleTokensCreate(ctx: RouteContext): Promise<void> {
   const { req, res, deps, readBody } = ctx;
   if (!deps.authStore) return;
-  let body: { name?: unknown; scope?: unknown };
+  let raw: unknown;
   try {
-    body = JSON.parse(await readBody(req)) as {
-      name?: unknown;
-      scope?: unknown;
-    };
+    raw = JSON.parse(await readBody(req)) as unknown;
   } catch {
     json(res, HTTP_STATUS.BAD_REQUEST, { error: "Invalid JSON" });
     return;
   }
-  const name = typeof body.name === "string" ? body.name : "";
-  const scope = body.scope === undefined ? "api" : body.scope;
-  if (scope !== "api" && scope !== "host") {
+  const parsed = CreateTokenRequestSchema.safeParse(raw);
+  if (!parsed.success) {
+    const field = parsed.error.issues[0]?.path[0];
     json(res, HTTP_STATUS.BAD_REQUEST, {
-      error: "scope must be 'api' or 'host'",
+      error:
+        field === "scope"
+          ? "scope must be 'api' or 'host'"
+          : "Invalid token request body",
     });
     return;
   }
+  const { name, scope } = parsed.data;
   try {
     const created = await deps.authStore.addToken(name, scope);
     json(res, HTTP_STATUS.CREATED, {
@@ -226,14 +236,24 @@ async function handleTokensDelete(
 async function handleAgentsReload(ctx: RouteContext): Promise<void> {
   const { req, res, deps, readBody } = ctx;
   const result = await deps.system.reloadAgent(async () => {
-    let body: { taskId?: unknown } = {};
+    let raw: string;
     try {
-      const raw = await readBody(req);
-      if (raw) body = JSON.parse(raw) as { taskId?: unknown };
+      raw = await readBody(req);
     } catch {
       return { kind: "invalid_json" };
     }
-    return { kind: "ok", taskId: body.taskId };
+    if (!raw) return { kind: "ok" };
+    let rawParsed: unknown;
+    try {
+      rawParsed = JSON.parse(raw) as unknown;
+    } catch {
+      return { kind: "invalid_json" };
+    }
+    const validated = ReloadAgentRequestSchema.safeParse(rawParsed);
+    if (!validated.success) {
+      return { kind: "invalid_input", message: "Invalid taskId" };
+    }
+    return { kind: "ok", taskId: validated.data.taskId };
   });
   switch (result.kind) {
     case "ok":
@@ -288,8 +308,18 @@ function handleAdminBasicRoutes(ctx: RouteContext): boolean {
         push: "/api/beta/push",
         clients: "/api/v1/clients",
         hosts: "/api/v1/hosts",
+        openapi: "/api/v1/openapi.json",
       },
     });
+    return true;
+  }
+
+  // GET /api/v1/openapi.json
+  if (url === "/api/v1/openapi.json" && req.method === "GET") {
+    res.writeHead(HTTP_STATUS.OK, {
+      "Content-Type": "application/json",
+    });
+    res.end(OPENAPI_DOCUMENT_JSON);
     return true;
   }
 
@@ -420,9 +450,9 @@ async function handleVisibility(
   }
   const rev = parsedRev;
 
-  let body: Record<string, unknown>;
+  let raw: unknown;
   try {
-    body = JSON.parse(await readBody(req)) as Record<string, unknown>;
+    raw = JSON.parse(await readBody(req)) as unknown;
   } catch {
     json(res, HTTP_STATUS.BAD_REQUEST, { error: "Invalid JSON" });
     return;
@@ -433,19 +463,15 @@ async function handleVisibility(
     return;
   }
 
-  if (
-    !Array.isArray(body.taskIds) ||
-    !body.taskIds.every(
-      (id): id is string => typeof id === "string" && id.length > 0,
-    )
-  ) {
+  const parsed = VisibilityRequestSchema.safeParse(raw);
+  if (!parsed.success) {
     json(res, HTTP_STATUS.BAD_REQUEST, {
       error: "Missing or invalid 'taskIds' array",
     });
     return;
   }
 
-  deps.visibility?.reportVisibility(clientId, body.taskIds, rev);
+  deps.visibility?.reportVisibility(clientId, parsed.data.taskIds, rev);
   json(res, HTTP_STATUS.OK, { ok: true });
 }
 
@@ -455,28 +481,25 @@ async function handlePushSubscribe(ctx: RouteContext): Promise<void> {
     json(res, HTTP_STATUS.NOT_FOUND, { error: "Push not configured" });
     return;
   }
-  let body: {
-    endpoint?: string;
-    keys?: { auth?: string; p256dh?: string };
-    clientId?: string;
-  };
+  let raw: unknown;
   try {
-    body = JSON.parse(await readBody(req)) as typeof body;
+    raw = JSON.parse(await readBody(req)) as unknown;
   } catch {
     json(res, HTTP_STATUS.BAD_REQUEST, { error: "Invalid JSON" });
     return;
   }
-  if (!body.endpoint || !body.keys?.auth || !body.keys.p256dh) {
+  const parsed = PushSubscribeRequestSchema.safeParse(raw);
+  if (!parsed.success) {
     json(res, HTTP_STATUS.BAD_REQUEST, {
       error: "Missing endpoint or keys (auth, p256dh)",
     });
     return;
   }
   deps.push.subscribe({
-    endpoint: body.endpoint,
-    auth: body.keys.auth,
-    p256dh: body.keys.p256dh,
-    clientId: body.clientId,
+    endpoint: parsed.data.endpoint,
+    auth: parsed.data.keys.auth,
+    p256dh: parsed.data.keys.p256dh,
+    clientId: parsed.data.clientId ?? undefined,
   });
   json(res, HTTP_STATUS.CREATED, { ok: true });
 }
@@ -487,20 +510,21 @@ async function handlePushRegisterClient(ctx: RouteContext): Promise<void> {
     json(res, HTTP_STATUS.NOT_FOUND, { error: "Push not configured" });
     return;
   }
-  let body: { clientId?: string; endpoint?: string };
+  let raw: unknown;
   try {
-    body = JSON.parse(await readBody(req)) as typeof body;
+    raw = JSON.parse(await readBody(req)) as unknown;
   } catch {
     json(res, HTTP_STATUS.BAD_REQUEST, { error: "Invalid JSON" });
     return;
   }
-  if (!body.clientId || !body.endpoint) {
+  const parsed = PushRegisterClientRequestSchema.safeParse(raw);
+  if (!parsed.success) {
     json(res, HTTP_STATUS.BAD_REQUEST, {
       error: "Missing clientId or endpoint",
     });
     return;
   }
-  deps.push.registerClient(body.clientId, body.endpoint);
+  deps.push.registerClient(parsed.data.clientId, parsed.data.endpoint);
   json(res, HTTP_STATUS.OK, { ok: true });
 }
 
@@ -510,15 +534,22 @@ async function handlePushUnsubscribe(ctx: RouteContext): Promise<void> {
     json(res, HTTP_STATUS.NOT_FOUND, { error: "Push not configured" });
     return;
   }
-  let body: { endpoint?: string };
+  let raw: unknown;
   try {
-    body = JSON.parse(await readBody(req)) as typeof body;
+    raw = JSON.parse(await readBody(req)) as unknown;
   } catch {
     json(res, HTTP_STATUS.BAD_REQUEST, { error: "Invalid JSON" });
     return;
   }
-  if (body.endpoint) {
-    deps.push.unsubscribe(body.endpoint);
+  const parsed = PushUnsubscribeRequestSchema.safeParse(raw);
+  if (!parsed.success) {
+    json(res, HTTP_STATUS.BAD_REQUEST, {
+      error: "Invalid unsubscribe request body",
+    });
+    return;
+  }
+  if (parsed.data.endpoint) {
+    deps.push.unsubscribe(parsed.data.endpoint);
   }
   json(res, HTTP_STATUS.OK, { ok: true });
 }

@@ -1,7 +1,11 @@
 import type { ServerResponse } from "node:http";
-import { z } from "zod";
 import type { TaskServiceCaller } from "../api/index.ts";
 import { isTaskCreateError, type TaskCreateError } from "../api/index.ts";
+import {
+  CreateTaskRequestSchema,
+  PermissionActionRequestSchema,
+  type CreateTaskRequest,
+} from "../contracts/index.ts";
 import { HTTP_STATUS } from "../http-status.ts";
 import { handleCollaborationMessageRoute } from "./collaboration-messages-route.ts";
 import {
@@ -21,10 +25,6 @@ import {
   handleCancelTaskRoute,
   handleDeleteTaskRoute,
 } from "./task-lifecycle.ts";
-
-const TaskCreateCoordinateSchema = z
-  .object({ agentId: z.string().optional(), host: z.string().optional() })
-  .passthrough();
 
 function respondTypedCreateTaskError(
   res: ServerResponse,
@@ -166,15 +166,19 @@ async function handlePermissionAction(
     taskId,
     requestId,
     async () => {
-      const parsed = await parseJsonBody<{
-        optionId?: string;
-        denied?: boolean;
-      }>(req, readBody);
+      const parsed = await parseJsonBody<unknown>(req, readBody);
       if (!parsed.ok) return { kind: "invalid_json" };
+      const validated = PermissionActionRequestSchema.safeParse(parsed.body);
+      if (!validated.success) {
+        return {
+          kind: "invalid_input",
+          message: "Invalid permission request body",
+        };
+      }
       return {
         kind: "ok",
-        optionId: parsed.body.optionId,
-        denied: parsed.body.denied,
+        optionId: validated.data.optionId,
+        denied: validated.data.denied,
       };
     },
   );
@@ -294,6 +298,45 @@ function handleUnarchive(ctx: RouteContext, rawTaskId: string): void {
   }
 }
 
+function parseCreateTaskBody(
+  rawText: string,
+  isHostScope: boolean,
+):
+  | { ok: true; body: CreateTaskRequest }
+  | { ok: false; payload: { error: string; code?: string } } {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(rawText) as unknown;
+  } catch {
+    return { ok: false, payload: { error: "Invalid JSON" } };
+  }
+  const parsed = CreateTaskRequestSchema.safeParse(raw);
+  if (!parsed.success) {
+    const field = parsed.error.issues[0]?.path[0];
+    if (field === "parentId" && isHostScope) {
+      return {
+        ok: false,
+        payload: {
+          error: "Host task creation requires a non-empty parentId",
+          code: "external_parent_required",
+        },
+      };
+    }
+    return {
+      ok: false,
+      payload: {
+        error:
+          field === "host"
+            ? "host must be a string"
+            : field === "agentId"
+              ? "agentId must be a string"
+              : "Invalid task create request body",
+      },
+    };
+  }
+  return { ok: true, body: parsed.data };
+}
+
 async function handleCreateTask(ctx: RouteContext): Promise<void> {
   const { req, res, deps, readBody } = ctx;
   const clientOpId = getValidatedClientOpId(req);
@@ -303,31 +346,16 @@ async function handleCreateTask(ctx: RouteContext): Promise<void> {
     });
     return;
   }
-  let body: {
-    cwd?: string;
-    inheritFromTaskId?: string;
-    source?: string;
-    parentId?: string;
-    title?: string;
-    agentId?: string;
-    host?: string;
-  };
-  try {
-    const raw = JSON.parse(await readBody(req)) as unknown;
-    const parsed = TaskCreateCoordinateSchema.safeParse(raw);
-    if (!parsed.success) {
-      const field = parsed.error.issues[0]?.path[0];
-      json(res, HTTP_STATUS.BAD_REQUEST, {
-        error: `${field === "host" ? "host" : "agentId"} must be a string`,
-      });
-      return;
-    }
-    body = raw as typeof body;
-  } catch {
-    json(res, HTTP_STATUS.BAD_REQUEST, { error: "Invalid JSON" });
+  const requestPrincipal = principalByRequest.get(req);
+  const parsedBody = parseCreateTaskBody(
+    await readBody(req),
+    requestPrincipal?.scope === "host",
+  );
+  if (!parsedBody.ok) {
+    json(res, HTTP_STATUS.BAD_REQUEST, parsedBody.payload);
     return;
   }
-  const requestPrincipal = principalByRequest.get(req);
+  const body = parsedBody.body;
   const caller: TaskServiceCaller =
     requestPrincipal?.scope === "host"
       ? { kind: "host", name: requestPrincipal.name }
@@ -335,9 +363,9 @@ async function handleCreateTask(ctx: RouteContext): Promise<void> {
   try {
     const outcome = await deps.taskMutations.createFromRest(caller, {
       cwd: body.cwd,
-      inheritFromTaskId: body.inheritFromTaskId,
+      inheritFromTaskId: body.inheritFromTaskId ?? undefined,
       source: body.source,
-      parentId: body.parentId,
+      parentId: body.parentId ?? undefined,
       title: body.title,
       agentId: body.agentId,
       host: body.host,

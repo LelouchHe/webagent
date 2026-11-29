@@ -24,6 +24,9 @@ set -e
 echo "▶ pre-push: format"
 npm run format:check
 
+echo "▶ pre-push: codegen check"
+npm run codegen:check
+
 echo "▶ pre-push: lint"
 npm run lint
 

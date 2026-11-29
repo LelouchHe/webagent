@@ -111,80 +111,20 @@ function logPromptRejectBeforeSave(fields: {
 }
 
 function validatePromptAttachments(
-  rawAttachments: unknown,
-  taskId: string,
-  opId: string | null,
-  textLength: number,
-):
-  | { ok: true; attachments: PromptAttachmentRef[] | undefined }
-  | { ok: false; message: string } {
-  // Preserve baseline truthy check: falsy values (undefined, null, false, "", 0)
-  // bypass validation here rather than turning into a 400.
-  if (!rawAttachments) {
-    return {
-      ok: true,
-      attachments: rawAttachments as PromptAttachmentRef[] | undefined,
-    };
+  rawAttachments: readonly PromptAttachmentRef[] | undefined,
+): { ok: true; attachments: PromptAttachmentRef[] | undefined } {
+  if (rawAttachments === undefined) {
+    return { ok: true, attachments: undefined };
   }
-  if (!Array.isArray(rawAttachments)) {
-    logPromptRejectBeforeSave({
-      taskId,
-      status: HTTP_STATUS.BAD_REQUEST,
-      reason: "attachments_not_array",
-      opId,
-      textLength,
-    });
-    return { ok: false, message: "attachments must be an array" };
-  }
-  const validated: PromptAttachmentRef[] = [];
-  for (const raw of rawAttachments) {
-    const att = raw as Record<string, unknown> | null;
-    if (
-      !att ||
-      typeof att !== "object" ||
-      (att.kind !== "image" && att.kind !== "file") ||
-      typeof att.attachmentId !== "string" ||
-      typeof att.displayName !== "string" ||
-      typeof att.mimeType !== "string"
-    ) {
-      logPromptRejectBeforeSave({
-        taskId,
-        status: HTTP_STATUS.BAD_REQUEST,
-        reason: "invalid_attachment_entry",
-        opId,
-        textLength,
-        attachmentCount: rawAttachments.length,
-      });
-      return { ok: false, message: "Invalid attachment entry" };
-    }
-    if (
-      typeof att.uri === "string" ||
-      typeof att.data === "string" ||
-      typeof att.path === "string" ||
-      typeof att.width === "number" ||
-      typeof att.height === "number"
-    ) {
-      logPromptRejectBeforeSave({
-        taskId,
-        status: HTTP_STATUS.BAD_REQUEST,
-        reason: "client_supplied_attachment_data",
-        opId,
-        textLength,
-        attachmentCount: rawAttachments.length,
-      });
-      return {
-        ok: false,
-        message: "Client must not supply uri/data/path/width/height",
-      };
-    }
-    validated.push({
+  return {
+    ok: true,
+    attachments: rawAttachments.map((att) => ({
       kind: att.kind,
       attachmentId: att.attachmentId,
       displayName: att.displayName,
       mimeType: att.mimeType,
-    });
-  }
-  return { ok: true, attachments: validated };
+    })),
+  };
 }
 
 export interface TaskPromptServiceDeps {
@@ -322,6 +262,20 @@ export function createTaskPromptService(
           respond({ kind: "invalid_input", message: "Invalid JSON" });
           return;
         }
+        if (readResult.kind === "invalid_input") {
+          if (isAborted()) {
+            respond({ kind: "aborted" });
+            return;
+          }
+          logPromptRejectBeforeSave({
+            taskId,
+            status: HTTP_STATUS.BAD_REQUEST,
+            reason: "invalid_input",
+            opId,
+          });
+          respond({ kind: "invalid_input", message: readResult.message });
+          return;
+        }
         const body = readResult.body;
 
         if (
@@ -338,9 +292,7 @@ export function createTaskPromptService(
             reason: "missing_text",
             opId,
             textLength: 0,
-            attachmentCount: Array.isArray(body.attachments)
-              ? body.attachments.length
-              : undefined,
+            attachmentCount: body.attachments?.length,
           });
           respond({
             kind: "invalid_input",
@@ -349,16 +301,7 @@ export function createTaskPromptService(
           return;
         }
 
-        const attValidation = validatePromptAttachments(
-          body.attachments,
-          taskId,
-          opId,
-          body.text.length,
-        );
-        if (!attValidation.ok) {
-          respond({ kind: "invalid_input", message: attValidation.message });
-          return;
-        }
+        const attValidation = validatePromptAttachments(body.attachments);
         const attachments = attValidation.attachments;
 
         let agentText = body.text;

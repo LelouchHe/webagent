@@ -126,6 +126,7 @@ Whitelisted paths (no auth required):
 | Path                                                             | Why                                                                       |
 | ---------------------------------------------------------------- | ------------------------------------------------------------------------- |
 | `GET /api/v1/version`                                            | Public probe; no PII                                                      |
+| `GET /api/v1/openapi.json`                                       | Public static OpenAPI 3.1 contract; no PII                                |
 | `GET /api/beta/push/vapid-key`                                   | Public probe; subscribing requires auth                                   |
 | `GET /`                                                          | HTML shell — `app.ts` redirects to `/login` if no token in `localStorage` |
 | `GET /login`, `/login.html`                                      | Login page                                                                |

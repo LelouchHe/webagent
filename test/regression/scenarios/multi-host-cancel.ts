@@ -49,6 +49,24 @@ async function waitForRows(dbPath: string, sql: string): Promise<Json> {
   throw new Error(`rows did not arrive: ${sql}`);
 }
 
+async function waitSettled(state: State): Promise<void> {
+  const ownerMax = (
+    readRows(
+      state.ownerDb,
+      `SELECT COALESCE(MAX(pos), 0) AS pos FROM outbox WHERE remote_role = 'parent'`,
+    ) as Array<{ pos: number }>
+  )[0].pos;
+  await waitForRows(
+    state.hubDb,
+    `SELECT 1 WHERE COALESCE((SELECT applied_pos FROM outbox_cursors WHERE remote_role = 'child' AND remote_host = 'owner'), 0) >= ${ownerMax}`,
+  );
+  await waitForRows(
+    state.hubDb,
+    `SELECT 1 WHERE COALESCE((SELECT pushed_pos FROM outbox_cursors WHERE remote_role = 'child' AND remote_host = 'owner'), 0)
+       >= COALESCE((SELECT MAX(pos) FROM outbox WHERE remote_role = 'child' AND remote_host = 'owner'), 0)`,
+  );
+}
+
 export default scenario<State>({
   mock: EMPTY_MOCK,
   forwarders: {
@@ -195,6 +213,7 @@ export default scenario<State>({
           state.ownerDb,
           `SELECT id FROM deliveries WHERE recipient_task_id = '${state.remoteChildId}' AND status = 'delivered'`,
         );
+        await waitSettled(state);
         return { status: res.status, dispatched: true };
       },
     },
@@ -238,6 +257,7 @@ export default scenario<State>({
           state.ownerDb,
           `SELECT COUNT(*) AS n FROM deliveries WHERE recipient_task_id = '${state.remoteChildId}' AND status = 'delivered' HAVING n = 2`,
         );
+        await waitSettled(state);
         const ownerStatus = await owner.rest(
           "GET",
           `/api/v1/tasks/${state.remoteChildId}/status`,

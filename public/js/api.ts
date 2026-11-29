@@ -2,14 +2,47 @@
 // Replaces WebSocket message sends with typed fetch calls.
 
 import type {
+  AcceptedResponse,
+  AgentDirectoryEntry,
+  AgentDirectoryResponse,
+  ArchiveTaskResponse,
+  BootstrapTaskResponse,
+  CancelTaskResponse,
+  ClearTaskResponse,
+  CollaborationMessageResponse,
+  CreateShareResponse,
+  CreateTaskResponse,
+  CreateTokenResponse,
+  DeleteTaskResponse,
+  EventFeedEntry,
   ExternalParentTaskSummary,
+  FileInfoResponse,
+  FileListEntry,
+  FileListResponse,
+  InboxConsumeResponse,
+  InboxListResponse,
+  InboxMessage,
+  OwnerSharesListResponse,
+  PromptAttachmentRef,
+  PublishShareResponse,
+  PushVapidKeyResponse,
+  RecentPathEntry,
   RemoteChildTaskSummary,
+  RevokeShareResponse,
+  ShareDisplayNameResponse,
+  SseTicketResponse,
   StoredEvent,
+  SystemConfigResponse,
+  SystemVersionResponse,
   TaskDetail,
+  TaskEventsResponse,
   TaskListEntry,
+  TaskSnapshotResponse,
+  TaskStatusResponse,
   TaskSummary,
-} from "../../src/types.ts";
-import type { CollaborationDeliveryStatus } from "../../src/shared/delivery-status.ts";
+  TokenSummary,
+  UnarchiveTaskResponse,
+} from "../../src/contracts/index.ts";
 import { SYNC_REQUEST_DEFAULTS } from "../../src/shared/sync/index.ts";
 import {
   ApiError,
@@ -165,7 +198,7 @@ export function createTask(
     host?: string | null;
   },
   clientOpId?: string,
-): Promise<Record<string, unknown>> {
+): Promise<CreateTaskResponse> {
   // An empty `agentId` throws before the request is built.
   let agent = opts?.agentId;
   let host = opts?.host;
@@ -185,7 +218,7 @@ export function createTask(
   if (opts?.parentId) body.parentId = opts.parentId;
   if (opts?.title !== undefined) body.title = opts.title;
   // Create stays single-shot (retries: 0) until hard-deleted tasks retain replay identity.
-  return postWrite(
+  return postWrite<CreateTaskResponse>(
     "/api/v1/tasks",
     body,
     clientOpId,
@@ -195,8 +228,8 @@ export function createTask(
 
 export function bootstrapTask(
   clientOpId?: string,
-): Promise<Record<string, unknown>> {
-  return request("/api/v1/tasks/bootstrap", {
+): Promise<BootstrapTaskResponse> {
+  return request<BootstrapTaskResponse>("/api/v1/tasks/bootstrap", {
     method: "POST",
     opId: clientOpId ?? newOpId(),
     ...SYNC_REQUEST_DEFAULTS.slowWrite,
@@ -210,32 +243,26 @@ export function clearTask(
     /** `null`/omitted = keep the task's own agent; empty is refused. */
     agentId?: string | null;
   },
-): Promise<Record<string, unknown>> {
+): Promise<ClearTaskResponse> {
   // An empty `agentId` throws before the request is built; removing a stale
   // `cwd` silently would rotate onto another agent's directory.
   const body: Record<string, unknown> = {
     ...agentIdField(opts?.agentId, "clearTask"),
   };
   if (opts?.cwd) body.cwd = opts.cwd;
-  return postWrite("/api/v1/tasks/" + id + "/clear", body);
+  return postWrite<ClearTaskResponse>("/api/v1/tasks/" + id + "/clear", body);
 }
 
 export function compactTask(
   id: string,
   prompt?: string,
-): Promise<Record<string, unknown>> {
-  return postWrite("/api/v1/tasks/" + id + "/compact", {
+): Promise<AcceptedResponse> {
+  return postWrite<AcceptedResponse>("/api/v1/tasks/" + id + "/compact", {
     ...(prompt !== undefined ? { prompt } : {}),
   });
 }
 
-export interface DeleteTaskResult {
-  taskId: string;
-  parentId?: string | null;
-  /** The Root that replaced this one, when the deleted task was the Root. */
-  replacedBy?: string;
-  clientOpId?: string;
-}
+export type DeleteTaskResult = DeleteTaskResponse;
 
 export async function deleteTask(
   id: string,
@@ -251,29 +278,22 @@ export async function deleteTask(
     : result;
 }
 
-export interface ArchiveTaskResult {
-  status: "archived" | "already_archived";
-  taskId: string;
-  parentId: string | null;
-  parentPath: string | null;
-  /** True when the task still owed its former parent an account.
-   *  Archiving cuts that edge; the debt is recorded but never delivered. */
-  pendingAccount: boolean;
-}
+export type ArchiveTaskResult = ArchiveTaskResponse;
 
 export function archiveTask(id: string): Promise<ArchiveTaskResult> {
-  return postWrite(`/api/v1/tasks/${encodeURIComponent(id)}/archive`, {});
+  return postWrite<ArchiveTaskResult>(
+    `/api/v1/tasks/${encodeURIComponent(id)}/archive`,
+    {},
+  );
 }
 
-export interface UnarchiveTaskResult {
-  status: "unarchived";
-  taskId: string;
-  parentId: string;
-  parentPath: string;
-}
+export type UnarchiveTaskResult = UnarchiveTaskResponse;
 
 export function unarchiveTask(id: string): Promise<UnarchiveTaskResult> {
-  return postWrite(`/api/v1/tasks/${encodeURIComponent(id)}/unarchive`, {});
+  return postWrite<UnarchiveTaskResult>(
+    `/api/v1/tasks/${encodeURIComponent(id)}/unarchive`,
+    {},
+  );
 }
 
 /** Only the tops of archived trees: a live parentless non-Root task is what
@@ -283,12 +303,7 @@ export async function listArchivedTaskTops(): Promise<TaskSummary[]> {
   return tasks.filter((task) => task.parentId === null && !task.isRoot);
 }
 
-export interface CollaborationMessageAccepted {
-  messageId: string;
-  deliveryId: string;
-  status: CollaborationDeliveryStatus;
-  clientOpId?: string;
-}
+export type CollaborationMessageAccepted = CollaborationMessageResponse;
 
 export type CollaborationMessageSendResult =
   | { kind: "accepted"; response: CollaborationMessageAccepted }
@@ -358,26 +373,14 @@ export async function listTasks(archived = false): Promise<TaskSummary[]> {
   return (await listTaskTree(archived)).tasks;
 }
 
-export interface AgentDirectoryItem {
-  id: string;
-  info: { name: string; version: string } | null;
-}
-
-export interface AgentDirectoryResponse {
-  defaultAgentId: string | null;
-  agents: AgentDirectoryItem[];
-}
+export type AgentDirectoryItem = AgentDirectoryEntry;
+export type { AgentDirectoryResponse };
 
 export function getAgents(): Promise<AgentDirectoryResponse> {
   return request("/api/v1/agents");
 }
 
-export function getConfig(): Promise<{
-  rootTaskId: string;
-  defaultAgentId: string | null;
-  cancelTimeout: number;
-  recentPathsLimit: number;
-}> {
+export function getConfig(): Promise<SystemConfigResponse> {
   return request("/api/v1/config");
 }
 
@@ -390,34 +393,8 @@ export function getTask(
 
 // --- File viewer ---
 
-export interface FileInfo {
-  path: string;
-  /** Home-abbreviated display form (e.g. `~/project/a.ts`). */
-  pathDisplay?: string;
-  name: string;
-  kind: "file" | "dir";
-  size: number;
-  mtime: number;
-  mime?: string;
-  maxBytes?: number;
-  contentUrl?: string;
-}
-
-export interface FileListEntry {
-  name: string;
-  kind: "file" | "dir";
-  size: number | null;
-  mtime: number;
-}
-
-export interface FileListResponse {
-  path: string;
-  pathDisplay?: string;
-  parent: string;
-  parentDisplay?: string;
-  truncated: boolean;
-  entries: FileListEntry[];
-}
+export type FileInfo = FileInfoResponse;
+export type { FileListEntry, FileListResponse };
 
 export function getFileInfo(path: string): Promise<FileInfo> {
   return request(`/api/v1/files/info?path=${encodeURIComponent(path)}`);
@@ -437,29 +414,20 @@ export function listFiles(
 export function getSnapshot(
   id: string,
   opts?: { warm?: boolean; signal?: AbortSignal },
-): Promise<Record<string, unknown>> {
+): Promise<TaskSnapshotResponse> {
   const warm = opts?.warm ? "?warm=1" : "";
-  return request("/api/v1/tasks/" + id + "/snapshot" + warm, {
-    signal: opts?.signal,
-    timeoutMs: FAST_TIMEOUT_MS,
-  });
+  return request<TaskSnapshotResponse>(
+    "/api/v1/tasks/" + id + "/snapshot" + warm,
+    {
+      signal: opts?.signal,
+      timeoutMs: FAST_TIMEOUT_MS,
+    },
+  );
 }
 
 export type StoredEventRow = StoredEvent;
-
-export interface TaskEventFeedEntry {
-  feed: string;
-  pos: number;
-  prev: number;
-  data: StoredEvent;
-}
-
-export interface TaskEventsResponse {
-  events: TaskEventFeedEntry[];
-  hasMore?: boolean;
-  total?: number;
-  imageReferences?: unknown;
-}
+export type TaskEventFeedEntry = EventFeedEntry;
+export type { TaskEventsResponse };
 
 export function getTaskEvents(
   taskId: string,
@@ -490,30 +458,26 @@ export function getTaskEvents(
 
 // --- Prompt ---
 
-export interface AttachmentRefForSend {
-  kind: "image" | "file";
-  attachmentId: string;
-  displayName: string;
-  mimeType: string;
-}
+export type AttachmentRefForSend = PromptAttachmentRef;
 
 export function sendMessage(
   taskId: string,
   text: string,
   attachments?: AttachmentRefForSend[],
   clientOpId = newOpId(),
-): Promise<unknown> {
+): Promise<AcceptedResponse> {
   const body: Record<string, unknown> = { text };
   if (attachments?.length) body.attachments = attachments;
-  return postWrite("/api/v1/tasks/" + taskId + "/prompt", body, clientOpId);
+  return postWrite<AcceptedResponse>(
+    "/api/v1/tasks/" + taskId + "/prompt",
+    body,
+    clientOpId,
+  );
 }
 
 // --- Cancel ---
 
-export interface CancelResult {
-  ok: true;
-  status: "cancelling" | "cancelled" | "idle" | "superseded";
-}
+export type CancelResult = CancelTaskResponse;
 
 export function cancelTask(taskId: string): Promise<CancelResult> {
   return postWrite("/api/v1/tasks/" + taskId + "/cancel", {}, newOpId());
@@ -575,8 +539,13 @@ export function setTitle(taskId: string, title: string): Promise<void> {
 
 // --- Bash ---
 
-export function execBash(taskId: string, command: string): Promise<unknown> {
-  return postWrite("/api/v1/tasks/" + taskId + "/bash", { command });
+export function execBash(
+  taskId: string,
+  command: string,
+): Promise<AcceptedResponse> {
+  return postWrite<AcceptedResponse>("/api/v1/tasks/" + taskId + "/bash", {
+    command,
+  });
 }
 
 export function cancelBash(taskId: string): Promise<void> {
@@ -611,17 +580,15 @@ export function postVisibility(
 
 // --- Status & Version ---
 
-export function getStatus(taskId: string): Promise<Record<string, unknown>> {
+export function getStatus(taskId: string): Promise<TaskStatusResponse> {
   return request("/api/v1/tasks/" + taskId + "/status");
 }
 
-export function getVersion(): Promise<{ server: string }> {
+export function getVersion(): Promise<SystemVersionResponse> {
   return request("/api/v1/version");
 }
 
-export function getRecentPaths(
-  limit?: number,
-): Promise<Array<{ cwd: string; cwdDisplay?: string; lastUsedAt: string }>> {
+export function getRecentPaths(limit?: number): Promise<RecentPathEntry[]> {
   const url =
     limit && limit > 0
       ? `/api/v1/recent-paths?limit=${limit}`
@@ -643,10 +610,9 @@ export function reloadAgent(taskId?: string): Promise<void> {
 
 // --- SSE ticket ---
 
-export function mintSseTicket(signal?: AbortSignal): Promise<{
-  ticket: string;
-  expiresIn: number;
-}> {
+export function mintSseTicket(
+  signal?: AbortSignal,
+): Promise<SseTicketResponse> {
   return request("/api/v1/sse-ticket", {
     method: "POST",
     body: {},
@@ -658,7 +624,7 @@ export function mintSseTicket(signal?: AbortSignal): Promise<{
 
 // --- Push ---
 
-export function getPushVapidKey(): Promise<{ publicKey: string }> {
+export function getPushVapidKey(): Promise<PushVapidKeyResponse> {
   return request("/api/beta/push/vapid-key");
 }
 
@@ -701,22 +667,27 @@ export function registerPushClient(
 
 // --- Shares ---
 
-export function createSharePreview<T = unknown>(taskId: string): Promise<T> {
-  return postWrite<T>(`/api/v1/tasks/${encodeURIComponent(taskId)}/share`, {});
+export function createSharePreview(
+  taskId: string,
+): Promise<CreateShareResponse> {
+  return postWrite<CreateShareResponse>(
+    `/api/v1/tasks/${encodeURIComponent(taskId)}/share`,
+    {},
+  );
 }
 
-export function publishSharePreview<T = unknown>(
+export function publishSharePreview(
   taskId: string,
   token: string,
-): Promise<T> {
-  return postWrite<T>(
+): Promise<PublishShareResponse> {
+  return postWrite<PublishShareResponse>(
     `/api/v1/tasks/${encodeURIComponent(taskId)}/share/publish`,
     { token },
   );
 }
 
-export function listShares<T = unknown>(): Promise<{ shares: T[] }> {
-  return request<{ shares: T[] }>("/api/v1/shares", {
+export function listShares(): Promise<OwnerSharesListResponse> {
+  return request<OwnerSharesListResponse>("/api/v1/shares", {
     credentials: "same-origin",
   });
 }
@@ -724,23 +695,23 @@ export function listShares<T = unknown>(): Promise<{ shares: T[] }> {
 export function revokeTaskShare(
   taskId: string,
   token: string,
-): Promise<{ revoked: boolean }> {
-  return deleteWrite<{ revoked: boolean }>(
+): Promise<RevokeShareResponse> {
+  return deleteWrite<RevokeShareResponse>(
     `/api/v1/tasks/${encodeURIComponent(taskId)}/share`,
     { token },
   );
 }
 
-export function getShareDisplayName(): Promise<{ value: string | null }> {
-  return request<{ value: string | null }>("/api/v1/share/by", {
+export function getShareDisplayName(): Promise<ShareDisplayNameResponse> {
+  return request<ShareDisplayNameResponse>("/api/v1/share/by", {
     credentials: "same-origin",
   });
 }
 
 export function setShareDisplayName(
   value: string | null,
-): Promise<{ value: string | null }> {
-  return putWrite<{ value: string | null }>("/api/v1/share/by", { value });
+): Promise<ShareDisplayNameResponse> {
+  return putWrite<ShareDisplayNameResponse>("/api/v1/share/by", { value });
 }
 
 export function patchSharePreview(
@@ -759,28 +730,16 @@ export function patchSharePreview(
 
 // --- Inbox messages ---
 
-export interface InboxMessage {
-  id: string;
-  fromRef: string;
-  fromLabel: string | null;
-  toRef: string;
-  deliver: string;
-  dedupKey: string | null;
-  title: string;
-  body: string;
-  cwd: string | null;
-  /** ISO-8601 UTC with an explicit `Z`. */
-  createdAt: string;
-}
+export type { InboxMessage };
 
-export function listMessages(): Promise<{ messages: InboxMessage[] }> {
+export function listMessages(): Promise<InboxListResponse> {
   return request("/api/v1/messages");
 }
 
 export function consumeMessage(
   id: string,
   inheritFromTaskId?: string | null,
-): Promise<{ taskId: string; alreadyConsumed: boolean }> {
+): Promise<InboxConsumeResponse> {
   return postWrite(`/api/v1/messages/${encodeURIComponent(id)}/consume`, {
     ...(inheritFromTaskId ? { inheritFromTaskId } : {}),
   });
@@ -797,23 +756,13 @@ export function ackMessage(id: string): Promise<void> {
 
 // --- Tokens (admin scope only) ---
 
-export interface TokenSummary {
-  name: string;
-  scope: "admin" | "api";
-  /** ISO-8601 UTC with an explicit `Z`. */
-  createdAt: string;
-  /** ISO-8601 UTC with an explicit `Z`, or `null` when never used. */
-  lastUsedAt: string | null;
-  isSelf: boolean;
-}
+export type { TokenSummary };
 
 export function listTokens(): Promise<TokenSummary[]> {
   return request("/api/v1/tokens");
 }
 
-export function createApiToken(
-  name: string,
-): Promise<{ token: string; name: string; scope: "api" }> {
+export function createApiToken(name: string): Promise<CreateTokenResponse> {
   return request("/api/v1/tokens", {
     method: "POST",
     body: { name },

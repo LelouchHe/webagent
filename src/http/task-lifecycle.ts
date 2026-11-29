@@ -1,11 +1,14 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { z } from "zod";
-import {
-  MAX_HOST_CANCEL_SOURCE_LABEL_LENGTH,
-  type TaskCancelOutcome,
+import type {
+  DeleteTaskResult,
+  TaskCancelOutcome,
+  TaskMutationService,
 } from "../api/index.ts";
-import type { DeleteTaskResult, TaskMutationService } from "../api/index.ts";
 import type { TokenRecord } from "../auth-store.ts";
+import {
+  HostCancelBodySchema,
+  type HostCancelBody,
+} from "../contracts/index.ts";
 import { HTTP_STATUS } from "../http-status.ts";
 
 export function cancelHttpStatus(status: TaskCancelOutcome["status"]): number {
@@ -14,20 +17,7 @@ export function cancelHttpStatus(status: TaskCancelOutcome["status"]): number {
     : HTTP_STATUS.OK;
 }
 
-const HostCancelBodySchema = z.union([
-  z.object({ kind: z.literal("user") }).strict(),
-  z
-    .object({
-      kind: z.literal("agent"),
-      reason: z.string().max(65_536),
-      sourceLabel: z.string().min(1).max(MAX_HOST_CANCEL_SOURCE_LABEL_LENGTH),
-    })
-    .strict(),
-]);
-
-type ParsedHostCancelBody = z.infer<typeof HostCancelBodySchema>;
-
-function parseHostCancelBody(raw: string): ParsedHostCancelBody | null {
+function parseHostCancelBody(raw: string): HostCancelBody | null {
   const trimmed = raw.trim();
   if (!trimmed) return { kind: "user" };
   let parsed: unknown;

@@ -3,7 +3,12 @@ import type { TaskMutationService } from "../api/index.ts";
 import type { TokenRecord } from "../auth-store.ts";
 import { HTTP_STATUS } from "../http-status.ts";
 import { parseClientOpIdHeader } from "./ops-adapter.ts";
-import type { CollaborationDeliveryStatus } from "../shared/delivery-status.ts";
+import {
+  CollaborationMessageRequestSchema,
+  type CollaborationDeliveryStatus,
+  type CollaborationMessageRequest,
+  type CollaborationMessageResponse,
+} from "../contracts/index.ts";
 
 export interface CollaborationMessageRouteContext {
   req: IncomingMessage;
@@ -23,38 +28,20 @@ export interface CollaborationMessageRouteContext {
   ) => void;
 }
 
-interface CollaborationMessageResponseBody {
-  messageId: string;
-  deliveryId: string;
-  status: CollaborationDeliveryStatus;
-  clientOpId?: string;
-}
-
-interface CollaborationMessageRequestBody {
-  targetTaskId: string;
-  body: string;
-}
-
-function parseCollaborationBody(body: string): CollaborationMessageRequestBody {
-  const raw = JSON.parse(body) as unknown;
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
-    throw new Error("invalid_collaboration_body");
+function parseCollaborationBody(
+  body: string,
+): { ok: true; data: CollaborationMessageRequest } | { ok: false } {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(body) as unknown;
+  } catch {
+    return { ok: false };
   }
-  const value = raw as {
-    targetTaskId?: unknown;
-    body?: unknown;
-  };
-  if (
-    typeof value.targetTaskId !== "string" ||
-    typeof value.body !== "string" ||
-    !value.body.trim()
-  ) {
-    throw new Error("invalid_collaboration_body");
+  const parsed = CollaborationMessageRequestSchema.safeParse(raw);
+  if (!parsed.success || !parsed.data.body.trim()) {
+    return { ok: false };
   }
-  return {
-    targetTaskId: value.targetTaskId,
-    body: value.body,
-  };
+  return { ok: true, data: parsed.data };
 }
 
 function buildAcceptedResponse(
@@ -62,7 +49,7 @@ function buildAcceptedResponse(
   deliveryId: string,
   status: CollaborationDeliveryStatus,
   opId: string | null,
-): CollaborationMessageResponseBody {
+): CollaborationMessageResponse {
   return {
     messageId,
     deliveryId,
@@ -99,15 +86,15 @@ export async function handleCollaborationMessageRoute(
   }
   const opId = parsedOpId.kind === "valid" ? parsedOpId.opId : null;
 
-  let body: CollaborationMessageRequestBody;
-  try {
-    body = parseCollaborationBody(await readBody(req));
-  } catch {
+  const rawBody = await readBody(req);
+  const parsedBody = parseCollaborationBody(rawBody);
+  if (!parsedBody.ok) {
     json(res, HTTP_STATUS.BAD_REQUEST, {
       error: "targetTaskId and non-empty body are required",
     });
     return;
   }
+  const body = parsedBody.data;
 
   const outcome = taskMutations.sendCollaborationMessage({
     sourceTaskId,

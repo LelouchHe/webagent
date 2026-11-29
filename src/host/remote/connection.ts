@@ -1,6 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { WORKFLOW_STATUSES } from "../../shared/workflow-status.ts";
+import {
+  CancelTaskResponseSchema as TaskCancelResponseSchema,
+  ConfigOptionSchema,
+  StoredEventSchema,
+  WorkflowStatusSchema,
+} from "../../contracts/index.ts";
 import { HTTP_STATUS } from "../../http-status.ts";
 import {
   sendSyncRequest,
@@ -32,26 +37,6 @@ const REQUEST_TIMEOUT_MS = 8_000;
 const LIFECYCLE_REQUEST_RETRIES = 2;
 export const REMOTE_STATUS_TIMEOUT_MS = 2_000;
 
-const ConfigOptionSchema = z.union([
-  z.object({
-    type: z.literal("select").optional(),
-    id: z.string(),
-    name: z.string(),
-    category: z.string().nullable().optional(),
-    currentValue: z.string(),
-    options: z.array(
-      z.object({ value: z.string(), name: z.string() }).passthrough(),
-    ),
-  }),
-  z.object({
-    type: z.literal("boolean"),
-    id: z.string(),
-    name: z.string(),
-    category: z.string().nullable().optional(),
-    currentValue: z.boolean(),
-  }),
-]);
-
 const TaskCreateResponseSchema = z.object({
   id: z.string().min(1),
   cwd: z.string(),
@@ -62,7 +47,7 @@ const TaskCreateResponseSchema = z.object({
   title: z.string().nullable(),
   model: z.string().nullable(),
   thinking: z.string().nullable(),
-  workflowStatus: z.enum(WORKFLOW_STATUSES),
+  workflowStatus: WorkflowStatusSchema,
   source: z.string(),
   configOptions: z.array(ConfigOptionSchema),
   agentCommands: z.object({
@@ -78,28 +63,19 @@ const TaskCreateResponseSchema = z.object({
   }),
 });
 
-const TaskEventSchema = z
-  .object({
-    taskId: z.string().min(1),
-    seq: z.number().int().positive(),
-    type: z.string(),
-    createdAt: z.string(),
-    fromRef: z.string(),
-    data: z.string(),
-  })
-  .passthrough();
+const TaskEventSchema = z.object(StoredEventSchema.shape).extend({
+  id: z.number().int().optional(),
+  taskId: z.string().min(1),
+  seq: z.number().int().positive(),
+  createdAt: z.string(),
+});
 
 const RemoteTaskStatusSchema = z.object({
   title: z.string().nullable(),
-  workflowStatus: z.enum(WORKFLOW_STATUSES),
+  workflowStatus: WorkflowStatusSchema,
   executionState: z.enum(["agent", "bash", "idle"]),
   lastEventAt: z.string().nullable(),
   lastAgentActivityAt: z.string().nullable(),
-});
-
-const TaskCancelResponseSchema = z.object({
-  ok: z.literal(true),
-  status: z.enum(["idle", "cancelling", "cancelled", "superseded"]),
 });
 
 const TaskDeleteResponseSchema = z.object({

@@ -1,5 +1,8 @@
+import {
+  InboxConsumeRequestSchema,
+  InboxMessageIngressSchema,
+} from "../contracts/index.ts";
 import { HTTP_STATUS } from "../http-status.ts";
-import { MessageIngressSchema } from "../types.ts";
 import { json, type RouteContext, type RouteDispatchResult } from "./shared.ts";
 
 async function handleCreateMessage(ctx: RouteContext): Promise<void> {
@@ -20,7 +23,7 @@ async function handleCreateMessage(ctx: RouteContext): Promise<void> {
     json(res, HTTP_STATUS.BAD_REQUEST, { error: "Invalid JSON" });
     return;
   }
-  const validation = MessageIngressSchema.safeParse(parsed);
+  const validation = InboxMessageIngressSchema.safeParse(parsed);
   if (!validation.success) {
     json(res, HTTP_STATUS.BAD_REQUEST, {
       error: "Invalid body",
@@ -45,25 +48,24 @@ async function handleConsumeMessage(
 ): Promise<void> {
   const { req, res, deps, readBody } = ctx;
   const id = decodeURIComponent(rawId);
+  const rawBody = await readBody(req);
   let inheritFromTaskId: string | undefined;
-  try {
-    const rawBody = await readBody(req);
-    if (rawBody) {
-      const body = JSON.parse(rawBody) as Record<string, unknown>;
-      if (
-        body.inheritFromTaskId !== undefined &&
-        typeof body.inheritFromTaskId !== "string"
-      ) {
-        json(res, HTTP_STATUS.BAD_REQUEST, {
-          error: "inheritFromTaskId must be a string",
-        });
-        return;
-      }
-      inheritFromTaskId = body.inheritFromTaskId;
+  if (rawBody) {
+    let rawParsed: unknown;
+    try {
+      rawParsed = JSON.parse(rawBody) as unknown;
+    } catch {
+      json(res, HTTP_STATUS.BAD_REQUEST, { error: "Invalid JSON" });
+      return;
     }
-  } catch {
-    json(res, HTTP_STATUS.BAD_REQUEST, { error: "Invalid JSON" });
-    return;
+    const parsed = InboxConsumeRequestSchema.safeParse(rawParsed);
+    if (!parsed.success) {
+      json(res, HTTP_STATUS.BAD_REQUEST, {
+        error: "inheritFromTaskId must be a string",
+      });
+      return;
+    }
+    inheritFromTaskId = parsed.data.inheritFromTaskId;
   }
   const result = await deps.inbox.consume(id, inheritFromTaskId);
   switch (result.kind) {

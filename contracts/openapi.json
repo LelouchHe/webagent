@@ -1,0 +1,2396 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "WebAgent HTTP API",
+    "version": "1.0.0",
+    "description": "Language-neutral wire contract for WebAgent REST, SSE, file, attachment, push, and share endpoints. DTO schemas live in contracts/schemas/*.json."
+  },
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer"
+      }
+    },
+    "parameters": {
+      "ClientOpId": {
+        "name": "X-Client-Op-Id",
+        "in": "header",
+        "required": false,
+        "description": "Optional idempotency key for write operations (1..128 chars).",
+        "schema": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      }
+    },
+    "responses": {
+      "BadRequest": {
+        "description": "Invalid request payload or parameters",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "./schemas/common.json#/$defs/ErrorResponse"
+            }
+          }
+        }
+      },
+      "Conflict": {
+        "description": "Operation conflict (busy, duplicate, or state mismatch)",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "./schemas/common.json#/$defs/ErrorResponse"
+            }
+          }
+        }
+      },
+      "ServiceUnavailable": {
+        "description": "Task manager, agent, or link sync unavailable",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "./schemas/common.json#/$defs/ErrorResponse"
+            }
+          }
+        }
+      },
+      "Forbidden": {
+        "description": "Forbidden (scope or host_scope restriction)",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "./schemas/common.json#/$defs/ErrorResponse"
+            }
+          }
+        }
+      }
+    }
+  },
+  "security": [
+    {
+      "bearerAuth": []
+    }
+  ],
+  "paths": {
+    "/api/v1": {
+      "get": {
+        "operationId": "getApiDiscovery",
+        "tags": ["system"],
+        "responses": {
+          "200": {
+            "description": "API v1 endpoint discovery",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas/system.json#/$defs/ApiDiscoveryResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/openapi.json": {
+      "get": {
+        "operationId": "getOpenApiDocument",
+        "tags": ["system"],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Self-contained bundled OpenAPI 3.1 specification",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/agents": {
+      "get": {
+        "operationId": "listAgents",
+        "tags": ["system"],
+        "responses": {
+          "200": {
+            "description": "Configured agent directory",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas/system.json#/$defs/AgentDirectoryResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/agents/reload": {
+      "post": {
+        "operationId": "reloadAgent",
+        "tags": ["system"],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "./schemas/system.json#/$defs/ReloadAgentRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Agent reloaded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas/common.json#/$defs/OkResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas/common.json#/$defs/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ClientOpId"
+          }
+        ]
+      }
+    },
+    "/api/v1/hosts": {
+      "get": {
+        "operationId": "listHosts",
+        "tags": ["system"],
+        "responses": {
+          "200": {
+            "description": "Configured remote host statuses",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas/system.json#/$defs/HostStatusListResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/config": {
+      "get": {
+        "operationId": "getConfig",
+        "tags": ["system"],
+        "responses": {
+          "200": {
+            "description": "Public server configuration",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas/system.json#/$defs/SystemConfigResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/recent-paths": {
+      "get": {
+        "operationId": "listRecentPaths",
+        "tags": ["system"],
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Recent working directories",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas/system.json#/$defs/RecentPathsResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/version": {
+      "get": {
+        "operationId": "getVersion",
+        "tags": ["system"],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Server version",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas/system.json#/$defs/SystemVersionResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/verify": {
+      "get": {
+        "operationId": "verifyAuth",
+        "tags": ["system"],
+        "responses": {
+          "200": {
+            "description": "Authenticated principal details",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas/system.json#/$defs/AuthVerifyResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/link/outbox": {
+      "get": {
+        "operationId": "readLinkOutbox",
+        "tags": ["sync"],
+        "parameters": [
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Ordered link outbox entries",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas/link.json#/$defs/LinkOutboxResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/link/watch": {
+      "get": {
+        "operationId": "watchLinkOutbox",
+        "tags": ["sync"],
+        "parameters": [
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ],
+        "x-sse-events": {
+          "connected": {
+            "$ref": "./schemas/events.json#/$defs/SseHeartbeatFrame"
+          },
+          "entry": {
+            "$ref": "./schemas/link.json#/$defs/LinkOutboxEntry"
+          },
+          "heartbeat": {
+            "$ref": "./schemas/events.json#/$defs/SseHeartbeatFrame"
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Server-Sent Events stream of peer link outbox entries and heartbeats",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/link/entries": {
+      "post": {
+        "operationId": "pushLinkEntry",
+        "tags": ["sync"],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "./schemas/link.json#/$defs/LinkEnvelope"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Link entry accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas/link.json#/$defs/LinkPushResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid JSON, invalid request format, or protocol violation (code: link_protocol_error)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas/common.json#/$defs/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Host scope required (error: Forbidden)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas/common.json#/$defs/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Idempotency / envelope conflict (code: link_op_conflict)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas/common.json#/$defs/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/tokens": {
+      "get": {
+        "operationId": "listTokens",
+        "tags": ["system"],
+        "responses": {
+          "200": {
+            "description": "Visible API tokens",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas/system.json#/$defs/TokenListResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "createToken",
+        "tags": ["system"],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "./schemas/system.json#/$defs/CreateTokenRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas/system.json#/$defs/CreateTokenResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tokens/{name}": {
+      "delete": {
+        "operationId": "deleteToken",
+        "tags": ["system"],
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ClientOpId"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Token revoked"
+          }
+        }
+      }
+    },
+    "/api/v1/clients/{clientId}/visibility": {
+      "post": {
+        "operationId": "reportClientVisibility",
+        "tags": ["system"],
+        "parameters": [
+          {
+            "name": "clientId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Visibility-Rev",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ClientOpId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "./schemas/system.json#/$defs/VisibilityRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Visibility recorded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas/common.json#/$defs/OkResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sse-ticket": {
+      "post": {
+        "operationId": "mintSseTicket",
+        "tags": ["sync"],
+        "responses": {
+          "200": {
+            "description": "Short-lived SSE ticket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas/system.json#/$defs/SseTicketResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/events/stream": {
+      "get": {
+        "operationId": "streamEvents",
+        "tags": ["sync"],
+        "security": [],
+        "parameters": [
+          {
+            "name": "ticket",
+            "in": "query",
+            "required": true,
+            "description": "Single-use ticket minted by POST /api/v1/sse-ticket.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "x-sse-events": {
+          "heartbeat": {
+            "$ref": "./schemas/events.json#/$defs/SseHeartbeatFrame"
+          },
+          "message": [
+            {
+              "$ref": "./schemas/events.json#/$defs/EventFeedEntry"
+            },
+            {
+              "$ref": "./schemas/events.json#/$defs/SseConnectedFrame"
+            },
+            {
+              "$ref": "./schemas/events.json#/$defs/SseAgentConnectedFrame"
+            },
+            {
+              "$ref": "./schemas/events.json#/$defs/SseStatePatchFrame"
+            },
+            {
+              "$ref": "./schemas/events.json#/$defs/SseTaskCreatedFrame"
+            },
+            {
+              "$ref": "./schemas/events.json#/$defs/SseTaskDeletedFrame"
+            },
+            {
+              "$ref": "./schemas/events.json#/$defs/SseTaskTitleUpdatedFrame"
+            },
+            {
+              "$ref": "./schemas/events.json#/$defs/SseTaskExpiredFrame"
+            },
+            {
+              "$ref": "./schemas/events.json#/$defs/SseConfigOptionUpdateFrame"
+            },
+            {
+              "$ref": "./schemas/events.json#/$defs/SseConfigSetFrame"
+            },
+            {
+              "$ref": "./schemas/events.json#/$defs/SseAvailableCommandsUpdateFrame"
+            },
+            {
+              "$ref": "./schemas/events.json#/$defs/SseMessageChunkFrame"
+            },
+            {
+              "$ref": "./schemas/events.json#/$defs/SseThoughtChunkFrame"
+            },
+            {
+              "$ref": "./schemas/events.json#/$defs/SseToolCallRawOutputFrame"
+            },
+            {
+              "$ref": "./schemas/events.json#/$defs/SseCollaborationDeliveryFrame"
+            },
+            {
+              "$ref": "./schemas/events.json#/$defs/SseTaskRuntimeWarmedFrame"
+            },
+            {
+              "$ref": "./schemas/events.json#/$defs/SseBashOutputFrame"
+            },
+            {
+              "$ref": "./schemas/events.json#/$defs/SseBashDoneFrame"
+            },
+            {
+              "$ref": "./schemas/events.json#/$defs/SseAgentReloadingFrame"
+            },
+            {
+              "$ref": "./schemas/events.json#/$defs/SseAgentReloadingFailedFrame"
+            },
+            {
+              "$ref": "./schemas/events.json#/$defs/SseAgentDisconnectedFrame"
+            },
+            {
+              "$ref": "./schemas/events.json#/$defs/SseMessageCreatedFrame"
+            },
+            {
+              "$ref": "./schemas/events.json#/$defs/SseMessageConsumedFrame"
+            },
+            {
+              "$ref": "./schemas/events.json#/$defs/SseMessageAckedFrame"
+            },
+            {
+              "$ref": "./schemas/events.json#/$defs/SseInboxCountChangedFrame"
+            },
+            {
+              "$ref": "./schemas/events.json#/$defs/SseMessageFrame"
+            },
+            {
+              "$ref": "./schemas/events.json#/$defs/SseErrorFrame"
+            }
+          ]
+        },
+        "responses": {
+          "200": {
+            "description": "Global client Server-Sent Events stream",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tasks": {
+      "get": {
+        "operationId": "listTasks",
+        "tags": ["tasks"],
+        "parameters": [
+          {
+            "name": "source",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "agent",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "archived",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Local, remote child, and external parent task summaries",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas/tasks.json#/$defs/TaskListResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "createTask",
+        "tags": ["tasks"],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "./schemas/tasks.json#/$defs/CreateTaskRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created task",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas/tasks.json#/$defs/CreateTaskResponse"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ClientOpId"
+          }
+        ]
+      }
+    },
+    "/api/v1/tasks/bootstrap": {
+      "post": {
+        "operationId": "bootstrapTask",
+        "tags": ["tasks"],
+        "responses": {
+          "200": {
+            "description": "Bootstrapped root or existing default task",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas/tasks.json#/$defs/BootstrapTaskResponse"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ClientOpId"
+          }
+        ]
+      }
+    },
+    "/api/v1/tasks/{id}": {
+      "get": {
+        "operationId": "getTaskDetail",
+        "tags": ["tasks"],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "warm",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Task detail",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas/tasks.json#/$defs/TaskDetail"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deleteTask",
+        "tags": ["tasks"],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ClientOpId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Deleted task (or root replacement)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas/tasks.json#/$defs/DeleteTaskResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tasks/{id}/status": {
+      "get": {
+        "operationId": "getTaskStatus",
+        "tags": ["tasks"],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Live task status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas/tasks.json#/$defs/TaskStatusResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tasks/{id}/snapshot": {
+      "get": {
+        "operationId": "getTaskSnapshot",
+        "tags": ["tasks"],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "warm",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Task runtime snapshot and streaming watermark",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas/tasks.json#/$defs/TaskSnapshotResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tasks/{id}/events": {
+      "get": {
+        "operationId": "getTaskEvents",
+        "tags": ["tasks"],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "thinking",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "upTo",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "text",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Task event feed entries",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas/tasks.json#/$defs/TaskEventsResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tasks/{id}/prompt": {
+      "post": {
+        "operationId": "submitTaskPrompt",
+        "tags": ["tasks"],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ClientOpId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "./schemas/tasks.json#/$defs/PromptRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Prompt accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas/common.json#/$defs/AcceptedResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/tasks/{id}/bash": {
+      "post": {
+        "operationId": "startTaskBash",
+        "tags": ["tasks"],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ClientOpId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "./schemas/tasks.json#/$defs/BashRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Bash command accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas/common.json#/$defs/AcceptedResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/tasks/{id}/bash/cancel": {
+      "post": {
+        "operationId": "cancelTaskBash",
+        "tags": ["tasks"],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ClientOpId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Bash cancellation requested",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas/common.json#/$defs/OkResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tasks/{id}/config/{configId}": {
+      "put": {
+        "operationId": "setTaskConfig",
+        "tags": ["tasks"],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "configId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ClientOpId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "./schemas/tasks.json#/$defs/SetConfigRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated config options",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas/tasks.json#/$defs/SetConfigResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tasks/{id}/title": {
+      "put": {
+        "operationId": "setTaskTitle",
+        "tags": ["tasks"],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ClientOpId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "./schemas/tasks.json#/$defs/SetTitleRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated title",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas/tasks.json#/$defs/SetTitleResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tasks/{id}/compact": {
+      "post": {
+        "operationId": "compactTask",
+        "tags": ["tasks"],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ClientOpId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "./schemas/tasks.json#/$defs/CompactRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Compaction started",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas/common.json#/$defs/AcceptedResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/tasks/{id}/clear": {
+      "post": {
+        "operationId": "clearTask",
+        "tags": ["tasks"],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ClientOpId"
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "./schemas/tasks.json#/$defs/ClearRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Task rotated/cleared",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas/tasks.json#/$defs/ClearTaskResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tasks/{id}/archive": {
+      "post": {
+        "operationId": "archiveTask",
+        "tags": ["tasks"],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ClientOpId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Task archived",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas/tasks.json#/$defs/ArchiveTaskResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tasks/{id}/unarchive": {
+      "post": {
+        "operationId": "unarchiveTask",
+        "tags": ["tasks"],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ClientOpId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Task unarchived",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas/tasks.json#/$defs/UnarchiveTaskResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tasks/{id}/cancel": {
+      "post": {
+        "operationId": "cancelTask",
+        "tags": ["tasks"],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ClientOpId"
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "./schemas/tasks.json#/$defs/HostCancelBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Task already idle or cancelled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas/tasks.json#/$defs/CancelTaskResponse"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Cancellation in flight",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas/tasks.json#/$defs/CancelTaskResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tasks/{id}/permissions": {
+      "get": {
+        "operationId": "listTaskPermissions",
+        "tags": ["tasks"],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Pending permission requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas/tasks.json#/$defs/PermissionListResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tasks/{id}/permissions/{requestId}": {
+      "post": {
+        "operationId": "respondTaskPermission",
+        "tags": ["tasks"],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "requestId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ClientOpId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "./schemas/tasks.json#/$defs/PermissionActionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Permission resolved or denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas/common.json#/$defs/OkResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tasks/{id}/messages": {
+      "post": {
+        "operationId": "sendCollaborationMessage",
+        "tags": ["tasks"],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ClientOpId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "./schemas/tasks.json#/$defs/CollaborationMessageRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Collaboration message accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas/tasks.json#/$defs/CollaborationMessageResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tasks/{id}/attachments": {
+      "post": {
+        "operationId": "uploadTaskAttachment",
+        "tags": ["tasks"],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": ["file"],
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "contentMediaType": "application/octet-stream"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Uploaded attachment metadata and signed URL",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas/tasks.json#/$defs/AttachmentUploadResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tasks/{id}/attachments/{file}": {
+      "get": {
+        "operationId": "getTaskAttachment",
+        "tags": ["tasks"],
+        "security": [],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "file",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sig",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "exp",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Attachment bytes (dynamic Content-Type matching sniffed/stored MIME)",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "type": "string",
+                  "contentEncoding": "binary"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/files/info": {
+      "get": {
+        "operationId": "getFileInfo",
+        "tags": ["files"],
+        "parameters": [
+          {
+            "name": "path",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "File or directory metadata",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas/system.json#/$defs/FileInfoResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/files/list": {
+      "get": {
+        "operationId": "listFiles",
+        "tags": ["files"],
+        "parameters": [
+          {
+            "name": "path",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "hidden",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Directory listing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas/system.json#/$defs/FileListResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/files/content": {
+      "get": {
+        "operationId": "getFileContent",
+        "tags": ["files"],
+        "security": [],
+        "parameters": [
+          {
+            "name": "path",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sig",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "exp",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "File content bytes (dynamic Content-Type matching sniffed MIME)",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "type": "string",
+                  "contentEncoding": "binary"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/messages": {
+      "post": {
+        "operationId": "createInboxMessage",
+        "tags": ["inbox"],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "./schemas/inbox.json#/$defs/InboxMessageIngress"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Inbox message accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas/inbox.json#/$defs/InboxMessageCreateResponse"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ClientOpId"
+          }
+        ]
+      },
+      "get": {
+        "operationId": "listInboxMessages",
+        "tags": ["inbox"],
+        "responses": {
+          "200": {
+            "description": "Pending inbox messages",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas/inbox.json#/$defs/InboxListResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/messages/{id}": {
+      "get": {
+        "operationId": "getInboxMessage",
+        "tags": ["inbox"],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Inbox message",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas/inbox.json#/$defs/InboxMessage"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deleteInboxMessage",
+        "tags": ["inbox"],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ClientOpId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Inbox message acknowledged/deleted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas/common.json#/$defs/OkResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/messages/{id}/consume": {
+      "post": {
+        "operationId": "consumeInboxMessage",
+        "tags": ["inbox"],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ClientOpId"
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "./schemas/inbox.json#/$defs/InboxConsumeRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Inbox message consumed into task",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas/inbox.json#/$defs/InboxConsumeResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/beta/push/vapid-key": {
+      "get": {
+        "operationId": "getPushVapidKey",
+        "tags": ["push"],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "VAPID public key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas/system.json#/$defs/PushVapidKeyResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/beta/push/subscribe": {
+      "post": {
+        "operationId": "subscribePush",
+        "tags": ["push"],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "./schemas/system.json#/$defs/PushSubscribeRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Push subscription stored",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas/common.json#/$defs/OkResponse"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ClientOpId"
+          }
+        ]
+      }
+    },
+    "/api/beta/push/register-client": {
+      "post": {
+        "operationId": "registerPushClient",
+        "tags": ["push"],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "./schemas/system.json#/$defs/PushRegisterClientRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Push client bound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas/common.json#/$defs/OkResponse"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ClientOpId"
+          }
+        ]
+      }
+    },
+    "/api/beta/push/unsubscribe": {
+      "post": {
+        "operationId": "unsubscribePush",
+        "tags": ["push"],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "./schemas/system.json#/$defs/PushUnsubscribeRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Push subscription removed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas/common.json#/$defs/OkResponse"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ClientOpId"
+          }
+        ]
+      }
+    },
+    "/api/v1/tasks/{id}/share": {
+      "post": {
+        "operationId": "createSharePreview",
+        "tags": ["share"],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ClientOpId"
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "./schemas/share.json#/$defs/CreateShareRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Reused existing preview",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas/share.json#/$defs/CreateShareResponse"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created preview",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas/share.json#/$defs/CreateShareResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "revokeShare",
+        "tags": ["share"],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ClientOpId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "./schemas/share.json#/$defs/RevokeShareRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Share revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas/share.json#/$defs/RevokeShareResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "operationId": "patchShare",
+        "tags": ["share"],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ClientOpId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "./schemas/share.json#/$defs/PatchShareRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Share labels updated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas/share.json#/$defs/PatchShareResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tasks/{id}/share/preview": {
+      "get": {
+        "operationId": "getSharePreview",
+        "tags": ["share"],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Share-Token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Sanitized share preview",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas/share.json#/$defs/SharePreviewResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tasks/{id}/share/publish": {
+      "post": {
+        "operationId": "publishShare",
+        "tags": ["share"],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ClientOpId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "./schemas/share.json#/$defs/PublishShareRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Published share",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas/share.json#/$defs/PublishShareResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/shared/{token}/events": {
+      "get": {
+        "operationId": "getPublicSharedEvents",
+        "tags": ["share"],
+        "security": [],
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Public sanitized share events",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas/share.json#/$defs/PublicSharedEventsResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/share/by": {
+      "get": {
+        "operationId": "getShareDisplayName",
+        "tags": ["share"],
+        "responses": {
+          "200": {
+            "description": "Default share display name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas/share.json#/$defs/ShareDisplayNameResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "operationId": "setShareDisplayName",
+        "tags": ["share"],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "./schemas/share.json#/$defs/SetShareDisplayNameRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated default share display name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas/share.json#/$defs/ShareDisplayNameResponse"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ClientOpId"
+          }
+        ]
+      }
+    },
+    "/api/v1/shares": {
+      "get": {
+        "operationId": "listOwnerShares",
+        "tags": ["share"],
+        "responses": {
+          "200": {
+            "description": "Owner active and preview shares",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas/share.json#/$defs/OwnerSharesListResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/s/{token}": {
+      "get": {
+        "operationId": "getPublicShareViewerHtml",
+        "tags": ["share"],
+        "security": [],
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Public share viewer HTML shell",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/s/{token}/attachments/{file}": {
+      "get": {
+        "operationId": "getPublicShareAttachment",
+        "tags": ["share"],
+        "security": [],
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "file",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Token-scoped public attachment bytes (dynamic Content-Type matching stored/sniffed MIME)",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "type": "string",
+                  "contentEncoding": "binary"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/s/_/{file}": {
+      "get": {
+        "operationId": "getPublicShareAsset",
+        "tags": ["share"],
+        "security": [],
+        "parameters": [
+          {
+            "name": "file",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Public share viewer static CSS/JS bundle (text/css or text/javascript)",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

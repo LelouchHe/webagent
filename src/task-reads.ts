@@ -103,7 +103,7 @@ export function createTaskReadService(
       tasks,
       attachmentSecret,
     });
-    const envelope: Record<string, unknown> = {
+    const envelope: import("./contracts/index.ts").TaskEventsResponse = {
       events: toEventFeedEntries(projectedEvents),
     };
     if (!isForwardCatchUp) {

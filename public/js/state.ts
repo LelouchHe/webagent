@@ -805,7 +805,9 @@ export async function createNewTaskRequest({
       }
       return false;
     }
-    installAgentDirectory(task.agents, task.defaultAgentId);
+    if ("agents" in task) {
+      installAgentDirectory(task.agents, task.defaultAgentId);
+    }
     if (typeof task.id !== "string") {
       throw new Error("Task create response is missing an id");
     }

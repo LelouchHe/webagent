@@ -1,0 +1,1004 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://webagent.local/contracts/schemas/tasks.json",
+  "title": "Task REST wire types",
+  "$defs": {
+    "TaskSummary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "cwd",
+        "title",
+        "model",
+        "mode",
+        "reasoningEffort",
+        "source",
+        "createdAt",
+        "lastActiveAt",
+        "deletedAt",
+        "parentId",
+        "isRoot"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "cwd": {
+          "type": "string"
+        },
+        "cwdDisplay": {
+          "type": "string"
+        },
+        "title": {
+          "type": ["string", "null"]
+        },
+        "model": {
+          "type": ["string", "null"]
+        },
+        "mode": {
+          "type": ["string", "null"]
+        },
+        "reasoningEffort": {
+          "type": ["string", "null"]
+        },
+        "source": {
+          "type": "string"
+        },
+        "createdAt": {
+          "$ref": "./common.json#/$defs/IsoTimestamp"
+        },
+        "lastActiveAt": {
+          "$ref": "./common.json#/$defs/IsoTimestamp"
+        },
+        "deletedAt": {
+          "oneOf": [
+            {
+              "$ref": "./common.json#/$defs/IsoTimestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "parentId": {
+          "type": ["string", "null"]
+        },
+        "workflowStatus": {
+          "$ref": "./common.json#/$defs/WorkflowStatus"
+        },
+        "hasUserInput": {
+          "type": "boolean"
+        },
+        "agentId": {
+          "type": ["string", "null"]
+        },
+        "isRoot": {
+          "type": "boolean"
+        },
+        "archived": {
+          "type": "boolean"
+        }
+      }
+    },
+    "RemoteChildTaskSummary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "host", "parentId", "title"],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "host": {
+          "type": "string"
+        },
+        "parentId": {
+          "type": "string"
+        },
+        "title": {
+          "type": ["string", "null"]
+        },
+        "workflowStatus": {
+          "$ref": "./common.json#/$defs/WorkflowStatus"
+        },
+        "unreachable": {
+          "const": true
+        }
+      }
+    },
+    "ExternalParentTaskSummary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "host", "parentId", "title"],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "host": {
+          "type": "null"
+        },
+        "parentId": {
+          "type": "null"
+        },
+        "title": {
+          "type": "null"
+        }
+      }
+    },
+    "TaskListEntry": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/TaskSummary"
+        },
+        {
+          "$ref": "#/$defs/RemoteChildTaskSummary"
+        },
+        {
+          "$ref": "#/$defs/ExternalParentTaskSummary"
+        }
+      ]
+    },
+    "TaskListResponse": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/TaskListEntry"
+      }
+    },
+    "TaskDetail": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "title",
+        "source",
+        "model",
+        "mode",
+        "parentId",
+        "archived",
+        "configOptions"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "cwd": {
+          "type": "string"
+        },
+        "cwdDisplay": {
+          "type": "string"
+        },
+        "title": {
+          "type": ["string", "null"]
+        },
+        "source": {
+          "type": "string"
+        },
+        "model": {
+          "type": ["string", "null"]
+        },
+        "mode": {
+          "type": ["string", "null"]
+        },
+        "parentId": {
+          "type": ["string", "null"]
+        },
+        "parentAgentId": {
+          "type": ["string", "null"]
+        },
+        "agentId": {
+          "type": ["string", "null"]
+        },
+        "workflowStatus": {
+          "$ref": "./common.json#/$defs/WorkflowStatus"
+        },
+        "archived": {
+          "type": "boolean"
+        },
+        "configOptions": {
+          "type": "array",
+          "items": {
+            "$ref": "./common.json#/$defs/ConfigOption"
+          }
+        }
+      }
+    },
+    "TaskRuntime": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "busy",
+        "pendingPermissions",
+        "streaming",
+        "plan",
+        "contextUsage"
+      ],
+      "properties": {
+        "busy": {
+          "oneOf": [
+            {
+              "$ref": "./common.json#/$defs/BusyState"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "pendingPermissions": {
+          "type": "array",
+          "items": {
+            "$ref": "./common.json#/$defs/PublicPendingPermission"
+          }
+        },
+        "streaming": {
+          "$ref": "./common.json#/$defs/StreamingState"
+        },
+        "plan": {
+          "oneOf": [
+            {
+              "type": "array",
+              "items": {
+                "$ref": "./common.json#/$defs/PlanEntry"
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "contextUsage": {
+          "oneOf": [
+            {
+              "$ref": "./common.json#/$defs/ContextUsage"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "TaskStatusResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "busy",
+        "busyKind",
+        "pendingPermissions",
+        "title",
+        "workflowStatus",
+        "executionState",
+        "lastEventAt",
+        "lastAgentActivityAt"
+      ],
+      "properties": {
+        "busy": {
+          "type": "boolean"
+        },
+        "busyKind": {
+          "oneOf": [
+            {
+              "$ref": "./common.json#/$defs/BusyKind"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "pendingPermissions": {
+          "type": "array",
+          "items": {
+            "$ref": "./common.json#/$defs/PublicPendingPermission"
+          }
+        },
+        "title": {
+          "type": ["string", "null"]
+        },
+        "workflowStatus": {
+          "$ref": "./common.json#/$defs/WorkflowStatus"
+        },
+        "executionState": {
+          "$ref": "./common.json#/$defs/ExecutionState"
+        },
+        "lastEventAt": {
+          "oneOf": [
+            {
+              "$ref": "./common.json#/$defs/IsoTimestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "lastAgentActivityAt": {
+          "oneOf": [
+            {
+              "$ref": "./common.json#/$defs/IsoTimestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "TaskSnapshotTask": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "title",
+        "cwd",
+        "cwdDisplay",
+        "model",
+        "mode",
+        "agentId",
+        "createdAt",
+        "lastEventSeq"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "title": {
+          "type": ["string", "null"]
+        },
+        "cwd": {
+          "type": "string"
+        },
+        "cwdDisplay": {
+          "type": "string"
+        },
+        "model": {
+          "type": ["string", "null"]
+        },
+        "mode": {
+          "type": ["string", "null"]
+        },
+        "agentId": {
+          "type": ["string", "null"]
+        },
+        "createdAt": {
+          "$ref": "./common.json#/$defs/IsoTimestamp"
+        },
+        "lastEventSeq": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      }
+    },
+    "TaskSnapshotResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "seq",
+        "task",
+        "runtime",
+        "streaming",
+        "configOptions",
+        "imageReferences",
+        "agentCommands"
+      ],
+      "properties": {
+        "version": {
+          "const": 1
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "task": {
+          "$ref": "#/$defs/TaskSnapshotTask"
+        },
+        "runtime": {
+          "$ref": "#/$defs/TaskRuntime"
+        },
+        "streaming": {
+          "$ref": "./events.json#/$defs/StreamingWatermark"
+        },
+        "configOptions": {
+          "type": "array",
+          "items": {
+            "$ref": "./common.json#/$defs/ConfigOption"
+          }
+        },
+        "imageReferences": {
+          "type": "array",
+          "items": {
+            "$ref": "./common.json#/$defs/MarkdownImageReference"
+          }
+        },
+        "agentCommands": {
+          "$ref": "./common.json#/$defs/AgentCommandSnapshot"
+        }
+      }
+    },
+    "TaskEventsResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["events"],
+      "properties": {
+        "events": {
+          "type": "array",
+          "items": {
+            "$ref": "./events.json#/$defs/EventFeedEntry"
+          }
+        },
+        "imageReferences": {
+          "type": "array",
+          "items": {
+            "$ref": "./common.json#/$defs/MarkdownImageReference"
+          }
+        },
+        "total": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "hasMore": {
+          "type": "boolean"
+        }
+      }
+    },
+    "CreateTaskRequest": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "cwd": {
+          "type": "string"
+        },
+        "inheritFromTaskId": {
+          "type": ["string", "null"]
+        },
+        "source": {
+          "type": "string"
+        },
+        "parentId": {
+          "type": ["string", "null"]
+        },
+        "title": {
+          "type": "string"
+        },
+        "agentId": {
+          "type": "string"
+        },
+        "host": {
+          "type": "string"
+        }
+      }
+    },
+    "CreateTaskResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "cwd",
+        "parentId",
+        "parentAgentId",
+        "agentId",
+        "title",
+        "workflowStatus",
+        "source",
+        "configOptions",
+        "agentCommands"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "cwd": {
+          "type": "string"
+        },
+        "cwdDisplay": {
+          "type": "string"
+        },
+        "parentId": {
+          "type": ["string", "null"]
+        },
+        "parentAgentId": {
+          "type": ["string", "null"]
+        },
+        "agentId": {
+          "type": ["string", "null"]
+        },
+        "title": {
+          "type": ["string", "null"]
+        },
+        "model": {
+          "type": ["string", "null"]
+        },
+        "thinking": {
+          "type": ["string", "null"]
+        },
+        "workflowStatus": {
+          "$ref": "./common.json#/$defs/WorkflowStatus"
+        },
+        "source": {
+          "type": "string"
+        },
+        "configOptions": {
+          "type": "array",
+          "items": {
+            "$ref": "./common.json#/$defs/ConfigOption"
+          }
+        },
+        "agentCommands": {
+          "$ref": "./common.json#/$defs/AgentCommandSnapshot"
+        },
+        "clientOpId": {
+          "type": "string"
+        }
+      }
+    },
+    "BootstrapAgentRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id"],
+      "properties": {
+        "id": {
+          "type": "string"
+        }
+      }
+    },
+    "BootstrapTaskResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "parentId",
+        "parentAgentId",
+        "agentId",
+        "title",
+        "source",
+        "configOptions",
+        "agentCommands",
+        "created",
+        "agents",
+        "defaultAgentId"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "cwd": {
+          "type": "string"
+        },
+        "cwdDisplay": {
+          "type": "string"
+        },
+        "parentId": {
+          "type": ["string", "null"]
+        },
+        "parentAgentId": {
+          "type": ["string", "null"]
+        },
+        "agentId": {
+          "type": ["string", "null"]
+        },
+        "title": {
+          "type": ["string", "null"]
+        },
+        "source": {
+          "type": "string"
+        },
+        "configOptions": {
+          "type": "array",
+          "items": {
+            "$ref": "./common.json#/$defs/ConfigOption"
+          }
+        },
+        "agentCommands": {
+          "$ref": "./common.json#/$defs/AgentCommandSnapshot"
+        },
+        "created": {
+          "type": "boolean"
+        },
+        "agents": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/BootstrapAgentRef"
+          }
+        },
+        "defaultAgentId": {
+          "type": "string"
+        },
+        "clientOpId": {
+          "type": "string"
+        }
+      }
+    },
+    "PromptRequest": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["text"],
+      "properties": {
+        "text": {
+          "type": "string",
+          "minLength": 1
+        },
+        "attachments": {
+          "type": "array",
+          "items": {
+            "$ref": "./common.json#/$defs/PromptAttachmentRef"
+          }
+        }
+      }
+    },
+    "BashRequest": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["command"],
+      "properties": {
+        "command": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "SetConfigRequest": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["value"],
+      "properties": {
+        "value": {
+          "$ref": "./common.json#/$defs/ConfigValue"
+        }
+      }
+    },
+    "SetConfigResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["configOptions"],
+      "properties": {
+        "configOptions": {
+          "type": "array",
+          "items": {
+            "$ref": "./common.json#/$defs/ConfigOption"
+          }
+        }
+      }
+    },
+    "SetTitleRequest": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["value"],
+      "properties": {
+        "value": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "SetTitleResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["title"],
+      "properties": {
+        "title": {
+          "type": "string"
+        }
+      }
+    },
+    "CompactRequest": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "prompt": {
+          "type": "string"
+        }
+      }
+    },
+    "ClearRequest": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "cwd": {
+          "type": "string"
+        },
+        "agentId": {
+          "type": "string"
+        }
+      }
+    },
+    "ClearTaskResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "parentId",
+        "parentAgentId",
+        "agentId",
+        "title",
+        "source",
+        "configOptions",
+        "agentCommands"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "cwd": {
+          "type": "string"
+        },
+        "cwdDisplay": {
+          "type": "string"
+        },
+        "parentId": {
+          "type": ["string", "null"]
+        },
+        "parentAgentId": {
+          "type": ["string", "null"]
+        },
+        "agentId": {
+          "type": ["string", "null"]
+        },
+        "title": {
+          "type": ["string", "null"]
+        },
+        "source": {
+          "type": "string"
+        },
+        "configOptions": {
+          "type": "array",
+          "items": {
+            "$ref": "./common.json#/$defs/ConfigOption"
+          }
+        },
+        "agentCommands": {
+          "$ref": "./common.json#/$defs/AgentCommandSnapshot"
+        }
+      }
+    },
+    "ArchiveTaskResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "taskId",
+        "parentId",
+        "parentPath",
+        "pendingAccount"
+      ],
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": ["archived", "already_archived"]
+        },
+        "taskId": {
+          "type": "string"
+        },
+        "parentId": {
+          "type": ["string", "null"]
+        },
+        "parentPath": {
+          "type": ["string", "null"]
+        },
+        "pendingAccount": {
+          "type": "boolean"
+        }
+      }
+    },
+    "UnarchiveTaskResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "taskId", "parentId", "parentPath"],
+      "properties": {
+        "status": {
+          "const": "unarchived"
+        },
+        "taskId": {
+          "type": "string"
+        },
+        "parentId": {
+          "type": ["string", "null"]
+        },
+        "parentPath": {
+          "type": ["string", "null"]
+        }
+      }
+    },
+    "HostCancelUserActor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind"],
+      "properties": {
+        "kind": {
+          "const": "user"
+        }
+      }
+    },
+    "HostCancelAgentActor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "reason", "sourceLabel"],
+      "properties": {
+        "kind": {
+          "const": "agent"
+        },
+        "reason": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "sourceLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        }
+      }
+    },
+    "HostCancelBody": {
+      "discriminator": {
+        "propertyName": "kind"
+      },
+      "oneOf": [
+        {
+          "$ref": "#/$defs/HostCancelUserActor"
+        },
+        {
+          "$ref": "#/$defs/HostCancelAgentActor"
+        }
+      ]
+    },
+    "CancelTaskResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ok", "status"],
+      "properties": {
+        "ok": {
+          "const": true
+        },
+        "status": {
+          "$ref": "./common.json#/$defs/TaskCancelStatus"
+        }
+      }
+    },
+    "DeleteTaskResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["taskId", "parentId"],
+      "properties": {
+        "taskId": {
+          "type": "string"
+        },
+        "parentId": {
+          "type": ["string", "null"]
+        },
+        "replacedBy": {
+          "type": "string"
+        },
+        "clientOpId": {
+          "type": "string"
+        }
+      }
+    },
+    "PermissionResolveRequest": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["optionId"],
+      "properties": {
+        "optionId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "denied": {
+          "const": false
+        }
+      }
+    },
+    "PermissionDenyRequest": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["denied"],
+      "properties": {
+        "denied": {
+          "const": true
+        },
+        "optionId": {
+          "type": "string"
+        }
+      }
+    },
+    "PermissionActionRequest": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/PermissionResolveRequest"
+        },
+        {
+          "$ref": "#/$defs/PermissionDenyRequest"
+        }
+      ]
+    },
+    "PermissionListResponse": {
+      "type": "array",
+      "items": {
+        "$ref": "./common.json#/$defs/PublicPendingPermission"
+      }
+    },
+    "CollaborationMessageRequest": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["targetTaskId", "body"],
+      "properties": {
+        "targetTaskId": {
+          "type": "string"
+        },
+        "body": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "CollaborationMessageResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["messageId", "deliveryId", "status"],
+      "properties": {
+        "messageId": {
+          "type": "string"
+        },
+        "deliveryId": {
+          "type": "string"
+        },
+        "status": {
+          "$ref": "./common.json#/$defs/CollaborationDeliveryStatus"
+        },
+        "clientOpId": {
+          "type": "string"
+        }
+      }
+    },
+    "AttachmentUploadResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "attachmentId",
+        "displayName",
+        "mimeType",
+        "size",
+        "width",
+        "height",
+        "kind",
+        "path",
+        "url"
+      ],
+      "properties": {
+        "attachmentId": {
+          "type": "string"
+        },
+        "displayName": {
+          "type": "string"
+        },
+        "mimeType": {
+          "type": "string"
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "width": {
+          "type": ["integer", "null"],
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "height": {
+          "type": ["integer", "null"],
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["image", "file"]
+        },
+        "path": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}

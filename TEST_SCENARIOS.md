@@ -943,6 +943,7 @@ spot gaps, and decide what still needs to be added without reading every spec.
   - title generation trigger for untitled tasks
   - image support in prompts
   - input validation and bridge-not-ready errors
+  - 400 boundary tightening across write routes (`prompt` with `attachments: false`/`0`/`""`/`null`, and `"null"`/`[]` JSON bodies across `prompt`/`title`/`bash`/`config`/`clear`/`compact`/`permissions`/`agents/reload`), with and without `X-Client-Op-Id`, verifying zero side effects and preserved 404/409/503 business error precedence
   - raw `//` storage/broadcast with canonical `/command` Agent forwarding
   - undeclared Agent command rejection before prompt side effects
 
@@ -1312,7 +1313,16 @@ spot gaps, and decide what still needs to be added without reading every spec.
   - sendToAll: consecutive failure cleanup, 410 Gone removal, task-based suppression
 
 - `test/doc-coverage.test.ts`
-  - staleness guard: asserts all endpoints in routes.ts are documented in docs/api.md
+  - staleness guard: asserts all endpoints in `src/http/` and `src/share/routes.ts` are documented in `docs/api.md`
+
+- `test/openapi-coverage.test.ts`
+  - bidirectional route coverage between `contracts/openapi.json` and all HTTP route modules (`src/http/*`, `src/share/routes.ts`), fail-closed diff proof for missing/stale routes, and `$ref` resolution across `contracts/openapi.json` and `contracts/schemas/*.json`
+
+- `test/contracts-codegen.test.ts`
+  - deterministic codegen drift, missing-file, and orphan-file detection (`checkGeneratedContracts`), fail-closed rejection of unsupported JSON Schema constructs, and JSON Schema ↔ generated Zod acceptance/rejection parity
+
+- `test/eslint-boundaries.test.ts`
+  - architecture dependency boundary matrix including `contracts/` single-entrypoint (`src/contracts/index.ts`), platform neutrality, and `shared/sync` isolation
 
 - `test/config.test.ts`
   - multi-agent TOML parsing, `default_agent` membership, lenient root/nested tables, strict agent-entry keys

@@ -1,4 +1,8 @@
 import { randomUUID } from "node:crypto";
+import type {
+  StreamingWatermark,
+  StreamingWatermarkSegment,
+} from "./contracts/index.ts";
 
 export interface StreamingSegment {
   segmentId: number;
@@ -18,18 +22,8 @@ export interface StreamingFlushedSegment {
   text: string;
 }
 
-export interface StreamingSnapshotSegment {
-  segmentId: number;
-  endOffset: number;
-  text: string;
-}
-
-export interface StreamingSnapshot {
-  epoch: string;
-  lastSegmentId: number;
-  thinking?: StreamingSnapshotSegment;
-  assistant?: StreamingSnapshotSegment;
-}
+export type StreamingSnapshotSegment = StreamingWatermarkSegment;
+export type StreamingSnapshot = StreamingWatermark;
 
 /**
  * Process-scoped in-flight streaming buffers with monotonic per-task segment

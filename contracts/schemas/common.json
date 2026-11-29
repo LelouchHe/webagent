@@ -1,0 +1,497 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://webagent.local/contracts/schemas/common.json",
+  "title": "Common wire types",
+  "$defs": {
+    "WorkflowStatus": {
+      "type": "string",
+      "enum": ["running", "idle", "waiting", "blocked", "done"]
+    },
+    "CollaborationDeliveryStatus": {
+      "type": "string",
+      "enum": ["queued", "delivered", "failed"]
+    },
+    "ExecutionState": {
+      "type": "string",
+      "enum": ["idle", "agent", "bash"]
+    },
+    "BusyKind": {
+      "type": "string",
+      "enum": ["agent", "bash"]
+    },
+    "CancelStatus": {
+      "type": "string",
+      "enum": ["requested", "unconfirmed"]
+    },
+    "TaskCancelStatus": {
+      "type": "string",
+      "enum": ["idle", "cancelling", "cancelled", "superseded"]
+    },
+    "TokenScope": {
+      "type": "string",
+      "enum": ["admin", "api", "host"]
+    },
+    "CreateTokenScope": {
+      "type": "string",
+      "enum": ["api", "host"]
+    },
+    "IsoTimestamp": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^\\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\\d|3[01])T(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|[+-](?:[01]\\d|2[0-3]):[0-5]\\d)$"
+    },
+    "Uuid": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "OkResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ok"],
+      "properties": {
+        "ok": {
+          "const": true
+        }
+      }
+    },
+    "AcceptedResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status"],
+      "properties": {
+        "status": {
+          "const": "accepted"
+        }
+      }
+    },
+    "ErrorResponse": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["error"],
+      "properties": {
+        "error": {
+          "type": "string"
+        },
+        "code": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "detail": {
+          "type": "string"
+        }
+      }
+    },
+    "ConfigValue": {
+      "oneOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "boolean"
+        }
+      ]
+    },
+    "ConfigSelectChoice": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["value", "name"],
+      "properties": {
+        "value": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "description": {
+          "type": ["string", "null"]
+        },
+        "_meta": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      }
+    },
+    "ConfigSelectOption": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "currentValue", "options"],
+      "properties": {
+        "type": {
+          "const": "select"
+        },
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "category": {
+          "type": ["string", "null"]
+        },
+        "currentValue": {
+          "type": "string"
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ConfigSelectChoice"
+          }
+        }
+      }
+    },
+    "ConfigBooleanOption": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "id", "name", "currentValue"],
+      "properties": {
+        "type": {
+          "const": "boolean"
+        },
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "category": {
+          "type": ["string", "null"]
+        },
+        "currentValue": {
+          "type": "boolean"
+        }
+      }
+    },
+    "ConfigOption": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/ConfigBooleanOption"
+        },
+        {
+          "$ref": "#/$defs/ConfigSelectOption"
+        }
+      ]
+    },
+    "AgentCommandInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["hint"],
+      "properties": {
+        "hint": {
+          "type": "string"
+        }
+      }
+    },
+    "AgentCommand": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "description"],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "input": {
+          "$ref": "#/$defs/AgentCommandInput"
+        }
+      }
+    },
+    "AgentCommandSnapshot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["epoch", "revision", "commands"],
+      "properties": {
+        "epoch": {
+          "type": "string"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "commands": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AgentCommand"
+          }
+        }
+      }
+    },
+    "AgentImageAttachment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "attachmentId", "displayName", "mimeType", "path"],
+      "properties": {
+        "kind": {
+          "const": "image"
+        },
+        "attachmentId": {
+          "type": "string"
+        },
+        "displayName": {
+          "type": "string"
+        },
+        "mimeType": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "width": {
+          "type": ["integer", "null"],
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "height": {
+          "type": ["integer", "null"],
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        }
+      }
+    },
+    "MarkdownImageReference": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sourceUri", "attachment"],
+      "properties": {
+        "sourceUri": {
+          "type": "string"
+        },
+        "attachment": {
+          "$ref": "#/$defs/AgentImageAttachment"
+        }
+      }
+    },
+    "PromptAttachmentRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "attachmentId", "displayName", "mimeType"],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": ["image", "file"]
+        },
+        "attachmentId": {
+          "type": "string"
+        },
+        "displayName": {
+          "type": "string"
+        },
+        "mimeType": {
+          "type": "string"
+        }
+      }
+    },
+    "PermissionOption": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["optionId", "label"],
+      "properties": {
+        "optionId": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        }
+      }
+    },
+    "PublicPendingPermission": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["requestId", "toolName", "title", "options"],
+      "properties": {
+        "requestId": {
+          "type": "string"
+        },
+        "toolName": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PermissionOption"
+          }
+        }
+      }
+    },
+    "PlanEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "content"],
+      "properties": {
+        "status": {
+          "type": "string"
+        },
+        "content": {
+          "type": "string"
+        }
+      }
+    },
+    "ContextUsageCost": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["amount", "currency"],
+      "properties": {
+        "amount": {
+          "type": "number"
+        },
+        "currency": {
+          "type": "string"
+        }
+      }
+    },
+    "ContextUsage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["used", "size"],
+      "properties": {
+        "used": {
+          "type": "number"
+        },
+        "size": {
+          "type": "number"
+        },
+        "cost": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/ContextUsageCost"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "AgentInfo": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "version"],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      }
+    },
+    "BusyState": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "since", "promptId"],
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/BusyKind"
+        },
+        "since": {
+          "type": "string"
+        },
+        "promptId": {
+          "type": ["string", "null"]
+        },
+        "cancelStatus": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/CancelStatus"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "StreamingState": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["assistant", "thinking"],
+      "properties": {
+        "assistant": {
+          "type": "boolean"
+        },
+        "thinking": {
+          "type": "boolean"
+        }
+      }
+    },
+    "StreamingStatePatch": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "assistant": {
+          "type": "boolean"
+        },
+        "thinking": {
+          "type": "boolean"
+        }
+      }
+    },
+    "RuntimePatch": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "busy": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/BusyState"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "pendingPermissions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PublicPendingPermission"
+          }
+        },
+        "streaming": {
+          "$ref": "#/$defs/StreamingStatePatch"
+        },
+        "plan": {
+          "oneOf": [
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/PlanEntry"
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "contextUsage": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/ContextUsage"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "StatePatch": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "runtime": {
+          "$ref": "#/$defs/RuntimePatch"
+        }
+      }
+    }
+  }
+}

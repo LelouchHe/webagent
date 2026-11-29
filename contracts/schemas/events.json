@@ -1,0 +1,702 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://webagent.local/contracts/schemas/events.json",
+  "title": "Client task event feed, streaming watermark, and SSE frame wire types",
+  "$defs": {
+    "StoredEvent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "taskId",
+        "seq",
+        "type",
+        "data",
+        "fromRef",
+        "createdAt"
+      ],
+      "properties": {
+        "id": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "taskId": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "type": {
+          "type": "string"
+        },
+        "data": {
+          "type": "string"
+        },
+        "fromRef": {
+          "type": "string"
+        },
+        "createdAt": {
+          "$ref": "./common.json#/$defs/IsoTimestamp"
+        }
+      }
+    },
+    "EventFeedEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["feed", "pos", "prev", "data"],
+      "properties": {
+        "feed": {
+          "type": "string"
+        },
+        "pos": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "prev": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "data": {
+          "$ref": "#/$defs/StoredEvent"
+        }
+      }
+    },
+    "StreamingWatermarkSegment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["segmentId", "endOffset", "text"],
+      "properties": {
+        "segmentId": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "endOffset": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "text": {
+          "type": "string"
+        }
+      }
+    },
+    "StreamingWatermark": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["epoch", "lastSegmentId"],
+      "properties": {
+        "epoch": {
+          "type": "string"
+        },
+        "lastSegmentId": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "thinking": {
+          "$ref": "#/$defs/StreamingWatermarkSegment"
+        },
+        "assistant": {
+          "$ref": "#/$defs/StreamingWatermarkSegment"
+        }
+      }
+    },
+    "SseConnectedFrame": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "clientId", "debugLevel", "pendingCount"],
+      "properties": {
+        "type": {
+          "const": "connected"
+        },
+        "clientId": {
+          "type": "string"
+        },
+        "debugLevel": {
+          "type": "string"
+        },
+        "pendingCount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      }
+    },
+    "SseHeartbeatFrame": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {}
+    },
+    "SseMessageChunkFrame": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "taskId", "text"],
+      "properties": {
+        "type": {
+          "const": "message_chunk"
+        },
+        "taskId": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "epoch": {
+          "type": "string"
+        },
+        "segmentId": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "offset": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "endOffset": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        }
+      }
+    },
+    "SseThoughtChunkFrame": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "taskId", "text"],
+      "properties": {
+        "type": {
+          "const": "thought_chunk"
+        },
+        "taskId": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "epoch": {
+          "type": "string"
+        },
+        "segmentId": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "offset": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "endOffset": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        }
+      }
+    },
+    "SseToolCallRawOutputFrame": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "taskId", "id"],
+      "properties": {
+        "type": {
+          "const": "tool_call_raw_output"
+        },
+        "taskId": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "rawOutput": {
+          "type": ["string", "number", "boolean", "object", "array", "null"]
+        }
+      }
+    },
+    "SseCollaborationDeliveryFrame": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "taskId", "messageId", "status"],
+      "properties": {
+        "type": {
+          "const": "collaboration_delivery"
+        },
+        "taskId": {
+          "type": "string"
+        },
+        "messageId": {
+          "type": "string"
+        },
+        "status": {
+          "$ref": "./common.json#/$defs/CollaborationDeliveryStatus"
+        },
+        "deliveredAt": {
+          "type": "string"
+        },
+        "failureReason": {
+          "type": "string"
+        }
+      }
+    },
+    "SseTaskRuntimeWarmedFrame": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "taskId",
+        "agentId",
+        "configOptions",
+        "agentCommands"
+      ],
+      "properties": {
+        "type": {
+          "const": "task_runtime_warmed"
+        },
+        "taskId": {
+          "type": "string"
+        },
+        "agentId": {
+          "type": "string"
+        },
+        "configOptions": {
+          "type": "array",
+          "items": {
+            "$ref": "./common.json#/$defs/ConfigOption"
+          }
+        },
+        "agentCommands": {
+          "$ref": "./common.json#/$defs/AgentCommandSnapshot"
+        }
+      }
+    },
+    "SseBashOutputFrame": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "taskId", "text", "stream"],
+      "properties": {
+        "type": {
+          "const": "bash_output"
+        },
+        "taskId": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "stream": {
+          "type": "string"
+        }
+      }
+    },
+    "SseBashDoneFrame": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "taskId", "code", "signal"],
+      "properties": {
+        "type": {
+          "const": "bash_done"
+        },
+        "taskId": {
+          "type": "string"
+        },
+        "code": {
+          "type": ["integer", "null"],
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "signal": {
+          "type": ["string", "null"]
+        },
+        "error": {
+          "type": "string"
+        }
+      }
+    },
+    "SseAgentReloadingFrame": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "agentId"],
+      "properties": {
+        "type": {
+          "const": "agent_reloading"
+        },
+        "agentId": {
+          "type": "string"
+        }
+      }
+    },
+    "SseAgentReloadingFailedFrame": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "agentId", "error"],
+      "properties": {
+        "type": {
+          "const": "agent_reloading_failed"
+        },
+        "agentId": {
+          "type": "string"
+        },
+        "error": {
+          "type": "string"
+        }
+      }
+    },
+    "SseAgentDisconnectedFrame": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "agentId"],
+      "properties": {
+        "type": {
+          "const": "agent_disconnected"
+        },
+        "agentId": {
+          "type": "string"
+        }
+      }
+    },
+    "SseInboxCountChangedFrame": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "pendingCount"],
+      "properties": {
+        "type": {
+          "const": "inbox_count_changed"
+        },
+        "pendingCount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      }
+    },
+    "SseAgentConnectedFrame": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "agentId", "agent", "configOptions"],
+      "properties": {
+        "type": {
+          "const": "connected"
+        },
+        "agentId": {
+          "type": "string"
+        },
+        "agent": {
+          "$ref": "./common.json#/$defs/AgentInfo"
+        },
+        "configOptions": {
+          "type": "array",
+          "items": {
+            "$ref": "./common.json#/$defs/ConfigOption"
+          }
+        },
+        "cancelTimeout": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "recentPathsLimit": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "debugLevel": {
+          "type": "string"
+        }
+      }
+    },
+    "SseStatePatchFrame": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "taskId", "seq", "patch"],
+      "properties": {
+        "type": {
+          "const": "state_patch"
+        },
+        "taskId": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "patch": {
+          "$ref": "./common.json#/$defs/StatePatch"
+        }
+      }
+    },
+    "SseTaskCreatedFrame": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "taskId", "configOptions"],
+      "properties": {
+        "type": {
+          "const": "task_created"
+        },
+        "taskId": {
+          "type": "string"
+        },
+        "agentId": {
+          "type": ["string", "null"]
+        },
+        "parentId": {
+          "type": ["string", "null"]
+        },
+        "parentAgentId": {
+          "type": ["string", "null"]
+        },
+        "cwd": {
+          "type": "string"
+        },
+        "cwdDisplay": {
+          "type": "string"
+        },
+        "title": {
+          "type": ["string", "null"]
+        },
+        "configOptions": {
+          "type": "array",
+          "items": {
+            "$ref": "./common.json#/$defs/ConfigOption"
+          }
+        },
+        "agentCommands": {
+          "$ref": "./common.json#/$defs/AgentCommandSnapshot"
+        },
+        "clientOpId": {
+          "type": "string"
+        }
+      }
+    },
+    "SseTaskDeletedFrame": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "taskId"],
+      "properties": {
+        "type": {
+          "const": "task_deleted"
+        },
+        "taskId": {
+          "type": "string"
+        },
+        "agentId": {
+          "type": ["string", "null"]
+        },
+        "parentId": {
+          "type": ["string", "null"]
+        },
+        "replacedBy": {
+          "type": "string"
+        },
+        "clientOpId": {
+          "type": "string"
+        }
+      }
+    },
+    "SseTaskTitleUpdatedFrame": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "taskId", "title"],
+      "properties": {
+        "type": {
+          "const": "task_title_updated"
+        },
+        "taskId": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        }
+      }
+    },
+    "SseTaskExpiredFrame": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "taskId"],
+      "properties": {
+        "type": {
+          "const": "task_expired"
+        },
+        "taskId": {
+          "type": "string"
+        }
+      }
+    },
+    "SseConfigOptionUpdateFrame": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "taskId", "configOptions"],
+      "properties": {
+        "type": {
+          "const": "config_option_update"
+        },
+        "taskId": {
+          "type": "string"
+        },
+        "configOptions": {
+          "type": "array",
+          "items": {
+            "$ref": "./common.json#/$defs/ConfigOption"
+          }
+        }
+      }
+    },
+    "SseConfigSetFrame": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "configId", "value"],
+      "properties": {
+        "type": {
+          "const": "config_set"
+        },
+        "taskId": {
+          "type": "string"
+        },
+        "configId": {
+          "type": "string"
+        },
+        "value": {
+          "$ref": "./common.json#/$defs/ConfigValue"
+        }
+      }
+    },
+    "SseAvailableCommandsUpdateFrame": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "taskId", "commands"],
+      "properties": {
+        "type": {
+          "const": "available_commands_update"
+        },
+        "taskId": {
+          "type": "string"
+        },
+        "commands": {
+          "type": "array",
+          "items": {
+            "$ref": "./common.json#/$defs/AgentCommand"
+          }
+        },
+        "epoch": {
+          "type": "string"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      }
+    },
+    "SseMessageCreatedFrame": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "messageId"],
+      "properties": {
+        "type": {
+          "const": "message_created"
+        },
+        "messageId": {
+          "type": "string"
+        }
+      }
+    },
+    "SseMessageConsumedFrame": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "messageId", "taskId"],
+      "properties": {
+        "type": {
+          "const": "message_consumed"
+        },
+        "messageId": {
+          "type": "string"
+        },
+        "taskId": {
+          "type": "string"
+        }
+      }
+    },
+    "SseMessageAckedFrame": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "messageId"],
+      "properties": {
+        "type": {
+          "const": "message_acked"
+        },
+        "messageId": {
+          "type": "string"
+        }
+      }
+    },
+    "SseMessageFrame": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "taskId",
+        "message_id",
+        "from_ref",
+        "from_label",
+        "title",
+        "body",
+        "cwd"
+      ],
+      "properties": {
+        "type": {
+          "const": "message"
+        },
+        "taskId": {
+          "type": "string"
+        },
+        "message_id": {
+          "type": "string"
+        },
+        "from_ref": {
+          "type": "string"
+        },
+        "from_label": {
+          "type": ["string", "null"]
+        },
+        "title": {
+          "type": "string"
+        },
+        "body": {
+          "type": "string"
+        },
+        "cwd": {
+          "type": ["string", "null"]
+        }
+      }
+    },
+    "SseErrorFrame": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "message"],
+      "properties": {
+        "type": {
+          "const": "error"
+        },
+        "message": {
+          "type": "string"
+        },
+        "taskId": {
+          "type": "string"
+        },
+        "promptId": {
+          "type": "string"
+        },
+        "requestLevel": {
+          "type": "boolean"
+        }
+      }
+    }
+  }
+}
