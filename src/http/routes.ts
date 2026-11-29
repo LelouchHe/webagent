@@ -49,7 +49,6 @@ import type { Config } from "../config.ts";
 import { handleFileRoutes } from "../files/routes.ts";
 import { HTTP_STATUS } from "../http-status.ts";
 import { readImageInfo } from "../image-info.ts";
-import { validateTaskTitle } from "../shared/task-title.ts";
 import { isoFromMillis, isoFromMillisOrNull } from "../shared/time.ts";
 import type { SseClient, SseManager } from "../sse-manager.ts";
 import type { TicketStore } from "../sse-ticket.ts";
@@ -174,6 +173,17 @@ function readBodyRaw(req: IncomingMessage): Promise<string> {
     });
     req.on("error", reject);
   });
+}
+
+async function parseJsonBody<T>(
+  req: IncomingMessage,
+  readBody: (req: IncomingMessage) => Promise<string>,
+): Promise<{ ok: true; body: T } | { ok: false }> {
+  try {
+    return { ok: true, body: JSON.parse(await readBody(req)) as T };
+  } catch {
+    return { ok: false };
+  }
 }
 
 /** Send a JSON response, gzip-compressed when the client supports it. */
@@ -878,6 +888,7 @@ export function createRequestHandler(deps: RequestHandlerDeps): RequestHandler {
           return;
         }
 
+        // DELETE /api/v1/tokens/:name — revoke
         const tokenDelMatch = url.match(TOKEN_DELETE_ROUTE_RE);
         if (tokenDelMatch && req.method === "DELETE") {
           const principal = principalByRequest.get(req);
@@ -909,19 +920,16 @@ export function createRequestHandler(deps: RequestHandlerDeps): RequestHandler {
 
         // POST /api/v1/bridge/reload
         if (url === "/api/v1/bridge/reload" && req.method === "POST") {
-          let body: { taskId?: unknown } = {};
-          try {
-            const raw = await readBody(req);
-            if (raw) body = JSON.parse(raw) as { taskId?: unknown };
-          } catch {
-            json(res, HTTP_STATUS.BAD_REQUEST, { error: "Invalid JSON" });
-            return;
-          }
-          if (body.taskId !== undefined && typeof body.taskId !== "string") {
-            json(res, HTTP_STATUS.BAD_REQUEST, { error: "Invalid taskId" });
-            return;
-          }
-          const result = await deps.system.reloadAgent(body.taskId);
+          const result = await deps.system.reloadAgent(async () => {
+            let body: { taskId?: unknown } = {};
+            try {
+              const raw = await readBody(req);
+              if (raw) body = JSON.parse(raw) as { taskId?: unknown };
+            } catch {
+              return { kind: "invalid_json" };
+            }
+            return { kind: "ok", taskId: body.taskId };
+          });
           switch (result.kind) {
             case "ok":
               json(res, HTTP_STATUS.OK, { ok: true });
@@ -930,6 +938,9 @@ export function createRequestHandler(deps: RequestHandlerDeps): RequestHandler {
               json(res, HTTP_STATUS.SERVICE_UNAVAILABLE, {
                 error: "Task manager not available",
               });
+              return;
+            case "invalid_input":
+              json(res, HTTP_STATUS.BAD_REQUEST, { error: result.message });
               return;
             case "no_binding":
               json(res, HTTP_STATUS.CONFLICT, {
@@ -956,6 +967,7 @@ export function createRequestHandler(deps: RequestHandlerDeps): RequestHandler {
         }
 
         // --- Permissions (task-scoped) ---
+        // GET /api/v1/tasks/:id/permissions
         const permListMatch = url.match(
           /^\/api\/v1\/tasks\/([^/]+)\/permissions\/?(\?.*)?$/,
         );
@@ -969,6 +981,7 @@ export function createRequestHandler(deps: RequestHandlerDeps): RequestHandler {
           return;
         }
 
+        // POST /api/v1/tasks/:id/permissions/:reqId
         const permActionMatch = url.match(
           /^\/api\/v1\/tasks\/([^/]+)\/permissions\/([^/?]+)\/?$/,
         );
@@ -979,19 +992,16 @@ export function createRequestHandler(deps: RequestHandlerDeps): RequestHandler {
             taskId,
             requestId,
             async () => {
-              try {
-                const body = JSON.parse(await readBody(req)) as {
-                  optionId?: string;
-                  denied?: boolean;
-                };
-                return {
-                  kind: "ok",
-                  optionId: body.optionId,
-                  denied: body.denied,
-                };
-              } catch {
-                return { kind: "invalid_json" };
-              }
+              const parsed = await parseJsonBody<{
+                optionId?: string;
+                denied?: boolean;
+              }>(req, readBody);
+              if (!parsed.ok) return { kind: "invalid_json" };
+              return {
+                kind: "ok",
+                optionId: parsed.body.optionId,
+                denied: parsed.body.denied,
+              };
             },
           );
           switch (result.kind) {
@@ -1118,7 +1128,7 @@ export function createRequestHandler(deps: RequestHandlerDeps): RequestHandler {
                 isAborted: () => requestState.aborted,
               };
 
-          const result = await deps.taskPrompt.submitPrompt({
+          await deps.taskPrompt.submitPrompt({
             taskId,
             opId,
             cancellation,
@@ -1136,53 +1146,56 @@ export function createRequestHandler(deps: RequestHandlerDeps): RequestHandler {
                   : { kind: "invalid_json" };
               }
             },
+            respond: (result) => {
+              switch (result.kind) {
+                case "accepted":
+                  json(res, HTTP_STATUS.ACCEPTED, { status: "accepted" });
+                  return;
+                case "aborted":
+                  return;
+                case "not_found":
+                  json(res, HTTP_STATUS.NOT_FOUND, { error: "Task not found" });
+                  return;
+                case "manager_unavailable":
+                  json(res, HTTP_STATUS.SERVICE_UNAVAILABLE, {
+                    error: "Task manager not available",
+                  });
+                  return;
+                case "agent_unavailable":
+                  json(res, HTTP_STATUS.SERVICE_UNAVAILABLE, {
+                    error: result.message,
+                  });
+                  return;
+                case "busy":
+                  json(res, HTTP_STATUS.CONFLICT, {
+                    error: "Task is busy",
+                    busyKind: result.busyKind,
+                  });
+                  return;
+                case "resume_failed":
+                  json(res, HTTP_STATUS.INTERNAL_SERVER_ERROR, {
+                    error: result.message,
+                  });
+                  return;
+                case "cancelled_before_start":
+                  json(res, HTTP_STATUS.CONFLICT, {
+                    error: "Prompt was cancelled before start",
+                  });
+                  return;
+                case "invalid_input":
+                  json(res, HTTP_STATUS.BAD_REQUEST, { error: result.message });
+                  return;
+                case "unknown_command":
+                  json(res, HTTP_STATUS.UNPROCESSABLE_CONTENT, {
+                    error: "Unknown command",
+                    command: result.command,
+                    prefix: result.prefix,
+                  });
+                  return;
+              }
+            },
           });
-          switch (result.kind) {
-            case "accepted":
-              json(res, HTTP_STATUS.ACCEPTED, { status: "accepted" });
-              return;
-            case "aborted":
-              return;
-            case "not_found":
-              json(res, HTTP_STATUS.NOT_FOUND, { error: "Task not found" });
-              return;
-            case "manager_unavailable":
-              json(res, HTTP_STATUS.SERVICE_UNAVAILABLE, {
-                error: "Task manager not available",
-              });
-              return;
-            case "agent_unavailable":
-              json(res, HTTP_STATUS.SERVICE_UNAVAILABLE, {
-                error: result.message,
-              });
-              return;
-            case "busy":
-              json(res, HTTP_STATUS.CONFLICT, {
-                error: "Task is busy",
-                busyKind: result.busyKind,
-              });
-              return;
-            case "resume_failed":
-              json(res, HTTP_STATUS.INTERNAL_SERVER_ERROR, {
-                error: result.message,
-              });
-              return;
-            case "cancelled_before_start":
-              json(res, HTTP_STATUS.CONFLICT, {
-                error: "Prompt was cancelled before start",
-              });
-              return;
-            case "invalid_input":
-              json(res, HTTP_STATUS.BAD_REQUEST, { error: result.message });
-              return;
-            case "unknown_command":
-              json(res, HTTP_STATUS.UNPROCESSABLE_CONTENT, {
-                error: "Unknown command",
-                command: result.command,
-                prefix: result.prefix,
-              });
-              return;
-          }
+          return;
         }
 
         // POST /api/v1/tasks/:id/bash
@@ -1190,14 +1203,13 @@ export function createRequestHandler(deps: RequestHandlerDeps): RequestHandler {
         if (bashMatch && req.method === "POST") {
           const taskId = decodeURIComponent(bashMatch[1]);
           const result = await deps.taskBash.startBash(taskId, async () => {
-            try {
-              const body = JSON.parse(await readBody(req)) as {
-                command?: string;
-              };
-              return { kind: "ok", command: body.command };
-            } catch {
-              return { kind: "invalid_json" };
-            }
+            const parsed = await parseJsonBody<{ command?: string }>(
+              req,
+              readBody,
+            );
+            return parsed.ok
+              ? { kind: "ok", command: parsed.body.command }
+              : { kind: "invalid_json" };
           });
           switch (result.kind) {
             case "accepted":
@@ -1251,14 +1263,13 @@ export function createRequestHandler(deps: RequestHandlerDeps): RequestHandler {
             taskId,
             configId,
             async () => {
-              try {
-                const body = JSON.parse(await readBody(req)) as {
-                  value?: string | boolean;
-                };
-                return { kind: "ok", value: body.value };
-              } catch {
-                return { kind: "invalid_json" };
-              }
+              const parsed = await parseJsonBody<{ value?: string | boolean }>(
+                req,
+                readBody,
+              );
+              return parsed.ok
+                ? { kind: "ok", value: parsed.body.value }
+                : { kind: "invalid_json" };
             },
           );
           switch (result.kind) {
@@ -1304,14 +1315,13 @@ export function createRequestHandler(deps: RequestHandlerDeps): RequestHandler {
         if (titlePutMatch && req.method === "PUT") {
           const taskId = decodeURIComponent(titlePutMatch[1]);
           const result = await deps.taskMutations.setTitle(taskId, async () => {
-            try {
-              const body = JSON.parse(await readBody(req)) as {
-                value?: string;
-              };
-              return { kind: "ok", value: body.value };
-            } catch {
-              return { kind: "invalid_json" };
-            }
+            const parsed = await parseJsonBody<{ value?: string }>(
+              req,
+              readBody,
+            );
+            return parsed.ok
+              ? { kind: "ok", value: parsed.body.value }
+              : { kind: "invalid_json" };
           });
           switch (result.kind) {
             case "ok":
@@ -1355,19 +1365,24 @@ export function createRequestHandler(deps: RequestHandlerDeps): RequestHandler {
         );
         if (compactTaskMatch && req.method === "POST") {
           const taskId = decodeURIComponent(compactTaskMatch[1]);
-          const result = await deps.taskCompact.compact(taskId, async () => {
-            try {
-              const body = JSON.parse(await readBody(req)) as {
-                prompt?: unknown;
-              };
-              return { kind: "ok", prompt: body.prompt };
-            } catch {
-              return { kind: "invalid_json" };
-            }
-          });
+          const result = await deps.taskCompact.compact(
+            taskId,
+            async () => {
+              try {
+                const body = JSON.parse(await readBody(req)) as {
+                  prompt?: unknown;
+                };
+                return { kind: "ok", prompt: body.prompt };
+              } catch {
+                return { kind: "invalid_json" };
+              }
+            },
+            () => {
+              json(res, HTTP_STATUS.ACCEPTED, { status: "accepted" });
+            },
+          );
           switch (result.kind) {
             case "accepted":
-              json(res, HTTP_STATUS.ACCEPTED, { status: "accepted" });
               return;
             case "not_found":
               json(res, HTTP_STATUS.NOT_FOUND, { error: "Task not found" });
@@ -1423,17 +1438,19 @@ export function createRequestHandler(deps: RequestHandlerDeps): RequestHandler {
         if (clearTaskMatch && req.method === "POST") {
           const taskId = decodeURIComponent(clearTaskMatch[1]);
           const result = await deps.taskMutations.clear(taskId, async () => {
+            let body: { cwd?: string; agentId?: unknown } = {};
             try {
               const raw = await readBody(req);
-              if (!raw) return { kind: "ok" };
-              const body = JSON.parse(raw) as {
-                cwd?: string;
-                agentId?: unknown;
-              };
-              return { kind: "ok", cwd: body.cwd, agentId: body.agentId };
+              if (raw) {
+                body = JSON.parse(raw) as {
+                  cwd?: string;
+                  agentId?: unknown;
+                };
+              }
             } catch {
               return { kind: "invalid_json" };
             }
+            return { kind: "ok", cwd: body.cwd, agentId: body.agentId };
           });
           switch (result.kind) {
             case "ok":
@@ -1540,6 +1557,7 @@ export function createRequestHandler(deps: RequestHandlerDeps): RequestHandler {
         if (taskIdMatch) {
           const taskId = decodeURIComponent(taskIdMatch[1]);
 
+          // GET /api/v1/tasks/:id
           if (req.method === "GET") {
             const warm = requestParams.get("warm") === "1";
             const result = deps.taskReads.getDetail({
@@ -1555,6 +1573,7 @@ export function createRequestHandler(deps: RequestHandlerDeps): RequestHandler {
             return;
           }
 
+          // DELETE /api/v1/tasks/:id
           if (req.method === "DELETE") {
             await handleDeleteTaskRoute({
               req,
@@ -1572,8 +1591,7 @@ export function createRequestHandler(deps: RequestHandlerDeps): RequestHandler {
         // POST /api/v1/tasks (create new task)
         if (url === "/api/v1/tasks" && req.method === "POST") {
           const clientOpId = getValidatedClientOpId(req);
-          const taskOps = deps.taskOps;
-          if (!taskOps) {
+          if (!deps.taskOps) {
             json(res, HTTP_STATUS.SERVICE_UNAVAILABLE, {
               error: "Task manager not available",
             });
@@ -1604,38 +1622,32 @@ export function createRequestHandler(deps: RequestHandlerDeps): RequestHandler {
             return;
           }
           const requestPrincipal = principalByRequest.get(req);
-          const source = body.source ?? "auto";
-          const title =
-            body.title !== undefined
-              ? validateTaskTitle(body.title)
-              : undefined;
-          if (
-            title !== undefined &&
-            (title === null ||
-              (!body.parentId && requestPrincipal?.scope !== "host"))
-          ) {
-            json(res, HTTP_STATUS.BAD_REQUEST, {
-              error: "a named child needs a non-empty title and a parent",
-            });
-            return;
-          }
+          const caller: HttpTaskCaller =
+            requestPrincipal?.scope === "host"
+              ? { kind: "host", name: requestPrincipal.name }
+              : { kind: "user", tokenName: requestPrincipal?.name };
           try {
-            const created = await taskOps.create(
-              requestPrincipal?.scope === "host"
-                ? { kind: "host", name: requestPrincipal.name }
-                : { kind: "user", tokenName: requestPrincipal?.name },
-              {
-                cwd: body.cwd,
-                inheritFromTaskId: body.inheritFromTaskId,
-                source,
-                parentId: body.parentId,
-                title: title ?? undefined,
-                workflowStatus: title ? "idle" : undefined,
-                agentId: body.agentId,
-                host: body.host,
-                opId: clientOpId,
-              },
-            );
+            const outcome = await deps.taskMutations.createFromRest(caller, {
+              cwd: body.cwd,
+              inheritFromTaskId: body.inheritFromTaskId,
+              source: body.source,
+              parentId: body.parentId,
+              title: body.title,
+              agentId: body.agentId,
+              host: body.host,
+              opId: clientOpId,
+            });
+            if (outcome.kind === "manager_unavailable") {
+              json(res, HTTP_STATUS.SERVICE_UNAVAILABLE, {
+                error: "Task manager not available",
+              });
+              return;
+            }
+            if (outcome.kind === "invalid_input") {
+              json(res, HTTP_STATUS.BAD_REQUEST, { error: outcome.message });
+              return;
+            }
+            const created = outcome.result;
             const session = created.session;
             if (!session) throw new Error("missing_create_session");
             json(res, HTTP_STATUS.CREATED, {
@@ -1748,6 +1760,7 @@ export function createRequestHandler(deps: RequestHandlerDeps): RequestHandler {
         }
 
         // --- Attachments (task-scoped) ---
+        // POST /api/v1/tasks/:id/attachments
         const imgUploadMatch = url.match(ATTACHMENT_UPLOAD_ROUTE_RE);
         if (imgUploadMatch && req.method === "POST") {
           const taskId = decodeURIComponent(imgUploadMatch[1]);
@@ -1766,6 +1779,7 @@ export function createRequestHandler(deps: RequestHandlerDeps): RequestHandler {
           return;
         }
 
+        // GET /api/v1/tasks/:id/attachments/:file
         const imgGetMatch = url.match(
           /^\/api\/v1\/tasks\/([^/]+)\/attachments\/([^/?]+)(\?.*)?$/,
         );

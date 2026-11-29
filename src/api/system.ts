@@ -28,9 +28,13 @@ export interface HostStatusView {
   since: string;
 }
 
+export type ReloadAgentBodyReadResult =
+  { kind: "ok"; taskId?: unknown } | { kind: "invalid_json" };
+
 export type ReloadAgentResult =
   | { kind: "ok" }
   | { kind: "manager_unavailable" }
+  | { kind: "invalid_input"; message: string }
   | { kind: "no_binding" }
   | { kind: "not_found"; message: string }
   | { kind: "agent_not_ready" }
@@ -41,6 +45,8 @@ export interface SystemService {
   getConfig(): SystemConfigResult;
   getVersion(): SystemVersionResult;
   recentPaths(limit: number): RecentPathView[];
-  reloadAgent(taskId?: string): Promise<ReloadAgentResult>;
+  reloadAgent(
+    readInput: () => Promise<ReloadAgentBodyReadResult>,
+  ): Promise<ReloadAgentResult>;
   listHosts(): HostStatusView[];
 }

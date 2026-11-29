@@ -45,6 +45,7 @@ export function createTaskCompactService(
     async compact(
       taskId: string,
       readInput: () => Promise<CompactBodyReadResult>,
+      onAccepted: () => void,
     ): Promise<CompactResult> {
       const task = store.getTask(taskId);
       if (!task) return { kind: "not_found" };
@@ -201,6 +202,10 @@ export function createTaskCompactService(
         }
       })();
 
+      // Write 202 synchronously in the exact same turn as launching the
+      // background chain, before any microtask continuation of `promptForText`
+      // (including an immediately rejected promise) can persist/publish errors.
+      onAccepted();
       return { kind: "accepted" };
     },
   };

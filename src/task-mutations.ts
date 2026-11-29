@@ -9,7 +9,9 @@ import type {
   HttpCancelCommand,
   HttpCancelResult,
   HttpTaskCaller,
-  SendCollaborationMessageInput,
+  RestTaskCreateInput,
+  RestTaskCreateResult,
+  SendCollaborationMessageOptions,
   SendCollaborationMessageResult,
   SetConfigBodyReadResult,
   SetConfigResult,
@@ -147,6 +149,37 @@ export function createTaskMutationService(
   }
 
   return {
+    async createFromRest(
+      caller: HttpTaskCaller,
+      input: RestTaskCreateInput,
+    ): Promise<RestTaskCreateResult> {
+      if (!tasks || !taskOps) return { kind: "manager_unavailable" };
+      const source = input.source ?? "auto";
+      const title =
+        input.title !== undefined ? validateTaskTitle(input.title) : undefined;
+      if (
+        title !== undefined &&
+        (title === null || (!input.parentId && caller.kind !== "host"))
+      ) {
+        return {
+          kind: "invalid_input",
+          message: "a named child needs a non-empty title and a parent",
+        };
+      }
+      const created = await taskOps.create(caller, {
+        cwd: input.cwd,
+        inheritFromTaskId: input.inheritFromTaskId,
+        source,
+        parentId: input.parentId,
+        title: title ?? undefined,
+        workflowStatus: title ? "idle" : undefined,
+        agentId: input.agentId,
+        host: input.host,
+        opId: input.opId,
+      });
+      return { kind: "created", result: created };
+    },
+
     async setConfig(
       taskId: string,
       configId: string,
@@ -665,24 +698,32 @@ export function createTaskMutationService(
       };
     },
 
-    sendCollaborationMessage(
-      input: SendCollaborationMessageInput,
-    ): SendCollaborationMessageResult {
+    async sendCollaborationMessage(
+      options: SendCollaborationMessageOptions,
+    ): Promise<SendCollaborationMessageResult> {
       if (!tasks) return { kind: "manager_unavailable" };
-      const callerScope = `token:${input.callerTokenName ?? "anonymous"}`;
+      const parsed = await options.readInput();
+      if (parsed.kind === "invalid_op_id") return { kind: "invalid_op_id" };
+      if (parsed.kind === "invalid_body") return { kind: "invalid_body" };
+
+      const callerScope = `token:${options.callerTokenName ?? "anonymous"}`;
       const deterministicMessageId =
-        input.opId !== null
-          ? opIdentity(COLLABORATION_MESSAGE_NAMESPACE, callerScope, input.opId)
+        parsed.opId !== null
+          ? opIdentity(
+              COLLABORATION_MESSAGE_NAMESPACE,
+              callerScope,
+              parsed.opId,
+            )
           : null;
 
       let outcome: ReturnType<typeof store.createOrReplayCollaborationMessage>;
       try {
         outcome = store.createOrReplayCollaborationMessage({
           deterministicMessageId,
-          sourceTaskId: input.sourceTaskId,
-          directTargetTaskId: input.targetTaskId,
+          sourceTaskId: options.sourceTaskId,
+          directTargetTaskId: parsed.targetTaskId,
           sourceActor: "user",
-          body: input.body,
+          body: parsed.body,
         });
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
@@ -707,9 +748,10 @@ export function createTaskMutationService(
             messageId: outcome.message.id,
             deliveryId: outcome.delivery.id,
             status: outcome.delivery.status,
+            opId: parsed.opId,
           };
         case "created": {
-          store.updateTaskLastActive(input.sourceTaskId);
+          store.updateTaskLastActive(options.sourceTaskId);
           const targetTaskId = outcome.targetTask.id;
           let drained = false;
           return {
@@ -717,6 +759,7 @@ export function createTaskMutationService(
             messageId: outcome.message.id,
             deliveryId: outcome.delivery.id,
             status: outcome.delivery.status,
+            opId: parsed.opId,
             afterResponse: () => {
               if (drained) return;
               drained = true;

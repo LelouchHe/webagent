@@ -5,7 +5,6 @@ import { AgentUnavailableError } from "./agent-registry.ts";
 import type {
   PromptAttachmentRef,
   SubmitPromptOptions,
-  SubmitPromptResult,
   TaskPromptService,
 } from "./api/task-http.ts";
 import { HTTP_STATUS } from "./http-status.ts";
@@ -119,8 +118,13 @@ function validatePromptAttachments(
 ):
   | { ok: true; attachments: PromptAttachmentRef[] | undefined }
   | { ok: false; message: string } {
-  if (rawAttachments === undefined || rawAttachments === null) {
-    return { ok: true, attachments: undefined };
+  // Preserve baseline truthy check: falsy values (undefined, null, false, "", 0)
+  // bypass validation here rather than turning into a 400.
+  if (!rawAttachments) {
+    return {
+      ok: true,
+      attachments: rawAttachments as PromptAttachmentRef[] | undefined,
+    };
   }
   if (!Array.isArray(rawAttachments)) {
     logPromptRejectBeforeSave({
@@ -195,10 +199,8 @@ export function createTaskPromptService(
 
   return {
     // eslint-disable-next-line complexity -- prompt submission preserves exact reservation, resume, body-read, validation, and handoff ordering.
-    async submitPrompt(
-      options: SubmitPromptOptions,
-    ): Promise<SubmitPromptResult> {
-      const { taskId, opId, readInput, cancellation } = options;
+    async submitPrompt(options: SubmitPromptOptions): Promise<void> {
+      const { taskId, opId, readInput, respond, cancellation } = options;
       const task = store.getTask(taskId);
       if (!task) {
         logPromptRejectBeforeSave({
@@ -207,7 +209,8 @@ export function createTaskPromptService(
           reason: "task_not_found",
           opId,
         });
-        return { kind: "not_found" };
+        respond({ kind: "not_found" });
+        return;
       }
       if (!tasks) {
         logPromptRejectBeforeSave({
@@ -216,7 +219,8 @@ export function createTaskPromptService(
           reason: "task_manager_unavailable",
           opId,
         });
-        return { kind: "manager_unavailable" };
+        respond({ kind: "manager_unavailable" });
+        return;
       }
 
       let execution;
@@ -231,12 +235,13 @@ export function createTaskPromptService(
           opId,
           error: errorMessage(err),
         });
-        return {
+        respond({
           kind: "agent_unavailable",
           message: unavailable
             ? "Agent is not available for this task. Restart it or clear the task onto another agent."
             : "Failed to resolve the task's agent",
-        };
+        });
+        return;
       }
       const bridge = execution.bridge;
 
@@ -252,7 +257,8 @@ export function createTaskPromptService(
           opId,
           busyKind: busyKind ?? undefined,
         });
-        return { kind: "busy", busyKind };
+        respond({ kind: "busy", busyKind });
+        return;
       }
 
       const isAborted = () => cancellation?.isAborted() ?? false;
@@ -265,7 +271,10 @@ export function createTaskPromptService(
         try {
           await tasks.ensureResumed(bridge, taskId);
         } catch (err) {
-          if (isAborted()) return { kind: "aborted" };
+          if (isAborted()) {
+            respond({ kind: "aborted" });
+            return;
+          }
           logPromptRejectBeforeSave({
             taskId,
             status: HTTP_STATUS.INTERNAL_SERVER_ERROR,
@@ -273,10 +282,11 @@ export function createTaskPromptService(
             opId,
             error: errorMessage(err),
           });
-          return {
+          respond({
             kind: "resume_failed",
             message: `Failed to resume task: ${err instanceof Error ? err.message : String(err)}`,
-          };
+          });
+          return;
         }
 
         if (
@@ -289,22 +299,28 @@ export function createTaskPromptService(
             reason: "prompt_cancelled_before_start",
             opId,
           });
-          return { kind: "cancelled_before_start" };
+          respond({ kind: "cancelled_before_start" });
+          return;
         }
 
         const readResult = await readInput();
         if (readResult.kind === "aborted") {
-          return { kind: "aborted" };
+          respond({ kind: "aborted" });
+          return;
         }
         if (readResult.kind === "invalid_json") {
-          if (isAborted()) return { kind: "aborted" };
+          if (isAborted()) {
+            respond({ kind: "aborted" });
+            return;
+          }
           logPromptRejectBeforeSave({
             taskId,
             status: HTTP_STATUS.BAD_REQUEST,
             reason: "invalid_json",
             opId,
           });
-          return { kind: "invalid_input", message: "Invalid JSON" };
+          respond({ kind: "invalid_input", message: "Invalid JSON" });
+          return;
         }
         const body = readResult.body;
 
@@ -312,7 +328,8 @@ export function createTaskPromptService(
           isAborted() ||
           tasks.isPromptSubmissionCancelled(promptSubmissionId)
         ) {
-          return { kind: "cancelled_before_start" };
+          respond({ kind: "cancelled_before_start" });
+          return;
         }
         if (!body.text) {
           logPromptRejectBeforeSave({
@@ -325,10 +342,11 @@ export function createTaskPromptService(
               ? body.attachments.length
               : undefined,
           });
-          return {
+          respond({
             kind: "invalid_input",
             message: "Missing required field: text",
-          };
+          });
+          return;
         }
 
         const attValidation = validatePromptAttachments(
@@ -338,7 +356,8 @@ export function createTaskPromptService(
           body.text.length,
         );
         if (!attValidation.ok) {
-          return { kind: "invalid_input", message: attValidation.message };
+          respond({ kind: "invalid_input", message: attValidation.message });
+          return;
         }
         const attachments = attValidation.attachments;
 
@@ -358,7 +377,8 @@ export function createTaskPromptService(
               textLength: body.text.length,
               attachmentCount: attachments?.length,
             });
-            return { kind: "unknown_command", command, prefix: "//" };
+            respond({ kind: "unknown_command", command, prefix: "//" });
+            return;
           }
           agentText = resolved.agentText;
         }
@@ -443,7 +463,8 @@ export function createTaskPromptService(
             tasks.endTurn(taskId, { promptId });
           });
 
-        return { kind: "accepted" };
+        respond({ kind: "accepted" });
+        return;
       } finally {
         if (!transferredToTurn) {
           tasks.releasePromptSubmission(taskId, promptSubmissionId);

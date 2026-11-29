@@ -1,5 +1,6 @@
 import { describe, it, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
+import { EventEmitter } from "node:events";
 import http from "node:http";
 import { mkdtempSync, rmSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -672,7 +673,6 @@ describe("Prompt REST API", () => {
 
     it("returns 409 when task is busy with bash", async () => {
       const taskId = await createTask();
-      const { EventEmitter } = await import("node:events");
       const fakeProc = new EventEmitter() as any;
       fakeProc.pid = 1;
       fakeProc.kill = () => true;
@@ -936,6 +936,160 @@ describe("Prompt REST API", () => {
       assert.equal(res2.status, 202);
       assert.equal(res2.body, res1.body);
       assert.equal(promptCount, 1);
+    });
+
+    it("writes prompt 400 response before releasing reservation in finally [ordering proof]", async () => {
+      const taskId = await createTask();
+      const order: string[] = [];
+      const origRelease = tasks.releasePromptSubmission.bind(tasks);
+      tasks.releasePromptSubmission = (...args) => {
+        order.push("release");
+        origRelease(...args);
+      };
+      try {
+        const handler = createRequestHandler({
+          attachmentSecret: Buffer.alloc(32, 7),
+          store,
+          tasks,
+          publicDir,
+          dataDir: tmpDir,
+          limits: { bash_output: 1024, image_upload: 1024 },
+          sseManager: { broadcast() {} } as any,
+        });
+        const req = Object.assign(new EventEmitter(), {
+          method: "POST",
+          url: `/api/v1/tasks/${taskId}/prompt`,
+          headers: {},
+          headersDistinct: {},
+        }) as any;
+        const res = Object.assign(new EventEmitter(), {
+          writableEnded: false,
+          setHeader() {},
+          writeHead() {},
+          end() {
+            this.writableEnded = true;
+            order.push("res.end");
+          },
+        }) as any;
+
+        const pending = handler(req, res);
+        await new Promise((r) => setTimeout(r, 10));
+        req.emit("data", Buffer.from("{}"));
+        req.emit("end");
+        await pending;
+
+        assert.deepEqual(order.slice(0, 2), ["res.end", "release"]);
+      } finally {
+        tasks.releasePromptSubmission = origRelease;
+      }
+    });
+
+    it("writes compact 202 response before an immediately rejected promptForText persists its error [ordering proof]", async () => {
+      const taskId = await createTask();
+      const order: string[] = [];
+      const origSaveEvent = store.saveEvent.bind(store);
+      store.saveEvent = (...args) => {
+        if (args[1] === "error") order.push("saveEvent:error");
+        return origSaveEvent(...args);
+      };
+      const origPromptForText = (mockBridge as any).promptForText;
+      (mockBridge as any).promptForText = () =>
+        Promise.reject(new Error("immediate compact boom"));
+      try {
+        const handler = createRequestHandler({
+          attachmentSecret: Buffer.alloc(32, 7),
+          store,
+          tasks,
+          publicDir,
+          dataDir: tmpDir,
+          limits: { bash_output: 1024, image_upload: 1024 },
+          sseManager: { broadcast() {} } as any,
+        });
+        const req = Object.assign(new EventEmitter(), {
+          method: "POST",
+          url: `/api/v1/tasks/${taskId}/compact`,
+          headers: {},
+          headersDistinct: {},
+        }) as any;
+        const res = Object.assign(new EventEmitter(), {
+          writableEnded: false,
+          setHeader() {},
+          writeHead() {},
+          end() {
+            this.writableEnded = true;
+            order.push("res.end");
+          },
+        }) as any;
+
+        const pending = handler(req, res);
+        await new Promise((r) => setTimeout(r, 10));
+        req.emit("data", Buffer.from("{}"));
+        req.emit("end");
+        await pending;
+        await new Promise((r) => setTimeout(r, 20));
+
+        assert.deepEqual(order, ["res.end", "saveEvent:error"]);
+      } finally {
+        store.saveEvent = origSaveEvent;
+        (mockBridge as any).promptForText = origPromptForText;
+      }
+    });
+
+    it("preserves baseline truthy attachments gate (attachments: false does not 400) and null JSON 500 boundary", async () => {
+      const taskId = await createTask();
+      const handler = createRequestHandler({
+        attachmentSecret: Buffer.alloc(32, 7),
+        store,
+        tasks,
+        publicDir,
+        dataDir: tmpDir,
+        limits: { bash_output: 1024, image_upload: 1024 },
+        sseManager: { broadcast() {} } as any,
+      });
+
+      const sendRaw = (method: string, url: string, body: string) => {
+        const req = Object.assign(new EventEmitter(), {
+          method,
+          url,
+          headers: {},
+          headersDistinct: {},
+        }) as any;
+        let status = 0;
+        const res = Object.assign(new EventEmitter(), {
+          writableEnded: false,
+          setHeader() {},
+          writeHead(s: number) {
+            status = s;
+          },
+          end() {
+            this.writableEnded = true;
+          },
+        }) as any;
+        const p = handler(req, res);
+        setTimeout(() => {
+          req.emit("data", Buffer.from(body));
+          req.emit("end");
+        }, 5);
+        return p.then(() => status);
+      };
+
+      await assert.rejects(
+        () =>
+          sendRaw(
+            "POST",
+            `/api/v1/tasks/${taskId}/prompt`,
+            JSON.stringify({ text: "hi", attachments: false }),
+          ),
+        TypeError,
+      );
+      await assert.rejects(
+        () => sendRaw("PUT", `/api/v1/tasks/${taskId}/title`, "null"),
+        TypeError,
+      );
+      await assert.rejects(
+        () => sendRaw("POST", `/api/v1/tasks/${taskId}/bash`, "null"),
+        TypeError,
+      );
     });
   });
 

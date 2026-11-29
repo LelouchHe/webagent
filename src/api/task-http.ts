@@ -44,6 +44,11 @@ export interface SubmitPromptOptions {
   taskId: string;
   opId: string | null;
   readInput: () => Promise<PromptBodyReadResult>;
+  /**
+   * Invoked synchronously at the exact baseline response point — before the
+   * `finally` block releases an untransferred prompt reservation.
+   */
+  respond: (result: SubmitPromptResult) => void;
   /** Present only for non-ops-claimed requests; omitted when ops-claimed. */
   cancellation?: PromptCancellationAdapter;
 }
@@ -281,12 +286,15 @@ export type RespondPermissionResult =
 
 // --- Collaboration message ---
 
-export interface SendCollaborationMessageInput {
+export type CollaborationMessageBodyReadResult =
+  | { kind: "ok"; targetTaskId: string; body: string; opId: string | null }
+  | { kind: "invalid_op_id" }
+  | { kind: "invalid_body" };
+
+export interface SendCollaborationMessageOptions {
   sourceTaskId: string;
-  targetTaskId: string;
-  body: string;
   callerTokenName?: string;
-  opId: string | null;
+  readInput: () => Promise<CollaborationMessageBodyReadResult>;
 }
 
 export type SendCollaborationMessageResult =
@@ -295,6 +303,7 @@ export type SendCollaborationMessageResult =
       messageId: string;
       deliveryId: string;
       status: CollaborationDeliveryStatus;
+      opId: string | null;
       /**
        * One-shot post-response side effect (`void drainCollaborationDeliveries`).
        * Must be invoked by HTTP only after writing the 202 response.
@@ -306,14 +315,35 @@ export type SendCollaborationMessageResult =
       messageId: string;
       deliveryId: string;
       status: CollaborationDeliveryStatus;
+      opId: string | null;
     }
   | { kind: "manager_unavailable" }
+  | { kind: "invalid_op_id" }
+  | { kind: "invalid_body" }
   | { kind: "source_not_found" }
   | { kind: "target_not_found" }
   | { kind: "conflict" }
   | { kind: "same_task" }
   | { kind: "live_task_not_found"; message: string }
   | { kind: "failed"; message: string };
+
+// --- REST Task Create ---
+
+export interface RestTaskCreateInput {
+  cwd?: string;
+  inheritFromTaskId?: string;
+  source?: string;
+  parentId?: string;
+  title?: string;
+  agentId?: string;
+  host?: string;
+  opId: string | null;
+}
+
+export type RestTaskCreateResult =
+  | { kind: "created"; result: import("./tasks.ts").TaskCreateResult }
+  | { kind: "manager_unavailable" }
+  | { kind: "invalid_input"; message: string };
 
 // --- Reads ---
 
@@ -378,7 +408,7 @@ export type GetTaskEventsResult =
 // --- Service ports ---
 
 export interface TaskPromptService {
-  submitPrompt(options: SubmitPromptOptions): Promise<SubmitPromptResult>;
+  submitPrompt(options: SubmitPromptOptions): Promise<void>;
 }
 
 export interface TaskBashService {
@@ -393,6 +423,11 @@ export interface TaskCompactService {
   compact(
     taskId: string,
     readInput: () => Promise<CompactBodyReadResult>,
+    /**
+     * Invoked synchronously right after launching the background compaction
+     * chain — before any microtask continuation of `promptForText` can run.
+     */
+    onAccepted: () => void,
   ): Promise<CompactResult>;
 }
 
@@ -406,6 +441,10 @@ export interface TaskPermissionService {
 }
 
 export interface TaskMutationService {
+  createFromRest(
+    caller: HttpTaskCaller,
+    input: RestTaskCreateInput,
+  ): Promise<RestTaskCreateResult>;
   setConfig(
     taskId: string,
     configId: string,
@@ -429,8 +468,8 @@ export interface TaskMutationService {
     clientOpId: string | null;
   }): Promise<DeleteTaskResult>;
   sendCollaborationMessage(
-    input: SendCollaborationMessageInput,
-  ): SendCollaborationMessageResult;
+    options: SendCollaborationMessageOptions,
+  ): Promise<SendCollaborationMessageResult>;
 }
 
 export interface TaskReadService {

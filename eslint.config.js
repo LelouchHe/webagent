@@ -576,7 +576,7 @@ export default tseslint.config(
     rules: { "max-lines": ["error", maxLines(1500)] },
   },
   ...Object.entries({
-    "src/http/routes.ts": 2040,
+    "src/http/routes.ts": 2046,
     "public/js/events.ts": 2323,
     "src/bridge.ts": 1046,
     "public/js/slash-commands.ts": 1020,

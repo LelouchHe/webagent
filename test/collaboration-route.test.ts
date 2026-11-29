@@ -610,6 +610,67 @@ describe("S3 collaboration write routes", () => {
     }
   });
 
+  it("returns 503 before reading body when tasks manager is absent on collaboration message and bridge/reload", async () => {
+    const bodyReads: string[] = [];
+    const headlessHandler = createRequestHandler({
+      attachmentSecret: Buffer.alloc(32, 7),
+      sseManager: Object.assign(new SseManager(), { broadcast() {} }),
+      store,
+      publicDir: join(tmpDir, "public"),
+      dataDir: tmpDir,
+      limits: { bash_output: 1_048_576, image_upload: 10_485_760 },
+      onRequestBodyReadStart: (url) => bodyReads.push(url),
+    });
+    const headlessServer = http.createServer(headlessHandler);
+    await new Promise<void>((resolve) =>
+      headlessServer.listen(0, "127.0.0.1", resolve),
+    );
+    const headlessPort = (headlessServer.address() as { port: number }).port;
+    const postRaw = (path: string, raw: string) =>
+      new Promise<{ status: number; body: Record<string, unknown> }>(
+        (resolve, reject) => {
+          const req = http.request(
+            {
+              hostname: "127.0.0.1",
+              port: headlessPort,
+              path,
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+            },
+            (res) => {
+              let data = "";
+              res.on("data", (c) => (data += c));
+              res.on("end", () => {
+                resolve({
+                  status: res.statusCode ?? 0,
+                  body: JSON.parse(data) as Record<string, unknown>,
+                });
+              });
+            },
+          );
+          req.on("error", reject);
+          req.write(raw);
+          req.end();
+        },
+      );
+    try {
+      const collabRes = await postRaw(
+        "/api/v1/tasks/parent/messages",
+        "{invalid json",
+      );
+      assert.equal(collabRes.status, 503);
+      const reloadRes = await postRaw("/api/v1/bridge/reload", "{invalid json");
+      assert.equal(reloadRes.status, 503);
+      assert.deepEqual(bodyReads, []);
+    } finally {
+      await new Promise<void>((resolve) =>
+        headlessServer.close(() => {
+          resolve();
+        }),
+      );
+    }
+  });
+
   it("allows a cross-tree target with only source and target projections", async () => {
     store.createTask(
       "other-parent",

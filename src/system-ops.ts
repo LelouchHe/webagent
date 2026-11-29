@@ -2,6 +2,7 @@ import { AgentUnavailableError } from "./agent-registry.ts";
 import type {
   HostStatusView,
   RecentPathView,
+  ReloadAgentBodyReadResult,
   ReloadAgentResult,
   SystemConfigResult,
   SystemService,
@@ -81,8 +82,18 @@ export function createSystemService(deps: SystemServiceDeps): SystemService {
       }));
     },
 
-    async reloadAgent(taskId?: string): Promise<ReloadAgentResult> {
+    async reloadAgent(
+      readInput: () => Promise<ReloadAgentBodyReadResult>,
+    ): Promise<ReloadAgentResult> {
       if (!tasks) return { kind: "manager_unavailable" };
+      const parsed = await readInput();
+      if (parsed.kind === "invalid_json") {
+        return { kind: "invalid_input", message: "Invalid JSON" };
+      }
+      if (parsed.taskId !== undefined && typeof parsed.taskId !== "string") {
+        return { kind: "invalid_input", message: "Invalid taskId" };
+      }
+      const taskId = parsed.taskId;
       if (taskId && !store.hasBinding(taskId)) {
         return { kind: "no_binding" };
       }
