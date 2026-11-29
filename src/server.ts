@@ -367,7 +367,6 @@ const coreServices = createCoreServices({
   publicDir: PUBLIC_DIR,
   dataDir: config.data_dir,
   limits: config.limits,
-  agentIds: Object.keys(config.agents),
   agentDirectory: localAgentDirectory,
   pushService,
   serverVersion: PKG_VERSION,

@@ -639,7 +639,6 @@ describe("REST /api/v1/agents directory, ops rejection, host-token auth, and rea
       publicDir: join(dir, "public"),
       dataDir: dir,
       limits: { bash_output: 1024, image_upload: 1024 },
-      agentIds: ["agent-a"],
       agentDirectory: localDirectory,
       attachmentSecret: Buffer.alloc(32, 3),
     });
@@ -917,6 +916,10 @@ describe("MCP directory tools (local & remote) and authorization", () => {
         | "probe_failed"
         | "transport_500"
         | "not_found"
+        | "bare_404"
+        | "unknown_code_404"
+        | "mismatched_status"
+        | "mistyped_body"
         | "bad_shape"
         | "wrong_id"
         | "unauthorized",
@@ -947,11 +950,73 @@ describe("MCP directory tools (local & remote) and authorization", () => {
       | "probe_failed"
       | "transport_500"
       | "not_found"
+      | "bare_404"
+      | "unknown_code_404"
+      | "mismatched_status"
+      | "mistyped_body"
       | "bad_shape"
       | "wrong_id"
       | "unauthorized" = "cold";
     let peerCachedOptions: typeof EXPECTED_REST_OPTIONS | null = null;
     let peerProbeCount = 0;
+
+    const peerModeResponses: Record<
+      string,
+      { status: number; body: unknown } | undefined
+    > = {
+      unauthorized: { status: 401, body: { error: "Unauthorized" } },
+      unavailable: {
+        status: 503,
+        body: {
+          error: "Agent peer-agent failed to start: ENOENT",
+          code: "agent_unavailable",
+        },
+      },
+      probe_timeout: {
+        status: 504,
+        body: {
+          error: "Timed out probing agent peer-agent after 30000ms",
+          code: "agent_probe_timeout",
+        },
+      },
+      probe_failed: {
+        status: 502,
+        body: {
+          error: "Failed to probe agent peer-agent: session/new rejected",
+          code: "agent_probe_failed",
+        },
+      },
+      transport_500: { status: 500, body: { error: "Internal Server Error" } },
+      not_found: {
+        status: 404,
+        body: { error: "Not found", code: "agent_not_found" },
+      },
+      bare_404: { status: 404, body: { error: "Not found" } },
+      unknown_code_404: {
+        status: 404,
+        body: { error: "No route", code: "route_not_found" },
+      },
+      mismatched_status: {
+        status: 500,
+        body: {
+          error: "Claimed timeout on 500",
+          code: "agent_probe_timeout",
+        },
+      },
+      mistyped_body: {
+        status: 503,
+        body: { error: 123, code: "agent_unavailable" },
+      },
+      bad_shape: { status: 200, body: { unexpected: true } },
+      wrong_id: {
+        status: 200,
+        body: {
+          id: "other-agent",
+          info: null,
+          configOptions: EXPECTED_REST_OPTIONS,
+        },
+      },
+    };
 
     const peerServer = http.createServer((req, res) => {
       const url = req.url ?? "/";
@@ -962,67 +1027,10 @@ describe("MCP directory tools (local & remote) and authorization", () => {
         opHeader: req.headers["x-client-op-id"] as string | undefined,
       });
       res.setHeader("Content-Type", "application/json");
-      if (peerMode === "unauthorized") {
-        res.writeHead(401);
-        res.end(JSON.stringify({ error: "Unauthorized" }));
-        return;
-      }
-      if (peerMode === "unavailable") {
-        res.writeHead(503);
-        res.end(
-          JSON.stringify({
-            error: "Agent peer-agent failed to start: ENOENT",
-            code: "agent_unavailable",
-          }),
-        );
-        return;
-      }
-      if (peerMode === "probe_timeout") {
-        res.writeHead(504);
-        res.end(
-          JSON.stringify({
-            error: "Timed out probing agent peer-agent after 30000ms",
-            code: "agent_probe_timeout",
-          }),
-        );
-        return;
-      }
-      if (peerMode === "probe_failed") {
-        res.writeHead(502);
-        res.end(
-          JSON.stringify({
-            error: "Failed to probe agent peer-agent: session/new rejected",
-            code: "agent_probe_failed",
-          }),
-        );
-        return;
-      }
-      if (peerMode === "transport_500") {
-        res.writeHead(500);
-        res.end(JSON.stringify({ error: "Internal Server Error" }));
-        return;
-      }
-      if (peerMode === "not_found") {
-        res.writeHead(404);
-        res.end(
-          JSON.stringify({ error: "Not found", code: "agent_not_found" }),
-        );
-        return;
-      }
-      if (peerMode === "bad_shape") {
-        res.writeHead(200);
-        res.end(JSON.stringify({ unexpected: true }));
-        return;
-      }
-      if (peerMode === "wrong_id") {
-        res.writeHead(200);
-        res.end(
-          JSON.stringify({
-            id: "other-agent",
-            info: null,
-            configOptions: EXPECTED_REST_OPTIONS,
-          }),
-        );
+      const override = peerModeResponses[peerMode];
+      if (override) {
+        res.writeHead(override.status);
+        res.end(JSON.stringify(override.body));
         return;
       }
       if (method === "GET" && url === "/api/v1/agents") {
@@ -1270,8 +1278,10 @@ describe("MCP directory tools (local & remote) and authorization", () => {
     assert.equal(fx.getPeerProbeCount(), 1);
   });
 
-  it("passes through all owner directory codes remotely and classifies auth/transport/invalid responses", async () => {
-    // All four owner directory error codes pass through with host named, no retry
+  it("validates owner error envelopes and statuses through HostConnection, rejects bare/mismatched errors as host_error, and prefixes MCP error text with code", async () => {
+    const conn = new HostConnection({ url: fx.peerUrl, token: "host-secret" });
+
+    // 1. All four valid owner responses (matching code + status + string error) pass through
     const ownerCases: Array<{
       mode: "not_found" | "unavailable" | "probe_timeout" | "probe_failed";
       code: DirectoryErrorCode;
@@ -1298,7 +1308,7 @@ describe("MCP directory tools (local & remote) and authorization", () => {
       fx.setPeerMode(c.mode);
       const before = fx.peerRequests.length;
       await assert.rejects(
-        () => fx.directoryOps.probeAgent(fx.caller, "peer-agent", "mini"),
+        () => conn.probeAgent("mini", "peer-agent"),
         (err) => assertDirectoryError(err, c.code, c.match),
       );
       assert.equal(
@@ -1308,37 +1318,76 @@ describe("MCP directory tools (local & remote) and authorization", () => {
       );
     }
 
-    // 401/403 stay host_unauthorized
+    // 2. MCP tool outputs prefix every DirectoryError message with `${code}: `
+    fx.setPeerMode("probe_timeout");
+    const mcpTimeout = await callMcpTool(fx.mcp.client, "agent_get", {
+      agent_id: "peer-agent",
+      host: "mini",
+    });
+    assert.equal(mcpTimeout.isError, true);
+    assert.match(mcpTimeout.text, /^agent_probe_timeout: Host mini:/);
+
+    fx.setPeerMode("unauthorized");
+    const mcpUnauth = await callMcpTool(fx.mcp.client, "agent_list", {
+      host: "mini",
+    });
+    assert.equal(mcpUnauth.isError, true);
+    assert.match(mcpUnauth.text, /^host_unauthorized: Host mini /);
+
+    const mcpNoHost = await callMcpTool(fx.mcp.client, "agent_list", {
+      host: "ghost-host",
+    });
+    assert.equal(mcpNoHost.isError, true);
+    assert.match(mcpNoHost.text, /^host_not_configured: Host ghost-host /);
+
+    const mcpLocalNotFound = await callMcpTool(fx.mcp.client, "agent_get", {
+      agent_id: "no-such-local",
+    });
+    assert.equal(mcpLocalNotFound.isError, true);
+    assert.match(
+      mcpLocalNotFound.text,
+      /^agent_not_found: Agent no-such-local /,
+    );
+
+    // 3. 401/403 keep precedence as host_unauthorized
     fx.setPeerMode("unauthorized");
     await assert.rejects(
-      () => fx.directoryOps.listAgents(fx.caller, "mini"),
+      () => conn.listAgents("mini"),
       (err) => assertDirectoryError(err, "host_unauthorized"),
     );
 
-    // Unknown 5xx (no known directory code) -> host_error, no retry
-    fx.setPeerMode("transport_500");
-    const before500 = fx.peerRequests.length;
-    await assert.rejects(
-      () => fx.directoryOps.probeAgent(fx.caller, "peer-agent", "mini"),
-      (err) => assertDirectoryError(err, "host_error", /Internal Server Error/),
-    );
-    assert.equal(fx.peerRequests.length - before500, 1);
+    // 4. Bare 404, unknown-code 404, mismatched status, mistyped body, and unknown 500 -> host_error
+    for (const mode of [
+      "bare_404",
+      "unknown_code_404",
+      "mismatched_status",
+      "mistyped_body",
+      "transport_500",
+    ] as const) {
+      fx.setPeerMode(mode);
+      const before = fx.peerRequests.length;
+      await assert.rejects(
+        () => conn.probeAgent("mini", "peer-agent"),
+        (err) => assertDirectoryError(err, "host_error"),
+      );
+      assert.equal(
+        fx.peerRequests.length - before,
+        1,
+        `remote ${mode} must not retry`,
+      );
+    }
 
+    // 5. Invalid 200 shape and mismatched agent id -> host_error
     fx.setPeerMode("bad_shape");
     await assert.rejects(
-      () => fx.directoryOps.getAgent(fx.caller, "peer-agent", "mini"),
+      () => conn.getAgent("mini", "peer-agent"),
       (err) => assertDirectoryError(err, "host_error", /invalid_response/),
     );
 
     fx.setPeerMode("wrong_id");
     await assert.rejects(
-      () => fx.directoryOps.getAgent(fx.caller, "peer-agent", "mini"),
+      () => conn.getAgent("mini", "peer-agent"),
       (err) => assertDirectoryError(err, "host_error", /invalid_response/),
-    );
-
-    await assert.rejects(
-      () => fx.directoryOps.listAgents(fx.caller, "ghost-host"),
-      (err) => assertDirectoryError(err, "host_not_configured"),
     );
   });
 

@@ -143,6 +143,7 @@ export type TestRequestHandlerDeps = Omit<
   CoreServicesDeps,
   "agentDirectory"
 > & {
+  agentIds?: string[];
   agentDirectory?: LocalAgentDirectory;
 } & Pick<
     RequestHandlerDeps,
@@ -161,13 +162,14 @@ export type TestRequestHandlerDeps = Omit<
 export function createTestRequestHandler(
   deps: TestRequestHandlerDeps,
 ): RequestHandler {
+  const { agentIds, ...coreDeps } = deps;
   const agentDirectory =
     deps.agentDirectory ??
     createLocalAgentDirectory({
-      agentIds: deps.agentIds ?? [],
+      agentIds: agentIds ?? [],
       agents: deps.tasks?.agents,
     });
-  const coreServices = createCoreServices({ ...deps, agentDirectory });
+  const coreServices = createCoreServices({ ...coreDeps, agentDirectory });
   return createRequestHandler({
     ...coreServices,
     sseManager: deps.sseManager,

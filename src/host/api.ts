@@ -15,7 +15,6 @@ import type {
   TaskReadResult,
   TaskSendResult,
 } from "../api/index.ts";
-import { isoFromMillis } from "../shared/time.ts";
 
 export interface LocalAgentDirectory {
   list(): AgentDirectoryResponse;
@@ -23,24 +22,8 @@ export interface LocalAgentDirectory {
   probe(agentId: string): Promise<AgentProbeResponse>;
 }
 
-export interface HostStatusSnapshot {
-  name: string;
-  url: string;
-  state: string;
-  reason?: string | null;
-  since: number;
-}
-
-export function projectHostStatusViews(
-  hosts: readonly HostStatusSnapshot[],
-): HostStatusEntry[] {
-  return hosts.map((host) => ({
-    name: host.name,
-    url: host.url,
-    state: host.state,
-    ...(host.reason ? { reason: host.reason } : {}),
-    since: isoFromMillis(host.since),
-  }));
+export interface HostStatusReader {
+  listHostStatus(): HostStatusEntry[];
 }
 
 export type RemoteTaskDeleteAttempt =

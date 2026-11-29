@@ -1,9 +1,10 @@
 import {
   DirectoryError,
+  OWNER_DIRECTORY_ERROR_STATUS,
   type AgentDetailResponse,
   type AgentDirectoryResponse,
   type AgentProbeResponse,
-  type DirectoryErrorCode,
+  type OwnerDirectoryErrorCode,
 } from "../../api/index.ts";
 import {
   AgentDetailResponseSchema,
@@ -14,13 +15,6 @@ import { HTTP_STATUS } from "../../http-status.ts";
 import type { SyncRequestResult } from "../../shared/sync/index.ts";
 import { errorMessage } from "../../types.ts";
 
-const OWNER_DIRECTORY_CODES: ReadonlySet<DirectoryErrorCode> = new Set([
-  "agent_not_found",
-  "agent_unavailable",
-  "agent_probe_timeout",
-  "agent_probe_failed",
-]);
-
 /** Format an HTTP error body or fallback status into a diagnostic string. */
 export function responseError(body: unknown, status: number): string {
   return body &&
@@ -30,13 +24,19 @@ export function responseError(body: unknown, status: number): string {
     : `HTTP ${status}`;
 }
 
-function ownerDirectoryCode(body: unknown): DirectoryErrorCode | null {
-  if (!body || typeof body !== "object") return null;
-  const code = (body as { code?: unknown }).code;
-  return typeof code === "string" &&
-    OWNER_DIRECTORY_CODES.has(code as DirectoryErrorCode)
-    ? (code as DirectoryErrorCode)
-    : null;
+function parseOwnerDirectoryError(
+  body: unknown,
+  status: number,
+): { code: OwnerDirectoryErrorCode; message: string } | null {
+  if (!body || typeof body !== "object" || Array.isArray(body)) return null;
+  const { code, error } = body as { code?: unknown; error?: unknown };
+  if (typeof code !== "string" || typeof error !== "string" || !error) {
+    return null;
+  }
+  if (!Object.hasOwn(OWNER_DIRECTORY_ERROR_STATUS, code)) return null;
+  const ownerCode = code as OwnerDirectoryErrorCode;
+  if (OWNER_DIRECTORY_ERROR_STATUS[ownerCode] !== status) return null;
+  return { code: ownerCode, message: error };
 }
 
 function hostError(host: string, reason: string, cause?: unknown): never {
@@ -50,7 +50,6 @@ function hostError(host: string, reason: string, cause?: unknown): never {
 function unwrapDirectoryOutcome(
   host: string,
   outcome: SyncRequestResult<unknown>,
-  agentId?: string,
 ): unknown {
   if (outcome.kind === "rejected") {
     if (
@@ -62,28 +61,22 @@ function unwrapDirectoryOutcome(
         `Host ${host} rejected directory request (HTTP ${outcome.status})`,
       );
     }
-    const ownerCode = ownerDirectoryCode(outcome.body);
-    if (ownerCode !== null) {
+    const ownerErr = parseOwnerDirectoryError(outcome.body, outcome.status);
+    if (ownerErr !== null) {
       throw new DirectoryError(
-        ownerCode,
-        `Host ${host}: ${responseError(outcome.body, outcome.status)}`,
-      );
-    }
-    if (agentId !== undefined && outcome.status === HTTP_STATUS.NOT_FOUND) {
-      throw new DirectoryError(
-        "agent_not_found",
-        `Agent ${agentId} is not configured on host ${host}`,
+        ownerErr.code,
+        `Host ${host}: ${ownerErr.message}`,
       );
     }
     hostError(host, responseError(outcome.body, outcome.status));
   }
   if (outcome.kind !== "success") {
     if (outcome.kind === "unknown" && outcome.status !== undefined) {
-      const ownerCode = ownerDirectoryCode(outcome.body);
-      if (ownerCode !== null) {
+      const ownerErr = parseOwnerDirectoryError(outcome.body, outcome.status);
+      if (ownerErr !== null) {
         throw new DirectoryError(
-          ownerCode,
-          `Host ${host}: ${responseError(outcome.body, outcome.status)}`,
+          ownerErr.code,
+          `Host ${host}: ${ownerErr.message}`,
         );
       }
       hostError(host, responseError(outcome.body, outcome.status));
@@ -121,7 +114,7 @@ export function decodeRemoteAgentDetail(
   outcome: SyncRequestResult<unknown>,
 ): AgentDetailResponse {
   const parsed = AgentDetailResponseSchema.safeParse(
-    unwrapDirectoryOutcome(host, outcome, agentId),
+    unwrapDirectoryOutcome(host, outcome),
   );
   if (!parsed.success || parsed.data.id !== agentId) {
     hostError(host, "invalid_response");
@@ -135,7 +128,7 @@ export function decodeRemoteAgentProbe(
   outcome: SyncRequestResult<unknown>,
 ): AgentProbeResponse {
   const parsed = AgentProbeResponseSchema.safeParse(
-    unwrapDirectoryOutcome(host, outcome, agentId),
+    unwrapDirectoryOutcome(host, outcome),
   );
   if (!parsed.success || parsed.data.id !== agentId) {
     hostError(host, "invalid_response");

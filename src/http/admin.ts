@@ -1,4 +1,8 @@
-import { DirectoryError, type DirectoryErrorCode } from "../api/index.ts";
+import {
+  DirectoryError,
+  OWNER_DIRECTORY_ERROR_STATUS,
+  type OwnerDirectoryErrorCode,
+} from "../api/index.ts";
 import {
   CreateTokenRequestSchema,
   OPENAPI_DOCUMENT_JSON,
@@ -234,22 +238,15 @@ async function handleTokensDelete(
   }
 }
 
-const LOCAL_DIRECTORY_ERROR_STATUS: Partial<
-  Record<DirectoryErrorCode, number>
-> = {
-  agent_not_found: HTTP_STATUS.NOT_FOUND,
-  agent_unavailable: HTTP_STATUS.SERVICE_UNAVAILABLE,
-  agent_probe_timeout: HTTP_STATUS.GATEWAY_TIMEOUT,
-  agent_probe_failed: HTTP_STATUS.BAD_GATEWAY,
-};
-
 function sendDirectoryError(ctx: RouteContext, err: unknown): void {
-  if (err instanceof DirectoryError) {
-    const status = LOCAL_DIRECTORY_ERROR_STATUS[err.code];
-    if (status !== undefined) {
-      json(ctx.res, status, { error: err.message, code: err.code });
-      return;
-    }
+  if (
+    err instanceof DirectoryError &&
+    Object.hasOwn(OWNER_DIRECTORY_ERROR_STATUS, err.code)
+  ) {
+    const status =
+      OWNER_DIRECTORY_ERROR_STATUS[err.code as OwnerDirectoryErrorCode];
+    json(ctx.res, status, { error: err.message, code: err.code });
+    return;
   }
   json(ctx.res, HTTP_STATUS.INTERNAL_SERVER_ERROR, {
     error: errorMessage(err),

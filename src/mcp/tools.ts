@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import {
+  DirectoryError,
   isTaskCreateError,
   type AgentCaller,
   type DirectoryOps,
@@ -427,6 +428,17 @@ export function registerMcpTools(
     },
   );
 
+  async function runDirectoryTool<T>(fn: () => Promise<T>): Promise<T> {
+    try {
+      return await fn();
+    } catch (err) {
+      if (err instanceof DirectoryError) {
+        throw new Error(`${err.code}: ${err.message}`, { cause: err });
+      }
+      throw err;
+    }
+  }
+
   const hostParam = z
     .string()
     .trim()
@@ -442,23 +454,24 @@ export function registerMcpTools(
         "List configured execution agents on the local instance or a configured remote Host. Read-only; never starts any agent process.",
       inputSchema: { host: hostParam },
     },
-    async ({ host: targetHost }) => {
-      const directory = guardDirectory();
-      const normalizedHost = targetHost ?? undefined;
-      const result = await directory.listAgents(
-        principal.caller,
-        normalizedHost,
-      );
-      return jsonContent({
-        host: normalizedHost ?? null,
-        default_agent_id: result.defaultAgentId,
-        agents: result.agents.map((entry) => ({
-          agent_id: entry.id,
-          name: entry.info?.name ?? null,
-          version: entry.info?.version ?? null,
-        })),
-      });
-    },
+    async ({ host: targetHost }) =>
+      runDirectoryTool(async () => {
+        const directory = guardDirectory();
+        const normalizedHost = targetHost ?? undefined;
+        const result = await directory.listAgents(
+          principal.caller,
+          normalizedHost,
+        );
+        return jsonContent({
+          host: normalizedHost ?? null,
+          default_agent_id: result.defaultAgentId,
+          agents: result.agents.map((entry) => ({
+            agent_id: entry.id,
+            name: entry.info?.name ?? null,
+            version: entry.info?.version ?? null,
+          })),
+        });
+      }),
   );
 
   server.registerTool(
@@ -472,30 +485,31 @@ export function registerMcpTools(
         host: hostParam,
       },
     },
-    async ({ agent_id, host: targetHost }) => {
-      const directory = guardDirectory();
-      const normalizedHost = targetHost ?? undefined;
-      const current = await directory.getAgent(
-        principal.caller,
-        agent_id,
-        normalizedHost,
-      );
-      const resolved =
-        current.configOptions === null
-          ? await directory.probeAgent(
-              principal.caller,
-              agent_id,
-              normalizedHost,
-            )
-          : current;
-      return jsonContent({
-        host: normalizedHost ?? null,
-        agent_id: resolved.id,
-        name: resolved.info?.name ?? null,
-        version: resolved.info?.version ?? null,
-        options: projectSelectOptions(resolved.configOptions ?? []),
-      });
-    },
+    async ({ agent_id, host: targetHost }) =>
+      runDirectoryTool(async () => {
+        const directory = guardDirectory();
+        const normalizedHost = targetHost ?? undefined;
+        const current = await directory.getAgent(
+          principal.caller,
+          agent_id,
+          normalizedHost,
+        );
+        const resolved =
+          current.configOptions === null
+            ? await directory.probeAgent(
+                principal.caller,
+                agent_id,
+                normalizedHost,
+              )
+            : current;
+        return jsonContent({
+          host: normalizedHost ?? null,
+          agent_id: resolved.id,
+          name: resolved.info?.name ?? null,
+          version: resolved.info?.version ?? null,
+          options: projectSelectOptions(resolved.configOptions ?? []),
+        });
+      }),
   );
 
   server.registerTool(
@@ -505,16 +519,17 @@ export function registerMcpTools(
         "List remote Hosts configured on this instance with their current connection state. Read-only; never starts any agent process.",
       inputSchema: {},
     },
-    async () => {
-      const hosts = await guardDirectory().listHosts(principal.caller);
-      return jsonContent({
-        hosts: hosts.map(({ name, state, reason, since }) => ({
-          name,
-          state,
-          ...(reason ? { reason } : {}),
-          since,
-        })),
-      });
-    },
+    async () =>
+      runDirectoryTool(async () => {
+        const hosts = await guardDirectory().listHosts(principal.caller);
+        return jsonContent({
+          hosts: hosts.map(({ name, state, reason, since }) => ({
+            name,
+            state,
+            ...(reason ? { reason } : {}),
+            since,
+          })),
+        });
+      }),
   );
 }

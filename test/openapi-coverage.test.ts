@@ -473,7 +473,6 @@ describe("OpenAPI bidirectional route coverage", () => {
       linkSyncOwner,
       publicDir: tmp,
       dataDir: tmp,
-      agentIds: ["copilot"],
       agentDirectory: createLocalAgentDirectory({ agentIds: ["copilot"] }),
       serverVersion: "0.13.1-probe",
       limits: {

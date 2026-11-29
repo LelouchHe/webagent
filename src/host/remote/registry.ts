@@ -8,6 +8,7 @@ import type {
   AgentDetailResponse,
   AgentDirectoryResponse,
   AgentProbeResponse,
+  HostStatusEntry,
   TaskListItem,
   TaskCreateResult,
   TaskQueryInput,
@@ -15,6 +16,7 @@ import type {
   TaskReadInput,
   TaskReadResult,
 } from "../../api/index.ts";
+import { isoFromMillis } from "../../shared/time.ts";
 import { buildTaskHistoryQuery } from "../../task-history.ts";
 import {
   DirectoryError,
@@ -120,6 +122,16 @@ export class HostRegistry implements RemoteTaskCreateTransport {
 
   list(): HostRuntimeState[] {
     return [...this.states.values()].map((state) => ({ ...state }));
+  }
+
+  listHostStatus(): HostStatusEntry[] {
+    return [...this.states.values()].map((state) => ({
+      name: state.name,
+      url: state.url,
+      state: state.state,
+      ...(state.reason ? { reason: state.reason } : {}),
+      since: isoFromMillis(state.since),
+    }));
   }
 
   private requireConnection(host: string): HostConnection {

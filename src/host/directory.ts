@@ -7,14 +7,9 @@ import {
   type DirectoryOps,
   type HostStatusEntry,
 } from "../api/index.ts";
-import {
-  projectHostStatusViews,
-  type HostStatusSnapshot,
-  type LocalAgentDirectory,
-} from "./api.ts";
+import type { HostStatusReader, LocalAgentDirectory } from "./api.ts";
 
-export interface RemoteDirectoryRegistry {
-  list(): HostStatusSnapshot[];
+export interface RemoteDirectoryRegistry extends HostStatusReader {
   listAgents(host: string): Promise<AgentDirectoryResponse>;
   getAgent(host: string, agentId: string): Promise<AgentDetailResponse>;
   probeAgent(host: string, agentId: string): Promise<AgentProbeResponse>;
@@ -75,7 +70,7 @@ export function createDirectoryOps(deps: DirectoryOpsDeps): DirectoryOps {
 
     async listHosts(caller: AgentCaller): Promise<HostStatusEntry[]> {
       authorizeCaller(caller);
-      return projectHostStatusViews(remote?.list() ?? []);
+      return remote?.listHostStatus() ?? [];
     },
   };
 }

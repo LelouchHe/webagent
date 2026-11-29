@@ -5,6 +5,7 @@ import type {
   AgentProbeResponse,
   HostStatusEntry,
 } from "../contracts/index.ts";
+import { HTTP_STATUS } from "../http-status.ts";
 import type { AgentCaller } from "./tasks.ts";
 
 export type {
@@ -15,11 +16,23 @@ export type {
   HostStatusEntry,
 };
 
-export type DirectoryErrorCode =
+export type OwnerDirectoryErrorCode =
   | "agent_not_found"
   | "agent_unavailable"
   | "agent_probe_timeout"
-  | "agent_probe_failed"
+  | "agent_probe_failed";
+
+export const OWNER_DIRECTORY_ERROR_STATUS: Readonly<
+  Record<OwnerDirectoryErrorCode, number>
+> = Object.freeze({
+  agent_not_found: HTTP_STATUS.NOT_FOUND,
+  agent_unavailable: HTTP_STATUS.SERVICE_UNAVAILABLE,
+  agent_probe_timeout: HTTP_STATUS.GATEWAY_TIMEOUT,
+  agent_probe_failed: HTTP_STATUS.BAD_GATEWAY,
+});
+
+export type DirectoryErrorCode =
+  | OwnerDirectoryErrorCode
   | "host_not_configured"
   | "host_unauthorized"
   | "host_error";

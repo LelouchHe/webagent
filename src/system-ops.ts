@@ -12,11 +12,7 @@ import type {
   SystemVersionResult,
 } from "./api/index.ts";
 import { abbreviateHomePath } from "./home-path.ts";
-import {
-  projectHostStatusViews,
-  type HostStatusSnapshot,
-  type LocalAgentDirectory,
-} from "./host/api.ts";
+import type { HostStatusReader, LocalAgentDirectory } from "./host/api.ts";
 import { isoFromMillis } from "./shared/time.ts";
 import type { Store } from "./store/index.ts";
 import {
@@ -26,10 +22,6 @@ import {
 } from "./task/index.ts";
 import { errorMessage } from "./types.ts";
 
-export interface HostStatusLister {
-  list(): HostStatusSnapshot[];
-}
-
 export interface SystemServiceDeps {
   store: Store;
   tasks?: TaskManager;
@@ -38,7 +30,7 @@ export interface SystemServiceDeps {
   cancelTimeout: number;
   recentPathsLimit: number;
   recentPathsTtlDays: number;
-  hostStatusLister?: HostStatusLister;
+  hostStatusReader?: HostStatusReader;
 }
 
 export function createSystemService(deps: SystemServiceDeps): SystemService {
@@ -50,7 +42,7 @@ export function createSystemService(deps: SystemServiceDeps): SystemService {
     cancelTimeout,
     recentPathsLimit,
     recentPathsTtlDays,
-    hostStatusLister,
+    hostStatusReader,
   } = deps;
 
   return {
@@ -129,7 +121,7 @@ export function createSystemService(deps: SystemServiceDeps): SystemService {
     },
 
     listHosts(): HostStatusView[] {
-      return projectHostStatusViews(hostStatusLister?.list() ?? []);
+      return hostStatusReader?.listHostStatus() ?? [];
     },
   };
 }
