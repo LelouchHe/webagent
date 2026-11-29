@@ -922,7 +922,8 @@ describe("MCP directory tools (local & remote) and authorization", () => {
         | "mistyped_body"
         | "bad_shape"
         | "wrong_id"
-        | "unauthorized",
+        | "unauthorized"
+        | "forbidden",
     ) => void;
     getPeerProbeCount: () => number;
     getLocalProbeCount: () => number;
@@ -956,15 +957,17 @@ describe("MCP directory tools (local & remote) and authorization", () => {
       | "mistyped_body"
       | "bad_shape"
       | "wrong_id"
-      | "unauthorized" = "cold";
+      | "unauthorized"
+      | "forbidden" = "cold";
     let peerCachedOptions: typeof EXPECTED_REST_OPTIONS | null = null;
     let peerProbeCount = 0;
 
     const peerModeResponses: Record<
       string,
-      { status: number; body: unknown } | undefined
+      { status: number; body: unknown; probeOnly?: true } | undefined
     > = {
       unauthorized: { status: 401, body: { error: "Unauthorized" } },
+      forbidden: { status: 403, body: { error: "Forbidden" } },
       unavailable: {
         status: 503,
         body: {
@@ -974,6 +977,7 @@ describe("MCP directory tools (local & remote) and authorization", () => {
       },
       probe_timeout: {
         status: 504,
+        probeOnly: true,
         body: {
           error: "Timed out probing agent peer-agent after 30000ms",
           code: "agent_probe_timeout",
@@ -1028,7 +1032,11 @@ describe("MCP directory tools (local & remote) and authorization", () => {
       });
       res.setHeader("Content-Type", "application/json");
       const override = peerModeResponses[peerMode];
-      if (override) {
+      if (
+        override &&
+        (!override.probeOnly ||
+          (method === "POST" && url === "/api/v1/agents/peer-agent/probe"))
+      ) {
         res.writeHead(override.status);
         res.end(JSON.stringify(override.body));
         return;
@@ -1319,20 +1327,24 @@ describe("MCP directory tools (local & remote) and authorization", () => {
     }
 
     // 2. MCP tool outputs prefix every DirectoryError message with `${code}: `
+    // Probe-path timeout through MCP: GET returns cold detail (configOptions: null), then POST /probe returns 504
     fx.setPeerMode("probe_timeout");
+    const beforeMcpTimeout = fx.peerRequests.length;
     const mcpTimeout = await callMcpTool(fx.mcp.client, "agent_get", {
       agent_id: "peer-agent",
       host: "mini",
     });
+    assert.deepEqual(
+      fx.peerRequests
+        .slice(beforeMcpTimeout)
+        .map(({ method, path }) => ({ method, path })),
+      [
+        { method: "GET", path: "/api/v1/agents/peer-agent" },
+        { method: "POST", path: "/api/v1/agents/peer-agent/probe" },
+      ],
+    );
     assert.equal(mcpTimeout.isError, true);
     assert.match(mcpTimeout.text, /^agent_probe_timeout: Host mini:/);
-
-    fx.setPeerMode("unauthorized");
-    const mcpUnauth = await callMcpTool(fx.mcp.client, "agent_list", {
-      host: "mini",
-    });
-    assert.equal(mcpUnauth.isError, true);
-    assert.match(mcpUnauth.text, /^host_unauthorized: Host mini /);
 
     const mcpNoHost = await callMcpTool(fx.mcp.client, "agent_list", {
       host: "ghost-host",
@@ -1349,12 +1361,19 @@ describe("MCP directory tools (local & remote) and authorization", () => {
       /^agent_not_found: Agent no-such-local /,
     );
 
-    // 3. 401/403 keep precedence as host_unauthorized
-    fx.setPeerMode("unauthorized");
-    await assert.rejects(
-      () => conn.listAgents("mini"),
-      (err) => assertDirectoryError(err, "host_unauthorized"),
-    );
+    // 3. Both 401 and 403 keep precedence as host_unauthorized (HostConnection + MCP text)
+    for (const mode of ["unauthorized", "forbidden"] as const) {
+      fx.setPeerMode(mode);
+      await assert.rejects(
+        () => conn.listAgents("mini"),
+        (err) => assertDirectoryError(err, "host_unauthorized"),
+      );
+      const mcpAuthErr = await callMcpTool(fx.mcp.client, "agent_list", {
+        host: "mini",
+      });
+      assert.equal(mcpAuthErr.isError, true);
+      assert.match(mcpAuthErr.text, /^host_unauthorized: Host mini /);
+    }
 
     // 4. Bare 404, unknown-code 404, mismatched status, mistyped body, and unknown 500 -> host_error
     for (const mode of [
