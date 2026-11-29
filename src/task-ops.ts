@@ -1,4 +1,5 @@
 import type { Store } from "./store/index.ts";
+import { assertAgentCallerGeneration } from "./execution-authority.ts";
 import type { TaskManager } from "./task/index.ts";
 import type {
   AgentCaller,
@@ -69,17 +70,7 @@ export function createTaskOpsCore(deps: {
    * binding is refused by `accepts`. Fail closed on missing or stale generation.
    */
   function authorizeAgent(principal: AgentCaller): void {
-    if (principal.generation === null) {
-      throw new Error("execution_replaced");
-    }
-    if (
-      !tasks.authority.accepts({
-        taskId: principal.taskId,
-        generation: principal.generation,
-      })
-    ) {
-      throw new Error("execution_replaced");
-    }
+    assertAgentCallerGeneration(tasks.authority, principal);
   }
 
   function authorizeCreateCaller(caller: Caller): void {

@@ -452,7 +452,6 @@ agent_get({ agent_id: string, host?: string | null })
   options: Array<{
     id: string;
     name: string;
-    current: string;
     values: Array<{ value: string; name: string }>;
   }>;
 }
@@ -461,8 +460,8 @@ agent_get({ agent_id: string, host?: string | null })
 Inspect one configured agent and its selectable configuration options (such as
 `model` and thinking) on the local instance or a configured remote Host. Only
 `select`-type options are projected, with flattened `{ value, name }` choices.
-`current` is the value last reported by a session of that process, not the
-agent default.
+The cached option schema is the first one observed by the running process (via
+a real session or probe) and is not actively refreshed.
 
 Side effects: `agent_get` is the only directory tool that may start an agent
 process. When the target process has not yet observed config options

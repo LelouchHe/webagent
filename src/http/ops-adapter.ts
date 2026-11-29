@@ -19,8 +19,7 @@ const olog = log.scope("ops");
 export const OPS_WRITE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
 export const TOKEN_DELETE_ROUTE_RE = /^\/api\/v1\/tokens\/([^/?]+)\/?$/;
-export const AGENT_PROBE_ROUTE_RE =
-  /^\/api\/v1\/agents\/([^/?]+)\/probe\/?(?:\?.*)?$/;
+export const AGENT_PROBE_PATH_RE = /^\/api\/v1\/agents\/([^/]+)\/probe$/;
 export const ATTACHMENT_UPLOAD_ROUTE_RE =
   /^\/api\/v1\/tasks\/([^/]+)\/attachments\/?$/;
 export const COLLABORATION_MESSAGE_ROUTE_RE =
@@ -83,13 +82,23 @@ export function enforceTokensAdminWriteGate(
   return false;
 }
 
-export function isOpsRejectedRoute(method: string, url: string): boolean {
+/** Single probe-path predicate shared by REST dispatch and op-header rejection. */
+export function matchAgentProbePath(path: string): string | null {
+  const match = AGENT_PROBE_PATH_RE.exec(path);
+  return match ? match[1] : null;
+}
+
+export function isOpsRejectedRoute(
+  method: string,
+  url: string,
+  path: string,
+): boolean {
   return (
     method === "POST" &&
     (url === "/api/v1/tokens" ||
       url === "/api/v1/sse-ticket" ||
       ATTACHMENT_UPLOAD_ROUTE_RE.test(url) ||
-      AGENT_PROBE_ROUTE_RE.test(url))
+      matchAgentProbePath(path) !== null)
   );
 }
 
@@ -474,7 +483,7 @@ export function createOpsAdapter(deps: OpsAdapterDeps): OpsAdapter {
       return;
     }
 
-    if (isOpsRejectedRoute(method, url)) {
+    if (isOpsRejectedRoute(method, url, path)) {
       sendJsonError(
         res,
         HTTP_STATUS.BAD_REQUEST,

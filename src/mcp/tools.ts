@@ -26,32 +26,17 @@ const TASK_CREATE_HOST_DESCRIPTION =
   "Configured Host; use `host_list` to discover available hosts. " +
   "Omit or use null for local. A remote host requires an explicit bare agent id.";
 
-function projectSelectOptions(configOptions: readonly ConfigOption[]): Array<{
-  id: string;
-  name: string;
-  current: string;
-  values: Array<{ value: string; name: string }>;
-}> {
-  const flattened = flattenConfigOptions([...configOptions]);
-  const out: Array<{
-    id: string;
-    name: string;
-    current: string;
-    values: Array<{ value: string; name: string }>;
-  }> = [];
-  for (const option of flattened) {
-    if (option.type === "boolean" || !("options" in option)) continue;
-    out.push({
+function projectSelectOptions(configOptions: readonly ConfigOption[]) {
+  return flattenConfigOptions([...configOptions])
+    .filter(
+      (option): option is Extract<ConfigOption, { options: unknown }> =>
+        option.type !== "boolean" && "options" in option,
+    )
+    .map((option) => ({
       id: option.id,
       name: option.name,
-      current: option.currentValue,
-      values: option.options.map((choice) => ({
-        value: choice.value,
-        name: choice.name,
-      })),
-    });
-  }
-  return out;
+      values: option.options.map(({ value, name }) => ({ value, name })),
+    }));
 }
 
 const TASK_ID = z.string().trim().min(1).max(256);
@@ -443,21 +428,20 @@ export function registerMcpTools(
     },
   );
 
+  const hostParam = z
+    .string()
+    .trim()
+    .min(1)
+    .nullable()
+    .optional()
+    .describe("Configured Host name; omit or use null for local");
+
   server.registerTool(
     "agent_list",
     {
       description:
-        "List configured execution agents on the local instance or a configured remote Host. " +
-        "Read-only; never starts any agent process.",
-      inputSchema: {
-        host: z
-          .string()
-          .trim()
-          .min(1)
-          .nullable()
-          .optional()
-          .describe("Configured Host name; omit or use null for local"),
-      },
+        "List configured execution agents on the local instance or a configured remote Host. Read-only; never starts any agent process.",
+      inputSchema: { host: hostParam },
     },
     async ({ host: targetHost }) => {
       const directory = guardDirectory();
@@ -484,17 +468,10 @@ export function registerMcpTools(
     {
       description:
         "Get details and selectable configuration options (such as model and thinking) for one configured agent on the local instance or a configured remote Host. " +
-        "The first call for a cold agent may start the agent process and take several seconds to probe its capabilities; subsequent calls reuse the in-memory cache. " +
-        "`current` is the value last reported by a session of that process, not the agent default.",
+        "The first call for a cold agent may start the agent process and take several seconds to probe its capabilities; subsequent calls reuse the first option schema observed by that process.",
       inputSchema: {
         agent_id: z.string().trim().min(1).describe("Configured bare agent id"),
-        host: z
-          .string()
-          .trim()
-          .min(1)
-          .nullable()
-          .optional()
-          .describe("Configured Host name; omit or use null for local"),
+        host: hostParam,
       },
     },
     async ({ agent_id, host: targetHost }) => {
@@ -527,19 +504,17 @@ export function registerMcpTools(
     "host_list",
     {
       description:
-        "List remote Hosts configured on this instance with their current connection state. " +
-        "Read-only; never starts any agent process.",
+        "List remote Hosts configured on this instance with their current connection state. Read-only; never starts any agent process.",
       inputSchema: {},
     },
     async () => {
-      const directory = guardDirectory();
-      const hosts = await directory.listHosts(principal.caller);
+      const hosts = await guardDirectory().listHosts(principal.caller);
       return jsonContent({
-        hosts: hosts.map((entry) => ({
-          name: entry.name,
-          state: entry.state,
-          ...(entry.reason ? { reason: entry.reason } : {}),
-          since: entry.since,
+        hosts: hosts.map(({ name, state, reason, since }) => ({
+          name,
+          state,
+          ...(reason ? { reason } : {}),
+          since,
         })),
       });
     },

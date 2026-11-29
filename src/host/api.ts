@@ -1,10 +1,6 @@
 import type {
   AgentCaller,
-  AgentDetailResponse,
-  AgentDirectoryResponse,
-  AgentProbeResponse,
   Caller,
-  HostStatusEntry,
   TaskCancelOutcome,
   TaskCreateInput,
   TaskCreateResult,
@@ -174,14 +170,4 @@ export interface TaskHost {
     taskId: string,
     beforeSend?: () => boolean | void,
   ) => Promise<RemoteTaskDeleteAttempt>;
-}
-
-/**
- * Neutral directory Host port consumed by Core (`src/directory-ops.ts`).
- */
-export interface DirectoryHost {
-  listAgents(host?: string): Promise<AgentDirectoryResponse>;
-  getAgent(agentId: string, host?: string): Promise<AgentDetailResponse>;
-  probeAgent(agentId: string, host?: string): Promise<AgentProbeResponse>;
-  listHosts(): HostStatusEntry[];
 }

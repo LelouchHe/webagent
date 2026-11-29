@@ -39,13 +39,14 @@ function abortReason(signal: AbortSignal): Error {
     : new Error("Probe aborted");
 }
 
-function raceWithSignal<T>(
+export function raceWithSignal<T>(
   promise: Promise<T>,
   signal?: AbortSignal,
 ): Promise<T> {
   if (!signal) return promise;
   return new Promise<T>((resolve, reject) => {
     const onAbort = () => {
+      promise.catch(() => {});
       reject(abortReason(signal));
     };
     if (signal.aborted) {
@@ -107,17 +108,28 @@ export async function runBridgeProbeSession(
   probeSessions.add(sessionId);
   pendingSessionUpdates.delete(sessionId);
 
-  const configOptions = Array.isArray(session.configOptions)
-    ? normalizeModelConfigOptions(
-        flattenConfigOptions(
-          session.configOptions as unknown as ConfigOption[],
-        ),
-      ).configOptions
-    : [];
-
-  const retirePromise = retire(sessionId).finally(() => {
-    probeSessions.delete(sessionId);
-  });
-  await raceWithSignal(retirePromise, signal);
+  let configOptions: ConfigOption[] = [];
+  let normalizeError: Error | null = null;
+  try {
+    configOptions = Array.isArray(session.configOptions)
+      ? normalizeModelConfigOptions(
+          flattenConfigOptions(
+            session.configOptions as unknown as ConfigOption[],
+          ),
+        ).configOptions
+      : [];
+  } catch (err) {
+    normalizeError = err instanceof Error ? err : new Error(String(err));
+  } finally {
+    const retirePromise = retire(sessionId).finally(() => {
+      probeSessions.delete(sessionId);
+    });
+    if (normalizeError !== null) {
+      await raceWithSignal(retirePromise, signal).catch(() => {});
+    } else {
+      await raceWithSignal(retirePromise, signal);
+    }
+  }
+  if (normalizeError !== null) throw normalizeError;
   return configOptions;
 }

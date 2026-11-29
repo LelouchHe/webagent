@@ -1,9 +1,4 @@
-import {
-  AgentNotFoundError,
-  AgentProbeFailedError,
-  AgentProbeTimeoutError,
-  AgentStartFailedError,
-} from "../api/index.ts";
+import { DirectoryError, type DirectoryErrorCode } from "../api/index.ts";
 import {
   CreateTokenRequestSchema,
   OPENAPI_DOCUMENT_JSON,
@@ -16,7 +11,7 @@ import {
 import { HTTP_STATUS } from "../http-status.ts";
 import { isoFromMillis, isoFromMillisOrNull } from "../shared/time.ts";
 import { errorMessage } from "../types.ts";
-import { TOKEN_DELETE_ROUTE_RE } from "./ops-adapter.ts";
+import { matchAgentProbePath, TOKEN_DELETE_ROUTE_RE } from "./ops-adapter.ts";
 import {
   json,
   principalByRequest,
@@ -239,20 +234,38 @@ async function handleTokensDelete(
   }
 }
 
+const DIRECTORY_ERROR_STATUS: Record<DirectoryErrorCode, number> = {
+  agent_not_found: HTTP_STATUS.NOT_FOUND,
+  agent_unavailable: HTTP_STATUS.SERVICE_UNAVAILABLE,
+  agent_probe_timeout: HTTP_STATUS.GATEWAY_TIMEOUT,
+  agent_probe_failed: HTTP_STATUS.BAD_GATEWAY,
+  host_not_configured: HTTP_STATUS.NOT_FOUND,
+  host_unauthorized: HTTP_STATUS.UNAUTHORIZED,
+  host_error: HTTP_STATUS.BAD_GATEWAY,
+};
+
+function sendDirectoryError(ctx: RouteContext, err: unknown): void {
+  if (err instanceof DirectoryError) {
+    json(ctx.res, DIRECTORY_ERROR_STATUS[err.code], {
+      error: err.message,
+      code: err.code,
+    });
+    return;
+  }
+  json(ctx.res, HTTP_STATUS.INTERNAL_SERVER_ERROR, {
+    error: errorMessage(err),
+  });
+}
+
 function handleAgentGet(ctx: RouteContext, rawAgentId: string): void {
-  const { res, deps } = ctx;
-  const agentId = decodeURIComponent(rawAgentId);
   try {
-    json(res, HTTP_STATUS.OK, deps.system.getAgent(agentId));
+    json(
+      ctx.res,
+      HTTP_STATUS.OK,
+      ctx.deps.system.getAgent(decodeURIComponent(rawAgentId)),
+    );
   } catch (err: unknown) {
-    if (err instanceof AgentNotFoundError) {
-      json(res, HTTP_STATUS.NOT_FOUND, {
-        error: err.message,
-        code: err.code,
-      });
-      return;
-    }
-    json(res, HTTP_STATUS.INTERNAL_SERVER_ERROR, { error: errorMessage(err) });
+    sendDirectoryError(ctx, err);
   }
 }
 
@@ -260,41 +273,13 @@ async function handleAgentProbe(
   ctx: RouteContext,
   rawAgentId: string,
 ): Promise<void> {
-  const { res, deps } = ctx;
-  const agentId = decodeURIComponent(rawAgentId);
   try {
-    const result = await deps.system.probeAgent(agentId);
-    json(res, HTTP_STATUS.OK, result);
+    const result = await ctx.deps.system.probeAgent(
+      decodeURIComponent(rawAgentId),
+    );
+    json(ctx.res, HTTP_STATUS.OK, result);
   } catch (err: unknown) {
-    if (err instanceof AgentNotFoundError) {
-      json(res, HTTP_STATUS.NOT_FOUND, {
-        error: err.message,
-        code: err.code,
-      });
-      return;
-    }
-    if (err instanceof AgentStartFailedError) {
-      json(res, HTTP_STATUS.SERVICE_UNAVAILABLE, {
-        error: err.message,
-        code: err.code,
-      });
-      return;
-    }
-    if (err instanceof AgentProbeTimeoutError) {
-      json(res, HTTP_STATUS.GATEWAY_TIMEOUT, {
-        error: err.message,
-        code: err.code,
-      });
-      return;
-    }
-    if (err instanceof AgentProbeFailedError) {
-      json(res, HTTP_STATUS.BAD_GATEWAY, {
-        error: err.message,
-        code: err.code,
-      });
-      return;
-    }
-    json(res, HTTP_STATUS.INTERNAL_SERVER_ERROR, { error: errorMessage(err) });
+    sendDirectoryError(ctx, err);
   }
 }
 
@@ -449,9 +434,9 @@ function handleAgentRoutes(ctx: RouteContext): RouteDispatchResult {
   }
 
   // POST /api/v1/agents/:agentId/probe
-  const agentProbeMatch = path.match(/^\/api\/v1\/agents\/([^/]+)\/probe$/);
-  if (agentProbeMatch && req.method === "POST") {
-    return handleAgentProbe(ctx, agentProbeMatch[1]);
+  const probeAgentId = matchAgentProbePath(path);
+  if (probeAgentId !== null && req.method === "POST") {
+    return handleAgentProbe(ctx, probeAgentId);
   }
 
   // GET /api/v1/agents/:agentId

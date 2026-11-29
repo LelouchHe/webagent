@@ -34,6 +34,7 @@ import {
   decodeRemoteAgentDetail,
   decodeRemoteAgentList,
   decodeRemoteAgentProbe,
+  responseError,
 } from "./directory.ts";
 import type { CanonicalTaskHistoryEvent } from "../../task-history.ts";
 import {
@@ -224,14 +225,6 @@ async function responseBody(response: Response): Promise<unknown> {
   } catch {
     return null;
   }
-}
-
-function responseError(body: unknown, status: number): string {
-  return body &&
-    typeof body === "object" &&
-    typeof (body as { error?: unknown }).error === "string"
-    ? (body as { error: string }).error
-    : `HTTP ${status}`;
 }
 
 type FencedRequestOutcome =

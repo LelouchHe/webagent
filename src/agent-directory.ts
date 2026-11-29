@@ -1,13 +1,11 @@
 import type { AgentEnvironment } from "./agent-registry.ts";
 import {
-  AgentNotFoundError,
-  AgentProbeFailedError,
-  AgentProbeTimeoutError,
-  AgentStartFailedError,
+  DirectoryError,
   type AgentDetailResponse,
   type AgentDirectoryResponse,
   type AgentProbeResponse,
 } from "./api/index.ts";
+import { raceWithSignal } from "./bridge-probe.ts";
 import type { ExecutionAdapter } from "./execution-adapter.ts";
 import { errorMessage } from "./types.ts";
 
@@ -26,46 +24,26 @@ export interface LocalAgentDirectoryDeps {
   probeTimeoutMs?: number;
 }
 
-function raceResolveWithAbort(
-  promise: Promise<ExecutionAdapter>,
-  signal: AbortSignal,
-): Promise<ExecutionAdapter> {
-  return new Promise<ExecutionAdapter>((resolve, reject) => {
-    const onAbort = () => {
-      // Suppress unhandled rejection if `resolve` fails after we timed out.
-      promise.catch(() => {});
-      reject(
-        signal.reason instanceof Error
-          ? signal.reason
-          : new Error("Probe timed out"),
-      );
-    };
-    if (signal.aborted) {
-      onAbort();
-      return;
-    }
-    signal.addEventListener("abort", onAbort, { once: true });
-    promise.then(
-      (adapter) => {
-        signal.removeEventListener("abort", onAbort);
-        resolve(adapter);
-      },
-      (err: unknown) => {
-        signal.removeEventListener("abort", onAbort);
-        reject(err instanceof Error ? err : new Error(String(err)));
-      },
-    );
-  });
+function probeView(
+  agentId: string,
+  adapter: ExecutionAdapter,
+  configOptions: NonNullable<ExecutionAdapter["cachedConfigOptions"]>,
+): AgentProbeResponse {
+  return {
+    id: agentId,
+    info: adapter.agentInfo,
+    live: adapter.isAvailable(),
+    configOptions,
+  };
 }
 
 /**
  * Local agent directory shared by REST and the local Host path.
  *
- * Reads (`list`, `get`) inspect only configured ids and already-created
- * adapters — never starting an agent process. `probe` starts the agent on
- * demand if needed, opens one internal probe session via the bridge, caches
- * the result only if the process cache is still `null`, coalesces concurrent
- * probes per agent, and enforces a deadline without restarting the process.
+ * Reads inspect only configured ids and existing adapters (never starting a
+ * process). `probe` resolves on demand, runs one internal probe session via the
+ * bridge, caches only while `null`, coalesces concurrent probes per agent, and
+ * enforces a deadline without restarting the process.
  */
 export function createLocalAgentDirectory(
   deps: LocalAgentDirectoryDeps,
@@ -75,27 +53,31 @@ export function createLocalAgentDirectory(
   const probeTimeoutMs = deps.probeTimeoutMs ?? DEFAULT_AGENT_PROBE_TIMEOUT_MS;
   const inFlightProbes = new Map<string, Promise<AgentProbeResponse>>();
 
-  function isConfigured(agentId: string): boolean {
-    return configuredSet.has(agentId);
-  }
-
-  function snapshot(agentId: string): AgentDetailResponse {
-    const existing = deps.agents?.existing(agentId);
-    return {
-      id: agentId,
-      info: existing?.agentInfo ?? null,
-      live: existing ? existing.isAvailable() : false,
-      configOptions: existing ? existing.cachedConfigOptions : null,
-    };
+  function assertConfigured(agentId: string): void {
+    if (!configuredSet.has(agentId)) {
+      throw new DirectoryError(
+        "agent_not_found",
+        `Agent ${agentId} is not configured`,
+        { agentId },
+      );
+    }
   }
 
   async function runProbe(agentId: string): Promise<AgentProbeResponse> {
     if (!deps.agents) {
-      throw new AgentStartFailedError(agentId, "Agent runtime not available");
+      throw new DirectoryError(
+        "agent_unavailable",
+        `Agent ${agentId} failed to start: Agent runtime not available`,
+        { agentId },
+      );
     }
 
     const controller = new AbortController();
-    const timeoutError = new AgentProbeTimeoutError(agentId, probeTimeoutMs);
+    const timeoutError = new DirectoryError(
+      "agent_probe_timeout",
+      `Timed out probing agent ${agentId} after ${probeTimeoutMs}ms`,
+      { agentId, timeoutMs: probeTimeoutMs },
+    );
     const isAborted = (): boolean => controller.signal.aborted;
     const timer = setTimeout(() => {
       controller.abort(timeoutError);
@@ -105,27 +87,22 @@ export function createLocalAgentDirectory(
     try {
       let adapter: ExecutionAdapter;
       try {
-        adapter = await raceResolveWithAbort(
+        adapter = await raceWithSignal(
           deps.agents.resolve(agentId),
           controller.signal,
         );
       } catch (err) {
         if (isAborted()) throw timeoutError;
-        throw new AgentStartFailedError(agentId, errorMessage(err), {
-          cause: err,
-        });
+        throw new DirectoryError(
+          "agent_unavailable",
+          `Agent ${agentId} failed to start: ${errorMessage(err)}`,
+          { agentId, cause: err },
+        );
       }
 
       if (isAborted()) throw timeoutError;
-
-      // A real session may have populated the cache while we waited for resolve.
       if (adapter.cachedConfigOptions !== null) {
-        return {
-          id: agentId,
-          info: adapter.agentInfo,
-          live: adapter.isAvailable(),
-          configOptions: adapter.cachedConfigOptions,
-        };
+        return probeView(agentId, adapter, adapter.cachedConfigOptions);
       }
 
       let probedOptions;
@@ -135,21 +112,18 @@ export function createLocalAgentDirectory(
         });
       } catch (err) {
         if (isAborted()) throw timeoutError;
-        throw new AgentProbeFailedError(agentId, errorMessage(err), {
-          cause: err,
-        });
+        throw new DirectoryError(
+          "agent_probe_failed",
+          `Failed to probe agent ${agentId}: ${errorMessage(err)}`,
+          { agentId, cause: err },
+        );
       }
 
-      // Only write if still unobserved; never overwrite a real session's update.
-      const configOptions =
-        adapter.setCachedConfigOptionsIfUnobserved(probedOptions);
-
-      return {
-        id: agentId,
-        info: adapter.agentInfo,
-        live: adapter.isAvailable(),
-        configOptions,
-      };
+      return probeView(
+        agentId,
+        adapter,
+        adapter.setCachedConfigOptionsIfUnobserved(probedOptions),
+      );
     } finally {
       clearTimeout(timer);
     }
@@ -171,30 +145,24 @@ export function createLocalAgentDirectory(
     },
 
     get(agentId: string): AgentDetailResponse {
-      if (!isConfigured(agentId)) {
-        throw new AgentNotFoundError(agentId);
-      }
-      return snapshot(agentId);
+      assertConfigured(agentId);
+      const existing = deps.agents?.existing(agentId);
+      return {
+        id: agentId,
+        info: existing?.agentInfo ?? null,
+        live: existing ? existing.isAvailable() : false,
+        configOptions: existing ? existing.cachedConfigOptions : null,
+      };
     },
 
     async probe(agentId: string): Promise<AgentProbeResponse> {
-      if (!isConfigured(agentId)) {
-        throw new AgentNotFoundError(agentId);
-      }
-
+      assertConfigured(agentId);
       const existing = deps.agents?.existing(agentId);
       if (existing && existing.cachedConfigOptions !== null) {
-        return {
-          id: agentId,
-          info: existing.agentInfo,
-          live: existing.isAvailable(),
-          configOptions: existing.cachedConfigOptions,
-        };
+        return probeView(agentId, existing, existing.cachedConfigOptions);
       }
-
       const active = inFlightProbes.get(agentId);
       if (active) return active;
-
       const flight = runProbe(agentId).finally(() => {
         if (inFlightProbes.get(agentId) === flight) {
           inFlightProbes.delete(agentId);

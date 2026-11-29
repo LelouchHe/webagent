@@ -327,6 +327,10 @@ time. An entry without a "closing condition" is a wish, not an issue.
   `session/delete` / `session/close` or retirement fails.** Probe retirement is
   best-effort (`delete` → `close` → skip). *Closing:* all integrated agents
   support `session/delete`.
+- **A probe retirement RPC that never replies leaves the probe session id
+  tracked in `probeSessions` until reload or shutdown.** *Closing:* an agent
+  observed that answers `session/new` but never replies to
+  `session/delete` / `session/close`.
 - **A reload during an in-flight probe may write the old process's options into
   the new process's cache.** No process-incarnation fence guards the probe
   write-back (both processes normally expose the same options). *Closing:*

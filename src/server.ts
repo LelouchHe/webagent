@@ -10,8 +10,10 @@ import { TaskManager, createObligationController } from "./task/index.ts";
 import { TaskStateManager } from "./task-state.ts";
 import { AgentRegistry } from "./agent-registry.ts";
 import { createLocalAgentDirectory } from "./agent-directory.ts";
-import { createDirectoryOpsCore } from "./directory-ops.ts";
-import { ExecutionAuthority } from "./execution-authority.ts";
+import {
+  assertAgentCallerGeneration,
+  ExecutionAuthority,
+} from "./execution-authority.ts";
 import { CapabilityStore } from "./mcp/index.ts";
 import {
   createMcpEndpoint,
@@ -332,13 +334,12 @@ const localAgentDirectory = createLocalAgentDirectory({
   agentIds: Object.keys(config.agents),
   agents: agentRegistry,
 });
-const directoryHost = createDirectoryHost({
+const directoryOps: DirectoryOps = createDirectoryHost({
   local: localAgentDirectory,
   remote: hostRegistry,
-});
-const directoryOps: DirectoryOps = createDirectoryOpsCore({
-  host: directoryHost,
-  tasks,
+  authorizeCaller: (caller) => {
+    assertAgentCallerGeneration(tasks.authority, caller);
+  },
 });
 tasks.setRemoteChildWakeSource((taskId) => hostRegistry.hasRemoteChild(taskId));
 tasks.setRemoteTaskDeleter(taskHost.deleteRemote);
