@@ -12,18 +12,30 @@ export const InboxMessageIngressSchema = z.object({
   from_ref: z
     .string()
     .min(1)
-    .max(128)
+    .refine((v) => [...v].length <= 128)
     .regex(new RegExp("^(cron|external):[A-Za-z0-9._\\-+/]{1,120}$")),
-  from_label: z.string().max(64).optional(),
+  from_label: z
+    .string()
+    .refine((v) => [...v].length <= 64)
+    .optional(),
   to: z.union([
     z.literal("user"),
     z.string().regex(new RegExp("^task:[^\\s]+$")),
   ]),
   deliver: InboxDeliverModeSchema.default("push"),
-  dedup_key: z.string().max(128).optional(),
-  title: z.string().min(1).max(256),
-  body: z.string().max(65536),
-  cwd: z.string().max(4096).optional(),
+  dedup_key: z
+    .string()
+    .refine((v) => [...v].length <= 128)
+    .optional(),
+  title: z
+    .string()
+    .min(1)
+    .refine((v) => [...v].length <= 256),
+  body: z.string().refine((v) => [...v].length <= 65536),
+  cwd: z
+    .string()
+    .refine((v) => [...v].length <= 4096)
+    .optional(),
 });
 export type InboxMessageIngress = z.infer<typeof InboxMessageIngressSchema>;
 

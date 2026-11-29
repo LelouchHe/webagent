@@ -54,7 +54,13 @@ export const CreateTokenScopeValues = ["api", "host"] as const;
 export const CreateTokenScopeSchema = z.enum(CreateTokenScopeValues);
 export type CreateTokenScope = z.infer<typeof CreateTokenScopeSchema>;
 
-export const IsoTimestampSchema = z.iso.datetime({ offset: true });
+export const IsoTimestampSchema = z.iso
+  .datetime({ offset: true })
+  .regex(
+    new RegExp(
+      "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?(?:Z|[+-]\\d{2}:\\d{2})$",
+    ),
+  );
 export type IsoTimestamp = z.infer<typeof IsoTimestampSchema>;
 
 export const UuidSchema = z.uuid();
@@ -124,7 +130,7 @@ export type AgentCommand = z.infer<typeof AgentCommandSchema>;
 
 export const AgentCommandSnapshotSchema = z.strictObject({
   epoch: z.string(),
-  revision: z.number().int(),
+  revision: z.number().int().min(-9007199254740991).max(9007199254740991),
   commands: z.array(AgentCommandSchema),
 });
 export type AgentCommandSnapshot = z.infer<typeof AgentCommandSnapshotSchema>;
@@ -135,8 +141,20 @@ export const AgentImageAttachmentSchema = z.strictObject({
   displayName: z.string(),
   mimeType: z.string(),
   path: z.string(),
-  width: z.number().int().nullable().optional(),
-  height: z.number().int().nullable().optional(),
+  width: z
+    .number()
+    .int()
+    .min(-9007199254740991)
+    .max(9007199254740991)
+    .nullable()
+    .optional(),
+  height: z
+    .number()
+    .int()
+    .min(-9007199254740991)
+    .max(9007199254740991)
+    .nullable()
+    .optional(),
 });
 export type AgentImageAttachment = z.infer<typeof AgentImageAttachmentSchema>;
 

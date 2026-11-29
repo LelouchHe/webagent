@@ -173,13 +173,17 @@ function compileStringType(schema: JsonSchema, ctx: string): string {
     if (!Number.isInteger(schema.minLength) || schema.minLength < 0) {
       throw new Error(`${ctx}: invalid minLength`);
     }
-    expr += `.min(${schema.minLength})`;
+    if (schema.minLength === 1) {
+      expr += ".min(1)";
+    } else if (schema.minLength > 1) {
+      expr += `.refine((v) => [...v].length >= ${schema.minLength})`;
+    }
   }
   if (schema.maxLength !== undefined) {
     if (!Number.isInteger(schema.maxLength) || schema.maxLength < 0) {
       throw new Error(`${ctx}: invalid maxLength`);
     }
-    expr += `.max(${schema.maxLength})`;
+    expr += `.refine((v) => [...v].length <= ${schema.maxLength})`;
   }
   if (schema.pattern !== undefined) {
     if (typeof schema.pattern !== "string") {
@@ -197,6 +201,19 @@ function compileNumberType(
 ): string {
   assertOnlyKeywords(schema, new Set(["type", "minimum", "maximum"]), ctx);
   let expr = isInt ? "z.number().int()" : "z.number()";
+  if (isInt) {
+    if (
+      typeof schema.minimum !== "number" ||
+      typeof schema.maximum !== "number" ||
+      !Number.isSafeInteger(schema.minimum) ||
+      !Number.isSafeInteger(schema.maximum) ||
+      schema.minimum > schema.maximum
+    ) {
+      throw new Error(
+        `${ctx}: integer schema must declare safe-integer minimum and maximum bounds (fail closed)`,
+      );
+    }
+  }
   if (schema.minimum !== undefined) {
     if (typeof schema.minimum !== "number") {
       throw new Error(`${ctx}: minimum must be a number`);
@@ -400,6 +417,46 @@ function assertDiscriminatorValid(
   }
 }
 
+function assertValidDefaultValue(
+  schema: JsonSchema,
+  currentFile: string,
+  registry: SchemaRegistry,
+  ctx: string,
+): void {
+  if (!Object.prototype.hasOwnProperty.call(schema, "default")) return;
+  const val = schema.default;
+  const resolved = resolveSchema(schema, currentFile, registry, ctx).schema;
+  if (Array.isArray(resolved.enum)) {
+    if (!resolved.enum.includes(val)) {
+      throw new Error(
+        `${ctx}: default value ${JSON.stringify(val)} is not in enum (fail closed)`,
+      );
+    }
+    return;
+  }
+  if (Object.prototype.hasOwnProperty.call(resolved, "const")) {
+    if (val !== resolved.const) {
+      throw new Error(
+        `${ctx}: default value ${JSON.stringify(val)} does not match const (fail closed)`,
+      );
+    }
+    return;
+  }
+  const typeTag = typeof resolved.type === "string" ? resolved.type : null;
+  if (
+    (typeTag === "string" && typeof val !== "string") ||
+    (typeTag === "boolean" && typeof val !== "boolean") ||
+    (typeTag === "number" && typeof val !== "number") ||
+    (typeTag === "integer" &&
+      (typeof val !== "number" || !Number.isSafeInteger(val))) ||
+    (typeTag === "null" && val !== null)
+  ) {
+    throw new Error(
+      `${ctx}: default value ${JSON.stringify(val)} does not match type "${typeTag}" (fail closed)`,
+    );
+  }
+}
+
 function compileOneOfSchema(
   schema: JsonSchema,
   currentFile: string,
@@ -412,9 +469,31 @@ function compileOneOfSchema(
   if (!Array.isArray(oneOf) || oneOf.length < 2) {
     throw new Error(`${ctx}: oneOf must have at least 2 branches`);
   }
+  if (schema.discriminator !== undefined) {
+    const prop = schema.discriminator.propertyName;
+    if (typeof prop !== "string" || prop.length === 0) {
+      throw new Error(`${ctx}: discriminator.propertyName must be non-empty`);
+    }
+    assertDiscriminatorValid(oneOf, prop, currentFile, registry, ctx);
+    const branches = oneOf.map((branch, idx) =>
+      compileSchemaExpr(
+        branch,
+        currentFile,
+        registry,
+        imports,
+        `${ctx}.oneOf[${idx}]`,
+      ),
+    );
+    return applyDefault(
+      `z.discriminatedUnion(${JSON.stringify(prop)}, [${branches.join(", ")}])`,
+      schema,
+      ctx,
+    );
+  }
+  // Always prove pairwise disjointness BEFORE any nullable shorthand.
+  assertOneOfDisjoint(oneOf, currentFile, registry, ctx);
   if (
     oneOf.length === 2 &&
-    schema.discriminator === undefined &&
     oneOf.some((b) => Object.keys(b).length === 1 && b.type === "null")
   ) {
     const nonNull = oneOf.find((b) => b.type !== "null")!;
@@ -436,19 +515,6 @@ function compileOneOfSchema(
       `${ctx}.oneOf[${idx}]`,
     ),
   );
-  if (schema.discriminator !== undefined) {
-    const prop = schema.discriminator.propertyName;
-    if (typeof prop !== "string" || prop.length === 0) {
-      throw new Error(`${ctx}: discriminator.propertyName must be non-empty`);
-    }
-    assertDiscriminatorValid(oneOf, prop, currentFile, registry, ctx);
-    return applyDefault(
-      `z.discriminatedUnion(${JSON.stringify(prop)}, [${branches.join(", ")}])`,
-      schema,
-      ctx,
-    );
-  }
-  assertOneOfDisjoint(oneOf, currentFile, registry, ctx);
   return applyDefault(`z.union([${branches.join(", ")}])`, schema, ctx);
 }
 
@@ -484,17 +550,25 @@ function compileObjectSchema(
   }
   const requiredSet = new Set(required);
   const fields = propEntries.map(([propName, propSchema]) => {
+    const propCtx = `${ctx}.properties.${propName}`;
+    const hasDefault = Object.prototype.hasOwnProperty.call(
+      propSchema,
+      "default",
+    );
+    if (hasDefault && requiredSet.has(propName)) {
+      throw new Error(
+        `${propCtx}: default is not allowed on a required property (fail closed)`,
+      );
+    }
+    assertValidDefaultValue(propSchema, currentFile, registry, propCtx);
     let fieldExpr = compileSchemaExpr(
       propSchema,
       currentFile,
       registry,
       imports,
-      `${ctx}.properties.${propName}`,
+      propCtx,
     );
-    if (
-      !requiredSet.has(propName) &&
-      !Object.prototype.hasOwnProperty.call(propSchema, "default")
-    ) {
+    if (!requiredSet.has(propName) && !hasDefault) {
       fieldExpr += ".optional()";
     }
     return `${quoteKey(propName)}: ${fieldExpr}`;
@@ -534,9 +608,21 @@ function compileTypeArray(
   );
 }
 
-export function validateEnumSchema(schema: JsonSchema, ctx: string): string[] {
+export function validateEnumSchema(
+  schema: JsonSchema,
+  ctx: string,
+  allowDefault = false,
+): string[] {
   assertSupportedKeywords(schema, ctx);
   assertOnlyKeywords(schema, new Set(["type", "enum"]), ctx);
+  if (
+    !allowDefault &&
+    Object.prototype.hasOwnProperty.call(schema, "default")
+  ) {
+    throw new Error(
+      `${ctx}: default is not supported on top-level enum definitions (fail closed)`,
+    );
+  }
   if (schema.type !== undefined && schema.type !== "string") {
     throw new Error(`${ctx}: enum type must be "string" (fail closed)`);
   }
@@ -583,7 +669,8 @@ export function compileSchemaExpr(
   }
 
   if (schema.enum !== undefined) {
-    const values = validateEnumSchema(schema, ctx);
+    const values = validateEnumSchema(schema, ctx, true);
+    assertValidDefaultValue(schema, currentFile, registry, ctx);
     const items = values.map((v) => JSON.stringify(v)).join(", ");
     return applyDefault(`z.enum([${items}])`, schema, ctx);
   }

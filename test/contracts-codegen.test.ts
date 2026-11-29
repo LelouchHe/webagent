@@ -13,6 +13,7 @@ import {
 import {
   BashRequestSchema,
   CreateTokenRequestSchema,
+  HostCancelAgentActorSchema,
   InboxMessageIngressSchema,
   IsoTimestampSchema,
   LinkEnvelopeSchema,
@@ -22,7 +23,9 @@ import {
   PromptRequestSchema,
   SetConfigRequestSchema,
   SetTitleRequestSchema,
+  StoredEventSchema,
   TaskListEntrySchema,
+  UuidSchema,
   VisibilityRequestSchema,
 } from "../src/contracts/index.ts";
 import {
@@ -34,10 +37,11 @@ const ROOT = resolve(import.meta.dirname, "..");
 const SCHEMAS_DIR = join(ROOT, "contracts/schemas");
 const CONTRACTS_DIR = join(ROOT, "src/contracts");
 
+// Standard UUID format including nil/max UUIDs (aligned with Zod 4 z.uuid())
 const UUID_RE =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const RFC3339_DATETIME_RE =
-  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
+  /^\d{4}-\d{2}-\d{2}[Tt]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:[Zz]|[+-]\d{2}:\d{2})$/;
 
 function isValidRfc3339DateTime(value: string): boolean {
   if (!RFC3339_DATETIME_RE.test(value)) return false;
@@ -75,10 +79,11 @@ function validateStringConstraints(
   if (schema.format === "date-time" && !isValidRfc3339DateTime(value)) {
     return false;
   }
-  if (typeof schema.minLength === "number" && value.length < schema.minLength) {
+  const codePointLen = [...value].length;
+  if (typeof schema.minLength === "number" && codePointLen < schema.minLength) {
     return false;
   }
-  if (typeof schema.maxLength === "number" && value.length > schema.maxLength) {
+  if (typeof schema.maxLength === "number" && codePointLen > schema.maxLength) {
     return false;
   }
   if (
@@ -291,6 +296,30 @@ describe("contracts codegen", () => {
           ],
         },
       ],
+      [
+        "overlapping nullable oneOf ({ type: null } vs { const: null })",
+        { oneOf: [{ type: "null" }, { const: null }] },
+      ],
+      ["integer without explicit safe-integer bounds", { type: "integer" }],
+      [
+        "default on required property",
+        {
+          type: "object",
+          additionalProperties: false,
+          required: ["a"],
+          properties: { a: { type: "string", default: "x" } },
+        },
+      ],
+      [
+        "invalid default value not in enum",
+        {
+          type: "object",
+          additionalProperties: false,
+          properties: {
+            mode: { type: "string", enum: ["a", "b"], default: "z" },
+          },
+        },
+      ],
       ["unresolved $ref", { $ref: "./common.json#/$defs/DoesNotExist" }],
     ];
 
@@ -307,6 +336,14 @@ describe("contracts codegen", () => {
         validateEnumSchema(
           { type: "string", enum: ["a"], minLength: 1 },
           "top-level enum",
+        ),
+      Error,
+    );
+    assert.throws(
+      () =>
+        validateEnumSchema(
+          { type: "string", enum: ["a"], default: "a" },
+          "top-level enum default",
         ),
       Error,
     );
@@ -329,7 +366,76 @@ describe("contracts codegen", () => {
         samples: [
           ["UTC Z timestamp", "2026-11-28T12:00:00.000Z", true],
           ["RFC3339 offset timestamp", "2026-11-28T14:00:00+02:00", true],
+          ["lowercase t/z rejected by pattern", "2026-11-28t12:00:00z", false],
           ["non-ISO string", "not-a-date", false],
+        ],
+      },
+      {
+        domain: "common",
+        def: "Uuid",
+        zodSchema: UuidSchema,
+        samples: [
+          ["standard v4 uuid", validUuid, true],
+          ["nil uuid accepted", "00000000-0000-0000-0000-000000000000", true],
+          ["non-uuid rejected", "not-a-uuid", false],
+        ],
+      },
+      {
+        domain: "sync",
+        def: "StoredEvent",
+        zodSchema: StoredEventSchema,
+        samples: [
+          [
+            "safe integer max accepted",
+            {
+              id: Number.MAX_SAFE_INTEGER,
+              taskId: "t1",
+              seq: 1,
+              type: "user_message",
+              data: "{}",
+              fromRef: "user",
+              createdAt: "2026-11-28T12:00:00.000Z",
+            },
+            true,
+          ],
+          [
+            "unsafe integer 2**53 rejected",
+            {
+              id: 2 ** 53,
+              taskId: "t1",
+              seq: 1,
+              type: "user_message",
+              data: "{}",
+              fromRef: "user",
+              createdAt: "2026-11-28T12:00:00.000Z",
+            },
+            false,
+          ],
+        ],
+      },
+      {
+        domain: "tasks",
+        def: "HostCancelAgentActor",
+        zodSchema: HostCancelAgentActorSchema,
+        samples: [
+          [
+            "150 supplementary-plane Unicode code points (300 UTF-16 units) accepted under maxLength 256",
+            {
+              kind: "agent",
+              reason: "stop",
+              sourceLabel: "😀".repeat(150),
+            },
+            true,
+          ],
+          [
+            "257 supplementary-plane Unicode code points rejected under maxLength 256",
+            {
+              kind: "agent",
+              reason: "stop",
+              sourceLabel: "😀".repeat(257),
+            },
+            false,
+          ],
         ],
       },
       {

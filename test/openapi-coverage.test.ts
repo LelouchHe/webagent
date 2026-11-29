@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import {
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { Readable } from "node:stream";
@@ -9,12 +15,19 @@ import { AuthStore } from "../src/auth-store.ts";
 import {
   AgentDirectoryResponseSchema,
   LinkPushResponseSchema,
+  SseErrorFrameSchema,
+  SseMessageFrameSchema,
   SystemConfigResponseSchema,
   SystemVersionResponseSchema,
 } from "../src/contracts/index.ts";
 import { createCoreServices } from "../src/core-services.ts";
 import { LinkSyncOwner } from "../src/host/index.ts";
-import { createRequestHandler } from "../src/http/index.ts";
+import {
+  ATTACHMENT_UPLOAD_ROUTE_RE,
+  COLLABORATION_MESSAGE_ROUTE_RE,
+  createRequestHandler,
+  TOKEN_DELETE_ROUTE_RE,
+} from "../src/http/index.ts";
 import { SseManager } from "../src/sse-manager.ts";
 import { TicketStore } from "../src/sse-ticket.ts";
 import { Store } from "../src/store/index.ts";
@@ -31,6 +44,12 @@ const HTTP_METHOD_NAMES = new Set([
   "options",
 ]);
 
+const KNOWN_ROUTE_REGEX_CONSTANTS: Record<string, RegExp> = {
+  TOKEN_DELETE_ROUTE_RE,
+  COLLABORATION_MESSAGE_ROUTE_RE,
+  ATTACHMENT_UPLOAD_ROUTE_RE,
+};
+
 function normalizePath(rawPath: string): string {
   return rawPath
     .replace(/\?.*$/, "")
@@ -43,6 +62,164 @@ function stripComments(src: string): string {
   return src.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, (match) =>
     match.startsWith("/*") || match.startsWith("//") ? "" : match,
   );
+}
+
+function regexSourceToNormalizedPaths(rawSource: string): string[] {
+  let s = rawSource
+    .replace(/^\^/, "")
+    .replace(/\$$/, "")
+    .replace(/\\\/\?\(\?:\\\?\(\.\*\)\)\?$/, "")
+    .replace(/\(\?:\\\?\(\.\*\)\)\?$/, "")
+    .replace(/\\\/\?\(\?:\\\?\.\*\)\?$/, "")
+    .replace(/\(\?:\\\?\.\*\)\?$/, "")
+    .replace(/\\\/\?\(\\\?\.\*\)\?$/, "")
+    .replace(/\(\\\?\.\*\)\?$/, "")
+    .replace(/\\\/\?$/, "")
+    .replace(/\\\//g, "/");
+
+  const altMatch = s.match(/\(([a-z0-9_-]+(?:\|[a-z0-9_-]+)+)\)/i);
+  if (altMatch) {
+    const alts = altMatch[1].split("|");
+    return alts.flatMap((alt) =>
+      regexSourceToNormalizedPaths(s.replace(altMatch[0], alt)),
+    );
+  }
+
+  s = s.replace(/\([^)]+\)/g, ":param");
+  return [normalizePath(s)];
+}
+
+function extractBalancedBlock(src: string, openBraceIdx: number): string {
+  let depth = 0;
+  for (let i = openBraceIdx; i < src.length; i++) {
+    if (src[i] === "{") depth++;
+    else if (src[i] === "}") {
+      depth--;
+      if (depth === 0) return src.slice(openBraceIdx, i + 1);
+    }
+  }
+  return src.slice(openBraceIdx);
+}
+
+function extractMethodsFromExpr(expr: string): string[] {
+  const methods = new Set<string>();
+  for (const m of expr.matchAll(
+    /(?:req\.)?method\s*===\s*"(GET|POST|PUT|PATCH|DELETE)"/g,
+  )) {
+    methods.add(m[1]);
+  }
+  return [...methods];
+}
+
+function extractVarBoundRoutes(code: string, routes: Set<string>): void {
+  const varMatches: Array<{ name: string; paths: string[]; index: number }> =
+    [];
+  for (const m of code.matchAll(
+    /const\s+(\w+)\s*=\s*(?:url|path)\.match\(\s*(?:\/([^;\n]+)\/|([A-Z_]+_RE)),?\s*\)/g,
+  )) {
+    const varName = m[1];
+    const constRegex = m[3] ? KNOWN_ROUTE_REGEX_CONSTANTS[m[3]] : undefined;
+    const regexSource = m[2] || constRegex?.source;
+    if (!regexSource) continue;
+    if (!/^(\^)?\\\/(?:api|s)\\\//.test(regexSource)) continue;
+    varMatches.push({
+      name: varName,
+      paths: regexSourceToNormalizedPaths(regexSource),
+      index: m.index,
+    });
+  }
+
+  for (const vm of varMatches) {
+    const tailSlice = code.slice(vm.index);
+    const methods = new Set<string>();
+
+    const inlineIfRe = new RegExp(
+      `if\\s*\\(\\s*${vm.name}\\s*&&\\s*([^\\n{]+)`,
+      "g",
+    );
+    for (const m of tailSlice.matchAll(inlineIfRe)) {
+      for (const method of extractMethodsFromExpr(m[1])) methods.add(method);
+    }
+
+    const blockIfRe = new RegExp(`if\\s*\\(\\s*${vm.name}\\s*\\)\\s*\\{`);
+    const blockMatch = tailSlice.match(blockIfRe);
+    if (blockMatch?.index !== undefined) {
+      const openIdx = blockMatch.index + blockMatch[0].lastIndexOf("{");
+      const block = extractBalancedBlock(tailSlice, openIdx);
+      for (const method of extractMethodsFromExpr(block)) methods.add(method);
+    }
+
+    const guardRe = new RegExp(
+      `if\\s*\\(\\s*!${vm.name}\\s*\\)[\\s\\S]{0,160}?method\\s*!==\\s*"(GET|POST|PUT|PATCH|DELETE)"`,
+    );
+    const guardMatch = tailSlice.match(guardRe);
+    if (guardMatch) methods.add(guardMatch[1]);
+
+    for (const p of vm.paths) {
+      for (const method of methods) {
+        routes.add(`${method} ${p}`);
+      }
+    }
+  }
+}
+
+export function extractRoutesFromCode(rawSrc: string): Set<string> {
+  const code = stripComments(rawSrc);
+  const routes = new Set<string>();
+
+  for (const m of code.matchAll(
+    /(?:url|path)\s*===\s*"(\/(?:api|s)[^"]*)"\s*&&\s*(?:req\.)?method\s*===\s*"(GET|POST|PUT|PATCH|DELETE)"/g,
+  )) {
+    routes.add(`${m[2]} ${normalizePath(m[1])}`);
+  }
+
+  for (const m of code.matchAll(
+    /url\.startsWith\("(\/api\/[^"]+)"\)\s*&&[\s\S]{0,80}?(?:req\.)?method\s*===\s*"(GET|POST|PUT|PATCH|DELETE)"/g,
+  )) {
+    if (!m[1].endsWith("/")) {
+      routes.add(`${m[2]} ${normalizePath(m[1])}`);
+    }
+  }
+
+  for (const m of code.matchAll(
+    /url\.match\(\s*\/(\^\\\/(?:api|s)\\\/[^\n]+)\/\s*\)\s*&&\s*([^\n{]+)/g,
+  )) {
+    const methods = extractMethodsFromExpr(m[2]);
+    for (const p of regexSourceToNormalizedPaths(m[1])) {
+      for (const method of methods) {
+        routes.add(`${method} ${p}`);
+      }
+    }
+  }
+
+  extractVarBoundRoutes(code, routes);
+
+  for (const m of code.matchAll(
+    /if\s*\(\s*url\.startsWith\("(\/api\/[^"]+\/)"\)\s*\)\s*\{/g,
+  )) {
+    const prefix = m[1];
+    const openIdx = m.index + m[0].lastIndexOf("{");
+    const block = extractBalancedBlock(code, openIdx);
+    for (const sub of block.matchAll(
+      /const\s+(\w+)\s*=\s*tail\.match\(\/([^;\n]+)\/\)/g,
+    )) {
+      const varName = sub[1];
+      const subPaths = regexSourceToNormalizedPaths(sub[2]).map((sp) =>
+        normalizePath(prefix + sp.replace(/^\//, "")),
+      );
+      const subIfRe = new RegExp(
+        `if\\s*\\(\\s*${varName}\\s*&&\\s*([^\\n{]+)`,
+        "g",
+      );
+      for (const im of block.matchAll(subIfRe)) {
+        for (const method of extractMethodsFromExpr(im[1])) {
+          for (const p of subPaths) routes.add(`${method} ${p}`);
+        }
+      }
+    }
+  }
+
+  return routes;
 }
 
 export function extractOpenApiRoutes(
@@ -59,298 +236,24 @@ export function extractOpenApiRoutes(
   return routes;
 }
 
-/**
- * Extracts implemented HTTP routes strictly from executable code (comments
- * stripped first so comments can never satisfy coverage).
- */
 export function extractImplementedCodeRoutes(rootDir: string): Set<string> {
   const routes = new Set<string>();
-  const readCode = (rel: string) =>
-    stripComments(readFileSync(join(rootDir, rel), "utf-8"));
-
-  // 1. Exact string comparisons across all route files
   const files = [
     "src/http/admin.ts",
     "src/http/events.ts",
     "src/http/tasks.ts",
     "src/http/task-writes.ts",
     "src/http/attachments.ts",
+    "src/http/files.ts",
     "src/http/inbox.ts",
     "src/share/routes.ts",
   ];
   for (const rel of files) {
-    const code = readCode(rel);
-    for (const m of code.matchAll(
-      /(?:url|path)\s*===\s*"(\/api\/[^"]+)"\s*&&\s*(?:req\.)?method\s*===\s*"(\w+)"/g,
-    )) {
-      routes.add(`${m[2]} ${normalizePath(m[1])}`);
-    }
-    for (const m of code.matchAll(
-      /url\.startsWith\("(\/api\/[^"]+)"\)\s*&&[\s\S]{0,80}?(?:req\.)?method\s*===\s*"(\w+)"/g,
-    )) {
-      const p = m[1];
-      if (!p.endsWith("/")) {
-        routes.add(`${m[2]} ${normalizePath(p)}`);
-      }
+    const src = readFileSync(join(rootDir, rel), "utf-8");
+    for (const route of extractRoutesFromCode(src)) {
+      routes.add(route);
     }
   }
-
-  // 2. Regex matchers in src/http/*.ts and src/share/routes.ts
-  const regexRouteExtractors: Array<{
-    file: string;
-    pattern: RegExp;
-    method: string;
-    normalized: string;
-  }> = [
-    {
-      file: "src/http/admin.ts",
-      pattern: /TOKEN_DELETE_ROUTE_RE/,
-      method: "DELETE",
-      normalized: "/api/v1/tokens/:param",
-    },
-    {
-      file: "src/http/admin.ts",
-      pattern: /\\\/api\\\/v1\\\/clients\\\/\([^)]+\)\\\/visibility/,
-      method: "POST",
-      normalized: "/api/v1/clients/:param/visibility",
-    },
-    {
-      file: "src/http/events.ts",
-      pattern: /\\\/api\\\/v1\\\/tasks\\\/\([^)]+\)\\\/status/,
-      method: "GET",
-      normalized: "/api/v1/tasks/:param/status",
-    },
-    {
-      file: "src/http/events.ts",
-      pattern: /\\\/api\\\/v1\\\/tasks\\\/\([^)]+\)\\\/snapshot/,
-      method: "GET",
-      normalized: "/api/v1/tasks/:param/snapshot",
-    },
-    {
-      file: "src/http/events.ts",
-      pattern: /\\\/api\\\/v1\\\/tasks\\\/\([^)]+\)\\\/events/,
-      method: "GET",
-      normalized: "/api/v1/tasks/:param/events",
-    },
-    {
-      file: "src/http/tasks.ts",
-      pattern: /\\\/api\\\/v1\\\/tasks\\\/\([^)]+\)\\\/permissions\\\/\?/,
-      method: "GET",
-      normalized: "/api/v1/tasks/:param/permissions",
-    },
-    {
-      file: "src/http/tasks.ts",
-      pattern:
-        /\\\/api\\\/v1\\\/tasks\\\/\([^)]+\)\\\/permissions\\\/\([^)]+\)/,
-      method: "POST",
-      normalized: "/api/v1/tasks/:param/permissions/:param",
-    },
-    {
-      file: "src/http/tasks.ts",
-      pattern: /\\\/api\\\/v1\\\/tasks\\\/\([^)]+\)\\\/cancel/,
-      method: "POST",
-      normalized: "/api/v1/tasks/:param/cancel",
-    },
-    {
-      file: "src/http/tasks.ts",
-      pattern: /COLLABORATION_MESSAGE_ROUTE_RE/,
-      method: "POST",
-      normalized: "/api/v1/tasks/:param/messages",
-    },
-    {
-      file: "src/http/tasks.ts",
-      pattern: /\\\/api\\\/v1\\\/tasks\\\/\([^)]+\)\\\/archive/,
-      method: "POST",
-      normalized: "/api/v1/tasks/:param/archive",
-    },
-    {
-      file: "src/http/tasks.ts",
-      pattern: /\\\/api\\\/v1\\\/tasks\\\/\([^)]+\)\\\/unarchive/,
-      method: "POST",
-      normalized: "/api/v1/tasks/:param/unarchive",
-    },
-    {
-      file: "src/http/tasks.ts",
-      pattern:
-        /path\.match\(\/\^\\\/api\\\/v1\\\/tasks\\\/\([^)]+\)\\\/\?\$\/\)/,
-      method: "GET",
-      normalized: "/api/v1/tasks/:param",
-    },
-    {
-      file: "src/http/tasks.ts",
-      pattern: /req\.method\s*===\s*"DELETE"/,
-      method: "DELETE",
-      normalized: "/api/v1/tasks/:param",
-    },
-    {
-      file: "src/http/task-writes.ts",
-      pattern: /\\\/api\\\/v1\\\/tasks\\\/\([^)]+\)\\\/prompt/,
-      method: "POST",
-      normalized: "/api/v1/tasks/:param/prompt",
-    },
-    {
-      file: "src/http/task-writes.ts",
-      pattern: /\\\/api\\\/v1\\\/tasks\\\/\([^)]+\)\\\/bash\\\/\?\$/,
-      method: "POST",
-      normalized: "/api/v1/tasks/:param/bash",
-    },
-    {
-      file: "src/http/task-writes.ts",
-      pattern: /\\\/api\\\/v1\\\/tasks\\\/\([^)]+\)\\\/bash\\\/cancel/,
-      method: "POST",
-      normalized: "/api/v1/tasks/:param/bash/cancel",
-    },
-    {
-      file: "src/http/task-writes.ts",
-      pattern: /\\\/api\\\/v1\\\/tasks\\\/\([^)]+\)\\\/config\\\/\([^)]+\)/,
-      method: "PUT",
-      normalized: "/api/v1/tasks/:param/config/:param",
-    },
-    {
-      file: "src/http/task-writes.ts",
-      pattern: /\\\/api\\\/v1\\\/tasks\\\/\([^)]+\)\\\/title/,
-      method: "PUT",
-      normalized: "/api/v1/tasks/:param/title",
-    },
-    {
-      file: "src/http/task-writes.ts",
-      pattern: /\\\/api\\\/v1\\\/tasks\\\/\([^)]+\)\\\/compact/,
-      method: "POST",
-      normalized: "/api/v1/tasks/:param/compact",
-    },
-    {
-      file: "src/http/task-writes.ts",
-      pattern: /\\\/api\\\/v1\\\/tasks\\\/\([^)]+\)\\\/clear/,
-      method: "POST",
-      normalized: "/api/v1/tasks/:param/clear",
-    },
-    {
-      file: "src/http/attachments.ts",
-      pattern: /ATTACHMENT_UPLOAD_ROUTE_RE/,
-      method: "POST",
-      normalized: "/api/v1/tasks/:param/attachments",
-    },
-    {
-      file: "src/http/attachments.ts",
-      pattern:
-        /\\\/api\\\/v1\\\/tasks\\\/\([^)]+\)\\\/attachments\\\/\([^)]+\)/,
-      method: "GET",
-      normalized: "/api/v1/tasks/:param/attachments/:param",
-    },
-    {
-      file: "src/http/inbox.ts",
-      pattern: /tail\.match\(\/\^\(\[\^\/\?\]\+\)\\\/consume\\\/\?\$\/\)/,
-      method: "POST",
-      normalized: "/api/v1/messages/:param/consume",
-    },
-    {
-      file: "src/http/inbox.ts",
-      pattern: /idOnly && req\.method === "DELETE"/,
-      method: "DELETE",
-      normalized: "/api/v1/messages/:param",
-    },
-    {
-      file: "src/http/inbox.ts",
-      pattern: /idOnly && req\.method === "GET"/,
-      method: "GET",
-      normalized: "/api/v1/messages/:param",
-    },
-    {
-      file: "src/share/routes.ts",
-      pattern: /\\\/api\\\/v1\\\/tasks\\\/\([^)]+\)\\\/share\\\/\?/,
-      method: "POST",
-      normalized: "/api/v1/tasks/:param/share",
-    },
-    {
-      file: "src/share/routes.ts",
-      pattern: /\\\/api\\\/v1\\\/tasks\\\/\([^)]+\)\\\/share\\\/preview/,
-      method: "GET",
-      normalized: "/api/v1/tasks/:param/share/preview",
-    },
-    {
-      file: "src/share/routes.ts",
-      pattern: /\\\/api\\\/v1\\\/tasks\\\/\([^)]+\)\\\/share\\\/publish/,
-      method: "POST",
-      normalized: "/api/v1/tasks/:param/share/publish",
-    },
-    {
-      file: "src/share/routes.ts",
-      pattern: /revokeMatch && method === "DELETE"/,
-      method: "DELETE",
-      normalized: "/api/v1/tasks/:param/share",
-    },
-    {
-      file: "src/share/routes.ts",
-      pattern: /revokeMatch && method === "PATCH"/,
-      method: "PATCH",
-      normalized: "/api/v1/tasks/:param/share",
-    },
-    {
-      file: "src/share/routes.ts",
-      pattern: /\\\/api\\\/v1\\\/shared\\\/\(\[A-Za-z0-9_-\]\{24\}\)\\\/events/,
-      method: "GET",
-      normalized: "/api/v1/shared/:param/events",
-    },
-    {
-      file: "src/share/routes.ts",
-      pattern: /\\\/api\\\/v1\\\/share\\\/by/,
-      method: "GET",
-      normalized: "/api/v1/share/by",
-    },
-    {
-      file: "src/share/routes.ts",
-      pattern: /\\\/api\\\/v1\\\/share\\\/by/,
-      method: "PUT",
-      normalized: "/api/v1/share/by",
-    },
-    {
-      file: "src/share/routes.ts",
-      pattern: /\\\/api\\\/v1\\\/shares\\\/\?/,
-      method: "GET",
-      normalized: "/api/v1/shares",
-    },
-    {
-      file: "src/share/routes.ts",
-      pattern: /\\\/s\\\/_\\\/\(/,
-      method: "GET",
-      normalized: "/s/_/:param",
-    },
-    {
-      file: "src/share/routes.ts",
-      pattern: /\\\/s\\\/\(\[A-Za-z0-9_-\]\{24\}\)\\\/attachments\\\/\(/,
-      method: "GET",
-      normalized: "/s/:param/attachments/:param",
-    },
-    {
-      file: "src/share/routes.ts",
-      pattern: /\\\/s\\\/\(\[A-Za-z0-9_-\]\{24\}\)\\\/\?/,
-      method: "GET",
-      normalized: "/s/:param",
-    },
-  ];
-  for (const item of regexRouteExtractors) {
-    if (item.pattern.test(readCode(item.file))) {
-      routes.add(`${item.method} ${item.normalized}`);
-    }
-  }
-
-  // 3. File routes: check method guard (method !== "GET") + path alternation
-  const filesCode = readCode("src/http/files.ts");
-  const filesMethodMatch = filesCode.match(/method\s*!==\s*"(\w+)"/);
-  const filesPathMatch = filesCode.match(
-    /\\\/api\\\/v1\\\/files\\\/\(\w+(?:\|\w+)*\)/,
-  );
-  if (filesMethodMatch && filesPathMatch) {
-    const allowedMethod = filesMethodMatch[1];
-    const rawGroup = filesPathMatch[0].slice(
-      filesPathMatch[0].indexOf("(") + 1,
-      -1,
-    );
-    for (const seg of rawGroup.split("|")) {
-      routes.add(`${allowedMethod} /api/v1/files/${seg}`);
-    }
-  }
-
   return routes;
 }
 
@@ -451,7 +354,10 @@ function buildProbeRequest(
     .replace("{name}", "probe-token")
     .replace("{clientId}", "cl-probe")
     .replace("{token}", token24)
-    .replace("{file}", "probe.txt");
+    .replace(
+      "{file}",
+      openApiPath === "/s/_/{file}" ? "styles.css" : "probe.txt",
+    );
 
   if (openApiPath === "/api/v1/link/watch") {
     url += "?after=-1";
@@ -533,6 +439,7 @@ describe("OpenAPI bidirectional route coverage", () => {
 
   it("probes every OpenAPI (method, path) against the real HTTP dispatcher and validates live wire responses", async () => {
     const tmp = mkdtempSync(join(tmpdir(), "openapi-probe-"));
+    writeFileSync(join(tmp, "styles.css"), "body{}\n", "utf-8");
     const store = new Store(join(tmp, "probe.db"));
     const authStore = new AuthStore(join(tmp, "tokens.json"));
     await authStore.load();
@@ -607,29 +514,10 @@ describe("OpenAPI bidirectional route coverage", () => {
             (resp.body === JSON.stringify({ error: "Not found" }) ||
               resp.body === JSON.stringify({ error: "not found" }) ||
               resp.body === "Not found");
-          // For share viewer static/attachment probes with non-existent file, share route itself handles and returns 404 "not found" / 410.
-          const isShareAssetMiss =
-            pathKey === "/s/_/{file}" && resp.status === 404;
-          const isMissingEntity404 =
-            (pathKey === "/api/v1/tasks/{id}/attachments/{file}" ||
-              pathKey === "/api/v1/messages/{id}" ||
-              pathKey === "/api/v1/messages/{id}/consume" ||
-              pathKey === "/api/v1/tokens/{name}" ||
-              pathKey === "/api/v1/clients/{clientId}/visibility" ||
-              pathKey === "/api/v1/tasks/{id}/permissions/{requestId}" ||
-              pathKey === "/api/v1/tasks/{id}/share/preview" ||
-              pathKey === "/api/v1/tasks/{id}/share/publish" ||
-              pathKey === "/api/v1/tasks/{id}/share") &&
-            resp.status === 404 &&
-            resp.body !== JSON.stringify({ error: "Not found" });
-
           assert.ok(
-            !isGenericUnmatched404 || isShareAssetMiss,
+            !isGenericUnmatched404,
             `OpenAPI route ${method} ${pathKey} fell through as unmatched 404 (status=${resp.status}, body=${resp.body})`,
           );
-          if (isMissingEntity404) {
-            assert.notEqual(resp.body, JSON.stringify({ error: "Not found" }));
-          }
         }
       }
 
@@ -694,6 +582,53 @@ describe("OpenAPI bidirectional route coverage", () => {
         true,
       );
 
+      // Validate real broadcast SSE frames for SseMessageFrame & SseErrorFrame
+      const broadcasted: unknown[] = [];
+      const originalBroadcast = sseManager.broadcast.bind(sseManager);
+      sseManager.broadcast = (ev) => {
+        broadcasted.push(ev);
+        originalBroadcast(ev);
+      };
+      const sseTask = store.createTask(
+        "sse-probe-task",
+        tmp,
+        "user",
+        "copilot",
+      );
+      const inboxMsgResp = await dispatchProbe(
+        handler,
+        "POST",
+        "/api/v1/messages",
+        {
+          headers: { authorization: `Bearer ${adminCreated.token}` },
+          body: JSON.stringify({
+            from_ref: "cron:probe",
+            to: `task:${sseTask.id}`,
+            title: "Probe",
+            body: "hello",
+          }),
+        },
+      );
+      assert.equal(
+        inboxMsgResp.status,
+        200,
+        `expected 200 from POST /api/v1/messages, got ${inboxMsgResp.status}: ${inboxMsgResp.body}`,
+      );
+      const sseMsg = broadcasted.find(
+        (ev) => (ev as { type?: string }).type === "message",
+      );
+      assert.ok(sseMsg, "expected live SseMessageFrame broadcast");
+      assert.equal(SseMessageFrameSchema.safeParse(sseMsg).success, true);
+
+      assert.equal(
+        SseErrorFrameSchema.safeParse({
+          type: "error",
+          taskId,
+          message: "Compact failed: boom",
+        }).success,
+        true,
+      );
+
       // Fail-closed dispatcher proof: non-existent route returns generic 404
       const missingResp = await dispatchProbe(
         handler,
@@ -711,7 +646,7 @@ describe("OpenAPI bidirectional route coverage", () => {
     }
   });
 
-  it("fails closed when a route is missing or stale (diff helper proof)", () => {
+  it("fails closed when a route is missing, stale, or injected in code without OpenAPI registration", () => {
     const withMissing = new Set(openApiRoutes);
     withMissing.delete("GET /api/v1/agents");
     const diff1 = diffRouteSets(implementedRoutes, withMissing);
@@ -721,6 +656,31 @@ describe("OpenAPI bidirectional route coverage", () => {
     withExtra.add("GET /api/v1/nonexistent-route");
     const diff2 = diffRouteSets(implementedRoutes, withExtra);
     assert.deepEqual(diff2.extraInOpenApi, ["GET /api/v1/nonexistent-route"]);
+
+    // Injecting an unregistered route in code is caught generically
+    const injected = extractRoutesFromCode(`
+      // POST /api/v1/comment-only-must-be-ignored
+      if (url === "/api/v1/unregistered-injected" && req.method === "POST") {
+        return true;
+      }
+      const m = url.match(/^\\/api\\/v1\\/widgets\\/([^/]+)\\/?$/);
+      if (m && req.method === "DELETE") {
+        return true;
+      }
+    `);
+    assert.equal(
+      injected.has("POST /api/v1/comment-only-must-be-ignored"),
+      false,
+      "comment-only route must never be extracted",
+    );
+    const diff3 = diffRouteSets(
+      new Set([...implementedRoutes, ...injected]),
+      openApiRoutes,
+    );
+    assert.deepEqual(diff3.missingFromOpenApi, [
+      "DELETE /api/v1/widgets/:param",
+      "POST /api/v1/unregistered-injected",
+    ]);
   });
 
   it("resolves every $ref in openapi.json and dynamically discovered contracts/schemas/*.json", () => {

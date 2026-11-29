@@ -122,13 +122,13 @@ export const TaskSnapshotTaskSchema = z.strictObject({
   mode: z.string().nullable(),
   agentId: z.string().nullable(),
   createdAt: IsoTimestampSchema,
-  lastEventSeq: z.number().int().min(0),
+  lastEventSeq: z.number().int().min(0).max(9007199254740991),
 });
 export type TaskSnapshotTask = z.infer<typeof TaskSnapshotTaskSchema>;
 
 export const TaskSnapshotResponseSchema = z.strictObject({
   version: z.literal(1),
-  seq: z.number().int().min(0),
+  seq: z.number().int().min(0).max(9007199254740991),
   task: TaskSnapshotTaskSchema,
   runtime: TaskRuntimeSchema,
   streaming: StreamingWatermarkSchema,
@@ -141,7 +141,7 @@ export type TaskSnapshotResponse = z.infer<typeof TaskSnapshotResponseSchema>;
 export const TaskEventsResponseSchema = z.strictObject({
   events: z.array(EventFeedEntrySchema),
   imageReferences: z.array(MarkdownImageReferenceSchema).optional(),
-  total: z.number().int().min(0).optional(),
+  total: z.number().int().min(0).max(9007199254740991).optional(),
   hasMore: z.boolean().optional(),
 });
 export type TaskEventsResponse = z.infer<typeof TaskEventsResponseSchema>;
@@ -266,8 +266,11 @@ export type HostCancelUserActor = z.infer<typeof HostCancelUserActorSchema>;
 
 export const HostCancelAgentActorSchema = z.strictObject({
   kind: z.literal("agent"),
-  reason: z.string().max(65536),
-  sourceLabel: z.string().min(1).max(256),
+  reason: z.string().refine((v) => [...v].length <= 65536),
+  sourceLabel: z
+    .string()
+    .min(1)
+    .refine((v) => [...v].length <= 256),
 });
 export type HostCancelAgentActor = z.infer<typeof HostCancelAgentActorSchema>;
 
@@ -342,9 +345,19 @@ export const AttachmentUploadResponseSchema = z.strictObject({
   attachmentId: z.string(),
   displayName: z.string(),
   mimeType: z.string(),
-  size: z.number().int().min(0),
-  width: z.number().int().nullable(),
-  height: z.number().int().nullable(),
+  size: z.number().int().min(0).max(9007199254740991),
+  width: z
+    .number()
+    .int()
+    .min(-9007199254740991)
+    .max(9007199254740991)
+    .nullable(),
+  height: z
+    .number()
+    .int()
+    .min(-9007199254740991)
+    .max(9007199254740991)
+    .nullable(),
   kind: z.enum(["image", "file"]),
   path: z.string(),
   url: z.string(),

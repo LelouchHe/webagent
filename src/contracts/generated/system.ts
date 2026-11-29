@@ -45,8 +45,8 @@ export type AgentDirectoryResponse = z.infer<
 export const SystemConfigResponseSchema = z.strictObject({
   rootTaskId: z.string(),
   defaultAgentId: z.string().nullable(),
-  cancelTimeout: z.number().int().min(0),
-  recentPathsLimit: z.number().int().min(0),
+  cancelTimeout: z.number().int().min(0).max(9007199254740991),
+  recentPathsLimit: z.number().int().min(0).max(9007199254740991),
 });
 export type SystemConfigResponse = z.infer<typeof SystemConfigResponseSchema>;
 
@@ -99,7 +99,7 @@ export type VisibilityRequest = z.infer<typeof VisibilityRequestSchema>;
 
 export const SseTicketResponseSchema = z.strictObject({
   ticket: z.string(),
-  expiresIn: z.number().int().min(1),
+  expiresIn: z.number().int().min(1).max(9007199254740991),
 });
 export type SseTicketResponse = z.infer<typeof SseTicketResponseSchema>;
 
@@ -133,10 +133,10 @@ export const FileInfoResponseSchema = z.strictObject({
   pathDisplay: z.string().optional(),
   name: z.string(),
   kind: z.enum(["file", "dir"]),
-  size: z.number().int().min(0),
+  size: z.number().int().min(0).max(9007199254740991),
   mtime: z.number(),
   mime: z.string().optional(),
-  maxBytes: z.number().int().min(0).optional(),
+  maxBytes: z.number().int().min(0).max(9007199254740991).optional(),
   contentUrl: z.string().optional(),
 });
 export type FileInfoResponse = z.infer<typeof FileInfoResponseSchema>;
@@ -144,7 +144,12 @@ export type FileInfoResponse = z.infer<typeof FileInfoResponseSchema>;
 export const FileListEntrySchema = z.strictObject({
   name: z.string(),
   kind: z.enum(["file", "dir"]),
-  size: z.number().int().nullable(),
+  size: z
+    .number()
+    .int()
+    .min(-9007199254740991)
+    .max(9007199254740991)
+    .nullable(),
   mtime: z.number(),
 });
 export type FileListEntry = z.infer<typeof FileListEntrySchema>;

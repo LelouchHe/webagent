@@ -18,21 +18,42 @@
           "maxLength": 128,
           "pattern": "^(cron|external):[A-Za-z0-9._\\-+/]{1,120}$"
         },
-        "from_label": { "type": "string", "maxLength": 64 },
+        "from_label": {
+          "type": "string",
+          "maxLength": 64
+        },
         "to": {
           "oneOf": [
-            { "const": "user" },
-            { "type": "string", "pattern": "^task:[^\\s]+$" }
+            {
+              "const": "user"
+            },
+            {
+              "type": "string",
+              "pattern": "^task:[^\\s]+$"
+            }
           ]
         },
         "deliver": {
           "$ref": "#/$defs/InboxDeliverMode",
           "default": "push"
         },
-        "dedup_key": { "type": "string", "maxLength": 128 },
-        "title": { "type": "string", "minLength": 1, "maxLength": 256 },
-        "body": { "type": "string", "maxLength": 65536 },
-        "cwd": { "type": "string", "maxLength": 4096 }
+        "dedup_key": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "body": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "cwd": {
+          "type": "string",
+          "maxLength": 4096
+        }
       }
     },
     "InboxMessageCreateResponse": {
@@ -40,8 +61,13 @@
       "additionalProperties": false,
       "required": ["id", "delivered"],
       "properties": {
-        "id": { "type": "string" },
-        "delivered": { "type": "string", "enum": ["task", "pending"] }
+        "id": {
+          "type": "string"
+        },
+        "delivered": {
+          "type": "string",
+          "enum": ["task", "pending"]
+        }
       }
     },
     "InboxMessage": {
@@ -60,16 +86,36 @@
         "createdAt"
       ],
       "properties": {
-        "id": { "type": "string" },
-        "fromRef": { "type": "string" },
-        "fromLabel": { "type": ["string", "null"] },
-        "toRef": { "type": "string" },
-        "deliver": { "type": "string" },
-        "dedupKey": { "type": ["string", "null"] },
-        "title": { "type": "string" },
-        "body": { "type": "string" },
-        "cwd": { "type": ["string", "null"] },
-        "createdAt": { "$ref": "./common.json#/$defs/IsoTimestamp" }
+        "id": {
+          "type": "string"
+        },
+        "fromRef": {
+          "type": "string"
+        },
+        "fromLabel": {
+          "type": ["string", "null"]
+        },
+        "toRef": {
+          "type": "string"
+        },
+        "deliver": {
+          "type": "string"
+        },
+        "dedupKey": {
+          "type": ["string", "null"]
+        },
+        "title": {
+          "type": "string"
+        },
+        "body": {
+          "type": "string"
+        },
+        "cwd": {
+          "type": ["string", "null"]
+        },
+        "createdAt": {
+          "$ref": "./common.json#/$defs/IsoTimestamp"
+        }
       }
     },
     "InboxListResponse": {
@@ -79,7 +125,9 @@
       "properties": {
         "messages": {
           "type": "array",
-          "items": { "$ref": "#/$defs/InboxMessage" }
+          "items": {
+            "$ref": "#/$defs/InboxMessage"
+          }
         }
       }
     },
@@ -87,7 +135,9 @@
       "type": "object",
       "additionalProperties": true,
       "properties": {
-        "inheritFromTaskId": { "type": "string" }
+        "inheritFromTaskId": {
+          "type": "string"
+        }
       }
     },
     "InboxConsumeResponse": {
@@ -95,8 +145,12 @@
       "additionalProperties": false,
       "required": ["taskId", "alreadyConsumed"],
       "properties": {
-        "taskId": { "type": "string" },
-        "alreadyConsumed": { "type": "boolean" }
+        "taskId": {
+          "type": "string"
+        },
+        "alreadyConsumed": {
+          "type": "boolean"
+        }
       }
     }
   }

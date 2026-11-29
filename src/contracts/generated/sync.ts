@@ -15,9 +15,9 @@ import {
 } from "./common.ts";
 
 export const StoredEventSchema = z.strictObject({
-  id: z.number().int(),
+  id: z.number().int().min(-9007199254740991).max(9007199254740991),
   taskId: z.string(),
-  seq: z.number().int(),
+  seq: z.number().int().min(-9007199254740991).max(9007199254740991),
   type: z.string(),
   data: z.string(),
   fromRef: z.string(),
@@ -27,15 +27,15 @@ export type StoredEvent = z.infer<typeof StoredEventSchema>;
 
 export const EventFeedEntrySchema = z.strictObject({
   feed: z.string(),
-  pos: z.number().int().min(1),
-  prev: z.number().int().min(0),
+  pos: z.number().int().min(1).max(9007199254740991),
+  prev: z.number().int().min(0).max(9007199254740991),
   data: StoredEventSchema,
 });
 export type EventFeedEntry = z.infer<typeof EventFeedEntrySchema>;
 
 export const StreamingWatermarkSegmentSchema = z.strictObject({
-  segmentId: z.number().int().min(1),
-  endOffset: z.number().int().min(0),
+  segmentId: z.number().int().min(1).max(9007199254740991),
+  endOffset: z.number().int().min(0).max(9007199254740991),
   text: z.string(),
 });
 export type StreamingWatermarkSegment = z.infer<
@@ -44,7 +44,7 @@ export type StreamingWatermarkSegment = z.infer<
 
 export const StreamingWatermarkSchema = z.strictObject({
   epoch: z.string(),
-  lastSegmentId: z.number().int().min(0),
+  lastSegmentId: z.number().int().min(0).max(9007199254740991),
   thinking: StreamingWatermarkSegmentSchema.optional(),
   assistant: StreamingWatermarkSegmentSchema.optional(),
 });
@@ -141,8 +141,8 @@ export const LinkEnvelopeSchema = z.discriminatedUnion("category", [
 export type LinkEnvelope = z.infer<typeof LinkEnvelopeSchema>;
 
 export const LinkOutboxEntrySchema = z.strictObject({
-  pos: z.number().int().min(1),
-  prev: z.number().int().min(0),
+  pos: z.number().int().min(1).max(9007199254740991),
+  prev: z.number().int().min(0).max(9007199254740991),
   data: LinkEnvelopeSchema,
 });
 export type LinkOutboxEntry = z.infer<typeof LinkOutboxEntrySchema>;
@@ -161,7 +161,7 @@ export const SseConnectedFrameSchema = z.strictObject({
   type: z.literal("connected"),
   clientId: z.string(),
   debugLevel: z.string(),
-  pendingCount: z.number().int().min(0),
+  pendingCount: z.number().int().min(0).max(9007199254740991),
 });
 export type SseConnectedFrame = z.infer<typeof SseConnectedFrameSchema>;
 
@@ -173,9 +173,24 @@ export const SseMessageChunkFrameSchema = z.strictObject({
   taskId: z.string(),
   text: z.string(),
   epoch: z.string().optional(),
-  segmentId: z.number().int().optional(),
-  offset: z.number().int().optional(),
-  endOffset: z.number().int().optional(),
+  segmentId: z
+    .number()
+    .int()
+    .min(-9007199254740991)
+    .max(9007199254740991)
+    .optional(),
+  offset: z
+    .number()
+    .int()
+    .min(-9007199254740991)
+    .max(9007199254740991)
+    .optional(),
+  endOffset: z
+    .number()
+    .int()
+    .min(-9007199254740991)
+    .max(9007199254740991)
+    .optional(),
 });
 export type SseMessageChunkFrame = z.infer<typeof SseMessageChunkFrameSchema>;
 
@@ -184,9 +199,24 @@ export const SseThoughtChunkFrameSchema = z.strictObject({
   taskId: z.string(),
   text: z.string(),
   epoch: z.string().optional(),
-  segmentId: z.number().int().optional(),
-  offset: z.number().int().optional(),
-  endOffset: z.number().int().optional(),
+  segmentId: z
+    .number()
+    .int()
+    .min(-9007199254740991)
+    .max(9007199254740991)
+    .optional(),
+  offset: z
+    .number()
+    .int()
+    .min(-9007199254740991)
+    .max(9007199254740991)
+    .optional(),
+  endOffset: z
+    .number()
+    .int()
+    .min(-9007199254740991)
+    .max(9007199254740991)
+    .optional(),
 });
 export type SseThoughtChunkFrame = z.infer<typeof SseThoughtChunkFrameSchema>;
 
@@ -234,7 +264,12 @@ export type SseBashOutputFrame = z.infer<typeof SseBashOutputFrameSchema>;
 export const SseBashDoneFrameSchema = z.strictObject({
   type: z.literal("bash_done"),
   taskId: z.string(),
-  code: z.number().int().nullable(),
+  code: z
+    .number()
+    .int()
+    .min(-9007199254740991)
+    .max(9007199254740991)
+    .nullable(),
   signal: z.string().nullable(),
   error: z.string().optional(),
 });
@@ -267,7 +302,7 @@ export type SseAgentDisconnectedFrame = z.infer<
 
 export const SseInboxCountChangedFrameSchema = z.strictObject({
   type: z.literal("inbox_count_changed"),
-  pendingCount: z.number().int().min(0),
+  pendingCount: z.number().int().min(0).max(9007199254740991),
 });
 export type SseInboxCountChangedFrame = z.infer<
   typeof SseInboxCountChangedFrameSchema
@@ -278,8 +313,8 @@ export const SseAgentConnectedFrameSchema = z.strictObject({
   agentId: z.string(),
   agent: AgentInfoSchema,
   configOptions: z.array(ConfigOptionSchema),
-  cancelTimeout: z.number().int().min(0).optional(),
-  recentPathsLimit: z.number().int().min(0).optional(),
+  cancelTimeout: z.number().int().min(0).max(9007199254740991).optional(),
+  recentPathsLimit: z.number().int().min(0).max(9007199254740991).optional(),
   debugLevel: z.string().optional(),
 });
 export type SseAgentConnectedFrame = z.infer<
@@ -289,7 +324,7 @@ export type SseAgentConnectedFrame = z.infer<
 export const SseStatePatchFrameSchema = z.strictObject({
   type: z.literal("state_patch"),
   taskId: z.string(),
-  seq: z.number().int().min(0),
+  seq: z.number().int().min(0).max(9007199254740991),
   patch: StatePatchSchema,
 });
 export type SseStatePatchFrame = z.infer<typeof SseStatePatchFrameSchema>;
@@ -356,7 +391,7 @@ export const SseAvailableCommandsUpdateFrameSchema = z.strictObject({
   taskId: z.string(),
   commands: z.array(AgentCommandSchema),
   epoch: z.string().optional(),
-  revision: z.number().int().min(0).optional(),
+  revision: z.number().int().min(0).max(9007199254740991).optional(),
 });
 export type SseAvailableCommandsUpdateFrame = z.infer<
   typeof SseAvailableCommandsUpdateFrameSchema
@@ -384,3 +419,24 @@ export const SseMessageAckedFrameSchema = z.strictObject({
   messageId: z.string(),
 });
 export type SseMessageAckedFrame = z.infer<typeof SseMessageAckedFrameSchema>;
+
+export const SseMessageFrameSchema = z.strictObject({
+  type: z.literal("message"),
+  taskId: z.string(),
+  message_id: z.string(),
+  from_ref: z.string(),
+  from_label: z.string().nullable(),
+  title: z.string(),
+  body: z.string(),
+  cwd: z.string().nullable(),
+});
+export type SseMessageFrame = z.infer<typeof SseMessageFrameSchema>;
+
+export const SseErrorFrameSchema = z.strictObject({
+  type: z.literal("error"),
+  message: z.string(),
+  taskId: z.string().optional(),
+  promptId: z.string().optional(),
+  requestLevel: z.boolean().optional(),
+});
+export type SseErrorFrame = z.infer<typeof SseErrorFrameSchema>;

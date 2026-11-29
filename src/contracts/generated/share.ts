@@ -5,8 +5,8 @@ import { z } from "zod";
 import { IsoTimestampSchema, MarkdownImageReferenceSchema } from "./common.ts";
 
 export const SharedEventSchema = z.strictObject({
-  id: z.number().int().optional(),
-  seq: z.number().int(),
+  id: z.number().int().min(-9007199254740991).max(9007199254740991).optional(),
+  seq: z.number().int().min(-9007199254740991).max(9007199254740991),
   type: z.string(),
   data: z.record(z.string(), z.unknown()),
   createdAt: z.number().optional(),
@@ -23,8 +23,13 @@ export type CreateShareRequest = z.infer<typeof CreateShareRequestSchema>;
 export const CreateShareResponseSchema = z.strictObject({
   token: z.string(),
   taskId: z.string(),
-  shareSnapshotSeq: z.number().int().min(0),
-  ttlHours: z.number().int().nullable(),
+  shareSnapshotSeq: z.number().int().min(0).max(9007199254740991),
+  ttlHours: z
+    .number()
+    .int()
+    .min(-9007199254740991)
+    .max(9007199254740991)
+    .nullable(),
   displayName: z.string().nullable(),
   ownerLabel: z.string().nullable(),
   sharedAt: IsoTimestampSchema.nullable(),
@@ -37,13 +42,18 @@ export const SharePreviewMetaSchema = z.strictObject({
   taskId: z.string(),
   taskTitle: z.string().nullable(),
   sharedAt: IsoTimestampSchema.nullable(),
-  shareSnapshotSeq: z.number().int().min(0),
-  currentLastSeq: z.number().int().min(0),
-  eventsSinceSnapshot: z.number().int().min(0),
+  shareSnapshotSeq: z.number().int().min(0).max(9007199254740991),
+  currentLastSeq: z.number().int().min(0).max(9007199254740991),
+  eventsSinceSnapshot: z.number().int().min(0).max(9007199254740991),
   createdAt: IsoTimestampSchema,
   displayName: z.string().nullable(),
   ownerLabel: z.string().nullable(),
-  ttlHours: z.number().int().nullable(),
+  ttlHours: z
+    .number()
+    .int()
+    .min(-9007199254740991)
+    .max(9007199254740991)
+    .nullable(),
 });
 export type SharePreviewMeta = z.infer<typeof SharePreviewMetaSchema>;
 
@@ -76,10 +86,15 @@ export const PublicShareMetaSchema = z.strictObject({
   token: z.string(),
   taskTitle: z.string().nullable(),
   sharedAt: IsoTimestampSchema.nullable(),
-  shareSnapshotSeq: z.number().int().min(0),
+  shareSnapshotSeq: z.number().int().min(0).max(9007199254740991),
   displayName: z.string().nullable(),
   createdAt: IsoTimestampSchema,
-  ttlHours: z.number().int().nullable(),
+  ttlHours: z
+    .number()
+    .int()
+    .min(-9007199254740991)
+    .max(9007199254740991)
+    .nullable(),
 });
 export type PublicShareMeta = z.infer<typeof PublicShareMetaSchema>;
 
@@ -127,8 +142,13 @@ export const OwnerShareItemSchema = z.strictObject({
   createdAt: IsoTimestampSchema,
   displayName: z.string().nullable(),
   ownerLabel: z.string().nullable(),
-  shareSnapshotSeq: z.number().int().min(0),
-  ttlHours: z.number().int().nullable(),
+  shareSnapshotSeq: z.number().int().min(0).max(9007199254740991),
+  ttlHours: z
+    .number()
+    .int()
+    .min(-9007199254740991)
+    .max(9007199254740991)
+    .nullable(),
   lastAccessedAt: IsoTimestampSchema.nullable(),
 });
 export type OwnerShareItem = z.infer<typeof OwnerShareItemSchema>;
