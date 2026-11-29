@@ -130,6 +130,124 @@
         }
       }
     },
+    "/api/v1/agents/{agentId}": {
+      "get": {
+        "operationId": "getAgent",
+        "tags": ["system"],
+        "parameters": [
+          {
+            "name": "agentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]*$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Configured agent status and observed capability cache",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas/system.json#/$defs/AgentDetailResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Agent is not configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas/common.json#/$defs/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/agents/{agentId}/probe": {
+      "post": {
+        "operationId": "probeAgent",
+        "tags": ["system"],
+        "parameters": [
+          {
+            "name": "agentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]*$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Probed agent capability cache",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas/system.json#/$defs/AgentProbeResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "X-Client-Op-Id is not supported on this endpoint",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas/common.json#/$defs/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Agent is not configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas/common.json#/$defs/ErrorResponse"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Agent probe failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas/common.json#/$defs/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Agent failed to start",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas/common.json#/$defs/ErrorResponse"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Agent probe timed out",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas/common.json#/$defs/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/agents/reload": {
       "post": {
         "operationId": "reloadAgent",

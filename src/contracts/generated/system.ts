@@ -4,6 +4,7 @@
 import { z } from "zod";
 import {
   AgentInfoSchema,
+  ConfigOptionSchema,
   CreateTokenScopeSchema,
   IsoTimestampSchema,
   TokenScopeSchema,
@@ -32,8 +33,25 @@ export type ApiDiscoveryResponse = z.infer<typeof ApiDiscoveryResponseSchema>;
 export const AgentDirectoryEntrySchema = z.strictObject({
   id: z.string(),
   info: AgentInfoSchema.nullable(),
+  live: z.boolean(),
 });
 export type AgentDirectoryEntry = z.infer<typeof AgentDirectoryEntrySchema>;
+
+export const AgentDetailResponseSchema = z.strictObject({
+  id: z.string(),
+  info: AgentInfoSchema.nullable(),
+  live: z.boolean(),
+  configOptions: z.array(ConfigOptionSchema).nullable(),
+});
+export type AgentDetailResponse = z.infer<typeof AgentDetailResponseSchema>;
+
+export const AgentProbeResponseSchema = z.strictObject({
+  id: z.string(),
+  info: AgentInfoSchema.nullable(),
+  live: z.boolean(),
+  configOptions: z.array(ConfigOptionSchema),
+});
+export type AgentProbeResponse = z.infer<typeof AgentProbeResponseSchema>;
 
 export const AgentDirectoryResponseSchema = z.strictObject({
   defaultAgentId: z.string().nullable(),
