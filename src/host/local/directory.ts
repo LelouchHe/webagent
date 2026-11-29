@@ -1,22 +1,17 @@
-import type { AgentEnvironment } from "./agent-registry.ts";
+import type { AgentEnvironment } from "../../agent-registry.ts";
 import {
   DirectoryError,
   type AgentDetailResponse,
   type AgentDirectoryResponse,
   type AgentProbeResponse,
-} from "./api/index.ts";
-import { raceWithSignal } from "./bridge-probe.ts";
-import type { ExecutionAdapter } from "./execution-adapter.ts";
-import { errorMessage } from "./types.ts";
+} from "../../api/index.ts";
+import { raceWithSignal } from "../../bridge-probe.ts";
+import type { ExecutionAdapter } from "../../execution-adapter.ts";
+import { errorMessage } from "../../types.ts";
+import type { LocalAgentDirectory } from "../api.ts";
 
 /** Default owner-side deadline for one agent probe (spawn + session/new + retire). */
 export const DEFAULT_AGENT_PROBE_TIMEOUT_MS = 30_000;
-
-export interface LocalAgentDirectory {
-  list(): AgentDirectoryResponse;
-  get(agentId: string): AgentDetailResponse;
-  probe(agentId: string): Promise<AgentProbeResponse>;
-}
 
 export interface LocalAgentDirectoryDeps {
   agentIds: readonly string[];

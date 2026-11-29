@@ -1,7 +1,3 @@
-import {
-  createLocalAgentDirectory,
-  type LocalAgentDirectory,
-} from "./agent-directory.ts";
 import { AgentUnavailableError } from "./agent-registry.ts";
 import type {
   AgentDetailResult,
@@ -16,6 +12,11 @@ import type {
   SystemVersionResult,
 } from "./api/index.ts";
 import { abbreviateHomePath } from "./home-path.ts";
+import {
+  projectHostStatusViews,
+  type HostStatusSnapshot,
+  type LocalAgentDirectory,
+} from "./host/api.ts";
 import { isoFromMillis } from "./shared/time.ts";
 import type { Store } from "./store/index.ts";
 import {
@@ -25,35 +26,14 @@ import {
 } from "./task/index.ts";
 import { errorMessage } from "./types.ts";
 
-export interface HostStatusSnapshot {
-  name: string;
-  url: string;
-  state: string;
-  reason?: string | null;
-  since: number;
-}
-
 export interface HostStatusLister {
   list(): HostStatusSnapshot[];
-}
-
-export function projectHostStatusViews(
-  hosts: readonly HostStatusSnapshot[],
-): HostStatusView[] {
-  return hosts.map((host) => ({
-    name: host.name,
-    url: host.url,
-    state: host.state,
-    ...(host.reason ? { reason: host.reason } : {}),
-    since: isoFromMillis(host.since),
-  }));
 }
 
 export interface SystemServiceDeps {
   store: Store;
   tasks?: TaskManager;
-  agentIds?: readonly string[];
-  agentDirectory?: LocalAgentDirectory;
+  agentDirectory: LocalAgentDirectory;
   serverVersion?: string;
   cancelTimeout: number;
   recentPathsLimit: number;
@@ -65,20 +45,13 @@ export function createSystemService(deps: SystemServiceDeps): SystemService {
   const {
     store,
     tasks,
-    agentIds,
+    agentDirectory: directory,
     serverVersion,
     cancelTimeout,
     recentPathsLimit,
     recentPathsTtlDays,
     hostStatusLister,
   } = deps;
-
-  const directory: LocalAgentDirectory =
-    deps.agentDirectory ??
-    createLocalAgentDirectory({
-      agentIds: agentIds ?? [],
-      agents: tasks?.agents,
-    });
 
   return {
     listAgents(): AgentDirectoryResult {

@@ -10,10 +10,6 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { AgentBridge } from "../src/bridge.ts";
 import {
-  createLocalAgentDirectory,
-  DEFAULT_AGENT_PROBE_TIMEOUT_MS,
-} from "../src/agent-directory.ts";
-import {
   AgentRegistry,
   StaticAgentEnvironment,
   type RegistryTransport,
@@ -28,7 +24,9 @@ import {
   ExecutionAuthority,
 } from "../src/execution-authority.ts";
 import {
-  createDirectoryHost,
+  createDirectoryOps,
+  createLocalAgentDirectory,
+  DEFAULT_AGENT_PROBE_TIMEOUT_MS,
   HostConnection,
   HostRegistry,
   REMOTE_PROBE_TIMEOUT_MS,
@@ -873,7 +871,7 @@ describe("MCP directory tools (local & remote) and authorization", () => {
     getLocalProbeCount: () => number;
     setLocalProbeGate: (gate: Promise<ConfigOption[]> | null) => void;
     authority: ExecutionAuthority;
-    directoryOps: ReturnType<typeof createDirectoryHost>;
+    directoryOps: ReturnType<typeof createDirectoryOps>;
     caller: {
       kind: "agent";
       taskId: string;
@@ -1033,7 +1031,7 @@ describe("MCP directory tools (local & remote) and authorization", () => {
       agentId: "local-agent",
       generation: lease.generation,
     };
-    const directoryOps = createDirectoryHost({
+    const directoryOps = createDirectoryOps({
       local: localDir,
       remote: hostRegistry,
       authorizeCaller: (c) => {
@@ -1115,7 +1113,7 @@ describe("MCP directory tools (local & remote) and authorization", () => {
     const bothEnteredDirectory = deferred();
     let probeEntries = 0;
 
-    const trackedOps: ReturnType<typeof createDirectoryHost> = {
+    const trackedOps: ReturnType<typeof createDirectoryOps> = {
       ...fx.directoryOps,
       probeAgent: (caller, agentId, host) => {
         const result = fx.directoryOps.probeAgent(caller, agentId, host);
@@ -1325,7 +1323,7 @@ describe("MCP directory tools (local & remote) and authorization", () => {
     }
 
     // 2. Stale lease between GET and probe rejects inside probeAgent without probing
-    const midRevokeOps: ReturnType<typeof createDirectoryHost> = {
+    const midRevokeOps: ReturnType<typeof createDirectoryOps> = {
       ...fx.directoryOps,
       getAgent: async (caller, agentId, host) => {
         const detail = await fx.directoryOps.getAgent(caller, agentId, host);

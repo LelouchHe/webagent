@@ -1,4 +1,4 @@
-import type { LocalAgentDirectory } from "./agent-directory.ts";
+import type { LocalAgentDirectory } from "./host/api.ts";
 import type {
   AttachmentMetaPort,
   LinkSyncOwnerPort,
@@ -58,7 +58,7 @@ export interface CoreServicesDeps {
   publicDir: string;
   dataDir: string;
   agentIds?: string[];
-  agentDirectory?: LocalAgentDirectory;
+  agentDirectory: LocalAgentDirectory;
   limits: Pick<Config["limits"], "bash_output" | "image_upload"> &
     Partial<
       Pick<
@@ -156,7 +156,6 @@ export function createCoreServices(deps: CoreServicesDeps): CoreServices {
   const system = createSystemService({
     store,
     tasks,
-    agentIds: deps.agentIds,
     agentDirectory: deps.agentDirectory,
     serverVersion: deps.serverVersion,
     cancelTimeout: deps.limits.cancel_timeout ?? 0,

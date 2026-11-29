@@ -21,7 +21,7 @@ import {
   SystemVersionResponseSchema,
 } from "../src/contracts/index.ts";
 import { createCoreServices } from "../src/core-services.ts";
-import { LinkSyncOwner } from "../src/host/index.ts";
+import { createLocalAgentDirectory, LinkSyncOwner } from "../src/host/index.ts";
 import {
   AGENT_PROBE_PATH_RE,
   ATTACHMENT_UPLOAD_ROUTE_RE,
@@ -474,6 +474,7 @@ describe("OpenAPI bidirectional route coverage", () => {
       publicDir: tmp,
       dataDir: tmp,
       agentIds: ["copilot"],
+      agentDirectory: createLocalAgentDirectory({ agentIds: ["copilot"] }),
       serverVersion: "0.13.1-probe",
       limits: {
         bash_output: 1024,

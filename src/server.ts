@@ -9,7 +9,6 @@ import { Store } from "./store/index.ts";
 import { TaskManager, createObligationController } from "./task/index.ts";
 import { TaskStateManager } from "./task-state.ts";
 import { AgentRegistry } from "./agent-registry.ts";
-import { createLocalAgentDirectory } from "./agent-directory.ts";
 import {
   assertAgentCallerGeneration,
   ExecutionAuthority,
@@ -19,7 +18,11 @@ import {
   createMcpEndpoint,
   createMcpSessionCapabilities,
 } from "./mcp/index.ts";
-import { createDirectoryHost, createLocalTaskHost } from "./host/index.ts";
+import {
+  createDirectoryOps,
+  createLocalAgentDirectory,
+  createLocalTaskHost,
+} from "./host/index.ts";
 import { createTaskHost } from "./host/index.ts";
 import {
   LinkSyncHubConsumer,
@@ -334,7 +337,7 @@ const localAgentDirectory = createLocalAgentDirectory({
   agentIds: Object.keys(config.agents),
   agents: agentRegistry,
 });
-const directoryOps: DirectoryOps = createDirectoryHost({
+const directoryOps: DirectoryOps = createDirectoryOps({
   local: localAgentDirectory,
   remote: hostRegistry,
   authorizeCaller: (caller) => {

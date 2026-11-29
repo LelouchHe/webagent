@@ -10,13 +10,8 @@ import {
 import {
   projectHostStatusViews,
   type HostStatusSnapshot,
-} from "../system-ops.ts";
-
-export interface LocalDirectoryAdapter {
-  list(): AgentDirectoryResponse;
-  get(agentId: string): AgentDetailResponse;
-  probe(agentId: string): Promise<AgentProbeResponse>;
-}
+  type LocalAgentDirectory,
+} from "./api.ts";
 
 export interface RemoteDirectoryRegistry {
   list(): HostStatusSnapshot[];
@@ -25,8 +20,8 @@ export interface RemoteDirectoryRegistry {
   probeAgent(host: string, agentId: string): Promise<AgentProbeResponse>;
 }
 
-export interface DirectoryHostDeps {
-  local: LocalDirectoryAdapter;
+export interface DirectoryOpsDeps {
+  local: LocalAgentDirectory;
   remote?: RemoteDirectoryRegistry;
   authorizeCaller: (caller: AgentCaller) => void;
 }
@@ -42,7 +37,7 @@ function unconfiguredHost(host: string): never {
  * Directory entrypoint for MCP: enforces caller generation authority and
  * dispatches local vs remote host directory operations in one layer.
  */
-export function createDirectoryHost(deps: DirectoryHostDeps): DirectoryOps {
+export function createDirectoryOps(deps: DirectoryOpsDeps): DirectoryOps {
   const { local, remote, authorizeCaller } = deps;
 
   return {
