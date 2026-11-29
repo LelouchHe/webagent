@@ -214,6 +214,20 @@ export interface StoredEvent {
 }
 
 /**
+ * Sanitized event shape returned by share preview and public viewer endpoints.
+ * Intentionally omits task/sender identifiers (`taskId`, `fromRef`); `data` is
+ * a parsed, sanitized object and `createdAt` is epoch milliseconds.
+ */
+export interface SharedEvent {
+  id?: number;
+  seq: number;
+  type: string;
+  data: Record<string, unknown>;
+  /** Epoch milliseconds. */
+  createdAt?: number;
+}
+
+/**
  * Pending permission request tracked in memory.
  *
  * `execution` is the internal provenance of the request: the agent whose event

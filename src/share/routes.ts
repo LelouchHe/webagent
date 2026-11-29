@@ -386,19 +386,19 @@ async function handlePreviewCreate(
 
     json(res, result.reused ? HTTP_STATUS.OK : HTTP_STATUS.CREATED, {
       token: result.row.token,
-      task_id: taskId,
-      snapshot_seq: result.row.share_snapshot_seq,
-      ttl_hours: result.row.ttl_hours,
-      display_name: result.row.display_name,
-      owner_label: result.row.owner_label,
-      shared_at: isoFromMillisOrNull(result.row.shared_at),
+      taskId,
+      shareSnapshotSeq: result.row.share_snapshot_seq,
+      ttlHours: result.row.ttl_hours,
+      displayName: result.row.display_name,
+      ownerLabel: result.row.owner_label,
+      sharedAt: isoFromMillisOrNull(result.row.shared_at),
       reused: result.reused,
     });
   } catch (err: unknown) {
     if (err instanceof SanitizeError) {
       json(res, HTTP_STATUS.BAD_REQUEST, {
         error: "sanitize rejected",
-        event_id: err.event_id,
+        eventId: err.event_id,
         rule: err.rule,
         detail: err.message,
       });
@@ -408,7 +408,7 @@ async function handlePreviewCreate(
     slog.error("preview_create", { error_id: errorId, error: err });
     json(res, HTTP_STATUS.INTERNAL_SERVER_ERROR, {
       error: "internal error",
-      error_id: errorId,
+      errorId,
     });
   }
 }
@@ -502,19 +502,19 @@ async function handlePreviewRead(
     );
 
     json(res, HTTP_STATUS.OK, {
-      schema_version: "1.0",
+      schemaVersion: "2.0",
       share: {
         token: row.token,
-        task_id: taskId,
-        task_title: task.title,
-        shared_at: isoFromMillisOrNull(row.shared_at),
-        snapshot_seq: row.share_snapshot_seq,
-        current_last_seq: currentLastSeq,
-        events_since_snapshot: eventsSinceSnapshot,
-        created_at: isoFromMillis(row.created_at),
-        display_name: row.display_name,
-        owner_label: row.owner_label,
-        ttl_hours: row.ttl_hours,
+        taskId,
+        taskTitle: task.title,
+        sharedAt: isoFromMillisOrNull(row.shared_at),
+        shareSnapshotSeq: row.share_snapshot_seq,
+        currentLastSeq,
+        eventsSinceSnapshot,
+        createdAt: isoFromMillis(row.created_at),
+        displayName: row.display_name,
+        ownerLabel: row.owner_label,
+        ttlHours: row.ttl_hours,
       },
       events,
       imageReferences,
@@ -523,7 +523,7 @@ async function handlePreviewRead(
     if (err instanceof SanitizeError) {
       json(res, HTTP_STATUS.BAD_REQUEST, {
         error: "sanitize rejected",
-        event_id: err.event_id,
+        eventId: err.event_id,
         rule: err.rule,
       });
       return;
@@ -532,7 +532,7 @@ async function handlePreviewRead(
     slog.error("preview_read", { error_id: errorId, error: err });
     json(res, HTTP_STATUS.INTERNAL_SERVER_ERROR, {
       error: "internal error",
-      error_id: errorId,
+      errorId,
     });
   }
 }
@@ -595,7 +595,7 @@ async function handlePublish(
     json(res, HTTP_STATUS.CONFLICT, {
       error: "share already active",
       token: row.token,
-      shared_at: isoFromMillis(row.shared_at),
+      sharedAt: isoFromMillis(row.shared_at),
     });
     return;
   }
@@ -637,7 +637,7 @@ async function handlePublish(
       json(res, HTTP_STATUS.CONFLICT, {
         error: "share already active",
         token: fresh.token,
-        shared_at: isoFromMillisOrNull(fresh.shared_at),
+        sharedAt: isoFromMillisOrNull(fresh.shared_at),
       });
       return;
     }
@@ -665,11 +665,11 @@ async function handlePublish(
       : "";
   json(res, HTTP_STATUS.OK, {
     token: after.token,
-    task_id: taskId,
-    shared_at: isoFromMillisOrNull(after.shared_at),
-    display_name: after.display_name,
-    owner_label: after.owner_label,
-    public_url: `${origin}/s/${after.token}`,
+    taskId,
+    sharedAt: isoFromMillisOrNull(after.shared_at),
+    displayName: after.display_name,
+    ownerLabel: after.owner_label,
+    publicUrl: `${origin}/s/${after.token}`,
   });
 }
 
@@ -683,8 +683,14 @@ async function handleViewerHtml(
   token: string,
 ): Promise<void> {
   const row = deps.store.getShareByToken(token);
-  if (row?.shared_at == null) {
-    // Preview tokens (shared_at IS NULL) MUST NOT resolve publicly.
+  const goneMessage =
+    row?.shared_at == null
+      ? "此链接已撤销或过期。"
+      : isExpired(row)
+        ? "此链接已过期。"
+        : null;
+  if (goneMessage !== null) {
+    // Preview tokens (shared_at IS NULL) and expired shares MUST NOT resolve publicly.
     const csp = viewerCsp(deps.config.csp_enforce);
     res.writeHead(HTTP_STATUS.GONE, {
       "Content-Type": "text/html; charset=utf-8",
@@ -693,21 +699,7 @@ async function handleViewerHtml(
       "X-Robots-Tag": "noindex, nofollow",
     });
     res.end(
-      "<!doctype html><html><body><h1>410</h1><p>此链接已撤销或过期。</p></body></html>",
-    );
-    return;
-  }
-
-  if (isExpired(row)) {
-    const csp = viewerCsp(deps.config.csp_enforce);
-    res.writeHead(HTTP_STATUS.GONE, {
-      "Content-Type": "text/html; charset=utf-8",
-      [csp.name]: csp.value,
-      "Cache-Control": "no-store",
-      "X-Robots-Tag": "noindex, nofollow",
-    });
-    res.end(
-      "<!doctype html><html><body><h1>410</h1><p>此链接已过期。</p></body></html>",
+      `<!doctype html><html><body><h1>410</h1><p>${goneMessage}</p></body></html>`,
     );
     return;
   }
@@ -796,7 +788,7 @@ async function handleSharedEvents(
       internalHosts: deps.config.internal_hosts,
     });
 
-    // Public response: DOES NOT expose task_id. Only title + display_name + meta.
+    // Public response: DOES NOT expose taskId, fromRef, or ownerLabel.
     res.writeHead(HTTP_STATUS.OK, {
       "Content-Type": "application/json",
       "Cache-Control": "no-store",
@@ -804,15 +796,15 @@ async function handleSharedEvents(
     });
     res.end(
       JSON.stringify({
-        schema_version: "1.0",
+        schemaVersion: "2.0",
         share: {
           token: row.token,
-          task_title: task.title,
-          shared_at: isoFromMillisOrNull(row.shared_at),
-          snapshot_seq: row.share_snapshot_seq,
-          display_name: row.display_name,
-          created_at: isoFromMillis(row.created_at),
-          ttl_hours: row.ttl_hours,
+          taskTitle: task.title,
+          sharedAt: isoFromMillisOrNull(row.shared_at),
+          shareSnapshotSeq: row.share_snapshot_seq,
+          displayName: row.display_name,
+          createdAt: isoFromMillis(row.created_at),
+          ttlHours: row.ttl_hours,
         },
         events,
         imageReferences,
@@ -834,7 +826,7 @@ async function handleSharedEvents(
     slog.error("shared_events", { error_id: errorId, error: err });
     json(res, HTTP_STATUS.INTERNAL_SERVER_ERROR, {
       error: "internal error",
-      error_id: errorId,
+      errorId,
     });
   }
 }
@@ -1095,7 +1087,7 @@ async function handleRevoke(
       ok: true,
       token: body.token,
       revoked: false,
-      purge_status: "skipped",
+      purgeStatus: "skipped",
     });
     return;
   }
@@ -1115,7 +1107,7 @@ async function handleRevoke(
     ok: true,
     token: body.token,
     revoked: result.revoked,
-    purge_status: "skipped",
+    purgeStatus: "skipped",
   });
 }
 
@@ -1196,16 +1188,16 @@ async function handlePatchLabel(
   }
   json(res, HTTP_STATUS.OK, {
     token: after.token,
-    task_id: taskId,
-    owner_label: after.owner_label,
-    display_name: after.display_name,
+    taskId,
+    ownerLabel: after.owner_label,
+    displayName: after.display_name,
   });
 }
 
 /**
  * GET /api/v1/shares — owner-only list of live (non-revoked) shares.
  * Returns { shares: [...] } with preview + active rows separated by
- * shared_at (null = preview).
+ * sharedAt (null = preview).
  */
 async function handleOwnerList(
   req: IncomingMessage,
@@ -1215,10 +1207,16 @@ async function handleOwnerList(
   const rows = deps.store.listOwnerShares();
   json(res, HTTP_STATUS.OK, {
     shares: rows.map((row) => ({
-      ...row,
-      shared_at: isoFromMillisOrNull(row.shared_at),
-      created_at: isoFromMillis(row.created_at),
-      last_accessed_at: isoFromMillisOrNull(row.last_accessed_at),
+      token: row.token,
+      taskId: row.task_id,
+      taskTitle: row.task_title,
+      sharedAt: isoFromMillisOrNull(row.shared_at),
+      createdAt: isoFromMillis(row.created_at),
+      displayName: row.display_name,
+      ownerLabel: row.owner_label,
+      shareSnapshotSeq: row.share_snapshot_seq,
+      ttlHours: row.ttl_hours,
+      lastAccessedAt: isoFromMillisOrNull(row.last_accessed_at),
     })),
   });
 }

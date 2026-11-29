@@ -318,10 +318,10 @@ async function notifyOff(): Promise<void> {
 // the "this is the link" mental model. pathSecondary carries the timestamp
 // (line 2, dim, right-aligned).
 function shareRowSpec(s: ShareListRow, kind: "open" | "revoke") {
-  const ago = s.shared_at ? formatLocalTime(s.shared_at) : "—";
+  const ago = s.sharedAt ? formatLocalTime(s.sharedAt) : "—";
   return {
     primary: s.token,
-    secondary: s.task_title ?? undefined,
+    secondary: s.taskTitle ?? undefined,
     path: `/s/${s.token}`,
     pathSecondary: ago,
     onSelect: () => {

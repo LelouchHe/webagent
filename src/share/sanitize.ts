@@ -27,24 +27,28 @@
  */
 import type { EventRow } from "../store/index.ts";
 import { HTTP_STATUS } from "../http-status.ts";
+import type { SharedEvent } from "../types.ts";
+
+export type { SharedEvent };
 
 /**
  * Input event shape — either a raw database row (with JSON-string data) or a
- * pre-parsed event. Sanitizer normalizes internally. This is the store row,
- * not the egress shape: egress renders `created_at` as ISO-8601.
+ * pre-parsed event. Sanitizer normalizes internally.
  */
-export type SanitizeInputEvent = EventRow | ParsedEvent;
+export type SanitizeInputEvent =
+  | EventRow
+  | SharedEvent
+  | {
+      id?: number;
+      seq: number;
+      type: string;
+      data: string | Record<string, unknown>;
+      created_at?: number;
+      createdAt?: number;
+    };
 
 /** Parsed / output event shape: data decoded to plain object. */
-export interface ParsedEvent {
-  id?: number;
-  session_id?: string;
-  seq: number;
-  type: string;
-  data: Record<string, unknown>;
-  /** Epoch milliseconds. */
-  created_at?: number;
-}
+export type ParsedEvent = SharedEvent;
 
 export interface SanitizeInput {
   events: SanitizeInputEvent[];
@@ -54,7 +58,7 @@ export interface SanitizeInput {
 }
 
 export interface SanitizeResult {
-  events: ParsedEvent[];
+  events: SharedEvent[];
   flags: SanitizeFlag[];
 }
 
@@ -226,11 +230,15 @@ function sanitizeEvent(
 
   return {
     id: "id" in event ? event.id : undefined,
-    session_id: "session_id" in event ? event.session_id : undefined,
     seq: event.seq,
     type: event.type,
     data: rewrittenData,
-    created_at: "created_at" in event ? event.created_at : undefined,
+    createdAt:
+      "createdAt" in event && event.createdAt !== undefined
+        ? event.createdAt
+        : "created_at" in event
+          ? event.created_at
+          : undefined,
   };
 }
 
