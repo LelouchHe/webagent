@@ -22,7 +22,7 @@ The entrypoint contracts live in [Client Architecture](client.md) and
           |                                          |
           v                                          v
  +-------------------------------+     +----------------------------------+
- | HTTP router (http/routes.ts)  |     | MCP entry  (mcp/server.ts)       |
+ | HTTP router (http/index.ts)   |     | MCP entry  (mcp/index.ts)        |
  |  auth, REST, SSE, static      |     |                                  |
  |  request boundary             |     |  capability token -> TaskCaller  |
  |  auth gate + /tokens admin    |     |  tool registration (mcp/tools.ts)|
@@ -87,7 +87,7 @@ audit, and response presentation.
 
 ### HTTP
 
-`createRequestHandler()` in `src/http/routes.ts` owns the HTTP dispatcher and
+`createRequestHandler()` in `src/http/index.ts` owns the HTTP dispatcher and
 handles requests in this order. The composition root injects the shared
 `TaskOps` instance; the `POST /api/v1/tasks` and task cancel branches parse and
 present REST data while calling that port once.
@@ -107,7 +107,7 @@ present REST data while calling that port once.
    through `OpsStore` (`src/store/ops.ts`, 24h TTL) and in-flight coalescing.
 4. **Share routes** (`src/share/routes.ts`) — public viewer paths and owner
    share endpoints, claimed before the generic API branch.
-5. **File routes** (`src/files/routes.ts`) — task-less, read-only access to
+5. **File routes** (`src/http/files.ts`) — task-less, read-only access to
    local paths (`/api/v1/files/{info,list,content}`); `content` is served only
    through an HMAC-signed URL.
 6. **`/api/v1` and `/api/beta` routes** — tasks, messages, permissions, config,
@@ -194,7 +194,7 @@ General `/api/**` writes with `X-Client-Op-Id` pass through `createOpsAdapter()`
 (`src/http/ops-adapter.ts`) backed by `OpsStore` (`src/store/ops.ts`):
 
 ```text
- http/routes.ts  Bearer auth + host allowlist + static /tokens admin gate (401/403)
+ http/index.ts   Bearer auth + host allowlist + static /tokens admin gate (401/403)
         │
         ▼
  http/ops-adapter.ts  (/api/** POST | PUT | PATCH | DELETE)
@@ -233,7 +233,7 @@ multi-host collaborators above, `CollaborationMessagesStore` opens its own
 transaction:
 
 ```text
- http/routes.ts  authentication and route scope (401/403)
+ http/index.ts   authentication and route scope (401/403)
         │ dispatch
         ▼
  http/collaboration-messages-route.ts
@@ -406,22 +406,21 @@ through the transport that holds the pending request.
 ## Module boundaries
 
 ESLint's `no-restricted-imports` enforces direct static dependencies:
-`src/http/**` and `src/mcp/**` cannot import each other or select a host
-implementation; the entrypoints may use only the neutral
-`src/api/tasks.ts` host contract. Core receives only the minimal
-`TaskCreateHost` port for create; `src/task-ops.ts` is linted against concrete
-Host imports. MCP also cannot import Store or
-TaskManager. Core and host modules cannot import either entrypoint except in the
-assembly root (`src/server.ts`), and external callers may import `src/store/`
-and `src/task/` only through their `index.ts` entrypoints. `src/http/routes.ts`
-has one line-level exception for the legacy host
-protocol version constant, to be removed when that fact moves to a neutral host
-contract. `src/api/tasks.ts` is neutral; `src/host/local/` and
-`src/host/remote/` cannot import each other; `src/host/remote/` cannot import
-Store or TaskManager. `src/host/tasks.ts` is the Host selector; it depends only
-on the neutral contracts and injected Local/Remote create executors. The rules
-cover nested paths and static value, type, and
-re-export imports. See `eslint.config.js` for the exact scope of the rules.
+`src/http/**` and `src/mcp/**` cannot import each other, `src/store/**`,
+`src/task/**`, or `src/host/**` (zero exceptions); entrypoints depend only on
+neutral `src/api/index.ts` contracts. Core receives only the neutral
+`src/host/api.ts` port and cannot import `src/host/index.ts` or concrete Host
+implementations. Core and host modules cannot import either entrypoint except
+in the assembly root (`src/server.ts`). All package directories (`store/`,
+`task/`, `api/`, `http/`, `mcp/`, `shared/sync/`) expose `index.ts` as their
+sole external entrypoint, and `host/` exposes `host/api.ts` (Core port) and
+`host/index.ts` (composition root/tests); internal submodules import sibling
+files directly and never back-import their own `index.ts`. `src/api/**` is
+neutral; `src/host/local/` and `src/host/remote/` cannot import each other;
+`src/host/remote/` cannot import Store or TaskManager; browser code in
+`public/js/**` cannot import `http/`, `mcp/`, `host/`, `store/`, or `task/`.
+The rules cover nested paths and static value, type, and re-export imports.
+See `eslint.config.js` for the exact scope of the rules.
 
 ## Where the server is not yet neutral
 

@@ -42,6 +42,12 @@ const coreHostPortOnly = {
     "Core code may import only the neutral Host port from host/api.ts, not concrete Host implementations.",
 };
 
+const hostEntrypointOnly = {
+  group: ["**/host/**", "!**/host/index.ts", "!**/host/api.ts"],
+  message:
+    "Import host/ only through host/index.ts or host/api.ts; internal submodules are private.",
+};
+
 function packageEntrypointOnly(pkg) {
   return {
     group: [`**/${pkg}/**`, `!**/${pkg}/index.ts`],
@@ -49,21 +55,30 @@ function packageEntrypointOnly(pkg) {
   };
 }
 
-function noOwnPackageIndex(pkg) {
+function noOwnPackageIndex(pkg, extraGroups = []) {
   return {
-    group: ["./index.ts", `**/${pkg}/index.ts`],
+    group: ["./index.ts", `**/${pkg}/index.ts`, ...extraGroups],
     message: `${pkg}/ submodules must import sibling modules directly, not through ${pkg}/index.ts.`,
   };
 }
 
-const packageEntrypointPatterns = [
-  packageEntrypointOnly("store"),
-  packageEntrypointOnly("task"),
+const allEntrypointPackages = [
+  "store",
+  "task",
+  "api",
+  "http",
+  "mcp",
+  "shared/sync",
 ];
 
-function withPackageEntrypoints(patterns, extra = packageEntrypointPatterns) {
-  return [...patterns, ...extra];
+function entrypointsFor(packages) {
+  return packages.map((pkg) => packageEntrypointOnly(pkg));
 }
+
+const externalPackageEntrypointPatterns = [
+  ...entrypointsFor(allEntrypointPackages),
+  hostEntrypointOnly,
+];
 
 export default tseslint.config(
   {
@@ -199,9 +214,11 @@ export default tseslint.config(
             {
               group: ["**/store/**", "**/task/**"],
               message:
-                "MCP code must use TaskOps from api/tasks.ts instead of importing local domain services.",
+                "MCP code must use TaskOps from api/index.ts instead of importing local domain services.",
             },
             ...entrypointBoundary("http"),
+            noOwnPackageIndex("mcp"),
+            ...entrypointsFor(["api", "shared/sync"]),
           ],
         },
       ],
@@ -214,7 +231,16 @@ export default tseslint.config(
       "no-restricted-imports": [
         "error",
         {
-          patterns: withPackageEntrypoints(entrypointBoundary("mcp")),
+          patterns: [
+            {
+              group: ["**/store/**", "**/task/**"],
+              message:
+                "HTTP entrypoints must use neutral api/index.ts contracts, not store/** or task/**.",
+            },
+            ...entrypointBoundary("mcp"),
+            noOwnPackageIndex("http"),
+            ...entrypointsFor(["api", "shared/sync"]),
+          ],
         },
       ],
     },
@@ -226,7 +252,7 @@ export default tseslint.config(
       "no-restricted-imports": [
         "error",
         {
-          patterns: packageEntrypointPatterns,
+          patterns: externalPackageEntrypointPatterns,
         },
       ],
     },
@@ -248,10 +274,11 @@ export default tseslint.config(
       "no-restricted-imports": [
         "error",
         {
-          patterns: withPackageEntrypoints([
+          patterns: [
             noEntrypointDependency,
             coreHostPortOnly,
-          ]),
+            ...entrypointsFor(["store", "task", "api", "shared/sync"]),
+          ],
         },
       ],
     },
@@ -263,14 +290,12 @@ export default tseslint.config(
       "no-restricted-imports": [
         "error",
         {
-          patterns: withPackageEntrypoints(
-            [
-              noEntrypointDependency,
-              coreHostPortOnly,
-              noOwnPackageIndex("store"),
-            ],
-            [packageEntrypointOnly("task")],
-          ),
+          patterns: [
+            noEntrypointDependency,
+            coreHostPortOnly,
+            noOwnPackageIndex("store"),
+            ...entrypointsFor(["task", "api", "shared/sync"]),
+          ],
         },
       ],
     },
@@ -282,14 +307,12 @@ export default tseslint.config(
       "no-restricted-imports": [
         "error",
         {
-          patterns: withPackageEntrypoints(
-            [
-              noEntrypointDependency,
-              coreHostPortOnly,
-              noOwnPackageIndex("task"),
-            ],
-            [packageEntrypointOnly("store")],
-          ),
+          patterns: [
+            noEntrypointDependency,
+            coreHostPortOnly,
+            noOwnPackageIndex("task"),
+            ...entrypointsFor(["store", "api", "shared/sync"]),
+          ],
         },
       ],
     },
@@ -308,6 +331,8 @@ export default tseslint.config(
               message:
                 "api/** is a thin contract layer and cannot depend on entrypoints, Host implementations, or local persistence/runtime services.",
             },
+            noOwnPackageIndex("api"),
+            ...entrypointsFor(["shared/sync"]),
           ],
         },
       ],
@@ -316,11 +341,16 @@ export default tseslint.config(
 
   {
     files: ["src/host/*.ts"],
+    ignores: ["src/host/api.ts"],
     rules: {
       "no-restricted-imports": [
         "error",
         {
-          patterns: withPackageEntrypoints([noEntrypointDependency]),
+          patterns: [
+            noEntrypointDependency,
+            noOwnPackageIndex("host"),
+            ...entrypointsFor(["store", "task", "api", "shared/sync"]),
+          ],
         },
       ],
     },
@@ -336,6 +366,8 @@ export default tseslint.config(
             noEntrypointDependency,
             {
               group: [
+                "./index.ts",
+                "**/host/index.ts",
                 "./local/**",
                 "./remote/**",
                 "./tasks.ts",
@@ -350,6 +382,7 @@ export default tseslint.config(
               message:
                 "host/api.ts is a thin Host port contract and cannot import or re-export concrete Host implementations or local services.",
             },
+            ...entrypointsFor(["api", "shared/sync"]),
           ],
         },
       ],
@@ -374,6 +407,8 @@ export default tseslint.config(
               message:
                 "Remote host code cannot depend on local task persistence, runtime services, or local adapters.",
             },
+            noOwnPackageIndex("host", ["../index.ts"]),
+            ...entrypointsFor(["api", "shared/sync"]),
           ],
         },
       ],
@@ -386,14 +421,16 @@ export default tseslint.config(
       "no-restricted-imports": [
         "error",
         {
-          patterns: withPackageEntrypoints([
+          patterns: [
             noEntrypointDependency,
             {
               group: ["**/host/remote/**", "**/remote/**"],
               message:
                 "Local host code cannot depend on remote host implementations.",
             },
-          ]),
+            noOwnPackageIndex("host", ["../index.ts"]),
+            ...entrypointsFor(["store", "task", "api", "shared/sync"]),
+          ],
         },
       ],
     },
@@ -418,6 +455,8 @@ export default tseslint.config(
               message:
                 "shared/sync must remain platform-neutral and depend only on injected transport, persistence, and timer ports.",
             },
+            noOwnPackageIndex("shared/sync", ["../sync/index.ts"]),
+            ...entrypointsFor(["api"]),
           ],
         },
       ],
@@ -444,7 +483,20 @@ export default tseslint.config(
       "no-restricted-imports": [
         "error",
         {
-          patterns: packageEntrypointPatterns,
+          patterns: [
+            {
+              group: [
+                "**/http/**",
+                "**/mcp/**",
+                "**/host/**",
+                "**/store/**",
+                "**/task/**",
+              ],
+              message:
+                "Browser code cannot import Node server entrypoints, Host implementations, or store/task modules.",
+            },
+            ...entrypointsFor(["api", "shared/sync"]),
+          ],
         },
       ],
       // Ban direct `dom.input.value = ...` assignment. Programmatic value
@@ -509,7 +561,7 @@ export default tseslint.config(
       "no-restricted-imports": [
         "error",
         {
-          patterns: packageEntrypointPatterns,
+          patterns: externalPackageEntrypointPatterns,
         },
       ],
     },
@@ -521,7 +573,7 @@ export default tseslint.config(
       "no-restricted-imports": [
         "error",
         {
-          patterns: packageEntrypointPatterns,
+          patterns: externalPackageEntrypointPatterns,
         },
       ],
     },
