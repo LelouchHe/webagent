@@ -499,11 +499,15 @@ describe("ESLint architecture dependency boundary matrix", () => {
 
     for (const [file, specifier] of [
       ["src/host/api.ts", "././index.ts"],
+      ["src/host/api.ts", ".//index.ts"],
       ["src/host/api.ts", "../host/./local/../index.ts"],
       ["src/host/remote/registry.ts", "./../index.ts"],
+      ["src/host/remote/registry.ts", "..//index.ts"],
       ["src/host/remote/registry.ts", "../remote/../index.ts"],
       ["src/host/local/adapter.ts", "../../host/./index.ts"],
+      ["src/host/local/adapter.ts", "..//index.ts"],
       ["src/host/local/adapter.ts", "../local/../index.ts"],
+      ["src/host/local/adapter.ts", "../local./../index.ts"],
     ] as const) {
       const backImportErrors = await restrictedImportErrors(
         file,

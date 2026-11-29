@@ -81,11 +81,12 @@ const allEntrypointPackages = [
   "shared/sync",
 ];
 
+const CANONICAL_SEGMENT = "(?:(?!\\.\\.?(?:/|$))[^/]+)";
+const CANONICAL_RELATIVE_TAIL = `${CANONICAL_SEGMENT}(?:/${CANONICAL_SEGMENT})*$`;
 const noNonCanonicalRelativeImport = {
-  regex:
-    "^(?:\\./(?:\\.|\\.\\.)(?:/|$)|\\.\\./\\.(?:/|$)|.*[^./]/\\.\\.?(?:/|$))",
+  regex: `^\\.(?!(?:/|\\.\\/(?:\\.\\.\\/)*)${CANONICAL_RELATIVE_TAIL})`,
   message:
-    "Use canonical relative import paths without redundant '/.' or embedded '/..' segments.",
+    "Use canonical relative import paths (single './' or leading '../' prefix, no empty, '/.', or embedded '/..' segments).",
 };
 
 function entrypointsFor(packages) {
