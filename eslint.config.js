@@ -81,8 +81,18 @@ const allEntrypointPackages = [
   "shared/sync",
 ];
 
+const noNonCanonicalRelativeImport = {
+  regex:
+    "^(?:\\./(?:\\.|\\.\\.)(?:/|$)|\\.\\./\\.(?:/|$)|.*[^./]/\\.\\.?(?:/|$))",
+  message:
+    "Use canonical relative import paths without redundant '/.' or embedded '/..' segments.",
+};
+
 function entrypointsFor(packages) {
-  return packages.map((pkg) => packageEntrypointOnly(pkg));
+  return [
+    noNonCanonicalRelativeImport,
+    ...packages.map((pkg) => packageEntrypointOnly(pkg)),
+  ];
 }
 
 const externalPackageEntrypointPatterns = [

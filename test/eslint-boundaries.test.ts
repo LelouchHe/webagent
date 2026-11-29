@@ -499,8 +499,11 @@ describe("ESLint architecture dependency boundary matrix", () => {
 
     for (const [file, specifier] of [
       ["src/host/api.ts", "././index.ts"],
+      ["src/host/api.ts", "../host/./local/../index.ts"],
       ["src/host/remote/registry.ts", "./../index.ts"],
+      ["src/host/remote/registry.ts", "../remote/../index.ts"],
       ["src/host/local/adapter.ts", "../../host/./index.ts"],
+      ["src/host/local/adapter.ts", "../local/../index.ts"],
     ] as const) {
       const backImportErrors = await restrictedImportErrors(
         file,
@@ -509,6 +512,21 @@ describe("ESLint architecture dependency boundary matrix", () => {
       assert.ok(
         backImportErrors.length > 0,
         `${file} must not be allowed to back-import Host barrel via ${specifier}`,
+      );
+    }
+
+    for (const file of [
+      "src/host/local/adapter.ts",
+      "src/host/remote/registry.ts",
+    ] as const) {
+      const hostApiErrors = await restrictedImportErrors(
+        file,
+        'import type * as x from "../api.ts";\nexport type X = typeof x;\n',
+      );
+      assert.deepEqual(
+        hostApiErrors,
+        [],
+        `${file} must remain allowed to import ../api.ts`,
       );
     }
   });
