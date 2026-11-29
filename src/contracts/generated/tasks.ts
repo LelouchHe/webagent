@@ -20,7 +20,7 @@ import {
   TaskCancelStatusSchema,
   WorkflowStatusSchema,
 } from "./common.ts";
-import { EventFeedEntrySchema, StreamingWatermarkSchema } from "./sync.ts";
+import { EventFeedEntrySchema, StreamingWatermarkSchema } from "./events.ts";
 
 export const TaskSummarySchema = z.strictObject({
   id: z.string(),

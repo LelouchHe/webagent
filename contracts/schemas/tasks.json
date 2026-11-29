@@ -396,7 +396,7 @@
           "$ref": "#/$defs/TaskRuntime"
         },
         "streaming": {
-          "$ref": "./sync.json#/$defs/StreamingWatermark"
+          "$ref": "./events.json#/$defs/StreamingWatermark"
         },
         "configOptions": {
           "type": "array",
@@ -423,7 +423,7 @@
         "events": {
           "type": "array",
           "items": {
-            "$ref": "./sync.json#/$defs/EventFeedEntry"
+            "$ref": "./events.json#/$defs/EventFeedEntry"
           }
         },
         "imageReferences": {

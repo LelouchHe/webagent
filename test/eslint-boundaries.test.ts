@@ -558,7 +558,7 @@ describe("ESLint architecture dependency boundary matrix", () => {
 
     // Allowed: contracts/generated/* may import sibling generated files
     const siblingErrors = await restrictedImportErrors(
-      "src/contracts/generated/sync.ts",
+      "src/contracts/generated/events.ts",
       'import type * as x from "./common.ts";\nexport type X = typeof x;\n',
     );
     assert.deepEqual(siblingErrors, []);
@@ -568,7 +568,7 @@ describe("ESLint architecture dependency boundary matrix", () => {
       ["src/types.ts", "./contracts/generated/common.ts"],
       ["src/http/task-writes.ts", "../contracts/generated/tasks.ts"],
       ["src/api/task-services.ts", "../contracts/generated/tasks.ts"],
-      ["src/host/remote/connection.ts", "../../contracts/generated/sync.ts"],
+      ["src/host/remote/connection.ts", "../../contracts/generated/link.ts"],
       ["public/js/api.ts", "../../src/contracts/generated/tasks.ts"],
       [
         "test/contracts-codegen.test.ts",
@@ -588,7 +588,8 @@ describe("ESLint architecture dependency boundary matrix", () => {
     // Forbidden: shared/sync importing contracts/** at all
     for (const specifier of [
       "../../contracts/index.ts",
-      "../../contracts/generated/sync.ts",
+      "../../contracts/generated/events.ts",
+      "../../contracts/generated/link.ts",
     ]) {
       const errors = await restrictedImportErrors(
         "src/shared/sync/feed.ts",

@@ -305,7 +305,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "./schemas/sync.json#/$defs/LinkOutboxResponse"
+                  "$ref": "./schemas/link.json#/$defs/LinkOutboxResponse"
                 }
               }
             }
@@ -330,13 +330,13 @@
         ],
         "x-sse-events": {
           "connected": {
-            "$ref": "./schemas/sync.json#/$defs/SseHeartbeatFrame"
+            "$ref": "./schemas/events.json#/$defs/SseHeartbeatFrame"
           },
           "entry": {
-            "$ref": "./schemas/sync.json#/$defs/LinkOutboxEntry"
+            "$ref": "./schemas/link.json#/$defs/LinkOutboxEntry"
           },
           "heartbeat": {
-            "$ref": "./schemas/sync.json#/$defs/SseHeartbeatFrame"
+            "$ref": "./schemas/events.json#/$defs/SseHeartbeatFrame"
           }
         },
         "responses": {
@@ -368,7 +368,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "./schemas/sync.json#/$defs/LinkEnvelope"
+                "$ref": "./schemas/link.json#/$defs/LinkEnvelope"
               }
             }
           }
@@ -379,7 +379,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "./schemas/sync.json#/$defs/LinkPushResponse"
+                  "$ref": "./schemas/link.json#/$defs/LinkPushResponse"
                 }
               }
             }
@@ -574,89 +574,89 @@
         ],
         "x-sse-events": {
           "heartbeat": {
-            "$ref": "./schemas/sync.json#/$defs/SseHeartbeatFrame"
+            "$ref": "./schemas/events.json#/$defs/SseHeartbeatFrame"
           },
           "message": [
             {
-              "$ref": "./schemas/sync.json#/$defs/EventFeedEntry"
+              "$ref": "./schemas/events.json#/$defs/EventFeedEntry"
             },
             {
-              "$ref": "./schemas/sync.json#/$defs/SseConnectedFrame"
+              "$ref": "./schemas/events.json#/$defs/SseConnectedFrame"
             },
             {
-              "$ref": "./schemas/sync.json#/$defs/SseAgentConnectedFrame"
+              "$ref": "./schemas/events.json#/$defs/SseAgentConnectedFrame"
             },
             {
-              "$ref": "./schemas/sync.json#/$defs/SseStatePatchFrame"
+              "$ref": "./schemas/events.json#/$defs/SseStatePatchFrame"
             },
             {
-              "$ref": "./schemas/sync.json#/$defs/SseTaskCreatedFrame"
+              "$ref": "./schemas/events.json#/$defs/SseTaskCreatedFrame"
             },
             {
-              "$ref": "./schemas/sync.json#/$defs/SseTaskDeletedFrame"
+              "$ref": "./schemas/events.json#/$defs/SseTaskDeletedFrame"
             },
             {
-              "$ref": "./schemas/sync.json#/$defs/SseTaskTitleUpdatedFrame"
+              "$ref": "./schemas/events.json#/$defs/SseTaskTitleUpdatedFrame"
             },
             {
-              "$ref": "./schemas/sync.json#/$defs/SseTaskExpiredFrame"
+              "$ref": "./schemas/events.json#/$defs/SseTaskExpiredFrame"
             },
             {
-              "$ref": "./schemas/sync.json#/$defs/SseConfigOptionUpdateFrame"
+              "$ref": "./schemas/events.json#/$defs/SseConfigOptionUpdateFrame"
             },
             {
-              "$ref": "./schemas/sync.json#/$defs/SseConfigSetFrame"
+              "$ref": "./schemas/events.json#/$defs/SseConfigSetFrame"
             },
             {
-              "$ref": "./schemas/sync.json#/$defs/SseAvailableCommandsUpdateFrame"
+              "$ref": "./schemas/events.json#/$defs/SseAvailableCommandsUpdateFrame"
             },
             {
-              "$ref": "./schemas/sync.json#/$defs/SseMessageChunkFrame"
+              "$ref": "./schemas/events.json#/$defs/SseMessageChunkFrame"
             },
             {
-              "$ref": "./schemas/sync.json#/$defs/SseThoughtChunkFrame"
+              "$ref": "./schemas/events.json#/$defs/SseThoughtChunkFrame"
             },
             {
-              "$ref": "./schemas/sync.json#/$defs/SseToolCallRawOutputFrame"
+              "$ref": "./schemas/events.json#/$defs/SseToolCallRawOutputFrame"
             },
             {
-              "$ref": "./schemas/sync.json#/$defs/SseCollaborationDeliveryFrame"
+              "$ref": "./schemas/events.json#/$defs/SseCollaborationDeliveryFrame"
             },
             {
-              "$ref": "./schemas/sync.json#/$defs/SseTaskRuntimeWarmedFrame"
+              "$ref": "./schemas/events.json#/$defs/SseTaskRuntimeWarmedFrame"
             },
             {
-              "$ref": "./schemas/sync.json#/$defs/SseBashOutputFrame"
+              "$ref": "./schemas/events.json#/$defs/SseBashOutputFrame"
             },
             {
-              "$ref": "./schemas/sync.json#/$defs/SseBashDoneFrame"
+              "$ref": "./schemas/events.json#/$defs/SseBashDoneFrame"
             },
             {
-              "$ref": "./schemas/sync.json#/$defs/SseAgentReloadingFrame"
+              "$ref": "./schemas/events.json#/$defs/SseAgentReloadingFrame"
             },
             {
-              "$ref": "./schemas/sync.json#/$defs/SseAgentReloadingFailedFrame"
+              "$ref": "./schemas/events.json#/$defs/SseAgentReloadingFailedFrame"
             },
             {
-              "$ref": "./schemas/sync.json#/$defs/SseAgentDisconnectedFrame"
+              "$ref": "./schemas/events.json#/$defs/SseAgentDisconnectedFrame"
             },
             {
-              "$ref": "./schemas/sync.json#/$defs/SseMessageCreatedFrame"
+              "$ref": "./schemas/events.json#/$defs/SseMessageCreatedFrame"
             },
             {
-              "$ref": "./schemas/sync.json#/$defs/SseMessageConsumedFrame"
+              "$ref": "./schemas/events.json#/$defs/SseMessageConsumedFrame"
             },
             {
-              "$ref": "./schemas/sync.json#/$defs/SseMessageAckedFrame"
+              "$ref": "./schemas/events.json#/$defs/SseMessageAckedFrame"
             },
             {
-              "$ref": "./schemas/sync.json#/$defs/SseInboxCountChangedFrame"
+              "$ref": "./schemas/events.json#/$defs/SseInboxCountChangedFrame"
             },
             {
-              "$ref": "./schemas/sync.json#/$defs/SseMessageFrame"
+              "$ref": "./schemas/events.json#/$defs/SseMessageFrame"
             },
             {
-              "$ref": "./schemas/sync.json#/$defs/SseErrorFrame"
+              "$ref": "./schemas/events.json#/$defs/SseErrorFrame"
             }
           ]
         },

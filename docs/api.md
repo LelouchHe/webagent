@@ -170,7 +170,7 @@ Browser-specific VAPID Web Push endpoints remain under `/api/beta/push/` while c
 
 ## SSE Event Reference
 
-Global SSE (`GET /api/v1/events/stream?ticket=<ticket>`) and peer link watch (`GET /api/v1/link/watch`) schemas are declared in [`contracts/schemas/sync.json`](../contracts/schemas/sync.json) and linked from `x-sse-events` on each stream operation in [`contracts/openapi.json`](../contracts/openapi.json).
+Global SSE (`GET /api/v1/events/stream?ticket=<ticket>`) schemas live in [`contracts/schemas/events.json`](../contracts/schemas/events.json), and peer link watch (`GET /api/v1/link/watch`) schemas live in [`contracts/schemas/link.json`](../contracts/schemas/link.json); both are linked via `x-sse-events` on each stream operation in [`contracts/openapi.json`](../contracts/openapi.json).
 
 ### Feed and Ephemeral Framing
 

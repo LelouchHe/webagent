@@ -401,7 +401,7 @@ describe("contracts codegen", () => {
         ],
       },
       {
-        domain: "sync",
+        domain: "events",
         def: "StoredEvent",
         zodSchema: StoredEventSchema,
         samples: [
@@ -545,7 +545,7 @@ describe("contracts codegen", () => {
         ],
       },
       {
-        domain: "sync",
+        domain: "link",
         def: "LinkPushResponse",
         zodSchema: LinkPushResponseSchema,
         samples: [
@@ -554,7 +554,7 @@ describe("contracts codegen", () => {
         ],
       },
       {
-        domain: "sync",
+        domain: "link",
         def: "LinkEnvelope",
         zodSchema: LinkEnvelopeSchema,
         samples: [

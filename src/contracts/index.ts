@@ -2,9 +2,10 @@
 // Run `npm run codegen` after modifying contracts/schemas/*.json.
 
 export * from "./generated/common.ts";
+export * from "./generated/events.ts";
 export * from "./generated/inbox.ts";
+export * from "./generated/link.ts";
 export * from "./generated/share.ts";
-export * from "./generated/sync.ts";
 export * from "./generated/system.ts";
 export * from "./generated/tasks.ts";
 export { OPENAPI_DOCUMENT_JSON } from "./generated/openapi.ts";
