@@ -121,7 +121,8 @@ describe("task_create host schema", () => {
     const withHosts = registeredTools(["owner", "mini"])["task_create"]
       .inputSchema.def?.shape?.host;
     assert.ok(withHosts);
-    assert.match(withHosts.description ?? "", /owner, mini/);
+    assert.match(withHosts.description ?? "", /host_list/);
+    assert.doesNotMatch(withHosts.description ?? "", /\bowner\b|\bmini\b/);
   });
 });
 

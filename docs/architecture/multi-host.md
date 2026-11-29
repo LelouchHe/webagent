@@ -27,8 +27,10 @@ local parent exists. Links are durable decisions. Reachability is in memory
 and never becomes a Task fact; there is no remote-child mirror.
 
 Every host call authenticates with an owner-issued `host`-scoped token. Host
-scope reaches only `auth/verify`, the three link routes, task create, task
-cancel, task delete, and the per-Task status and events reads; it has no task list, no browser SSE,
+scope reaches only `auth/verify`, `GET /api/v1/agents`, `GET /api/v1/agents/:agentId`,
+`POST /api/v1/agents/:agentId/probe`, the three link routes, task create, task
+cancel, task delete, and the per-Task status and events reads; it has no task list,
+no `/api/v1/hosts`, no `POST /api/v1/agents/reload`, no browser SSE,
 and no `/tasks/:id/messages`. Per-Task reads, cancels, and deletes are further limited to Tasks whose
 `parent` row names the authenticated token.
 
@@ -73,8 +75,9 @@ share one honest wire contract for `X-Client-Op-Id` (single physical header,
 headers return `400 invalid_op_id`):
 
 - **Rejected (`400 op_id_not_supported`)**: `POST /api/v1/tokens`,
-  `POST /api/v1/sse-ticket`, and `POST /api/v1/tasks/:id/attachments`
-  (one-time credentials and streaming multipart upload).
+  `POST /api/v1/sse-ticket`, `POST /api/v1/tasks/:id/attachments`, and
+  `POST /api/v1/agents/:agentId/probe`
+  (one-time credentials, streaming multipart upload, and live in-memory capability probes).
 - **Bypassed (fact-based primary keys)**: `POST /api/v1/tasks`
   (`TASK_CREATE_NAMESPACE`), `POST /api/v1/tasks/:id/messages`
   (`COLLABORATION_MESSAGE_NAMESPACE`), and `POST /api/v1/link/entries`

@@ -82,7 +82,7 @@ Write endpoints (`POST`/`PUT`/`PATCH`/`DELETE`) under `/api/**` accept an option
 
 - **Omitted header:** executes normally with no replay buffering.
 - **Invalid header** (empty, duplicate, or >128 chars): `400` (`code: "invalid_op_id"`).
-- **Rejected routes** (`POST /api/v1/tokens`, `POST /api/v1/sse-ticket`, `POST /api/v1/tasks/:id/attachments`): return `400` (`code: "op_id_not_supported"`) whenever `X-Client-Op-Id` is present.
+- **Rejected routes** (`POST /api/v1/tokens`, `POST /api/v1/sse-ticket`, `POST /api/v1/tasks/:id/attachments`, `POST /api/v1/agents/:agentId/probe`): return `400` (`code: "op_id_not_supported"`) whenever `X-Client-Op-Id` is present.
 - **Fact-based routes** (`POST /api/v1/tasks`, `POST /api/v1/tasks/:id/messages`): derive deterministic primary keys directly from `(callerScope, opId)` and replay or return `409` on payload conflict.
 - **Peer link push** (`POST /api/v1/link/entries`): deduplicates by the envelope's own `id`, not `X-Client-Op-Id`.
 - **All other `/api/**` writes:** backed by the 24-hour `ops` table (`src/http/ops-adapter.ts`) — exact response snapshot replay, in-flight coalescing, `409 op_conflict` on fingerprint mismatch, and `409 op_aborted` on crash-orphaned `pending` rows. Static `401`/`403` auth checks always run before replay.
@@ -122,7 +122,9 @@ All paths, query parameters, request/response schemas, and status codes are auth
 
 - `GET /api/v1` — discovery index of primary endpoint prefixes
 - `GET /api/v1/openapi.json` — public self-contained bundled OpenAPI 3.1 specification (no Bearer auth; all `$ref`s resolved into `components.schemas`)
-- `GET /api/v1/agents` — cold-safe configured agent directory (`defaultAgentId`, `agents[{ id, info }]`; allowed for `api`, `admin`, `host`)
+- `GET /api/v1/agents` — cold-safe configured agent directory (`defaultAgentId`, `agents[{ id, info, live }]`; read-only, never starts a process; allowed for `api`, `admin`, `host`)
+- `GET /api/v1/agents/:agentId` — cold-safe agent detail (`{ id, info, live, configOptions }`, `configOptions: null` when unobserved; `404 agent_not_found` for unconfigured id; read-only, never starts a process; allowed for `api`, `admin`, `host`)
+- `POST /api/v1/agents/:agentId/probe` — probe a configured agent's config options via an internal ACP session (`{ id, info, live, configOptions }` with non-null `configOptions`; may start the agent process on demand; rejects `X-Client-Op-Id` with `400 op_id_not_supported`, never enters `ops`; `404 agent_not_found`, `503 agent_unavailable`, `502 agent_probe_failed`, `504 agent_probe_timeout`; allowed for `api`, `admin`, `host`)
 - `POST /api/v1/agents/reload` — restart an agent subprocess (default agent or bound agent for `taskId`)
 - `GET /api/v1/config` — workspace static config (`rootTaskId`, `defaultAgentId`, `cancelTimeout`, `recentPathsLimit`)
 - `GET /api/v1/version` — public server version probe (`{ server }`)

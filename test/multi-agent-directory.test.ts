@@ -30,8 +30,8 @@ describe("configured agent directory", () => {
       assert.deepEqual(res.json, {
         defaultAgentId: AGENT_A,
         agents: [
-          { id: AGENT_A, info: null },
-          { id: AGENT_B, info: null },
+          { id: AGENT_A, info: null, live: false },
+          { id: AGENT_B, info: null, live: false },
         ],
       });
       // Taking the directory created no adapter and no ACP session.
@@ -67,8 +67,12 @@ describe("configured agent directory", () => {
       assert.deepEqual(res.json, {
         defaultAgentId: AGENT_A,
         agents: [
-          { id: AGENT_A, info: { name: "Agent A CLI", version: "2.1.0" } },
-          { id: AGENT_B, info: null },
+          {
+            id: AGENT_A,
+            info: { name: "Agent A CLI", version: "2.1.0" },
+            live: false,
+          },
+          { id: AGENT_B, info: null, live: false },
         ],
       });
       assert.equal(harness.env().existing(AGENT_B), undefined);

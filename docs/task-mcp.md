@@ -16,7 +16,7 @@ call records. Each fact has one home:
 
 | Fact | Home |
 | --- | --- |
-| What each tool and parameter does, as the agent sees it | tool and parameter descriptions in [`src/mcp/tools.ts`](../src/mcp/tools.ts) and [`src/mcp/task-create-description.ts`](../src/mcp/task-create-description.ts) |
+| What each tool and parameter does, as the agent sees it | tool and parameter descriptions in [`src/mcp/tools.ts`](../src/mcp/tools.ts) |
 | The cross-tool model advertised at `initialize` | `MCP_SERVER_INSTRUCTIONS` in [`src/mcp/server.ts`](../src/mcp/server.ts) |
 | Host ownership and the implementation boundary behind task commands | [Multi-host task operations](architecture/multi-host.md) |
 | Accounts, reminders, notices, and settlement | [Task Obligations](task-obligations.md) |
@@ -363,7 +363,7 @@ quotes a partial id:
 
 | Case | Reported |
 | --- | --- |
-| `agent` not configured | that the id is not configured, plus "Omit `agent` to create the Task on this Task's agent". No agent list: the description already carries it. |
+| `agent` not configured | that the id is not configured, plus "Omit `agent` to create the Task on this Task's agent". Use `agent_list` to discover configured agents. |
 | configured but unstartable | the transport's real reason, plus the same omission hint. |
 | target refuses `model` / `thinking` | `unsupported_config:<id>` when that session did not report the option — no values offered, and **no** fallback to the cached agent-level schema, which can be an older session's list; `invalid_config_value:<id>` otherwise, listing up to five candidates with the target's current value. A wider list (the `model` normal case) becomes its count, the current value, and a "omit it or ask the user" instruction. Candidates always come from the session that rejected the value. |
 | caller's own execution replaced | the existing authority refusal (`execution_replaced`), independent of `agent`. |
@@ -415,3 +415,78 @@ restart when the in-memory account was lost. Routing, settlement, the `waiting`
 precondition, and the turn-end check are defined in
 [Task Obligations](task-obligations.md). A refused `waiting` is an MCP tool
 error and records nothing.
+
+### `agent_list`
+
+```ts
+agent_list({ host?: string | null })
+
+{
+  host: string | null;
+  default_agent_id: string | null;
+  agents: Array<{
+    agent_id: string;
+    name: string | null;
+    version: string | null;
+    live: boolean;
+  }>;
+}
+```
+
+List configured execution agents on the local instance (when `host` is omitted
+or `null`) or on one configured remote Host. Read-only: never starts an agent
+process. `name` and `version` are `null` while an agent is cold. An
+unconfigured `host` fails with an explicit error; remote failures surface as
+host authorization or host errors rather than an empty list.
+
+### `agent_get`
+
+```ts
+agent_get({ agent_id: string, host?: string | null })
+
+{
+  host: string | null;
+  agent_id: string;
+  name: string | null;
+  version: string | null;
+  options: Array<{
+    id: string;
+    name: string;
+    current: string;
+    values: Array<{ value: string; name: string }>;
+  }>;
+}
+```
+
+Inspect one configured agent and its selectable configuration options (such as
+`model` and thinking) on the local instance or a configured remote Host. Only
+`select`-type options are projected, with flattened `{ value, name }` choices.
+`current` is the value last reported by a session of that process, not the
+agent default.
+
+Side effects: `agent_get` is the only directory tool that may start an agent
+process. When the target process has not yet observed config options
+(`configOptions: null`), `agent_get` triggers a single-flight internal probe
+session (`POST /api/v1/agents/:agentId/probe`), which may spawn the agent and
+take several seconds; subsequent calls reuse the in-memory cache without
+opening another session.
+
+### `host_list`
+
+```ts
+host_list()
+
+{
+  hosts: Array<{
+    name: string;
+    state: string;
+    reason?: string;
+    since: string; // ISO-8601 UTC with Z
+  }>;
+}
+```
+
+List remote Hosts configured on this instance with their current connection
+state. Read-only: never starts an agent process, never queries peers' host
+lists, and never projects `url`.
+

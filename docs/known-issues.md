@@ -323,8 +323,21 @@ time. An entry without a "closing condition" is a wish, not an issue.
 - **`POST /api/v1/tasks` will need `TaskConfigOverrideError` mapping** once it
   accepts `model` / `thinking`; today only the MCP path renders the candidates.
   *Closing:* the same budgeted error rendering at the REST boundary.
-- **`configOptionsFor` caches one slot.** A second agent's snapshot can evict
-  the first within a request. *Closing:* key the cache by agent.
+- **A probe session remains in the agent's own history when the agent lacks
+  `session/delete` / `session/close` or retirement fails.** Probe retirement is
+  best-effort (`delete` → `close` → skip). *Closing:* all integrated agents
+  support `session/delete`.
+- **A reload during an in-flight probe may write the old process's options into
+  the new process's cache.** No process-incarnation fence guards the probe
+  write-back (both processes normally expose the same options). *Closing:*
+  observed mismatched options in practice.
+- **Agents that report config options only via `config_option_update`
+  notifications probe as `[]`.** Internal probe sessions read only `session/new`
+  responses and drop notifications. *Closing:* integrating an agent with that
+  behavior.
+- **The in-memory capability cache is not actively refreshed.** Once populated,
+  it updates only on process restart or when a real session reports options.
+  *Closing:* when mid-process option drift needs periodic or explicit refresh.
 - **Trip-wire: Copilot's image tool.** Once it emits a real ACP image block,
   delete `src/agent-compatibility/copilot-image-path.ts`, its import in
   `src/event-handler.ts`, and the one call in that file's `tool_call_update`

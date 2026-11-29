@@ -469,6 +469,9 @@ describe("createMcpEndpoint", () => {
     const tools = listBody.result?.tools ?? [];
     const names = tools.map((tool) => tool.name).sort();
     assert.deepEqual(names, [
+      "agent_get",
+      "agent_list",
+      "host_list",
       "task_cancel",
       "task_create",
       "task_list",

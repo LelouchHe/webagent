@@ -550,6 +550,7 @@ describe("OpenAPI bidirectional route coverage", () => {
         "POST /api/v1/tokens",
         "POST /api/v1/sse-ticket",
         "POST /api/v1/tasks/{id}/attachments",
+        "POST /api/v1/agents/{agentId}/probe",
         "POST /api/v1/link/entries",
       ]);
       for (const [pathKey, item] of Object.entries(paths)) {
