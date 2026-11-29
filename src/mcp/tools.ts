@@ -4,19 +4,55 @@ import { z } from "zod";
 import {
   isTaskCreateError,
   type AgentCaller,
+  type DirectoryOps,
   type TaskOps,
 } from "../api/index.ts";
+import { flattenConfigOptions } from "../config-options.ts";
+import type { ConfigOption } from "../contracts/index.ts";
 import { toTaskQueryWire, toTaskReadWire } from "../task-history.ts";
-import {
-  buildTaskCreateDescription,
-  buildTaskCreateHostDescription,
-} from "./task-create-description.ts";
 import { TASK_UPDATE_STATUSES } from "../shared/workflow-status.ts";
 import {
   agentStartError,
   configOverrideError,
   unconfiguredAgentError,
 } from "./create-errors.ts";
+
+const TASK_CREATE_DESCRIPTION =
+  "Create a direct child Task. It does not run until it receives a message. " +
+  "Use `agent_list` to discover available agents and `agent_get` to inspect their options; " +
+  "omit `agent` to inherit this Task's agent.";
+
+const TASK_CREATE_HOST_DESCRIPTION =
+  "Configured Host; use `host_list` to discover available hosts. " +
+  "Omit or use null for local. A remote host requires an explicit bare agent id.";
+
+function projectSelectOptions(configOptions: readonly ConfigOption[]): Array<{
+  id: string;
+  name: string;
+  current: string;
+  values: Array<{ value: string; name: string }>;
+}> {
+  const flattened = flattenConfigOptions([...configOptions]);
+  const out: Array<{
+    id: string;
+    name: string;
+    current: string;
+    values: Array<{ value: string; name: string }>;
+  }> = [];
+  for (const option of flattened) {
+    if (option.type === "boolean" || !("options" in option)) continue;
+    out.push({
+      id: option.id,
+      name: option.name,
+      current: option.currentValue,
+      values: option.options.map((choice) => ({
+        value: choice.value,
+        name: choice.name,
+      })),
+    });
+  }
+  return out;
+}
 
 const TASK_ID = z.string().trim().min(1).max(256);
 const BODY = z
@@ -44,12 +80,9 @@ function unavailable(): never {
 
 /** Registration inputs that come from the running deployment, not the request. */
 export interface McpToolRegistrationOptions {
-  /**
-   * Configured agent ids from the startup snapshot. The MCP server is built per
-   * request, so `task_create`'s description can be computed against the
-   * deployment that is actually running instead of a static schema.
-   */
-  configuredAgentIds?: readonly string[];
+  /** Neutral directory port for agent_list, agent_get, and host_list. */
+  directoryTools?: DirectoryOps;
+  /** Non-empty gates the presence of `task_create`'s `host` parameter. */
   configuredHostIds?: readonly string[];
 }
 
@@ -77,6 +110,14 @@ export function registerMcpTools(
   const guard = (): void => {
     if (!host) unavailable();
     if (principal.initializing) throw new Error("initializing");
+  };
+
+  const guardDirectory = (): DirectoryOps => {
+    if (!options.directoryTools) {
+      throw new Error("Directory MCP tools are not configured");
+    }
+    if (principal.initializing) throw new Error("initializing");
+    return options.directoryTools;
   };
 
   server.registerTool(
@@ -194,7 +235,7 @@ export function registerMcpTools(
   server.registerTool(
     "task_create",
     {
-      description: buildTaskCreateDescription(options.configuredAgentIds ?? []),
+      description: TASK_CREATE_DESCRIPTION,
       inputSchema: z.strictObject({
         title: z
           .string()
@@ -231,11 +272,7 @@ export function registerMcpTools(
                 .min(1)
                 .nullable()
                 .optional()
-                .describe(
-                  buildTaskCreateHostDescription(
-                    options.configuredHostIds ?? [],
-                  ),
-                ),
+                .describe(TASK_CREATE_HOST_DESCRIPTION),
             }
           : {}),
         model: z
@@ -403,6 +440,108 @@ export function registerMcpTools(
       guard();
       const { note } = await host!.update(principal.caller, status, body);
       return jsonContent({ accepted: true, ...(note ? { note } : {}) });
+    },
+  );
+
+  server.registerTool(
+    "agent_list",
+    {
+      description:
+        "List configured execution agents on the local instance or a configured remote Host. " +
+        "Read-only; never starts any agent process.",
+      inputSchema: {
+        host: z
+          .string()
+          .trim()
+          .min(1)
+          .nullable()
+          .optional()
+          .describe("Configured Host name; omit or use null for local"),
+      },
+    },
+    async ({ host: targetHost }) => {
+      const directory = guardDirectory();
+      const normalizedHost = targetHost ?? undefined;
+      const result = await directory.listAgents(
+        principal.caller,
+        normalizedHost,
+      );
+      return jsonContent({
+        host: normalizedHost ?? null,
+        default_agent_id: result.defaultAgentId,
+        agents: result.agents.map((entry) => ({
+          agent_id: entry.id,
+          name: entry.info?.name ?? null,
+          version: entry.info?.version ?? null,
+          live: entry.live,
+        })),
+      });
+    },
+  );
+
+  server.registerTool(
+    "agent_get",
+    {
+      description:
+        "Get details and selectable configuration options (such as model and thinking) for one configured agent on the local instance or a configured remote Host. " +
+        "The first call for a cold agent may start the agent process and take several seconds to probe its capabilities; subsequent calls reuse the in-memory cache. " +
+        "`current` is the value last reported by a session of that process, not the agent default.",
+      inputSchema: {
+        agent_id: z.string().trim().min(1).describe("Configured bare agent id"),
+        host: z
+          .string()
+          .trim()
+          .min(1)
+          .nullable()
+          .optional()
+          .describe("Configured Host name; omit or use null for local"),
+      },
+    },
+    async ({ agent_id, host: targetHost }) => {
+      const directory = guardDirectory();
+      const normalizedHost = targetHost ?? undefined;
+      const current = await directory.getAgent(
+        principal.caller,
+        agent_id,
+        normalizedHost,
+      );
+      const resolved =
+        current.configOptions === null
+          ? await directory.probeAgent(
+              principal.caller,
+              agent_id,
+              normalizedHost,
+            )
+          : current;
+      return jsonContent({
+        host: normalizedHost ?? null,
+        agent_id: resolved.id,
+        name: resolved.info?.name ?? null,
+        version: resolved.info?.version ?? null,
+        options: projectSelectOptions(resolved.configOptions ?? []),
+      });
+    },
+  );
+
+  server.registerTool(
+    "host_list",
+    {
+      description:
+        "List remote Hosts configured on this instance with their current connection state. " +
+        "Read-only; never starts any agent process.",
+      inputSchema: {},
+    },
+    async () => {
+      const directory = guardDirectory();
+      const hosts = await directory.listHosts(principal.caller);
+      return jsonContent({
+        hosts: hosts.map((entry) => ({
+          name: entry.name,
+          state: entry.state,
+          ...(entry.reason ? { reason: entry.reason } : {}),
+          since: entry.since,
+        })),
+      });
     },
   );
 }

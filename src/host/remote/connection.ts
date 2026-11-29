@@ -22,11 +22,19 @@ import type { RemoteTaskDeleteAttempt } from "../api.ts";
 import type { RemoteTaskCreateInput } from "../tasks.ts";
 import {
   TaskRemoteCancelError,
+  type AgentDetailResponse,
+  type AgentDirectoryResponse,
+  type AgentProbeResponse,
   type TaskCancelOutcome,
   type TaskReadInput,
   type TaskReadResult,
   type TaskCreateResult,
 } from "../../api/index.ts";
+import {
+  decodeRemoteAgentDetail,
+  decodeRemoteAgentList,
+  decodeRemoteAgentProbe,
+} from "./directory.ts";
 import type { CanonicalTaskHistoryEvent } from "../../task-history.ts";
 import {
   buildTaskHistoryRead,
@@ -36,6 +44,8 @@ import {
 const REQUEST_TIMEOUT_MS = 8_000;
 const LIFECYCLE_REQUEST_RETRIES = 2;
 export const REMOTE_STATUS_TIMEOUT_MS = 2_000;
+/** Must exceed owner's DEFAULT_AGENT_PROBE_TIMEOUT_MS (30_000ms). */
+export const REMOTE_PROBE_TIMEOUT_MS = 40_000;
 
 const TaskCreateResponseSchema = z.object({
   id: z.string().min(1),
@@ -178,6 +188,7 @@ export interface HostConnectionOptions {
   requestTransport?: SyncRequestTransport<HostHttpRequest, unknown>;
   timer?: SyncTimer;
   createRetries?: number;
+  probeTimeoutMs?: number;
 }
 
 const DEFAULT_TIMER: SyncTimer = {
@@ -248,6 +259,7 @@ export class HostConnection {
   >;
   private readonly timer: SyncTimer;
   private readonly createRetries: number;
+  private readonly probeTimeoutMs: number;
   private tokenCommand: Promise<string> | null = null;
 
   constructor(config: HostConfig, options: HostConnectionOptions = {}) {
@@ -255,6 +267,7 @@ export class HostConnection {
     this.fetchImpl = options.fetch ?? globalThis.fetch;
     this.timer = options.timer ?? DEFAULT_TIMER;
     this.createRetries = Math.max(0, options.createRetries ?? 2);
+    this.probeTimeoutMs = options.probeTimeoutMs ?? REMOTE_PROBE_TIMEOUT_MS;
     this.requestTransport = options.requestTransport ?? {
       send: async (opId, request, signal) => {
         const token = request.token ?? (await this.resolveToken(signal));
@@ -562,6 +575,41 @@ export class HostConnection {
       throw new HostConnectionFailure("invalid_response");
     }
     return parsed.data;
+  }
+
+  async listAgents(host: string): Promise<AgentDirectoryResponse> {
+    const outcome = await sendSyncRequest({
+      opId: null,
+      request: { method: "GET", path: "/api/v1/agents", redirect: "error" },
+      timeoutMs: REQUEST_TIMEOUT_MS,
+      transport: this.requestTransport,
+      timer: this.timer,
+    });
+    return decodeRemoteAgentList(host, outcome);
+  }
+
+  async getAgent(host: string, agentId: string): Promise<AgentDetailResponse> {
+    const path = `/api/v1/agents/${encodeURIComponent(agentId)}`;
+    const outcome = await sendSyncRequest({
+      opId: null,
+      request: { method: "GET", path, redirect: "error" },
+      timeoutMs: REQUEST_TIMEOUT_MS,
+      transport: this.requestTransport,
+      timer: this.timer,
+    });
+    return decodeRemoteAgentDetail(host, agentId, outcome);
+  }
+
+  async probeAgent(host: string, agentId: string): Promise<AgentProbeResponse> {
+    const path = `/api/v1/agents/${encodeURIComponent(agentId)}/probe`;
+    const outcome = await sendSyncRequest({
+      opId: null,
+      request: { method: "POST", path, redirect: "error" },
+      timeoutMs: this.probeTimeoutMs,
+      transport: this.requestTransport,
+      timer: this.timer,
+    });
+    return decodeRemoteAgentProbe(host, agentId, outcome);
   }
 
   async readTaskEvents(taskId: string): Promise<OwnerTaskHistoryEvent[]> {

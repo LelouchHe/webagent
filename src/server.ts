@@ -9,13 +9,15 @@ import { Store } from "./store/index.ts";
 import { TaskManager, createObligationController } from "./task/index.ts";
 import { TaskStateManager } from "./task-state.ts";
 import { AgentRegistry } from "./agent-registry.ts";
+import { createLocalAgentDirectory } from "./agent-directory.ts";
+import { createDirectoryOpsCore } from "./directory-ops.ts";
 import { ExecutionAuthority } from "./execution-authority.ts";
 import { CapabilityStore } from "./mcp/index.ts";
 import {
   createMcpEndpoint,
   createMcpSessionCapabilities,
 } from "./mcp/index.ts";
-import { createLocalTaskHost } from "./host/index.ts";
+import { createDirectoryHost, createLocalTaskHost } from "./host/index.ts";
 import { createTaskHost } from "./host/index.ts";
 import {
   LinkSyncHubConsumer,
@@ -56,7 +58,7 @@ import {
 } from "./attachment-interceptor.ts";
 import type { AgentEvent } from "./types.ts";
 import { HostRegistry } from "./host/index.ts";
-import type { TaskOps } from "./api/index.ts";
+import type { DirectoryOps, TaskOps } from "./api/index.ts";
 
 // Prefix all console output with ISO-ish timestamps (YYYY-MM-DD HH:MM:SS)
 for (const method of ["log", "error", "warn"] as const) {
@@ -326,6 +328,18 @@ const taskOps: TaskOps = createTaskOpsCore({
     sseManager.broadcast(event);
   },
 });
+const localAgentDirectory = createLocalAgentDirectory({
+  agentIds: Object.keys(config.agents),
+  agents: agentRegistry,
+});
+const directoryHost = createDirectoryHost({
+  local: localAgentDirectory,
+  remote: hostRegistry,
+});
+const directoryOps: DirectoryOps = createDirectoryOpsCore({
+  host: directoryHost,
+  tasks,
+});
 tasks.setRemoteChildWakeSource((taskId) => hostRegistry.hasRemoteChild(taskId));
 tasks.setRemoteTaskDeleter(taskHost.deleteRemote);
 const messageCleanup: CleanupHandle = startMessageCleanup(
@@ -350,6 +364,7 @@ const coreServices = createCoreServices({
   dataDir: config.data_dir,
   limits: config.limits,
   agentIds: Object.keys(config.agents),
+  agentDirectory: localAgentDirectory,
   pushService,
   serverVersion: PKG_VERSION,
   hostRegistry,
@@ -371,10 +386,7 @@ const requestHandler = createRequestHandler({
     capabilities,
     isTaskActive: (taskId) => tasks.isMcpSessionActive(taskId),
     taskTools: taskOps,
-    // Discovery for `task_create(agent: …)` comes from the running
-    // configuration, not from a static schema that would have to be rebuilt by
-    // hand whenever an agent is added.
-    configuredAgentIds: Object.keys(config.agents),
+    directoryTools: directoryOps,
     configuredHostIds: Object.keys(config.hosts),
   }),
 });

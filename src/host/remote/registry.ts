@@ -5,6 +5,9 @@ import type {
   RemoteTaskCreateTransport,
 } from "../tasks.ts";
 import type {
+  AgentDetailResponse,
+  AgentDirectoryResponse,
+  AgentProbeResponse,
   TaskListItem,
   TaskCreateResult,
   TaskQueryInput,
@@ -14,6 +17,7 @@ import type {
 } from "../../api/index.ts";
 import { buildTaskHistoryQuery } from "../../task-history.ts";
 import {
+  DirectoryHostNotConfiguredError,
   TaskHostNotConfiguredError,
   TaskRemoteCreateNotSentError,
   TaskRemoteCreateRejectedError,
@@ -48,6 +52,7 @@ export interface HostLinkWorker {
 export interface HostRegistryOptions {
   fetch?: typeof globalThis.fetch;
   statusTimeoutMs?: number;
+  probeTimeoutMs?: number;
   listLinks: () => RemoteTask[];
   createLinkWorker?: (input: {
     host: string;
@@ -83,6 +88,7 @@ export class HostRegistry implements RemoteTaskCreateTransport {
       });
       const connection = new HostConnection(config, {
         fetch: options?.fetch,
+        probeTimeoutMs: options?.probeTimeoutMs,
       });
       this.connections.set(name, connection);
       if (options?.createLinkWorker) {
@@ -116,6 +122,24 @@ export class HostRegistry implements RemoteTaskCreateTransport {
 
   list(): HostRuntimeState[] {
     return [...this.states.values()].map((state) => ({ ...state }));
+  }
+
+  async listAgents(host: string): Promise<AgentDirectoryResponse> {
+    const connection = this.connections.get(host);
+    if (!connection) throw new DirectoryHostNotConfiguredError(host);
+    return connection.listAgents(host);
+  }
+
+  async getAgent(host: string, agentId: string): Promise<AgentDetailResponse> {
+    const connection = this.connections.get(host);
+    if (!connection) throw new DirectoryHostNotConfiguredError(host);
+    return connection.getAgent(host, agentId);
+  }
+
+  async probeAgent(host: string, agentId: string): Promise<AgentProbeResponse> {
+    const connection = this.connections.get(host);
+    if (!connection) throw new DirectoryHostNotConfiguredError(host);
+    return connection.probeAgent(host, agentId);
   }
 
   async create(
