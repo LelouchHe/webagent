@@ -79,8 +79,12 @@ shared Core command receives `{ agentId, host? }`, authorizes the
 caller, then calls one injected Host create port exactly once. The Host
 implementation alone selects LocalHost or RemoteHost; neither HTTP nor MCP nor
 Core chooses a concrete adapter. The MCP list/history/send router also resolves
-linked remote children there. The other REST routes still call the domain core
-directly. Shared commands retain each entrypoint's request, authorization,
+linked remote children there. The other REST routes call the neutral Core
+services in `api/task-services.ts` (prompt, mutations, reads, permissions,
+bash, compact), which use `TaskManager` and the Store directly rather than the
+Host port. The agent directory is served by `DirectoryOps`
+(`host/directory.ts`), which routes local or remote and runs the injected Core
+authority gate. Shared commands retain each entrypoint's request, authorization,
 audit, and response presentation.
 
 ## Entrypoints
@@ -424,10 +428,12 @@ See `eslint.config.js` for the exact scope of the rules.
 
 ## Where the server is not yet neutral
 
-- **Two command surfaces.** MCP goes through `TaskOps`; REST handlers call the
-  domain core directly except for general task creation and cancellation, and some handlers
-  orchestrate it themselves (the prompt route reserves, resumes, submits, and
-  releases through several `TaskManager` calls).
+- **Two command surfaces.** MCP goes through `TaskOps` and `DirectoryOps`.
+  REST handlers depend only on the neutral Core services in `api/` (zero ESLint
+  exceptions), but those services call `TaskManager` and the Store directly;
+  only task creation and cancellation share `TaskOps` and the Host port with
+  MCP. The prompt service orchestrates reserve, resume, submit, and release
+  through several `TaskManager` calls.
 - **Entry-specific behavior.** Creating a task applies intentionally different
   caller defaults inside the shared command. Cancellation deliberately keeps
   MCP parent/child authorization, generation fencing, and source/target audit
