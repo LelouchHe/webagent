@@ -659,7 +659,7 @@ describe("S3 collaboration write routes", () => {
         "{invalid json",
       );
       assert.equal(collabRes.status, 503);
-      const reloadRes = await postRaw("/api/v1/bridge/reload", "{invalid json");
+      const reloadRes = await postRaw("/api/v1/agents/reload", "{invalid json");
       assert.equal(reloadRes.status, 503);
       assert.deepEqual(bodyReads, []);
     } finally {

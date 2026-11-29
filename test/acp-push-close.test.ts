@@ -229,7 +229,7 @@ describe("acp-push-close: handled signals fire sendClose", () => {
     const r = await send(
       port,
       "POST",
-      `/api/beta/clients/${clientId}/visibility`,
+      `/api/v1/clients/${clientId}/visibility`,
       {
         taskIds: [taskId],
       },
@@ -253,7 +253,7 @@ describe("acp-push-close: handled signals fire sendClose", () => {
     const r = await send(
       port,
       "POST",
-      `/api/beta/clients/${clientId}/visibility`,
+      `/api/v1/clients/${clientId}/visibility`,
       {
         taskIds: [],
       },
@@ -267,20 +267,15 @@ describe("acp-push-close: handled signals fire sendClose", () => {
     addFakeSseClient(clientId);
     push.registerClient(clientId, "https://push.example.com/edge");
 
-    let r = await send(
-      port,
-      "POST",
-      `/api/beta/clients/${clientId}/visibility`,
-      {
-        taskIds: [taskId],
-      },
-    );
+    let r = await send(port, "POST", `/api/v1/clients/${clientId}/visibility`, {
+      taskIds: [taskId],
+    });
     assert.equal(r.status, 200);
     const afterEdge = push.closes.length;
     assert.ok(afterEdge >= 1, `expected ≥1 close on edge, got ${afterEdge}`);
 
     for (let i = 0; i < 5; i++) {
-      r = await send(port, "POST", `/api/beta/clients/${clientId}/visibility`, {
+      r = await send(port, "POST", `/api/v1/clients/${clientId}/visibility`, {
         taskIds: [taskId],
       });
       assert.equal(r.status, 200);
@@ -297,12 +292,12 @@ describe("acp-push-close: handled signals fire sendClose", () => {
     addFakeSseClient(clientId);
     push.registerClient(clientId, "https://push.example.com/p");
 
-    await send(port, "POST", `/api/beta/clients/${clientId}/visibility`, {
+    await send(port, "POST", `/api/v1/clients/${clientId}/visibility`, {
       taskIds: [taskId],
     });
     assert.equal(registry.get(clientId)?.visibleTaskIds.has(taskId), true);
 
-    await send(port, "POST", `/api/beta/clients/${clientId}/visibility`, {
+    await send(port, "POST", `/api/v1/clients/${clientId}/visibility`, {
       taskIds: [],
     });
     assert.equal(registry.get(clientId)?.visibleTaskIds.size, 0);

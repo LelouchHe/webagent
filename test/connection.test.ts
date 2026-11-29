@@ -132,7 +132,7 @@ describe("connection", () => {
       if (url === "/api/v1/sse-ticket" && init?.method === "POST") {
         return mockResponse({ ticket: "tkt-test", expiresIn: 60 });
       }
-      if (url === "/api/v1/config") {
+      if (url === "/api/v1/agents") {
         if (configFailure) {
           return {
             ok: false,
@@ -506,9 +506,9 @@ describe("connection", () => {
       if (url === "/api/v1/sse-ticket" && init?.method === "POST")
         return mockResponse({ ticket: "tkt-test", expiresIn: 60 });
       if (url.includes("/visibility")) return mockResponse({});
-      if (url === "/api/v1/config") {
+      if (url === "/api/v1/agents") {
         await configReady;
-        return mockResponse({ rootTaskId: ROOT_ID, configOptions: [] });
+        return mockResponse({ defaultAgentId: null, agents: [] });
       }
       if (url.split("?")[0] === "/api/v1/tasks") {
         listReads += 1;
@@ -574,9 +574,9 @@ describe("connection", () => {
       if (url === "/api/v1/sse-ticket" && init?.method === "POST")
         return mockResponse({ ticket: "tkt-test", expiresIn: 60 });
       if (url.includes("/visibility")) return mockResponse({});
-      if (url === "/api/v1/config") {
+      if (url === "/api/v1/agents") {
         await configReady;
-        return mockResponse({ rootTaskId: ROOT_ID, configOptions: [] });
+        return mockResponse({ defaultAgentId: null, agents: [] });
       }
       if (url.split("?")[0] === "/api/v1/tasks") {
         listReads += 1;
@@ -1076,7 +1076,7 @@ describe("connection", () => {
       if (url === "/api/v1/sse-ticket" && init?.method === "POST") {
         return mockResponse({ ticket: "tkt-test", expiresIn: 60 });
       }
-      if (url === "/api/v1/config") {
+      if (url === "/api/v1/agents") {
         return new Promise<MockResponse>((resolve) => {
           releaseConfig = resolve;
         });
@@ -1115,7 +1115,7 @@ describe("connection", () => {
       if (url === "/api/v1/sse-ticket" && init?.method === "POST") {
         return mockResponse({ ticket: "tkt-test", expiresIn: 60 });
       }
-      if (url === "/api/v1/config") {
+      if (url === "/api/v1/agents") {
         configCalls += 1;
         if (configCalls === 1) {
           return new Promise<MockResponse>((resolve) => {

@@ -1528,7 +1528,7 @@ describe("commands", () => {
     });
 
     describe("/reload", () => {
-      it("calls POST /api/v1/bridge/reload and shows system message", async () => {
+      it("calls POST /api/v1/agents/reload and shows system message", async () => {
         setFetch(() => ({
           ok: true,
           json: async () => ({ ok: true }),
@@ -1540,9 +1540,9 @@ describe("commands", () => {
 
         assert.equal(handled, true);
         const reloadCall = fetchCalls.find(
-          (c) => c.url === "/api/v1/bridge/reload" && c.init?.method === "POST",
+          (c) => c.url === "/api/v1/agents/reload" && c.init?.method === "POST",
         );
-        assert.ok(reloadCall, "expected POST /api/v1/bridge/reload");
+        assert.ok(reloadCall, "expected POST /api/v1/agents/reload");
         assert.ok(messageLines().some((l) => l.includes("Reloading")));
       });
 

@@ -1,17 +1,22 @@
-import type { ConfigOption } from "../types.ts";
+export interface AgentDirectoryEntry {
+  id: string;
+  info: { name: string; version: string } | null;
+}
+
+export interface AgentDirectoryResult {
+  defaultAgentId: string | null;
+  agents: AgentDirectoryEntry[];
+}
 
 export interface SystemConfigResult {
   rootTaskId: string;
-  configOptions: ConfigOption[];
+  defaultAgentId: string | null;
   cancelTimeout: number;
   recentPathsLimit: number;
-  agents: Array<{ id: string }>;
-  defaultAgentId: string | null;
 }
 
 export interface SystemVersionResult {
   server: string;
-  agent: { name: string; version: string } | null;
 }
 
 export interface RecentPathView {
@@ -42,6 +47,7 @@ export type ReloadAgentResult =
   | { kind: "failed"; message: string };
 
 export interface SystemService {
+  listAgents(): AgentDirectoryResult;
   getConfig(): SystemConfigResult;
   getVersion(): SystemVersionResult;
   recentPaths(limit: number): RecentPathView[];

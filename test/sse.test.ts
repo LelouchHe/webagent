@@ -312,7 +312,7 @@ describe("SSE REST API", () => {
     });
   });
 
-  describe("POST /api/beta/clients/:clientId/visibility", () => {
+  describe("POST /api/v1/clients/:clientId/visibility", () => {
     it("updates client visibility", async () => {
       const sse = openSse(port, "/api/v1/events/stream");
       sseCleanups.push(sse.close);
@@ -325,7 +325,7 @@ describe("SSE REST API", () => {
       const res = await makeRequest(
         port,
         "POST",
-        `/api/beta/clients/${clientId}/visibility`,
+        `/api/v1/clients/${clientId}/visibility`,
         JSON.stringify({ taskIds: [] }),
         { "X-Visibility-Rev": "1" },
       );
@@ -343,7 +343,7 @@ describe("SSE REST API", () => {
       const res = await makeRequest(
         port,
         "POST",
-        `/api/beta/clients/${clientId}/visibility`,
+        `/api/v1/clients/${clientId}/visibility`,
         JSON.stringify({ taskIds: [] }),
       );
       assert.equal(res.status, 400);
@@ -353,7 +353,7 @@ describe("SSE REST API", () => {
       const res = await makeRequest(
         port,
         "POST",
-        "/api/beta/clients/unknown/visibility",
+        "/api/v1/clients/unknown/visibility",
         JSON.stringify({ taskIds: [] }),
       );
       assert.equal(res.status, 404);
@@ -369,7 +369,7 @@ describe("SSE REST API", () => {
       const res = await makeRequest(
         port,
         "POST",
-        `/api/beta/clients/${clientId}/visibility`,
+        `/api/v1/clients/${clientId}/visibility`,
         JSON.stringify({}),
       );
       assert.equal(res.status, 400);
@@ -385,7 +385,7 @@ describe("SSE REST API", () => {
       const res = await makeRequest(
         port,
         "POST",
-        `/api/beta/clients/${clientId}/visibility`,
+        `/api/v1/clients/${clientId}/visibility`,
         "bad",
       );
       assert.equal(res.status, 400);
@@ -401,7 +401,7 @@ describe("SSE REST API", () => {
       const res = await makeRequest(
         port,
         "POST",
-        `/api/beta/clients/${clientId}/visibility`,
+        `/api/v1/clients/${clientId}/visibility`,
         JSON.stringify({ taskIds: ["task-123"] }),
         { "X-Visibility-Rev": "1" },
       );

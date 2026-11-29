@@ -32,8 +32,8 @@ test("Inbox indicator tracks pending messages without conversation noise", async
   await expect(page.locator("#slash-menu")).toContainText("Indicator test");
 
   await page.evaluate(async (id) => {
-    await fetch(`/api/v1/messages/${encodeURIComponent(id)}/ack`, {
-      method: "POST",
+    await fetch(`/api/v1/messages/${encodeURIComponent(id)}`, {
+      method: "DELETE",
     });
   }, messageId);
 

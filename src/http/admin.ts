@@ -223,7 +223,7 @@ async function handleTokensDelete(
   }
 }
 
-async function handleBridgeReload(ctx: RouteContext): Promise<void> {
+async function handleAgentsReload(ctx: RouteContext): Promise<void> {
   const { req, res, deps, readBody } = ctx;
   const result = await deps.system.reloadAgent(async () => {
     let body: { taskId?: unknown } = {};
@@ -280,15 +280,22 @@ function handleAdminBasicRoutes(ctx: RouteContext): boolean {
       version: "v1",
       endpoints: {
         tasks: "/api/v1/tasks",
+        agents: "/api/v1/agents",
         paths: "/api/v1/recent-paths",
         files: "/api/v1/files",
         config: "/api/v1/config",
-        events_stream: "/api/v1/events/stream",
+        eventsStream: "/api/v1/events/stream",
         push: "/api/beta/push",
-        clients: "/api/beta/clients",
+        clients: "/api/v1/clients",
         hosts: "/api/v1/hosts",
       },
     });
+    return true;
+  }
+
+  // GET /api/v1/agents
+  if (url === "/api/v1/agents" && req.method === "GET") {
+    json(res, HTTP_STATUS.OK, deps.system.listAgents());
     return true;
   }
 
@@ -372,9 +379,15 @@ export function handleAdminV1Routes(ctx: RouteContext): RouteDispatchResult {
     return handleTokensDelete(ctx, tokenDelMatch[1]);
   }
 
-  // POST /api/v1/bridge/reload
-  if (url === "/api/v1/bridge/reload" && req.method === "POST") {
-    return handleBridgeReload(ctx);
+  // POST /api/v1/agents/reload
+  if (url === "/api/v1/agents/reload" && req.method === "POST") {
+    return handleAgentsReload(ctx);
+  }
+
+  // POST /api/v1/clients/:clientId/visibility
+  const visMatch = url.match(/^\/api\/v1\/clients\/([^/]+)\/visibility$/);
+  if (visMatch && req.method === "POST") {
+    return handleVisibility(ctx, visMatch[1]);
   }
 
   return false;
@@ -513,13 +526,6 @@ async function handlePushUnsubscribe(ctx: RouteContext): Promise<void> {
 export async function handleBetaRoutes(ctx: RouteContext): Promise<void> {
   const { req, res, url, deps } = ctx;
   res.setHeader("Content-Type", "application/json");
-
-  // POST /api/beta/clients/:clientId/visibility
-  const visMatch = url.match(/^\/api\/beta\/clients\/([^/]+)\/visibility$/);
-  if (visMatch && req.method === "POST") {
-    await handleVisibility(ctx, visMatch[1]);
-    return;
-  }
 
   // --- Push notification routes ---
   if (url === "/api/beta/push/vapid-key" && req.method === "GET") {

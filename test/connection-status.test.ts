@@ -82,11 +82,10 @@ describe("connection status indicator transitions", () => {
             ? input.toString()
             : input.url;
       if (url === "/api/v1/sse-ticket") return jsonResp({ ticket: "tk" });
-      if (url === "/api/v1/config") {
+      if (url === "/api/v1/agents") {
         return jsonResp({
-          rootTaskId: ROOT_ID,
           defaultAgentId: "mock",
-          agents: [{ id: "mock", name: "Mock" }],
+          agents: [{ id: "mock", info: null }],
         });
       }
       if (url.includes("/visibility")) return jsonResp({});
@@ -200,7 +199,7 @@ describe("connection status indicator transitions", () => {
           ? jsonResp({ error: "temporary outage" }, 500)
           : jsonResp({ ticket: "tk-2" }, 200);
       }
-      if (url === "/api/v1/config") {
+      if (url === "/api/v1/agents") {
         return new Promise<ReturnType<typeof jsonResp>>((resolve) => {
           releaseConfig = resolve;
         });

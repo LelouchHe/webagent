@@ -146,7 +146,7 @@ export function postFallbackClearVisibilityBeacon(
   const token = getStoredToken();
   if (!clientId || !token) return;
   const rev = fallbackHub.nextVisibilityRev();
-  const url = `/api/beta/clients/${encodeURIComponent(clientId)}/visibility`;
+  const url = `/api/v1/clients/${encodeURIComponent(clientId)}/visibility`;
   try {
     void fetch(url, {
       method: "POST",

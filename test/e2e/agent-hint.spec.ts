@@ -191,12 +191,12 @@ async function detail(
 }
 
 async function directory(page: Page, origin: string): Promise<string[]> {
-  const response = await page.request.get(`${origin}/api/v1/config`);
+  const response = await page.request.get(`${origin}/api/v1/agents`);
   expect(response.ok()).toBeTruthy();
-  const config = (await response.json()) as {
+  const body = (await response.json()) as {
     agents: Array<{ id: string }>;
   };
-  return config.agents.map((agent) => agent.id);
+  return body.agents.map((agent) => agent.id);
 }
 
 /** Enter the task a previous create named, so the menu belongs to a task whose
@@ -420,14 +420,14 @@ test("the directory carries ids only, and a missing command is not marked", asyn
       const bodies = captureBodies(page);
       await openPrivate(page, origin);
 
-      const config = await page.request.get(`${origin}/api/v1/config`);
-      expect(config.ok()).toBeTruthy();
-      const payload = (await config.json()) as {
+      const agentsRes = await page.request.get(`${origin}/api/v1/agents`);
+      expect(agentsRes.ok()).toBeTruthy();
+      const payload = (await agentsRes.json()) as {
         agents: Array<Record<string, unknown>>;
       };
-      expect(payload.agents).toEqual([{ id: "mock" }, { id: "ghost" }]);
+      expect(payload.agents.map((e) => e.id)).toEqual(["mock", "ghost"]);
       for (const entry of payload.agents) {
-        expect(Object.keys(entry)).toEqual(["id"]);
+        expect(Object.keys(entry).sort()).toEqual(["id", "info"]);
       }
 
       // A task really bound to `mock`: the example is then the other agent,

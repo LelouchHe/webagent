@@ -32,7 +32,6 @@ export interface InboxService {
   list(): InboxMessageView[];
   getById(id: string): InboxMessageView | undefined;
   consume(id: string, inheritFromTaskId?: string): Promise<InboxConsumeResult>;
-  ack(id: string): InboxAckResult;
   delete(id: string): InboxAckResult;
   pendingCount(): number;
 }

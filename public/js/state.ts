@@ -19,7 +19,11 @@ import * as api from "./api.ts";
 import type { StatePatchPayload, TaskSnapshot } from "./preview-reconciler.ts";
 export type { StatePatchPayload, TaskSnapshot };
 import { HTTP_STATUS } from "../../src/http-status.ts";
-import { getDefaultAgentId, installAgentDirectory } from "./agent-directory.ts";
+import {
+  getDefaultAgentId,
+  getDefaultAgentInfo,
+  installAgentDirectory,
+} from "./agent-directory.ts";
 import {
   isParentResolved,
   parentOf,
@@ -229,6 +233,16 @@ export function updateInboxCount(pendingCount: number): void {
 }
 
 // --- Config helpers ---
+
+export function applyAgentDirectory(
+  agents: unknown,
+  defaultAgent: unknown,
+): void {
+  installAgentDirectory(agents, defaultAgent);
+  const info = getDefaultAgentInfo();
+  state.agentName = info?.name ?? null;
+  state.agentVersion = info?.version ?? null;
+}
 
 export function getConfigOption(id: string) {
   return state.configOptions.find((o) => o.id === id);

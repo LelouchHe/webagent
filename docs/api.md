@@ -18,6 +18,7 @@ WebAgent exposes a **REST + SSE** API for managing agent tasks, sending prompts,
   - [Tasks](#tasks)
   - [Messages](#messages)
   - [Permissions](#permissions)
+  - [Agents](#agents)
   - [Config](#config)
   - [Recent Paths](#recent-paths)
   - [Version](#version)
@@ -25,7 +26,7 @@ WebAgent exposes a **REST + SSE** API for managing agent tasks, sending prompts,
   - [Auth](#auth)
   - [Tokens](#tokens)
   - [Bash](#bash)
-  - [Bridge](#bridge)
+  - [Agents Reload](#agents-reload)
   - [Inbox](#inbox)
   - [Files](#files)
   - [Attachments](#attachments)
@@ -122,12 +123,13 @@ API discovery endpoint. Returns the API version and top-level endpoint paths.
   "version": "v1",
   "endpoints": {
     "tasks": "/api/v1/tasks",
+    "agents": "/api/v1/agents",
     "paths": "/api/v1/recent-paths",
     "files": "/api/v1/files",
     "config": "/api/v1/config",
-    "events_stream": "/api/v1/events/stream",
+    "eventsStream": "/api/v1/events/stream",
     "push": "/api/beta/push",
-    "clients": "/api/beta/clients",
+    "clients": "/api/v1/clients",
     "hosts": "/api/v1/hosts"
   }
 }
@@ -1137,38 +1139,54 @@ Resolve a pending permission request (approve or deny). With `X-Client-Op-Id`, r
 
 ---
 
+### Agents
+
+#### `GET /api/v1/agents`
+
+Return the lightweight local agent directory. Allowed for `api`, `admin`, and `host` scopes (not public). Never allocates an adapter slot or spawns a cold agent.
+
+**Response** `200`:
+
+```json
+{
+  "defaultAgentId": "pi",
+  "agents": [
+    { "id": "pi", "info": { "name": "Pi CLI", "version": "1.0.0" } },
+    { "id": "copilot", "info": null }
+  ]
+}
+```
+
+| Field            | Type                                           | Description                                                                                                       |
+| ---------------- | ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `defaultAgentId` | string \| null                                 | Configured `default_agent`, or `null` if unavailable                                                              |
+| `agents`         | `{ id: string; info: { name, version } \| null }[]` | Configured agents in configuration order. `info` is always present and is `null` until that agent has initialized |
+
+---
+
 ### Config
 
 #### `GET /api/v1/config`
 
-Get server configuration and available config options.
+Get server configuration metadata.
 
 **Response** `200`:
 
 ```json
 {
   "rootTaskId": "4f0c8a52-3b1e-4d7a-9c2e-8b5d1f6a0e37",
-  "configOptions": [...],
+  "defaultAgentId": "pi",
   "cancelTimeout": 10000,
-  "recentPathsLimit": 10,
-  "agents": [{ "id": "pi" }, { "id": "copilot" }],
-  "defaultAgentId": "pi"
+  "recentPathsLimit": 10
 }
 ```
 
-| Field              | Type             | Description                                                                                 |
-| ------------------ | ---------------- | ------------------------------------------------------------------------------------------- |
-| `rootTaskId`       | string           | The workspace Root's id (a per-database UUID). The only place it is reported; task lists flag Root with `isRoot` instead |
-| `configOptions`    | `ConfigOption[]` | Available config options from the default agent's live execution (empty until it has one)  |
-| `cancelTimeout`    | number           | Cancel timeout in ms (from `limits.cancel_timeout` config). `0` = disabled                  |
-| `recentPathsLimit` | number           | Max recent paths to show in the `/new` / `+` path pickers (from `limits.recent_paths` config). `0` = show all |
-| `agents`           | `{ id }[]` | Every configured agent, in configuration order, and nothing else. The directory carries no liveness: whether an agent can start is decided when one is started (503 with the real reason). Reporting it never resolves or starts an agent |
-| `defaultAgentId` | string         | The configured `default_agent`: the agent a task targets when it has no binding to inherit from. Clients must read it instead of assuming the first `agents` entry |
-
-The directory is a configuration fact, not a runtime one: it is listed on a
-cold workspace (`configOptions: []`), while the default agent is not running.
-It also lists an agent whose launch command is missing from PATH — that is a
-start-time failure, reported with its real reason when the agent is used.
+| Field              | Type           | Description                                                                                                          |
+| ------------------ | -------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `rootTaskId`       | string         | The workspace Root's id (a per-database UUID). The only place it is reported; task lists flag Root with `isRoot` instead |
+| `defaultAgentId`   | string \| null | The configured `default_agent`                                                                                       |
+| `cancelTimeout`    | number         | Cancel timeout in ms (from `limits.cancel_timeout` config). `0` = disabled                                           |
+| `recentPathsLimit` | number         | Max recent paths to show in the `/new` / `+` path pickers (from `limits.recent_paths` config). `0` = show all       |
 
 ---
 
@@ -1269,23 +1287,19 @@ when the store opens.
 
 #### `GET /api/v1/version`
 
-Get server and agent version information.
+Get server version information.
 
 **Response** `200`:
 
 ```json
 {
-  "server": "0.1.10",
-  "agent": { "name": "Copilot CLI", "version": "1.0.5" }
+  "server": "0.1.10"
 }
 ```
 
-| Field           | Type           | Description                                               |
-| --------------- | -------------- | --------------------------------------------------------- |
-| `server`        | string         | WebAgent server version (from `package.json`)             |
-| `agent`         | object \| null | Default agent's ACP identity; `null` until it has started (reading metadata never starts it) |
-| `agent.name`    | string         | Agent name reported via ACP                               |
-| `agent.version` | string         | Agent version reported via ACP                            |
+| Field    | Type   | Description                                   |
+| -------- | ------ | --------------------------------------------- |
+| `server` | string | WebAgent server version (from `package.json`) |
 
 ---
 
@@ -1607,9 +1621,9 @@ token name, returning `404` otherwise. Agent cancels write the owner-side
 
 ---
 
-### Bridge
+### Agents Reload
 
-#### `POST /api/v1/bridge/reload`
+#### `POST /api/v1/agents/reload`
 
 Restart one agent's subprocess without restarting the server. Cancels that
 agent's active prompts, flushes their buffers, and re-spawns the process. Only
@@ -1739,7 +1753,7 @@ When provided, task creation uses the same inheritance rules as `POST /api/v1/ta
 
 ---
 
-#### `POST /api/v1/messages/:id/ack` / `DELETE /api/v1/messages/:id`
+#### `DELETE /api/v1/messages/:id`
 
 Ack (dismiss) a message without consuming. Deletes the row.
 
@@ -2217,7 +2231,7 @@ Associate an SSE client with a push subscription endpoint. Used for per-task vis
 
 ### Client Visibility
 
-#### `POST /api/beta/clients/:clientId/visibility`
+#### `POST /api/v1/clients/:clientId/visibility`
 
 Report the complete set of tasks visible to one client. This drives global,
 task-scoped push suppression. See [Visibility Sync & Push Suppression](architecture/client.md#visibility-sync--push-suppression).

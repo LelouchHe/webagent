@@ -1,7 +1,7 @@
 // REST API client for all server communication.
 // Replaces WebSocket message sends with typed fetch calls.
 
-import type { ConfigOption, TaskDetail, TaskSummary } from "../../src/types.ts";
+import type { TaskDetail, TaskSummary } from "../../src/types.ts";
 import type { CollaborationDeliveryStatus } from "../../src/shared/delivery-status.ts";
 import { SYNC_REQUEST_DEFAULTS } from "../../src/shared/sync/index.ts";
 import {
@@ -357,12 +357,25 @@ export async function listTasks(archived = false): Promise<TaskSummary[]> {
   return (await listTaskTree(archived)).tasks;
 }
 
+export interface AgentDirectoryItem {
+  id: string;
+  info: { name: string; version: string } | null;
+}
+
+export interface AgentDirectoryResponse {
+  defaultAgentId: string | null;
+  agents: AgentDirectoryItem[];
+}
+
+export function getAgents(): Promise<AgentDirectoryResponse> {
+  return request("/api/v1/agents");
+}
+
 export function getConfig(): Promise<{
-  configOptions: ConfigOption[];
-  /** Configured agents, in configuration order. Ids only: the directory is a
-   *  configuration fact and carries no liveness (see `agent-directory.ts`). */
-  agents?: Array<{ id: string }>;
-  defaultAgentId?: string | null;
+  rootTaskId: string;
+  defaultAgentId: string | null;
+  cancelTimeout: number;
+  recentPathsLimit: number;
 }> {
   return request("/api/v1/config");
 }
@@ -591,7 +604,7 @@ export function postVisibility(
   rev = 1,
 ): Promise<void> {
   return request(
-    "/api/beta/clients/" + encodeURIComponent(clientId) + "/visibility",
+    "/api/v1/clients/" + encodeURIComponent(clientId) + "/visibility",
     {
       method: "POST",
       body: { taskIds: [...taskIds] },
@@ -609,7 +622,7 @@ export function getStatus(taskId: string): Promise<Record<string, unknown>> {
   return request("/api/v1/tasks/" + taskId + "/status");
 }
 
-export function getVersion(): Promise<Record<string, unknown>> {
+export function getVersion(): Promise<{ server: string }> {
   return request("/api/v1/version");
 }
 
@@ -623,11 +636,11 @@ export function getRecentPaths(
   return request(url);
 }
 
-// --- Bridge ---
+// --- Agents ---
 
 export function reloadAgent(taskId?: string): Promise<void> {
   return postWrite(
-    "/api/v1/bridge/reload",
+    "/api/v1/agents/reload",
     taskId === undefined ? {} : { taskId },
     undefined,
     SYNC_REQUEST_DEFAULTS.slowWrite,

@@ -120,15 +120,10 @@ export function handleInboxRoutes(ctx: RouteContext): RouteDispatchResult {
       return handleConsumeMessage(ctx, consumeMatch[1]);
     }
 
-    const ackPost = tail.match(/^([^/?]+)\/ack\/?$/);
     const idOnly = tail.match(/^([^/?]+)\/?$/);
-    const isAck =
-      (ackPost !== null && req.method === "POST") ||
-      (idOnly !== null && req.method === "DELETE");
-    if (isAck) {
-      const id = decodeURIComponent((ackPost ?? idOnly)![1]);
-      const result =
-        req.method === "DELETE" ? deps.inbox.delete(id) : deps.inbox.ack(id);
+    if (idOnly && req.method === "DELETE") {
+      const id = decodeURIComponent(idOnly[1]);
+      const result = deps.inbox.delete(id);
       if (result.kind === "not_found") {
         json(res, HTTP_STATUS.NOT_FOUND, { error: "Message not found" });
         return true;

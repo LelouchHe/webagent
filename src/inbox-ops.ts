@@ -199,10 +199,6 @@ export function createInboxService(deps: InboxServiceDeps): InboxService {
       };
     },
 
-    ack(id: string): InboxAckResult {
-      return ackOrDelete(id);
-    },
-
     delete(id: string): InboxAckResult {
       return ackOrDelete(id);
     },

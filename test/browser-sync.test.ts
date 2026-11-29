@@ -209,7 +209,7 @@ describe("contract-08 browser sync mechanisms", () => {
 
       try {
         const res = await fetch(
-          `http://127.0.0.1:${port}/api/beta/clients/${clientId}/visibility`,
+          `http://127.0.0.1:${port}/api/v1/clients/${clientId}/visibility`,
           {
             method: "POST",
             headers: {
