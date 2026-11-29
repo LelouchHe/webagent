@@ -1,3 +1,4 @@
+import type { HostStatusReader, LocalAgentDirectory } from "./host/api.ts";
 import type {
   AttachmentMetaPort,
   LinkSyncOwnerPort,
@@ -34,14 +35,7 @@ import { createTaskPromptService } from "./task-prompt.ts";
 import { createTaskReadService } from "./task-reads.ts";
 import type { AgentEvent } from "./types.ts";
 
-export interface HostStatusRegistryLike {
-  list(): Array<{
-    name: string;
-    url: string;
-    state: string;
-    reason?: string | null;
-    since: number;
-  }>;
+export interface HostStatusRegistryLike extends HostStatusReader {
   listRemoteChildrenOf(
     parentTaskIds: ReadonlySet<string>,
   ): Promise<Array<TaskListItem & { parentTaskId: string }>>;
@@ -56,7 +50,7 @@ export interface CoreServicesDeps {
   clientRegistry?: ClientRegistry;
   publicDir: string;
   dataDir: string;
-  agentIds?: string[];
+  agentDirectory: LocalAgentDirectory;
   limits: Pick<Config["limits"], "bash_output" | "image_upload"> &
     Partial<
       Pick<
@@ -133,9 +127,9 @@ export function createCoreServices(deps: CoreServicesDeps): CoreServices {
     store,
     tasks,
     taskOps: deps.taskOps,
-    agentIds: deps.agentIds,
+    agentIds: deps.agentDirectory.list().agents.map((entry) => entry.id),
     hasConfiguredHosts: deps.hostRegistry
-      ? () => deps.hostRegistry!.list().length > 0
+      ? () => deps.hostRegistry!.listHostStatus().length > 0
       : undefined,
     broadcast,
   });
@@ -154,12 +148,12 @@ export function createCoreServices(deps: CoreServicesDeps): CoreServices {
   const system = createSystemService({
     store,
     tasks,
-    agentIds: deps.agentIds,
+    agentDirectory: deps.agentDirectory,
     serverVersion: deps.serverVersion,
     cancelTimeout: deps.limits.cancel_timeout ?? 0,
     recentPathsLimit: deps.limits.recent_paths ?? 10,
     recentPathsTtlDays: deps.limits.recent_paths_ttl ?? 30,
-    hostStatusLister: deps.hostRegistry,
+    hostStatusReader: deps.hostRegistry,
   });
 
   const attachments: AttachmentMetaPort = {

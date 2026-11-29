@@ -67,7 +67,10 @@ describe("configured agent directory", () => {
       assert.deepEqual(res.json, {
         defaultAgentId: AGENT_A,
         agents: [
-          { id: AGENT_A, info: { name: "Agent A CLI", version: "2.1.0" } },
+          {
+            id: AGENT_A,
+            info: { name: "Agent A CLI", version: "2.1.0" },
+          },
           { id: AGENT_B, info: null },
         ],
       });

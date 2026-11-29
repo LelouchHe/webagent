@@ -38,6 +38,7 @@ describe("task-tree deletion across agents", () => {
       retireExecution: async (sessionId: string) => {
         retiredB.push(sessionId);
       },
+      probeConfigOptions: async () => [],
     });
     tasks = new TaskManager({
       store,
@@ -98,6 +99,7 @@ describe("task-tree deletion across agents", () => {
     async loadSession(taskId: string) {
       return { taskId, configOptions: [] };
     },
+    probeConfigOptions: async () => [],
   };
 
   it("deletes the whole subtree and retires each execution in its own adapter", async () => {

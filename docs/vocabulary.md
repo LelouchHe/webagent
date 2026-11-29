@@ -135,6 +135,8 @@ All three are internal: none of them is product copy, UI wording, or API naming.
 | **current execution binding** | The one `(agent id, ACP session id)` pair that currently executes a task. A task has at most one, globally. |
 | **binding agent** | The configured agent of that binding. Public fields call it `agentId`. It is *not* an owner of the task: the task is the product entity and survives every rotation. |
 | **execution environment** | One configured agent's process and the state that dies with it (cached config schema, reported identity, command snapshots). One per agent, started on demand. |
+| **agent directory** | The configured agents on one instance (or a configured remote Host) together with each agent's reported identity and cached config option schema (`AgentConfigOption`, without per-session `currentValue`). |
+| **probe session** | An internal ACP session of an execution environment, used only to read its config schema (`session/new`); not a Task, no binding, no events. |
 
 **`owner` is reserved for shares and preferences.** A task has a *binding
 agent*, never an "owner": the binding is replaceable, so calling the agent an

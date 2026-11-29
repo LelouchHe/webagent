@@ -1,4 +1,9 @@
 import {
+  DirectoryError,
+  OWNER_DIRECTORY_ERROR_STATUS,
+  type OwnerDirectoryErrorCode,
+} from "../api/index.ts";
+import {
   CreateTokenRequestSchema,
   OPENAPI_DOCUMENT_JSON,
   PushRegisterClientRequestSchema,
@@ -10,7 +15,7 @@ import {
 import { HTTP_STATUS } from "../http-status.ts";
 import { isoFromMillis, isoFromMillisOrNull } from "../shared/time.ts";
 import { errorMessage } from "../types.ts";
-import { TOKEN_DELETE_ROUTE_RE } from "./ops-adapter.ts";
+import { AGENT_PROBE_PATH_RE, TOKEN_DELETE_ROUTE_RE } from "./ops-adapter.ts";
 import {
   json,
   principalByRequest,
@@ -233,6 +238,43 @@ async function handleTokensDelete(
   }
 }
 
+function sendDirectoryError(ctx: RouteContext, err: unknown): void {
+  if (
+    err instanceof DirectoryError &&
+    Object.hasOwn(OWNER_DIRECTORY_ERROR_STATUS, err.code)
+  ) {
+    const status =
+      OWNER_DIRECTORY_ERROR_STATUS[err.code as OwnerDirectoryErrorCode];
+    json(ctx.res, status, { error: err.message, code: err.code });
+    return;
+  }
+  json(ctx.res, HTTP_STATUS.INTERNAL_SERVER_ERROR, {
+    error: errorMessage(err),
+  });
+}
+
+function handleAgentGet(ctx: RouteContext, rawAgentId: string): void {
+  const agentId = decodeURIComponent(rawAgentId);
+  try {
+    json(ctx.res, HTTP_STATUS.OK, ctx.deps.system.getAgent(agentId));
+  } catch (err: unknown) {
+    sendDirectoryError(ctx, err);
+  }
+}
+
+async function handleAgentProbe(
+  ctx: RouteContext,
+  rawAgentId: string,
+): Promise<void> {
+  const agentId = decodeURIComponent(rawAgentId);
+  try {
+    const result = await ctx.deps.system.probeAgent(agentId);
+    json(ctx.res, HTTP_STATUS.OK, result);
+  } catch (err: unknown) {
+    sendDirectoryError(ctx, err);
+  }
+}
+
 async function handleAgentsReload(ctx: RouteContext): Promise<void> {
   const { req, res, deps, readBody } = ctx;
   const result = await deps.system.reloadAgent(async () => {
@@ -376,6 +418,29 @@ function handleAdminBasicRoutes(ctx: RouteContext): boolean {
   return false;
 }
 
+function handleAgentRoutes(ctx: RouteContext): RouteDispatchResult {
+  const { req, url, path } = ctx;
+  // POST /api/v1/agents/reload
+  if (url === "/api/v1/agents/reload" && req.method === "POST") {
+    return handleAgentsReload(ctx);
+  }
+
+  // POST /api/v1/agents/:agentId/probe
+  const agentProbeMatch = path.match(AGENT_PROBE_PATH_RE);
+  if (agentProbeMatch && req.method === "POST") {
+    return handleAgentProbe(ctx, agentProbeMatch[1]);
+  }
+
+  // GET /api/v1/agents/:agentId
+  const agentGetMatch = path.match(/^\/api\/v1\/agents\/([^/]+)$/);
+  if (agentGetMatch && req.method === "GET") {
+    handleAgentGet(ctx, agentGetMatch[1]);
+    return true;
+  }
+
+  return false;
+}
+
 export function handleAdminV1Routes(ctx: RouteContext): RouteDispatchResult {
   if (handleAdminBasicRoutes(ctx)) return true;
 
@@ -409,10 +474,8 @@ export function handleAdminV1Routes(ctx: RouteContext): RouteDispatchResult {
     return handleTokensDelete(ctx, tokenDelMatch[1]);
   }
 
-  // POST /api/v1/agents/reload
-  if (url === "/api/v1/agents/reload" && req.method === "POST") {
-    return handleAgentsReload(ctx);
-  }
+  const agentResult = handleAgentRoutes(ctx);
+  if (agentResult) return agentResult;
 
   // POST /api/v1/clients/:clientId/visibility
   const visMatch = url.match(/^\/api\/v1\/clients\/([^/]+)\/visibility$/);

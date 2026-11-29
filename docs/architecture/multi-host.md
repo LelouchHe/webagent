@@ -27,14 +27,18 @@ local parent exists. Links are durable decisions. Reachability is in memory
 and never becomes a Task fact; there is no remote-child mirror.
 
 Every host call authenticates with an owner-issued `host`-scoped token. Host
-scope reaches only `auth/verify`, the three link routes, task create, task
-cancel, task delete, and the per-Task status and events reads; it has no task list, no browser SSE,
+scope reaches only `auth/verify`, `GET /api/v1/agents`, `GET /api/v1/agents/:agentId`,
+`POST /api/v1/agents/:agentId/probe`, the three link routes, task create, task
+cancel, task delete, and the per-Task status and events reads; it has no task list,
+no `/api/v1/hosts`, no `POST /api/v1/agents/reload`, no browser SSE,
 and no `/tasks/:id/messages`. Per-Task reads, cancels, and deletes are further limited to Tasks whose
 `parent` row names the authenticated token.
 
 There is no multi-host protocol version. When upgrading across instances, update
-and restart owners before hubs so owner entry `ops` is active before hubs emit
-single-hop retries; malformed current-wire responses fail as invalid responses.
+and restart owners before hubs so owner entry `ops` and new routes (such as
+`GET /api/v1/agents/:agentId` and `POST /api/v1/agents/:agentId/probe`) are
+active before hubs call them; malformed current-wire responses fail as invalid
+responses.
 
 ## Two paths for every remote call
 
@@ -57,6 +61,9 @@ state and must not be lost travels on the **link**; everything else is a
  |   delete (hop UUID, fenced retry) ---|-------------->| DELETE /api/v1/tasks/:id |
  |   task_list / REST list status    ---|-------------->| GET    /tasks/:id/status |
  |   task_query / task_read          ---|-------------->| GET    /tasks/:id/events |
+ |   agent_list (one attempt)        ---|-------------->| GET    /api/v1/agents    |
+ |   agent_get  (one attempt)        ---|-------------->| GET    /agents/:agentId  |
+ |   agent_get probe (no opId)       ---|-------------->| POST   /agents/:id/probe |
  +--------------------------------------+               +--------------------------+
 ```
 
@@ -73,8 +80,9 @@ share one honest wire contract for `X-Client-Op-Id` (single physical header,
 headers return `400 invalid_op_id`):
 
 - **Rejected (`400 op_id_not_supported`)**: `POST /api/v1/tokens`,
-  `POST /api/v1/sse-ticket`, and `POST /api/v1/tasks/:id/attachments`
-  (one-time credentials and streaming multipart upload).
+  `POST /api/v1/sse-ticket`, `POST /api/v1/tasks/:id/attachments`, and
+  `POST /api/v1/agents/:agentId/probe`
+  (one-time credentials, streaming multipart upload, and live in-memory capability probes).
 - **Bypassed (fact-based primary keys)**: `POST /api/v1/tasks`
   (`TASK_CREATE_NAMESPACE`), `POST /api/v1/tasks/:id/messages`
   (`COLLABORATION_MESSAGE_NAMESPACE`), and `POST /api/v1/link/entries`
@@ -638,6 +646,103 @@ owner authorizes status and events reads by matching the target's `parent` row
 to the authenticated host token name. Search cold-reads the complete owner
 history because the owner has no server-side search endpoint.
 
+## Agent directory
+
+`agent_list`, `agent_get`, and `host_list` let an agent discover what it can
+dispatch to: configured agents, their select options (model, thinking level),
+and configured hosts. The capability cache belongs to the agent's execution
+environment, not to any Task; it lives in memory and dies with the process.
+
+```text
+                     this instance                              |   owner instance (named host)
+                                                                |
+ REST /api/v1/agents[/:id[/probe]]   MCP agent_list / agent_get |
+   (local directory only)              / host_list              |
+          |                                 |                   |
+          |                                 v                   |
+          |        +------------------------------------------+ |
+          |        | host/directory.ts  (createDirectoryOps)  | |
+          |        |   authorizeCaller (same gate as TaskOps) | |
+          |        |   host omitted -> local, named -> remote | |
+          |        +------------------------------------------+ |
+          |                 | local               | remote      |
+          v                 v                     v             |
+ +----------------------------------+   +-----------------------+   +-------------------------+
+ | host/local/directory.ts          |   | HostConnection        |   | owner REST              |
+ |   list / get: pure reads         |   |   bearer, no redirect |-->|   GET /agents[/:id]     |
+ |   probe: single-flight, deadline |   |   one attempt         |   |   POST /agents/:id/probe|
+ +----------------------------------+   |   checks envelope,    |   |   -> the owner's own    |
+          |                   |         |   status, agent id    |   |      host/local/        |
+          |                   |         +-----------------------+   |      directory.ts       |
+          v                   v                                 |   +-------------------------+
+  AgentRegistry.resolve   bridge probe session                  |
+  (start the process)     (session/new, drop notifications,     |
+                           retire in finally; not a Task)       |
+```
+
+Cache states per agent process:
+
+```text
+             process start / reload / disconnect
+                          |
+                          v
+                   +-------------+   probe or real session report
+                   | unobserved  |-------------------------------+
+                   |   (null)    |                               |
+                   +-------------+                               v
+                                                     +-----------------------+
+                                                     | observed: [] or opts  |
+                                                     +-----------------------+
+                                                       real session reports
+                                                       may update it; a probe
+                                                       never overwrites it
+```
+
+`GET` reads never start a process. The detail read `GET /agents/:id` reports a
+cold agent as `configOptions: null`; the list read carries no options at all.
+Agent-level options carry no `currentValue`. `POST .../probe` is the only
+operation that starts one; it refuses `X-Client-Op-Id`, so no response is
+persisted or replayed. MCP composes the two: `agent_get` reads, and probes only
+when the cache is unobserved.
+
+Remote `agent_get` on a cold owner agent:
+
+```text
+ hub agent      hub MCP / DirectoryOps      HostConnection          owner REST / directory
+    |                  |                          |                          |
+    | agent_get(x,h)   |                          |                          |
+    |----------------->| authorize, route remote  |                          |
+    |                  |------------------------->| GET /agents/x            |
+    |                  |                          |------------------------->|
+    |                  |                          |<-- configOptions: null --|
+    |                  | probe(x, h)              |                          |
+    |                  |------------------------->| POST /agents/x/probe     |
+    |                  |                          |  no opId, one attempt,   |
+    |                  |                          |  budget > owner deadline |
+    |                  |                          |------------------------->|
+    |                  |                          |        resolve -> probe session
+    |                  |                          |        session/new -> options
+    |                  |                          |        retire (delete|close|skip)
+    |                  |                          |        seed cache if still null
+    |                  |                          |        (timeout: no seed, error)
+    |                  |                          |<-- 200 entry ------------|
+    |                  |                          | validate status/schema/id|
+    |<-- options ------|<-------------------------|                          |
+```
+
+Remote errors match local errors. The hub keeps the owner's code only when the
+owner's response is a well-formed directory error: an `{ error, code }` body
+whose code is one of `agent_not_found` (`404`), `agent_unavailable` (`503`),
+`agent_probe_failed` (`502`), or `agent_probe_timeout` (`504`) with that status.
+`401`/`403` stay `host_unauthorized`. Everything else — unreachable, hub-side
+timeout, unreadable or malformed body, unknown code, mismatched status, or a
+bare `404` from a missing route or proxy — is `host_error`. The hub never
+returns an empty directory in place of an error. MCP tool errors are text, as
+for the other tools; a directory error's text starts with its code.
+
+`host_list` lists only this instance's configured hosts, without URLs; a host
+token cannot read a peer's host list, so discovery stays one hop.
+
 ## Dispatch
 
 MCP `task_send` to a linked child writes, in one hub transaction, the message
@@ -902,6 +1007,7 @@ Two rules follow from it:
 | Restart and reconnect | Yes, from durable cursors; no full catch-up |
 | Remote cancel | Yes, synchronous request (agent `task_cancel` and user REST) |
 | Remote delete, unarchive, and archive boundary | Yes, synchronous children-first DELETE (including Root exit and recursion), owner `relation(child_left)` feed entries on delete/unarchive, hub archive preserves live remote child edges and accepted queued inbound rows |
+| Remote agent directory (`agent_list` / `agent_get` with on-demand probe) | Yes, one-attempt requests; cold owner agents probed via `POST /agents/:id/probe` |
 | Remote rename | No |
 | Browser task routing | No |
 | Server-side search | No |

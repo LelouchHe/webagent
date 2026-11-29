@@ -11,8 +11,13 @@ import type { Store } from "../src/store/index.ts";
 import type { TaskManager } from "../src/task/index.ts";
 import type { TaskOps } from "../src/api/index.ts";
 import type { AgentEvent } from "../src/types.ts";
-import { createLocalTaskHost } from "../src/host/index.ts";
-import { createTaskHost, type RoutedRemoteHost } from "../src/host/index.ts";
+import {
+  createLocalAgentDirectory,
+  createLocalTaskHost,
+  createTaskHost,
+  type LocalAgentDirectory,
+  type RoutedRemoteHost,
+} from "../src/host/index.ts";
 import { createTaskOpsCore } from "../src/task-ops.ts";
 import {
   createCoreServices,
@@ -71,6 +76,7 @@ export type MockBridge = Pick<
   | "newSession"
   | "setConfigOption"
   | "loadSession"
+  | "probeConfigOptions"
   | "reloading"
   | "cancel"
   | "resolvePermission"
@@ -95,6 +101,7 @@ export function mockBridgeStubs(): MockBridge {
     newSession: async () => ({ sessionId: "", configOptions: [] }),
     loadSession: async () => ({ taskId: "", configOptions: [] }),
     setConfigOption: async () => [],
+    probeConfigOptions: async () => [],
     prompt: async () => {},
     cancel: async () => {},
     resolvePermission: async () => {},
@@ -132,8 +139,13 @@ export function createLocalTaskOps(deps: {
   });
 }
 
-export type TestRequestHandlerDeps = CoreServicesDeps &
-  Pick<
+export type TestRequestHandlerDeps = Omit<
+  CoreServicesDeps,
+  "agentDirectory"
+> & {
+  agentIds?: string[];
+  agentDirectory?: LocalAgentDirectory;
+} & Pick<
     RequestHandlerDeps,
     | "debugLevel"
     | "authStore"
@@ -150,7 +162,14 @@ export type TestRequestHandlerDeps = CoreServicesDeps &
 export function createTestRequestHandler(
   deps: TestRequestHandlerDeps,
 ): RequestHandler {
-  const coreServices = createCoreServices(deps);
+  const { agentIds, ...coreDeps } = deps;
+  const agentDirectory =
+    deps.agentDirectory ??
+    createLocalAgentDirectory({
+      agentIds: agentIds ?? [],
+      agents: deps.tasks?.agents,
+    });
+  const coreServices = createCoreServices({ ...coreDeps, agentDirectory });
   return createRequestHandler({
     ...coreServices,
     sseManager: deps.sseManager,

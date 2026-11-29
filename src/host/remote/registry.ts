@@ -5,6 +5,10 @@ import type {
   RemoteTaskCreateTransport,
 } from "../tasks.ts";
 import type {
+  AgentDetailResponse,
+  AgentDirectoryResponse,
+  AgentProbeResponse,
+  HostStatusEntry,
   TaskListItem,
   TaskCreateResult,
   TaskQueryInput,
@@ -12,8 +16,10 @@ import type {
   TaskReadInput,
   TaskReadResult,
 } from "../../api/index.ts";
+import { isoFromMillis } from "../../shared/time.ts";
 import { buildTaskHistoryQuery } from "../../task-history.ts";
 import {
+  DirectoryError,
   TaskHostNotConfiguredError,
   TaskRemoteCreateNotSentError,
   TaskRemoteCreateRejectedError,
@@ -116,6 +122,39 @@ export class HostRegistry implements RemoteTaskCreateTransport {
 
   list(): HostRuntimeState[] {
     return [...this.states.values()].map((state) => ({ ...state }));
+  }
+
+  listHostStatus(): HostStatusEntry[] {
+    return [...this.states.values()].map((state) => ({
+      name: state.name,
+      url: state.url,
+      state: state.state,
+      ...(state.reason ? { reason: state.reason } : {}),
+      since: isoFromMillis(state.since),
+    }));
+  }
+
+  private requireConnection(host: string): HostConnection {
+    const connection = this.connections.get(host);
+    if (!connection) {
+      throw new DirectoryError(
+        "host_not_configured",
+        `Host ${host} is not configured`,
+      );
+    }
+    return connection;
+  }
+
+  async listAgents(host: string): Promise<AgentDirectoryResponse> {
+    return this.requireConnection(host).listAgents(host);
+  }
+
+  async getAgent(host: string, agentId: string): Promise<AgentDetailResponse> {
+    return this.requireConnection(host).getAgent(host, agentId);
+  }
+
+  async probeAgent(host: string, agentId: string): Promise<AgentProbeResponse> {
+    return this.requireConnection(host).probeAgent(host, agentId);
   }
 
   async create(

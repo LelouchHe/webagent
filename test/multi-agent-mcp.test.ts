@@ -154,6 +154,7 @@ function makeBridge(
     resolvePermission: () => {},
     denyPermission: () => {},
     isAvailable: () => true,
+    probeConfigOptions: async () => [],
   } as DeliveryBridge;
 }
 

@@ -35,6 +35,7 @@ export {
   type DeleteTaskRouteContext,
 } from "./task-lifecycle.ts";
 export {
+  AGENT_PROBE_PATH_RE,
   ATTACHMENT_UPLOAD_ROUTE_RE,
   COLLABORATION_MESSAGE_ROUTE_RE,
   createOpsAdapter,

@@ -152,3 +152,22 @@ export class ExecutionAuthority {
     return next;
   }
 }
+
+/**
+ * Shared generation fence for agent-originated operations (`TaskOps` and
+ * `DirectoryOps`). Fails closed on missing or stale generation.
+ */
+export function assertAgentCallerGeneration(
+  authority: Pick<ExecutionAuthority, "accepts">,
+  principal: { readonly taskId: string; readonly generation: number | null },
+): void {
+  if (
+    principal.generation === null ||
+    !authority.accepts({
+      taskId: principal.taskId,
+      generation: principal.generation,
+    })
+  ) {
+    throw new Error("execution_replaced");
+  }
+}

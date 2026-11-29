@@ -80,6 +80,7 @@ describe("HTTP_STATUS", () => {
       NOT_IMPLEMENTED: 501,
       BAD_GATEWAY: 502,
       SERVICE_UNAVAILABLE: 503,
+      GATEWAY_TIMEOUT: 504,
     });
   });
 

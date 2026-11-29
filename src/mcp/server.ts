@@ -2,7 +2,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import type { McpServer as AcpMcpServer } from "@agentclientprotocol/sdk";
-import type { AgentCaller, TaskOps } from "../api/index.ts";
+import type { AgentCaller, DirectoryOps, TaskOps } from "../api/index.ts";
 import type { CapabilityStore } from "./capability.ts";
 import { registerMcpTools, type McpToolPrincipal } from "./tools.ts";
 import { HTTP_STATUS } from "../http-status.ts";
@@ -123,14 +123,11 @@ export interface McpEndpointOptions {
    * carries the token is still in flight, and the handshake must succeed.
    */
   isTaskActive?: (taskId: string) => boolean;
-  /** Task control-plane operations used by the four direct tools. */
+  /** Task control-plane operations used by the task tools. */
   taskTools?: TaskOps;
-  /**
-   * Configured agent ids from the startup snapshot. `task_create`'s description
-   * advertises them, which is the only always-visible discovery channel (an MCP
-   * server is rebuilt per request, so this needs no static schema).
-   */
-  configuredAgentIds?: readonly string[];
+  /** Neutral directory port used by agent_list, agent_get, and host_list. */
+  directoryTools?: DirectoryOps;
+  /** Non-empty gates the presence of `task_create`'s `host` parameter. */
   configuredHostIds?: readonly string[];
   /** Mount path; the response `true` claims that path. */
   path?: string;
@@ -236,7 +233,7 @@ export function createMcpEndpoint(
       { instructions: MCP_SERVER_INSTRUCTIONS },
     );
     registerMcpTools(server, principal, options.taskTools, {
-      configuredAgentIds: options.configuredAgentIds,
+      directoryTools: options.directoryTools,
       configuredHostIds: options.configuredHostIds,
     });
     const transport = new StreamableHTTPServerTransport({

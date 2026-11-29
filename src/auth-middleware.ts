@@ -1,4 +1,11 @@
 import type { AuthStore, Scope, TokenRecord } from "./auth-store.ts";
+import { AGENT_ID_PATTERN } from "./config.ts";
+
+const AGENT_ID_SEGMENT = AGENT_ID_PATTERN.source.replace(/^\^|\$$/g, "");
+const HOST_AGENT_DETAIL_RE = new RegExp(`^/api/v1/agents/${AGENT_ID_SEGMENT}$`);
+const HOST_AGENT_PROBE_RE = new RegExp(
+  `^/api/v1/agents/${AGENT_ID_SEGMENT}/probe$`,
+);
 
 export type AuthFailureReason = "missing" | "invalid";
 
@@ -93,6 +100,8 @@ export function isWhitelistedPath(method: string, path: string): boolean {
 const HOST_SCOPE_PATHS: readonly WhitelistEntry[] = [
   { method: "GET", test: (p) => p === "/api/v1/auth/verify" },
   { method: "GET", test: (p) => p === "/api/v1/agents" },
+  { method: "GET", test: (p) => HOST_AGENT_DETAIL_RE.test(p) },
+  { method: "POST", test: (p) => HOST_AGENT_PROBE_RE.test(p) },
   { method: "POST", test: (p) => p === "/api/v1/tasks" },
   {
     method: "POST",

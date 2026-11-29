@@ -21,8 +21,9 @@ import {
   SystemVersionResponseSchema,
 } from "../src/contracts/index.ts";
 import { createCoreServices } from "../src/core-services.ts";
-import { LinkSyncOwner } from "../src/host/index.ts";
+import { createLocalAgentDirectory, LinkSyncOwner } from "../src/host/index.ts";
 import {
+  AGENT_PROBE_PATH_RE,
   ATTACHMENT_UPLOAD_ROUTE_RE,
   COLLABORATION_MESSAGE_ROUTE_RE,
   createRequestHandler,
@@ -45,6 +46,7 @@ const HTTP_METHOD_NAMES = new Set([
 ]);
 
 const KNOWN_ROUTE_REGEX_CONSTANTS: Record<string, RegExp> = {
+  AGENT_PROBE_PATH_RE,
   TOKEN_DELETE_ROUTE_RE,
   COLLABORATION_MESSAGE_ROUTE_RE,
   ATTACHMENT_UPLOAD_ROUTE_RE,
@@ -471,7 +473,7 @@ describe("OpenAPI bidirectional route coverage", () => {
       linkSyncOwner,
       publicDir: tmp,
       dataDir: tmp,
-      agentIds: ["copilot"],
+      agentDirectory: createLocalAgentDirectory({ agentIds: ["copilot"] }),
       serverVersion: "0.13.1-probe",
       limits: {
         bash_output: 1024,
@@ -550,6 +552,7 @@ describe("OpenAPI bidirectional route coverage", () => {
         "POST /api/v1/tokens",
         "POST /api/v1/sse-ticket",
         "POST /api/v1/tasks/{id}/attachments",
+        "POST /api/v1/agents/{agentId}/probe",
         "POST /api/v1/link/entries",
       ]);
       for (const [pathKey, item] of Object.entries(paths)) {

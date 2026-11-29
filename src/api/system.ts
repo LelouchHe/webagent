@@ -1,6 +1,8 @@
 import type {
+  AgentDetailResponse,
   AgentDirectoryEntry,
   AgentDirectoryResponse,
+  AgentProbeResponse,
   HostStatusEntry,
   RecentPathEntry,
   SystemConfigResponse,
@@ -9,6 +11,8 @@ import type {
 
 export type { AgentDirectoryEntry };
 export type AgentDirectoryResult = AgentDirectoryResponse;
+export type AgentDetailResult = AgentDetailResponse;
+export type AgentProbeResult = AgentProbeResponse;
 export type SystemConfigResult = SystemConfigResponse;
 export type SystemVersionResult = SystemVersionResponse;
 export type RecentPathView = RecentPathEntry;
@@ -31,6 +35,8 @@ export type ReloadAgentResult =
 
 export interface SystemService {
   listAgents(): AgentDirectoryResult;
+  getAgent(agentId: string): AgentDetailResult;
+  probeAgent(agentId: string): Promise<AgentProbeResult>;
   getConfig(): SystemConfigResult;
   getVersion(): SystemVersionResult;
   recentPaths(limit: number): RecentPathView[];

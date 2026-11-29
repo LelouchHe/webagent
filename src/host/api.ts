@@ -1,6 +1,10 @@
 import type {
   AgentCaller,
+  AgentDetailResponse,
+  AgentDirectoryResponse,
+  AgentProbeResponse,
   Caller,
+  HostStatusEntry,
   TaskCancelOutcome,
   TaskCreateInput,
   TaskCreateResult,
@@ -11,6 +15,16 @@ import type {
   TaskReadResult,
   TaskSendResult,
 } from "../api/index.ts";
+
+export interface LocalAgentDirectory {
+  list(): AgentDirectoryResponse;
+  get(agentId: string): AgentDetailResponse;
+  probe(agentId: string): Promise<AgentProbeResponse>;
+}
+
+export interface HostStatusReader {
+  listHostStatus(): HostStatusEntry[];
+}
 
 export type RemoteTaskDeleteAttempt =
   | { kind: "deleted" }

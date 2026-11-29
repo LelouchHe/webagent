@@ -19,7 +19,14 @@ import type {
   PromptBlock,
 } from "./attachment-dispatch.ts";
 import { abbreviateHomePath } from "./home-path.ts";
-import { flattenConfigOptions } from "./config-options.ts";
+import {
+  configOptionsFromSessionUpdate,
+  flattenConfigOptions,
+} from "./config-options.ts";
+import {
+  retireBridgeSessionBestEffort,
+  runBridgeProbeSession,
+} from "./bridge-probe.ts";
 import {
   canonicalModelIdentity,
   normalizeModelConfigOptions,
@@ -110,6 +117,7 @@ export class AgentBridge extends EventEmitter {
   >();
   private readonly permissionRequestTasks = new Map<string, string>();
   private readonly silentSessions = new Set<string>(); // Sessions that don't emit events
+  private readonly probeSessions = new Set<string>(); // Internal probe sessions whose updates are always dropped
   private readonly silentBuffers = new Map<string, string>(); // Text buffers for silent tasks
   private pendingNewSessions = 0;
   private readonly unboundNewSessionIds = new Set<string>();
@@ -476,20 +484,21 @@ export class AgentBridge extends EventEmitter {
   async retireExecution(agentSessionId: string): Promise<void> {
     this.executionLeases.delete(agentSessionId);
     this.clearSessionConfigCodec(agentSessionId);
-    if (!this.connection) return;
-    const params = { sessionId: agentSessionId } as const;
-    try {
-      if (this.sessionCapabilities?.delete) {
-        await this.connection.request("session/delete", params);
-      } else if (this.sessionCapabilities?.close) {
-        await this.connection.request("session/close", params);
-      }
-    } catch (err) {
-      blog.warn("failed to retire retired ACP session", {
-        agentSessionId,
-        error: err instanceof Error ? err.message : String(err),
-      });
-    }
+    await retireBridgeSessionBestEffort(
+      this.connection,
+      this.sessionCapabilities,
+      agentSessionId,
+    );
+  }
+
+  probeConfigOptions(opts?: { signal?: AbortSignal }): Promise<ConfigOption[]> {
+    return runBridgeProbeSession(
+      this.connection,
+      this.sessionCapabilities,
+      this.probeSessions,
+      this.pendingSessionUpdates,
+      opts?.signal,
+    );
   }
 
   /** Restore without history replay when possible; load is the advertised fallback. */
@@ -689,26 +698,14 @@ export class AgentBridge extends EventEmitter {
       : [];
   }
 
-  private configOptionsFromUpdate(
-    update: acp.SessionNotification["update"],
-  ): ConfigOption[] | undefined {
-    if (update.sessionUpdate !== "config_option_update") return undefined;
-    const configOptions = (update as unknown as { configOptions?: unknown })
-      .configOptions;
-    return Array.isArray(configOptions)
-      ? (configOptions as ConfigOption[])
-      : undefined;
-  }
-
   private normalizeSilentConfigUpdate(
     agentSessionId: string,
     update: acp.SessionNotification["update"],
   ): void {
     if (this.invalidatedSessionCodecs.has(agentSessionId)) return;
-    const configOptions = this.configOptionsFromUpdate(update);
-    if (configOptions) {
+    const configOptions = configOptionsFromSessionUpdate(update);
+    if (configOptions)
       this.normalizeSessionConfigOptions(agentSessionId, configOptions);
-    }
   }
 
   private activateSessionConfigCodec(agentSessionId: string): void {
@@ -1036,6 +1033,7 @@ export class AgentBridge extends EventEmitter {
 
       // 4. Clean up bridge-side silent session state
       this.silentSessions.clear();
+      this.probeSessions.clear();
       this.silentBuffers.clear();
       this.unboundNewSessionIds.clear();
       this.pendingSessionUpdates.clear();
@@ -1090,6 +1088,7 @@ export class AgentBridge extends EventEmitter {
     }
     this.permissionResolvers.clear();
     this.permissionRequestTasks.clear();
+    this.probeSessions.clear();
     this.clearSessionConfigCodecs();
 
     const proc = this.proc;
@@ -1168,7 +1167,8 @@ export class AgentBridge extends EventEmitter {
   private handleSessionUpdate(params: acp.SessionNotification): Promise<void> {
     const update = params.update;
     const agentSessionId = params.sessionId;
-    if (this.deadReason) return Promise.resolve();
+    if (this.deadReason || this.probeSessions.has(agentSessionId))
+      return Promise.resolve();
 
     const taskId = this.sessionIds.getTaskId(agentSessionId);
     if (
@@ -1288,7 +1288,7 @@ export class AgentBridge extends EventEmitter {
         };
 
       case "config_option_update": {
-        const configOptions = this.configOptionsFromUpdate(update);
+        const configOptions = configOptionsFromSessionUpdate(update);
         return {
           type: "config_option_update",
           taskId,

@@ -111,6 +111,7 @@ function createMockBridge(nextId = "mock-task-1") {
         return opt;
       });
     },
+    probeConfigOptions: async () => [],
   };
 }
 
@@ -1663,6 +1664,7 @@ describe("Task REST API", () => {
         async loadSession() {
           throw new Error("loadSession should not be called");
         },
+        probeConfigOptions: async () => [],
       });
 
       const res = await makeRequest(port, "DELETE", `/api/v1/tasks/${rootId}`);

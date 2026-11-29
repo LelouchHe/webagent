@@ -1,0 +1,76 @@
+import {
+  DirectoryError,
+  type AgentCaller,
+  type AgentDetailResponse,
+  type AgentDirectoryResponse,
+  type AgentProbeResponse,
+  type DirectoryOps,
+  type HostStatusEntry,
+} from "../api/index.ts";
+import type { HostStatusReader, LocalAgentDirectory } from "./api.ts";
+
+export interface RemoteDirectoryRegistry extends HostStatusReader {
+  listAgents(host: string): Promise<AgentDirectoryResponse>;
+  getAgent(host: string, agentId: string): Promise<AgentDetailResponse>;
+  probeAgent(host: string, agentId: string): Promise<AgentProbeResponse>;
+}
+
+export interface DirectoryOpsDeps {
+  local: LocalAgentDirectory;
+  remote?: RemoteDirectoryRegistry;
+  authorizeCaller: (caller: AgentCaller) => void;
+}
+
+function unconfiguredHost(host: string): never {
+  throw new DirectoryError(
+    "host_not_configured",
+    `Host ${host} is not configured`,
+  );
+}
+
+/**
+ * Directory entrypoint for MCP: enforces caller generation authority and
+ * dispatches local vs remote host directory operations in one layer.
+ */
+export function createDirectoryOps(deps: DirectoryOpsDeps): DirectoryOps {
+  const { local, remote, authorizeCaller } = deps;
+
+  return {
+    async listAgents(
+      caller: AgentCaller,
+      host?: string,
+    ): Promise<AgentDirectoryResponse> {
+      authorizeCaller(caller);
+      if (host === undefined) return local.list();
+      if (!remote) unconfiguredHost(host);
+      return remote.listAgents(host);
+    },
+
+    async getAgent(
+      caller: AgentCaller,
+      agentId: string,
+      host?: string,
+    ): Promise<AgentDetailResponse> {
+      authorizeCaller(caller);
+      if (host === undefined) return local.get(agentId);
+      if (!remote) unconfiguredHost(host);
+      return remote.getAgent(host, agentId);
+    },
+
+    async probeAgent(
+      caller: AgentCaller,
+      agentId: string,
+      host?: string,
+    ): Promise<AgentProbeResponse> {
+      authorizeCaller(caller);
+      if (host === undefined) return local.probe(agentId);
+      if (!remote) unconfiguredHost(host);
+      return remote.probeAgent(host, agentId);
+    },
+
+    async listHosts(caller: AgentCaller): Promise<HostStatusEntry[]> {
+      authorizeCaller(caller);
+      return remote?.listHostStatus() ?? [];
+    },
+  };
+}

@@ -96,8 +96,16 @@ function makeRecoveryBridge(promptTexts: string[]) {
       promptTexts.push(text);
     },
     async cancel() {},
+    probeConfigOptions: async () => [],
   };
 }
+
+const stubUnusedLoadAndProbe = {
+  async loadSession(): Promise<{ taskId: string; configOptions: [] }> {
+    throw new Error("loadSession should not be called");
+  },
+  probeConfigOptions: async () => [],
+};
 
 describe("TaskManager", () => {
   let store: Store;
@@ -227,6 +235,7 @@ describe("TaskManager", () => {
           await promptGate;
         },
         isAvailable: () => true,
+        probeConfigOptions: async () => [],
       });
 
       const drained = sm.drainCollaborationDeliveries("child");
@@ -330,9 +339,7 @@ describe("TaskManager", () => {
         async setConfigOption() {
           return [];
         },
-        async loadSession() {
-          throw new Error("loadSession should not be called");
-        },
+        ...stubUnusedLoadAndProbe,
       };
 
       try {
@@ -384,6 +391,7 @@ describe("TaskManager", () => {
           await assertMcpInitialize(mcpServer.baseUrl, authorization);
           return { taskId, configOptions: [] };
         },
+        probeConfigOptions: async () => [],
       };
 
       try {
@@ -418,9 +426,7 @@ describe("TaskManager", () => {
         async setConfigOption() {
           return [];
         },
-        async loadSession() {
-          throw new Error("loadSession should not be called");
-        },
+        ...stubUnusedLoadAndProbe,
       };
 
       await assert.rejects(() => mcpTaskManager.createTask(bridge), {
@@ -533,6 +539,7 @@ describe("TaskManager", () => {
         async retireExecution(agentSessionId: string) {
           retired.push(agentSessionId);
         },
+        probeConfigOptions: async () => [],
       };
 
       const result = await sm.deleteTask(bridge, "parent");
@@ -821,6 +828,7 @@ describe("TaskManager", () => {
           prompts.push(text);
           return Promise.resolve();
         },
+        probeConfigOptions: async () => [],
       };
       sm.attachExecutionBridge(bridge);
 
@@ -905,9 +913,7 @@ describe("TaskManager", () => {
           configCalls.push({ taskId, configId, value });
           return [];
         },
-        async loadSession() {
-          throw new Error("loadSession should not be called");
-        },
+        ...stubUnusedLoadAndProbe,
       };
 
       const created = await sm.createTask(bridge, undefined, "s1");
@@ -984,9 +990,7 @@ describe("TaskManager", () => {
           configCalls.push({ configId, value });
           return [];
         },
-        async loadSession() {
-          throw new Error("loadSession should not be called");
-        },
+        ...stubUnusedLoadAndProbe,
       };
 
       const created = await sm.createTask(bridge, undefined, "s1");
@@ -1017,9 +1021,7 @@ describe("TaskManager", () => {
         async setConfigOption() {
           throw new Error("setConfigOption should not be called");
         },
-        async loadSession() {
-          throw new Error("loadSession should not be called");
-        },
+        ...stubUnusedLoadAndProbe,
       };
 
       await assert.rejects(
@@ -1046,9 +1048,7 @@ describe("TaskManager", () => {
           configCalled = true;
           return [];
         },
-        async loadSession() {
-          throw new Error("loadSession should not be called");
-        },
+        ...stubUnusedLoadAndProbe,
       };
 
       const created = await sm.createTask(bridge);
@@ -1073,9 +1073,7 @@ describe("TaskManager", () => {
         async setConfigOption() {
           return [];
         },
-        async loadSession() {
-          throw new Error("loadSession should not be called");
-        },
+        ...stubUnusedLoadAndProbe,
       };
 
       const created = await sm.createTask(bridge);
@@ -1096,6 +1094,7 @@ describe("TaskManager", () => {
         async loadSession() {
           return { taskId: "agent-home", configOptions: [] };
         },
+        probeConfigOptions: async () => [],
       };
 
       const created = await sm.createTask(bridge, "~");
@@ -1115,6 +1114,7 @@ describe("TaskManager", () => {
         async loadSession() {
           throw new Error("should not be called");
         },
+        probeConfigOptions: async () => [],
       };
 
       await assert.rejects(() => sm.createTask(bridge, "/no/such/path"), {
@@ -1152,6 +1152,7 @@ describe("TaskManager", () => {
         async loadSession() {
           throw new Error("should not be called");
         },
+        probeConfigOptions: async () => [],
       };
 
       await sm.createTask(bridge);
@@ -1179,6 +1180,7 @@ describe("TaskManager", () => {
         async loadSession() {
           throw new Error("should not be called");
         },
+        probeConfigOptions: async () => [],
       };
 
       await sm.createTask(bridge);
@@ -1244,9 +1246,7 @@ describe("TaskManager", () => {
         async setConfigOption() {
           return [];
         },
-        async loadSession() {
-          throw new Error("loadSession should not be called");
-        },
+        ...stubUnusedLoadAndProbe,
       };
       // A message queued after the failed dispatch never reached the old
       // execution; the rotation must still finalize it instead of leaving it
@@ -1304,9 +1304,7 @@ describe("TaskManager", () => {
         async retireExecution(agentSessionId: string) {
           retired.push(agentSessionId);
         },
-        async loadSession() {
-          throw new Error("loadSession should not be called");
-        },
+        ...stubUnusedLoadAndProbe,
       };
 
       const result = await sm.clearTask(bridge, "web-1");
@@ -1349,6 +1347,7 @@ describe("TaskManager", () => {
         async retireExecution(agentSessionId: string) {
           retired.push(agentSessionId);
         },
+        probeConfigOptions: async () => [],
       };
 
       await sm.clearTask(bridge, "web-1");
@@ -1382,9 +1381,7 @@ describe("TaskManager", () => {
           configCalls.push({ id, value });
           return [];
         },
-        async loadSession() {
-          throw new Error("loadSession should not be called");
-        },
+        ...stubUnusedLoadAndProbe,
       };
 
       await sm.clearTask(bridge, "web-1");
@@ -1414,9 +1411,7 @@ describe("TaskManager", () => {
         async setConfigOption() {
           return [];
         },
-        async loadSession() {
-          throw new Error("loadSession should not be called");
-        },
+        ...stubUnusedLoadAndProbe,
       };
 
       await sm.clearTask(bridge, "web-1");
@@ -1460,9 +1455,7 @@ describe("TaskManager", () => {
         async setConfigOption() {
           return [];
         },
-        async loadSession() {
-          throw new Error("loadSession should not be called");
-        },
+        ...stubUnusedLoadAndProbe,
       };
 
       await sm.clearTask(bridge, "web-1");
@@ -1498,9 +1491,7 @@ describe("TaskManager", () => {
         async setConfigOption() {
           return [];
         },
-        async loadSession() {
-          throw new Error("loadSession should not be called");
-        },
+        ...stubUnusedLoadAndProbe,
       };
 
       await manager.clearTask(bridge, "web-1");
@@ -1524,9 +1515,7 @@ describe("TaskManager", () => {
         async setConfigOption() {
           return [];
         },
-        async loadSession() {
-          throw new Error("loadSession should not be called");
-        },
+        ...stubUnusedLoadAndProbe,
       };
 
       await assert.rejects(
@@ -1558,9 +1547,7 @@ describe("TaskManager", () => {
         async setConfigOption() {
           return [];
         },
-        async loadSession() {
-          throw new Error("loadSession should not be called");
-        },
+        ...stubUnusedLoadAndProbe,
       };
 
       await assert.rejects(
@@ -1584,9 +1571,7 @@ describe("TaskManager", () => {
         async setConfigOption() {
           return [];
         },
-        async loadSession() {
-          throw new Error("loadSession should not be called");
-        },
+        ...stubUnusedLoadAndProbe,
       };
 
       sm.attachExecutionBridge(bridge);
@@ -1616,9 +1601,7 @@ describe("TaskManager", () => {
         async setConfigOption() {
           return [];
         },
-        async loadSession() {
-          throw new Error("loadSession should not be called");
-        },
+        ...stubUnusedLoadAndProbe,
       };
 
       // The replacement Root has a binding row holding its own empty execution
@@ -1683,9 +1666,7 @@ describe("TaskManager", () => {
             option.id === id ? { ...option, currentValue: value } : option,
           ) as ConfigOption[];
         },
-        async loadSession() {
-          throw new Error("loadSession should not be called");
-        },
+        ...stubUnusedLoadAndProbe,
       };
 
       const result = (await sm.resumeTask(bridge, rootId)) as {
@@ -1734,9 +1715,7 @@ describe("TaskManager", () => {
         async setConfigOption() {
           return [];
         },
-        async loadSession() {
-          throw new Error("loadSession should not be called");
-        },
+        ...stubUnusedLoadAndProbe,
       };
       sm.attachExecutionBridge(bridge);
 
@@ -1786,6 +1765,7 @@ describe("TaskManager", () => {
         async retireExecution(sessionId: string) {
           retired.push(sessionId);
         },
+        probeConfigOptions: async () => [],
       };
 
       const { rootTaskId: newRootId } = await sm.exitRoot(bridge);
@@ -1883,9 +1863,7 @@ describe("TaskManager", () => {
         async setConfigOption() {
           return [];
         },
-        async loadSession() {
-          throw new Error("loadSession should not be called");
-        },
+        ...stubUnusedLoadAndProbe,
       };
 
       await sm.exitRoot(bridge);
@@ -1941,9 +1919,7 @@ describe("TaskManager", () => {
         async setConfigOption() {
           return [];
         },
-        async loadSession() {
-          throw new Error("loadSession should not be called");
-        },
+        ...stubUnusedLoadAndProbe,
       };
 
       const rootCreate = sm.createTask(bridge, tmpDir, undefined, "auto", {
@@ -1993,9 +1969,7 @@ describe("TaskManager", () => {
         async setConfigOption() {
           return [];
         },
-        async loadSession() {
-          throw new Error("loadSession should not be called");
-        },
+        ...stubUnusedLoadAndProbe,
       };
 
       const first = sm.createTask(bridge, tmpDir, undefined, "auto", {
@@ -2051,9 +2025,7 @@ describe("TaskManager", () => {
           await inheritanceReleased;
           return [];
         },
-        async loadSession() {
-          throw new Error("loadSession should not be called");
-        },
+        ...stubUnusedLoadAndProbe,
       };
 
       const create = sm.createTask(bridge, tmpDir, "a", "auto", {
@@ -2083,9 +2055,7 @@ describe("TaskManager", () => {
         async setConfigOption() {
           return [];
         },
-        async loadSession() {
-          throw new Error("loadSession should not be called");
-        },
+        ...stubUnusedLoadAndProbe,
       };
 
       const exit = sm.exitRoot(bridge);
@@ -2119,9 +2089,7 @@ describe("TaskManager", () => {
         async setConfigOption() {
           return [];
         },
-        async loadSession() {
-          throw new Error("loadSession should not be called");
-        },
+        ...stubUnusedLoadAndProbe,
       };
 
       const exit = sm.exitRoot(bridge);
@@ -2438,6 +2406,7 @@ describe("TaskManager", () => {
           loadCalled = true;
           return { taskId: "s1", configOptions: [] };
         },
+        probeConfigOptions: async () => [],
       };
 
       await sm.ensureResumed(bridge, "s1");
@@ -2468,6 +2437,7 @@ describe("TaskManager", () => {
           loadCalled = true;
           return { taskId: "s1", configOptions: [] };
         },
+        probeConfigOptions: async () => [],
       };
 
       await sm.ensureResumed(bridge, "s1");
@@ -2498,6 +2468,7 @@ describe("TaskManager", () => {
             },
           );
         },
+        probeConfigOptions: async () => [],
       };
 
       // Fire two concurrent calls
@@ -2525,6 +2496,7 @@ describe("TaskManager", () => {
         async loadSession() {
           throw new Error("ACP timeout");
         },
+        probeConfigOptions: async () => [],
       };
 
       const p1 = sm.ensureResumed(bridge, "s1");
@@ -2587,6 +2559,7 @@ describe("TaskManager", () => {
             ],
           };
         },
+        probeConfigOptions: async () => [],
       };
 
       await sm.ensureResumed(bridge, "s1");
@@ -2622,6 +2595,7 @@ describe("TaskManager", () => {
         async loadSession() {
           return { taskId: "s1", configOptions: [] };
         },
+        probeConfigOptions: async () => [],
       };
 
       await sm.ensureResumed(bridge, "s1");
@@ -2644,6 +2618,7 @@ describe("TaskManager", () => {
         async loadSession() {
           return { taskId: "s1", configOptions: [] };
         },
+        probeConfigOptions: async () => [],
       };
 
       await sm.ensureResumed(bridge, "s1");
@@ -2697,6 +2672,7 @@ describe("TaskManager", () => {
             ],
           };
         },
+        probeConfigOptions: async () => [],
       };
 
       await sm.ensureResumed(bridge, "s1");
@@ -2736,6 +2712,7 @@ describe("TaskManager", () => {
         async loadSession() {
           return { taskId: "s1", configOptions: [] };
         },
+        probeConfigOptions: async () => [],
       };
 
       await sm.ensureResumed(bridge, "s1");
@@ -2759,6 +2736,7 @@ describe("TaskManager", () => {
         async loadSession() {
           return { taskId: "s1", configOptions: [] };
         },
+        probeConfigOptions: async () => [],
       };
 
       await sm.ensureResumed(bridge, "s1");
@@ -2806,6 +2784,7 @@ describe("TaskManager", () => {
         async loadSession() {
           return { taskId: "s1", configOptions: [] };
         },
+        probeConfigOptions: async () => [],
       };
 
       await sm.ensureResumed(bridge, "s1");
@@ -2976,6 +2955,7 @@ describe("TaskManager", () => {
           await gate.promise;
           return { taskId, configOptions: [] };
         },
+        probeConfigOptions: async () => [],
       };
 
       const restore = sm.resumeTask(loadingBridge, "child");
@@ -3001,6 +2981,7 @@ describe("TaskManager", () => {
           await gate.promise;
           return { taskId, configOptions: [] };
         },
+        probeConfigOptions: async () => [],
       };
 
       const restore = sm.resumeTask(loadingBridge, "web-1");
@@ -3017,9 +2998,7 @@ describe("TaskManager", () => {
           async setConfigOption() {
             return [];
           },
-          async loadSession() {
-            throw new Error("loadSession should not be called");
-          },
+          ...stubUnusedLoadAndProbe,
         };
 
         await assert.rejects(
@@ -3051,6 +3030,7 @@ describe("TaskManager", () => {
           await gate.promise;
           return { taskId, configOptions: [] };
         },
+        probeConfigOptions: async () => [],
       };
 
       const restore = sm.resumeTask(loadingBridge, "web-1");
@@ -3081,9 +3061,7 @@ describe("TaskManager", () => {
         async setConfigOption() {
           return [];
         },
-        async loadSession() {
-          throw new Error("loadSession should not be called");
-        },
+        ...stubUnusedLoadAndProbe,
       };
 
       // Without the controlled internal path the compaction rotation is

@@ -64,6 +64,70 @@
         }
       }
     },
+    "AgentConfigSelectChoice": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["value", "name"],
+      "properties": {
+        "value": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "description": {
+          "type": ["string", "null"]
+        }
+      }
+    },
+    "AgentConfigSelectOption": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "id", "name", "options"],
+      "properties": {
+        "type": {
+          "const": "select"
+        },
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AgentConfigSelectChoice"
+          }
+        }
+      }
+    },
+    "AgentConfigBooleanOption": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "id", "name"],
+      "properties": {
+        "type": {
+          "const": "boolean"
+        },
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      }
+    },
+    "AgentConfigOption": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/AgentConfigBooleanOption"
+        },
+        {
+          "$ref": "#/$defs/AgentConfigSelectOption"
+        }
+      ]
+    },
     "AgentDirectoryEntry": {
       "type": "object",
       "additionalProperties": false,
@@ -81,6 +145,65 @@
               "type": "null"
             }
           ]
+        }
+      }
+    },
+    "AgentDetailResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "info", "configOptions"],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "info": {
+          "oneOf": [
+            {
+              "$ref": "./common.json#/$defs/AgentInfo"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "configOptions": {
+          "oneOf": [
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/AgentConfigOption"
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "AgentProbeResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "info", "configOptions"],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "info": {
+          "oneOf": [
+            {
+              "$ref": "./common.json#/$defs/AgentInfo"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "configOptions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AgentConfigOption"
+          }
         }
       }
     },

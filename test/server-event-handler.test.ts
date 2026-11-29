@@ -64,6 +64,7 @@ function createMockBridge(promptErrors: Array<Error | undefined> = []) {
         const promptError = promptErrors.shift();
         return promptError ? Promise.reject(promptError) : Promise.resolve();
       },
+      probeConfigOptions: async () => [],
     } as any,
     calls,
   };
@@ -125,6 +126,7 @@ describe("handleAgentEvent", () => {
       cancel: async () => {},
       resolvePermission: () => {},
       denyPermission: () => {},
+      probeConfigOptions: async () => [],
     });
   });
 

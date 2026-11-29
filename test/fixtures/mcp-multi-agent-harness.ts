@@ -224,7 +224,6 @@ export async function startHarness(options: HarnessOptions): Promise<Harness> {
     capabilities,
     isTaskActive: (taskId) => tasks.isMcpSessionActive(taskId),
     taskTools: host,
-    configuredAgentIds: configured,
   });
   const sseManager = Object.assign(new SseManager(), { broadcast() {} });
   const handler = createRequestHandler({

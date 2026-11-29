@@ -1,6 +1,8 @@
 import { AgentUnavailableError } from "./agent-registry.ts";
 import type {
+  AgentDetailResult,
   AgentDirectoryResult,
+  AgentProbeResult,
   HostStatusView,
   RecentPathView,
   ReloadAgentBodyReadResult,
@@ -10,6 +12,7 @@ import type {
   SystemVersionResult,
 } from "./api/index.ts";
 import { abbreviateHomePath } from "./home-path.ts";
+import type { HostStatusReader, LocalAgentDirectory } from "./host/api.ts";
 import { isoFromMillis } from "./shared/time.ts";
 import type { Store } from "./store/index.ts";
 import {
@@ -19,48 +22,40 @@ import {
 } from "./task/index.ts";
 import { errorMessage } from "./types.ts";
 
-export interface HostStatusLister {
-  list(): Array<{
-    name: string;
-    url: string;
-    state: string;
-    reason?: string | null;
-    since: number;
-  }>;
-}
-
 export interface SystemServiceDeps {
   store: Store;
   tasks?: TaskManager;
-  agentIds?: readonly string[];
+  agentDirectory: LocalAgentDirectory;
   serverVersion?: string;
   cancelTimeout: number;
   recentPathsLimit: number;
   recentPathsTtlDays: number;
-  hostStatusLister?: HostStatusLister;
+  hostStatusReader?: HostStatusReader;
 }
 
 export function createSystemService(deps: SystemServiceDeps): SystemService {
   const {
     store,
     tasks,
-    agentIds,
+    agentDirectory: directory,
     serverVersion,
     cancelTimeout,
     recentPathsLimit,
     recentPathsTtlDays,
-    hostStatusLister,
+    hostStatusReader,
   } = deps;
 
   return {
     listAgents(): AgentDirectoryResult {
-      return {
-        defaultAgentId: tasks?.defaultAgentId ?? null,
-        agents: (agentIds ?? []).map((id) => ({
-          id,
-          info: tasks?.agentInfoFor(id) ?? null,
-        })),
-      };
+      return directory.list();
+    },
+
+    getAgent(agentId: string): AgentDetailResult {
+      return directory.get(agentId);
+    },
+
+    probeAgent(agentId: string): Promise<AgentProbeResult> {
+      return directory.probe(agentId);
     },
 
     getConfig(): SystemConfigResult {
@@ -126,13 +121,7 @@ export function createSystemService(deps: SystemServiceDeps): SystemService {
     },
 
     listHosts(): HostStatusView[] {
-      return (hostStatusLister?.list() ?? []).map((host) => ({
-        name: host.name,
-        url: host.url,
-        state: host.state,
-        ...(host.reason ? { reason: host.reason } : {}),
-        since: isoFromMillis(host.since),
-      }));
+      return hostStatusReader?.listHostStatus() ?? [];
     },
   };
 }

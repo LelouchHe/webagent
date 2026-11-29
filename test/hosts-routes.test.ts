@@ -149,7 +149,7 @@ describe("task list egress with remote children", () => {
       store,
       authStore,
       hostRegistry: {
-        list: () => [],
+        listHostStatus: () => [],
         async listRemoteChildrenOf(parentTaskIds) {
           asked = parentTaskIds;
           return [

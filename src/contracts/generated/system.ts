@@ -29,11 +29,59 @@ export const ApiDiscoveryResponseSchema = z.strictObject({
 });
 export type ApiDiscoveryResponse = z.infer<typeof ApiDiscoveryResponseSchema>;
 
+export const AgentConfigSelectChoiceSchema = z.strictObject({
+  value: z.string(),
+  name: z.string(),
+  description: z.string().nullable().optional(),
+});
+export type AgentConfigSelectChoice = z.infer<
+  typeof AgentConfigSelectChoiceSchema
+>;
+
+export const AgentConfigSelectOptionSchema = z.strictObject({
+  type: z.literal("select"),
+  id: z.string(),
+  name: z.string(),
+  options: z.array(AgentConfigSelectChoiceSchema),
+});
+export type AgentConfigSelectOption = z.infer<
+  typeof AgentConfigSelectOptionSchema
+>;
+
+export const AgentConfigBooleanOptionSchema = z.strictObject({
+  type: z.literal("boolean"),
+  id: z.string(),
+  name: z.string(),
+});
+export type AgentConfigBooleanOption = z.infer<
+  typeof AgentConfigBooleanOptionSchema
+>;
+
+export const AgentConfigOptionSchema = z.union([
+  AgentConfigBooleanOptionSchema,
+  AgentConfigSelectOptionSchema,
+]);
+export type AgentConfigOption = z.infer<typeof AgentConfigOptionSchema>;
+
 export const AgentDirectoryEntrySchema = z.strictObject({
   id: z.string(),
   info: AgentInfoSchema.nullable(),
 });
 export type AgentDirectoryEntry = z.infer<typeof AgentDirectoryEntrySchema>;
+
+export const AgentDetailResponseSchema = z.strictObject({
+  id: z.string(),
+  info: AgentInfoSchema.nullable(),
+  configOptions: z.array(AgentConfigOptionSchema).nullable(),
+});
+export type AgentDetailResponse = z.infer<typeof AgentDetailResponseSchema>;
+
+export const AgentProbeResponseSchema = z.strictObject({
+  id: z.string(),
+  info: AgentInfoSchema.nullable(),
+  configOptions: z.array(AgentConfigOptionSchema),
+});
+export type AgentProbeResponse = z.infer<typeof AgentProbeResponseSchema>;
 
 export const AgentDirectoryResponseSchema = z.strictObject({
   defaultAgentId: z.string().nullable(),

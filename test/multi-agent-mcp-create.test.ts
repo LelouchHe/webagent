@@ -595,7 +595,7 @@ describe("task_create with an explicit agent", () => {
     assert.equal(revoked.status, 401);
   });
 
-  it("narrows the description to the configured agents for this request", async () => {
+  it("points to directory discovery tools without embedding configured agent names", async () => {
     harness = await startHarness({
       agents: [
         { id: A, schema: SCHEMA_A },
@@ -618,8 +618,11 @@ describe("task_create with an explicit agent", () => {
     ).tools;
     const create = tools?.find((tool) => tool.name === "task_create");
     assert.ok(create?.description);
-    assert.match(create.description, /configured: agent-a, agent-c/);
+    assert.match(create.description, /agent_list/);
+    assert.match(create.description, /agent_get/);
+    assert.equal(create.description.includes(A), false);
     assert.equal(create.description.includes(B), false);
+    assert.equal(create.description.includes(C), false);
   });
 });
 

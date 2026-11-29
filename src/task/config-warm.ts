@@ -72,10 +72,6 @@ export class TaskConfigWarmController {
     return agentId ? this.configOptionsFor(agentId) : [];
   }
 
-  agentInfoFor(agentId: string): { name: string; version: string } | null {
-    return this.deps.agents.existing(agentId)?.agentInfo ?? null;
-  }
-
   setAgentInfo(
     agentId: string,
     info: { name: string; version: string } | null,

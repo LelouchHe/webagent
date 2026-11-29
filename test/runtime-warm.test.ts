@@ -65,6 +65,7 @@ function makeBridge(
     resolvePermission: () => {},
     denyPermission: () => {},
     isAvailable: () => true,
+    probeConfigOptions: async () => [],
   } as DeliveryBridge & { loads: number };
   return bridge;
 }
@@ -339,6 +340,7 @@ describe("background warm-up", () => {
       resolvePermission: () => {},
       denyPermission: () => {},
       isAvailable: () => true,
+      probeConfigOptions: async () => [],
     } as unknown as DeliveryBridge;
 
     store.attachAgentSession(store.rootTaskId, "agent-a", "root-session");
@@ -397,6 +399,7 @@ describe("background warm-up", () => {
       resolvePermission: () => {},
       denyPermission: () => {},
       isAvailable: () => true,
+      probeConfigOptions: async () => [],
     } as DeliveryBridge;
 
     // The state a read has to cope with after an exit whose rebuild did not
