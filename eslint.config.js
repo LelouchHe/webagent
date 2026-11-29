@@ -79,6 +79,7 @@ const allEntrypointPackages = [
   "http",
   "mcp",
   "shared/sync",
+  "contracts",
 ];
 
 const CANONICAL_SEGMENT = "(?:(?!\\.\\.?(?:/|$))[^/]+)";
@@ -239,7 +240,7 @@ export default tseslint.config(
             },
             ...entrypointBoundary("http"),
             noOwnPackageIndex("mcp"),
-            ...entrypointsFor(["api", "shared/sync"]),
+            ...entrypointsFor(["api", "shared/sync", "contracts"]),
           ],
         },
       ],
@@ -260,7 +261,7 @@ export default tseslint.config(
             },
             ...entrypointBoundary("mcp"),
             noOwnPackageIndex("http"),
-            ...entrypointsFor(["api", "shared/sync"]),
+            ...entrypointsFor(["api", "shared/sync", "contracts"]),
           ],
         },
       ],
@@ -288,6 +289,7 @@ export default tseslint.config(
       "src/api/**/*.ts",
       "src/host/**/*.ts",
       "src/shared/sync/**/*.ts",
+      "src/contracts/**/*.ts",
       "src/store/**/*.ts",
       "src/task/**/*.ts",
     ],
@@ -298,7 +300,40 @@ export default tseslint.config(
           patterns: [
             noEntrypointDependency,
             coreHostPortOnly,
-            ...entrypointsFor(["store", "task", "api", "shared/sync"]),
+            ...entrypointsFor([
+              "store",
+              "task",
+              "api",
+              "shared/sync",
+              "contracts",
+            ]),
+          ],
+        },
+      ],
+    },
+  },
+
+  {
+    files: ["src/contracts/**/*.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            noEntrypointDependency,
+            {
+              group: [
+                "node:*",
+                "better-sqlite3",
+                "**/store/**",
+                "**/task/**",
+                "**/host/**",
+                "**/api/**",
+              ],
+              message:
+                "contracts/** must remain platform-neutral and independent of Node, persistence, runtime, host, entrypoint, and internal api modules.",
+            },
+            noOwnPackageIndex("contracts"),
           ],
         },
       ],
@@ -315,7 +350,7 @@ export default tseslint.config(
             noEntrypointDependency,
             coreHostPortOnly,
             noOwnPackageIndex("store"),
-            ...entrypointsFor(["task", "api", "shared/sync"]),
+            ...entrypointsFor(["task", "api", "shared/sync", "contracts"]),
           ],
         },
       ],
@@ -332,7 +367,7 @@ export default tseslint.config(
             noEntrypointDependency,
             coreHostPortOnly,
             noOwnPackageIndex("task"),
-            ...entrypointsFor(["store", "api", "shared/sync"]),
+            ...entrypointsFor(["store", "api", "shared/sync", "contracts"]),
           ],
         },
       ],
@@ -353,7 +388,7 @@ export default tseslint.config(
                 "api/** is a thin contract layer and cannot depend on entrypoints, Host implementations, or local persistence/runtime services.",
             },
             noOwnPackageIndex("api"),
-            ...entrypointsFor(["shared/sync"]),
+            ...entrypointsFor(["shared/sync", "contracts"]),
           ],
         },
       ],
@@ -370,7 +405,13 @@ export default tseslint.config(
           patterns: [
             noEntrypointDependency,
             noOwnPackageIndex("host"),
-            ...entrypointsFor(["store", "task", "api", "shared/sync"]),
+            ...entrypointsFor([
+              "store",
+              "task",
+              "api",
+              "shared/sync",
+              "contracts",
+            ]),
           ],
         },
       ],
@@ -402,7 +443,7 @@ export default tseslint.config(
               message:
                 "host/api.ts is a thin Host port contract and cannot import or re-export concrete Host implementations or local services.",
             },
-            ...entrypointsFor(["api", "shared/sync"]),
+            ...entrypointsFor(["api", "shared/sync", "contracts"]),
           ],
         },
       ],
@@ -428,7 +469,7 @@ export default tseslint.config(
                 "Remote host code cannot depend on local task persistence, runtime services, or local adapters.",
             },
             noOwnPackageIndex("host"),
-            ...entrypointsFor(["api", "shared/sync"]),
+            ...entrypointsFor(["api", "shared/sync", "contracts"]),
           ],
         },
       ],
@@ -449,7 +490,13 @@ export default tseslint.config(
                 "Local host code cannot depend on remote host implementations.",
             },
             noOwnPackageIndex("host"),
-            ...entrypointsFor(["store", "task", "api", "shared/sync"]),
+            ...entrypointsFor([
+              "store",
+              "task",
+              "api",
+              "shared/sync",
+              "contracts",
+            ]),
           ],
         },
       ],
@@ -471,6 +518,7 @@ export default tseslint.config(
                 "**/store/**",
                 "**/task/**",
                 "**/host/**",
+                "**/contracts/**",
               ],
               message:
                 "shared/sync must remain platform-neutral and depend only on injected transport, persistence, and timer ports.",
@@ -515,7 +563,7 @@ export default tseslint.config(
               message:
                 "Browser code cannot import Node server entrypoints, Host implementations, or store/task modules.",
             },
-            ...entrypointsFor(["api", "shared/sync"]),
+            ...entrypointsFor(["api", "shared/sync", "contracts"]),
           ],
         },
       ],

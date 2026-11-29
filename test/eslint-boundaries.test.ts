@@ -534,4 +534,92 @@ describe("ESLint architecture dependency boundary matrix", () => {
       );
     }
   });
+
+  it("enforces contracts/ single-entrypoint, platform neutrality, and shared/sync isolation", async () => {
+    // Allowed: external layers (Core, HTTP, MCP, api, host, browser, tests) import contracts/index.ts
+    for (const [file, specifier] of [
+      ["src/types.ts", "./contracts/index.ts"],
+      ["src/http/task-writes.ts", "../contracts/index.ts"],
+      ["src/api/task-services.ts", "../contracts/index.ts"],
+      ["src/host/remote/connection.ts", "../../contracts/index.ts"],
+      ["public/js/api.ts", "../../src/contracts/index.ts"],
+      ["test/contracts-codegen.test.ts", "../src/contracts/index.ts"],
+    ] as const) {
+      const errors = await restrictedImportErrors(
+        file,
+        `import type * as x from "${specifier}";\nexport type X = typeof x;\n`,
+      );
+      assert.deepEqual(
+        errors,
+        [],
+        `${file} should be allowed to import ${specifier}`,
+      );
+    }
+
+    // Allowed: contracts/generated/* may import sibling generated files
+    const siblingErrors = await restrictedImportErrors(
+      "src/contracts/generated/sync.ts",
+      'import type * as x from "./common.ts";\nexport type X = typeof x;\n',
+    );
+    assert.deepEqual(siblingErrors, []);
+
+    // Forbidden: external layers deep-importing contracts/generated/*
+    for (const [file, specifier] of [
+      ["src/types.ts", "./contracts/generated/common.ts"],
+      ["src/http/task-writes.ts", "../contracts/generated/tasks.ts"],
+      ["src/api/task-services.ts", "../contracts/generated/tasks.ts"],
+      ["src/host/remote/connection.ts", "../../contracts/generated/sync.ts"],
+      ["public/js/api.ts", "../../src/contracts/generated/tasks.ts"],
+      [
+        "test/contracts-codegen.test.ts",
+        "../src/contracts/generated/common.ts",
+      ],
+    ] as const) {
+      const errors = await restrictedImportErrors(
+        file,
+        `import type * as x from "${specifier}";\nexport type X = typeof x;\n`,
+      );
+      assert.ok(
+        errors.length > 0,
+        `${file} must not be allowed to deep-import ${specifier}`,
+      );
+    }
+
+    // Forbidden: shared/sync importing contracts/** at all
+    for (const specifier of [
+      "../../contracts/index.ts",
+      "../../contracts/generated/sync.ts",
+    ]) {
+      const errors = await restrictedImportErrors(
+        "src/shared/sync/feed.ts",
+        `import type * as x from "${specifier}";\nexport type X = typeof x;\n`,
+      );
+      assert.ok(
+        errors.length > 0,
+        `src/shared/sync/feed.ts must not be allowed to import ${specifier}`,
+      );
+    }
+
+    // Forbidden: contracts/** importing Node, SQLite, server/domain layers, or back-importing index.ts
+    for (const specifier of [
+      "node:fs",
+      "better-sqlite3",
+      "../../store/index.ts",
+      "../../task/index.ts",
+      "../../host/api.ts",
+      "../../http/index.ts",
+      "../../mcp/index.ts",
+      "../../api/index.ts",
+      "../index.ts",
+    ]) {
+      const errors = await restrictedImportErrors(
+        "src/contracts/generated/common.ts",
+        `import type * as x from "${specifier}";\nexport type X = typeof x;\n`,
+      );
+      assert.ok(
+        errors.length > 0,
+        `src/contracts/generated/common.ts must not be allowed to import ${specifier}`,
+      );
+    }
+  });
 });
