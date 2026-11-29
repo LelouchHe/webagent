@@ -5,16 +5,16 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 
-import { CapabilityStore } from "../../src/mcp/capability.ts";
+import { CapabilityStore } from "../../src/mcp/index.ts";
 import {
   createMcpEndpoint,
   createMcpSessionCapabilities,
-} from "../../src/mcp/server.ts";
-import { createLocalTaskHost } from "../../src/host/local/adapter.ts";
+} from "../../src/mcp/index.ts";
+import { createLocalTaskHost } from "../../src/host/index.ts";
 import { createTaskOpsCore } from "../../src/task-ops.ts";
-import { createTaskHost } from "../../src/host/tasks.ts";
-import { HostRegistry } from "../../src/host/remote/registry.ts";
-import type { TaskOps } from "../../src/api/tasks.ts";
+import { createTaskHost } from "../../src/host/index.ts";
+import { HostRegistry } from "../../src/host/index.ts";
+import type { TaskOps } from "../../src/api/index.ts";
 import { TaskManager, type DeliveryBridge } from "../../src/task/index.ts";
 import { TaskStateManager } from "../../src/task-state.ts";
 import {

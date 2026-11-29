@@ -864,7 +864,7 @@ The viewer dispatches by server-sniffed MIME plus filename extension:
 - larger text/images and unknown binary content trigger that same URL as a
   browser download; the server selects attachment disposition and streams it.
 
-The 1 MiB text limit is exported once from `src/files/limits.ts` and consumed by
+The 1 MiB text limit is exported once from `src/shared/file-viewer-limits.ts` and consumed by
 both server and browser. If a file changes between `info` and content fetch, the
 viewer checks the final response disposition before reading its body and
 switches to download rather than buffering an attachment as text.

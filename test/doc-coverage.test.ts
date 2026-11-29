@@ -29,47 +29,62 @@ const ROOT = join(import.meta.dirname, "..");
 
 describe("doc coverage", () => {
   // Scan all top-level route files. Each must use the `// METHOD /api/...`
-  // comment convention to declare its endpoints (the existing scheme on
-  // src/http/routes.ts; src/share/routes.ts adopts it too).
-  const ROUTE_FILES = ["src/http/routes.ts", "src/share/routes.ts"];
+  // comment convention to declare its endpoints (the existing scheme across
+  // src/http/*.ts and src/share/routes.ts).
+  const HTTP_ROUTE_FILES = [
+    "src/http/admin.ts",
+    "src/http/events.ts",
+    "src/http/tasks.ts",
+    "src/http/task-writes.ts",
+    "src/http/attachments.ts",
+    "src/http/inbox.ts",
+  ];
+  const ROUTE_FILES = [...HTTP_ROUTE_FILES, "src/share/routes.ts"];
+  const httpRoutesSrc = HTTP_ROUTE_FILES.map((p) =>
+    readFileSync(join(ROOT, p), "utf-8"),
+  ).join("\n");
   const routesSrc = ROUTE_FILES.map((p) =>
     readFileSync(join(ROOT, p), "utf-8"),
   ).join("\n");
   const apiDoc = readFileSync(join(ROOT, "docs/api.md"), "utf-8");
 
-  // Extract endpoint paths from route comments in routes.ts files.
-  // Both styles accepted (existing convention in src/http/routes.ts):
-  //   // GET /api/v1/tasks
-  //   // --- POST /api/v1/bridge/reload ---
-  const commentRoutes = [
-    ...routesSrc.matchAll(
-      /\/\/\s*(?:---?\s*)?(GET|POST|PUT|PATCH|DELETE)\s+(\/api\/\S+)/g,
-    ),
-  ].map((m) => ({
-    method: m[1],
-    path: m[2]
-      .replace(/\s*---.*$/, "") // strip trailing fence dashes
-      .replace(/\?.*$/, ""), // strip query string — endpoint is the path
-  }));
+  const extractRoutes = (src: string) => {
+    // Extract endpoint paths from route comments in route files.
+    // Both styles accepted:
+    //   // GET /api/v1/tasks
+    //   // --- POST /api/v1/bridge/reload ---
+    const commentRoutes = [
+      ...src.matchAll(
+        /\/\/\s*(?:---?\s*)?(GET|POST|PUT|PATCH|DELETE)\s+(\/api\/\S+)/g,
+      ),
+    ].map((m) => ({
+      method: m[1],
+      path: m[2]
+        .replace(/\s*---.*$/, "") // strip trailing fence dashes
+        .replace(/\?.*$/, ""), // strip query string — endpoint is the path
+    }));
 
-  // Also find routes from url === "/api/v1/..." patterns
-  const literalRoutes = [
-    ...routesSrc.matchAll(
-      /url\s*===\s*"(\/api\/[^"]+)"\s*&&\s*req\.method\s*===\s*"(\w+)"/g,
-    ),
-  ].map((m) => ({ method: m[2], path: m[1] }));
+    // Also find routes from url === "/api/v1/..." patterns
+    const literalRoutes = [
+      ...src.matchAll(
+        /url\s*===\s*"(\/api\/[^"]+)"\s*&&\s*req\.method\s*===\s*"(\w+)"/g,
+      ),
+    ].map((m) => ({ method: m[2], path: m[1] }));
 
-  // Combine and deduplicate
-  const allRoutes = new Map<string, { method: string; path: string }>();
-  for (const r of [...commentRoutes, ...literalRoutes]) {
-    const key = `${r.method} ${r.path}`;
-    allRoutes.set(key, r);
-  }
+    const routes = new Map<string, { method: string; path: string }>();
+    for (const r of [...commentRoutes, ...literalRoutes]) {
+      routes.set(`${r.method} ${r.path}`, r);
+    }
+    return routes;
+  };
 
-  it("should find at least 10 endpoints in routes.ts", () => {
+  const httpRoutes = extractRoutes(httpRoutesSrc);
+  const allRoutes = extractRoutes(routesSrc);
+
+  it("should find at least 42 primary HTTP endpoints across src/http/", () => {
     assert.ok(
-      allRoutes.size >= 10,
-      `Expected ≥10 endpoints, found ${allRoutes.size}: ${[...allRoutes.keys()].join(", ")}`,
+      httpRoutes.size >= 42,
+      `Expected ≥42 primary HTTP endpoints, found ${httpRoutes.size}: ${[...httpRoutes.keys()].join(", ")}`,
     );
   });
 

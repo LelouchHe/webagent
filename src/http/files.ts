@@ -11,7 +11,7 @@
  * it instead requires an HMAC sig+exp signed URL (issued by `info`),
  * mirroring the attachment scheme.
  *
- * Guards (see paths.ts + limits.ts): only regular files/dirs are served
+ * Guards (see file-paths.ts + ../shared/file-viewer-limits.ts): only regular files/dirs are served
  * (no fifos/sockets/devices), directory scans and inline previews are bounded,
  * downloads stream with backpressure, and responses carry nosniff + a
  * restrictive CSP. The viewer renders text/markdown/image only — nothing here
@@ -26,7 +26,10 @@ import { buildContentDisposition, sniffMime } from "../attachments.ts";
 import { HTTP_STATUS } from "../http-status.ts";
 import { abbreviateHomePath } from "../home-path.ts";
 import { log } from "../log.ts";
-import { MAX_IMAGE_BYTES, MAX_TEXT_PREVIEW_BYTES } from "./limits.ts";
+import {
+  MAX_IMAGE_BYTES,
+  MAX_TEXT_PREVIEW_BYTES,
+} from "../shared/file-viewer-limits.ts";
 import {
   canonicalize,
   expandPath,
@@ -36,7 +39,7 @@ import {
   readHandleHead,
   readHead,
   statMeta,
-} from "./paths.ts";
+} from "./file-paths.ts";
 
 const flog = log.scope("files");
 

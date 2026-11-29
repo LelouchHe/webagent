@@ -21,7 +21,7 @@ import {
   MAX_IMAGE_BYTES,
   MAX_LIST_ITEMS,
   MAX_TEXT_PREVIEW_BYTES,
-} from "../src/files/limits.ts";
+} from "../src/shared/file-viewer-limits.ts";
 
 interface Resp {
   status: number;

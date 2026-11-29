@@ -2,7 +2,7 @@ import { describe, it, before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { setupDOM, teardownDOM, resetState } from "./frontend-setup.ts";
 import type { FileInfo } from "../public/js/api.ts";
-import { MAX_TEXT_PREVIEW_BYTES } from "../src/files/limits.ts";
+import { MAX_TEXT_PREVIEW_BYTES } from "../src/shared/file-viewer-limits.ts";
 
 describe("file viewer frontend", () => {
   let state: any;

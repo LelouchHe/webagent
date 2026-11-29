@@ -582,4 +582,68 @@ describe("POST /api/v1/tasks/:id/archive", () => {
       assert.equal(res.status, 400, value);
     }
   });
+
+  it("executes pipelined archive before a subsequent GET /events on the same TCP write", async () => {
+    const net = await import("node:net");
+    store.createTask(
+      "pipe-task",
+      dir,
+      "auto",
+      "agent-a",
+      "pipe-session",
+      undefined,
+      {
+        title: "pipe-task",
+      },
+    );
+
+    const raw = await new Promise<string>((resolve, reject) => {
+      const socket = net.createConnection({ host: "127.0.0.1", port }, () => {
+        const auth = `Authorization: Bearer ${apiToken}\r\n`;
+        const payload =
+          `POST /api/v1/tasks/pipe-task/archive HTTP/1.1\r\n` +
+          `Host: 127.0.0.1:${port}\r\n` +
+          auth +
+          `Content-Length: 0\r\n\r\n` +
+          `GET /api/v1/tasks/pipe-task/events HTTP/1.1\r\n` +
+          `Host: 127.0.0.1:${port}\r\n` +
+          auth +
+          `Connection: close\r\n\r\n`;
+        socket.write(payload);
+      });
+      let data = "";
+      socket.on("data", (chunk: Buffer) => {
+        data += chunk.toString("utf8");
+      });
+      socket.on("end", () => {
+        resolve(data);
+      });
+      socket.on("error", reject);
+    });
+
+    const responses = raw.split(/(?=HTTP\/1\.1 )/).filter(Boolean);
+    assert.equal(
+      responses.length,
+      2,
+      `expected 2 pipelined responses, got ${responses.length}`,
+    );
+    assert.match(responses[0], /^HTTP\/1\.1 200 /);
+    assert.match(responses[1], /^HTTP\/1\.1 200 /);
+    const bodyPart = responses[1].split("\r\n\r\n")[1] ?? "";
+    // Handle chunked or plain JSON body
+    const jsonMatch = bodyPart.match(/\{[\s\S]*\}/);
+    assert.ok(jsonMatch, "GET /events response must contain JSON body");
+    const parsed = JSON.parse(jsonMatch[0]) as {
+      events: Array<{ data: { type: string; data: string } }>;
+    };
+    assert.ok(
+      parsed.events.some(
+        (e) =>
+          e.data.type === "system_message" &&
+          (JSON.parse(e.data.data) as { kind?: string }).kind ===
+            "task_archive",
+      ),
+      "pipelined GET /events must observe the task_archive event written by the preceding POST /archive",
+    );
+  });
 });

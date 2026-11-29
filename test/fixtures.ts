@@ -9,10 +9,10 @@ import type { EventHandlerConfig } from "../src/event-handler.ts";
 import type { AgentBridge } from "../src/bridge.ts";
 import type { Store } from "../src/store/index.ts";
 import type { TaskManager } from "../src/task/index.ts";
-import type { TaskOps } from "../src/api/tasks.ts";
+import type { TaskOps } from "../src/api/index.ts";
 import type { AgentEvent } from "../src/types.ts";
-import { createLocalTaskHost } from "../src/host/local/adapter.ts";
-import { createTaskHost, type RoutedRemoteHost } from "../src/host/tasks.ts";
+import { createLocalTaskHost } from "../src/host/index.ts";
+import { createTaskHost, type RoutedRemoteHost } from "../src/host/index.ts";
 import { createTaskOpsCore } from "../src/task-ops.ts";
 import {
   createCoreServices,
@@ -22,7 +22,7 @@ import {
   createRequestHandler,
   type RequestHandler,
   type RequestHandlerDeps,
-} from "../src/http/routes.ts";
+} from "../src/http/index.ts";
 
 export function makeEventHandlerConfig(
   overrides: Partial<EventHandlerConfig> = {},

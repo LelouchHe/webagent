@@ -20,7 +20,7 @@ import {
 import { homedir } from "node:os";
 import { isAbsolute, join, basename } from "node:path";
 import { expandHomePath } from "../home-path.ts";
-import { MAX_LIST_ITEMS } from "./limits.ts";
+import { MAX_LIST_ITEMS } from "../shared/file-viewer-limits.ts";
 
 /** HTTP status-backed error; routes map it to a JSON error response. */
 export class FilePathError extends Error {

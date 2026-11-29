@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, it } from "node:test";
 import { gzipSync } from "node:zlib";
-import { createOpsAdapter } from "../src/http/ops-adapter.ts";
+import { createOpsAdapter } from "../src/http/index.ts";
 import { Store } from "../src/store/index.ts";
 
 function rawHttpRequest(

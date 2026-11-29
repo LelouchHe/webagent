@@ -4,7 +4,7 @@ import {
   TASK_CREATE_DESCRIPTION_BUDGET,
   buildTaskCreateDescription,
   buildTaskCreateHostDescription,
-} from "../src/mcp/task-create-description.ts";
+} from "../src/mcp/index.ts";
 
 /**
  * The description is the only always-visible discovery channel for configured

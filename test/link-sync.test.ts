@@ -8,7 +8,7 @@ import {
   LinkSyncHubConsumer,
   LinkSyncHubPusher,
   LinkSyncOwner,
-} from "../src/host/link-sync.ts";
+} from "../src/host/index.ts";
 import type {
   SyncFeedEntry,
   SyncFeedTransport,

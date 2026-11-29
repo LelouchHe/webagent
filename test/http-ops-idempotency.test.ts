@@ -10,12 +10,12 @@ import Database from "better-sqlite3";
 import { AgentRegistry } from "../src/agent-registry.ts";
 import { AuthStore } from "../src/auth-store.ts";
 import { ExecutionAuthority } from "../src/execution-authority.ts";
-import { LinkSyncOwner } from "../src/host/link-sync.ts";
-import { createLocalTaskHost } from "../src/host/local/adapter.ts";
-import { createTaskHost } from "../src/host/tasks.ts";
+import { LinkSyncOwner } from "../src/host/index.ts";
+import { createLocalTaskHost } from "../src/host/index.ts";
+import { createTaskHost } from "../src/host/index.ts";
 import { createTestRequestHandler as createRequestHandler } from "./fixtures.ts";
-import { CapabilityStore } from "../src/mcp/capability.ts";
-import { createMcpSessionCapabilities } from "../src/mcp/server.ts";
+import { CapabilityStore } from "../src/mcp/index.ts";
+import { createMcpSessionCapabilities } from "../src/mcp/index.ts";
 import {
   OPS_NAMESPACE,
   opIdentity,

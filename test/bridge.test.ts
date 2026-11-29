@@ -2,7 +2,7 @@ import { afterEach, describe, it, mock } from "node:test";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { AgentBridge, PromptNotDeliveredError } from "../src/bridge.ts";
-import { MCP_SERVER_NAME } from "../src/mcp/server.ts";
+import { MCP_SERVER_NAME } from "../src/mcp/index.ts";
 import { fakePeer } from "./fixtures/fake-peer.ts";
 
 const mappedTasks = {

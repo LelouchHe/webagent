@@ -6,8 +6,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Store } from "../src/store/index.ts";
 import { createTaskManager } from "../src/task/index.ts";
-import { CapabilityStore } from "../src/mcp/capability.ts";
-import { createMcpSessionCapabilities } from "../src/mcp/server.ts";
+import { CapabilityStore } from "../src/mcp/index.ts";
+import { createMcpSessionCapabilities } from "../src/mcp/index.ts";
 
 describe("persisted model identity", () => {
   it("does not rewrite values from the previous composite encoding on read", () => {

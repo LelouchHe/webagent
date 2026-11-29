@@ -23,7 +23,7 @@ import type {
   TaskCreateInput,
   TaskCreateResult,
   TaskSendResult,
-} from "../../api/tasks.ts";
+} from "../../api/index.ts";
 import {
   TaskAgentNotConfiguredError,
   TaskAgentStartError,
@@ -31,7 +31,7 @@ import {
   TaskCreateDeletedError,
   TaskCreateInputError,
   TaskCreateConfigError,
-} from "../../api/tasks.ts";
+} from "../../api/index.ts";
 import type {
   LocalTaskRelationFact,
   SendLabels,

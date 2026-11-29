@@ -20,11 +20,11 @@ import {
   TaskNotFoundError,
   createTaskManager,
 } from "../src/task/index.ts";
-import { CapabilityStore } from "../src/mcp/capability.ts";
+import { CapabilityStore } from "../src/mcp/index.ts";
 import {
   createMcpEndpoint,
   createMcpSessionCapabilities,
-} from "../src/mcp/server.ts";
+} from "../src/mcp/index.ts";
 import type { ConfigOption } from "../src/types.ts";
 
 async function startMcpTestServer(

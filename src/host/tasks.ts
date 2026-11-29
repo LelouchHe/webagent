@@ -5,12 +5,12 @@ import type {
   TaskCreateHostOutcome,
   TaskHost,
 } from "./api.ts";
-import type { TaskCreateResult, TaskListItem } from "../api/tasks.ts";
+import type { TaskCreateResult, TaskListItem } from "../api/index.ts";
 import {
   TaskCreateInputError,
   TaskHostNotConfiguredError,
   TaskRemoteCreateConfigError,
-} from "../api/tasks.ts";
+} from "../api/index.ts";
 import type { Store } from "../store/index.ts";
 import { TaskNotFoundError } from "../task/index.ts";
 import type { LocalTaskHost } from "./local/adapter.ts";

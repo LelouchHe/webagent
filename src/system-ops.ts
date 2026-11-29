@@ -7,7 +7,7 @@ import type {
   SystemConfigResult,
   SystemService,
   SystemVersionResult,
-} from "./api/system.ts";
+} from "./api/index.ts";
 import { abbreviateHomePath } from "./home-path.ts";
 import { isoFromMillis } from "./shared/time.ts";
 import type { Store } from "./store/index.ts";

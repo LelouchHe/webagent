@@ -5,7 +5,7 @@ import type {
   CancelBashResult,
   StartBashResult,
   TaskBashService,
-} from "../api/task-http.ts";
+} from "../api/index.ts";
 import type { Store } from "../store/index.ts";
 import { errorMessage, type AgentEvent } from "../types.ts";
 

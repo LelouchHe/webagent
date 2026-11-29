@@ -3,7 +3,7 @@ import type {
   CompactBodyReadResult,
   CompactResult,
   TaskCompactService,
-} from "./api/task-http.ts";
+} from "./api/index.ts";
 import { isEmptyExecutionSlot, type Store } from "./store/index.ts";
 import type { TaskManager } from "./task/index.ts";
 import { buildActivationFields } from "./task-reads.ts";

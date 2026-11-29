@@ -8,7 +8,7 @@ SQLite (`better-sqlite3`), Zod, and esbuild.
 ## Core modules
 
 - `server.ts` — HTTP server bootstrap
-- `http/routes.ts` — static files, REST API, SSE dispatch, and uploads
+- `http/` — thin REST API, SSE dispatch, file routes, uploads, and static files (`http/index.ts` entrypoint)
 - `event-handler.ts` — ACP event routing and SSE broadcast
 - `task/` — live tasks, buffers, bash processes, and model cache
 - `bridge.ts` — ACP agent subprocess lifecycle
@@ -87,7 +87,7 @@ The network adds one more way to fail, nothing else.
 
 - Bearer authentication is required. Public-route whitelist changes belong in
   `src/auth-middleware.ts`; HTML entrypoints must be registered in
-  `HTML_ENTRYPOINTS` in `src/http/routes.ts`; frontend token code imports
+  `HTML_ENTRYPOINTS` in `src/http/static.ts` (re-exported by `src/http/index.ts`); frontend token code imports
   `TOKEN_STORAGE_KEY` instead of hardcoding it. Follow
   [`docs/security.md`](./docs/security.md) for signed URLs, CSP, and assets.
 - The database stores raw ACP events. Display-only attachment labels and signed

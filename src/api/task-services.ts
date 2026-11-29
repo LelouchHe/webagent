@@ -10,7 +10,7 @@ import type { CollaborationDeliveryStatus } from "../shared/delivery-status.ts";
 import type { TaskWorkflowStatus } from "./tasks.ts";
 import type { HostCaller, TaskCancelOutcome, UserCaller } from "./tasks.ts";
 
-export type HttpTaskCaller = UserCaller | HostCaller;
+export type TaskServiceCaller = UserCaller | HostCaller;
 
 // --- Prompt ---
 
@@ -207,7 +207,7 @@ export type UnarchiveResult =
 export type HostCancelActorInput =
   { kind: "user" } | { kind: "agent"; sourceLabel: string; reason: string };
 
-export type HttpCancelCommand =
+export type CancelTaskCommand =
   | { kind: "user"; taskId: string }
   | {
       kind: "host";
@@ -216,7 +216,7 @@ export type HttpCancelCommand =
       actor: HostCancelActorInput;
     };
 
-export type HttpCancelResult =
+export type CancelTaskResult =
   | { kind: "ok"; status: TaskCancelOutcome["status"] }
   | { kind: "not_found" }
   | { kind: "agent_not_ready" }
@@ -387,7 +387,7 @@ export type GetTaskSnapshotResult =
   | { kind: "manager_unavailable" };
 
 export interface GetTaskEventsInput {
-  caller?: HttpTaskCaller;
+  caller?: TaskServiceCaller;
   taskId: string;
   excludeThinking: boolean;
   afterSeq?: number;
@@ -437,7 +437,7 @@ export interface TaskPermissionService {
 
 export interface TaskMutationService {
   createFromRest(
-    caller: HttpTaskCaller,
+    caller: TaskServiceCaller,
     input: RestTaskCreateInput,
   ): Promise<RestTaskCreateResult>;
   setConfig(
@@ -456,9 +456,9 @@ export interface TaskMutationService {
   ): Promise<ClearResult>;
   archive(taskId: string): ArchiveResult;
   unarchive(taskId: string): UnarchiveResult;
-  cancel(command: HttpCancelCommand): Promise<HttpCancelResult>;
+  cancel(command: CancelTaskCommand): Promise<CancelTaskResult>;
   delete(input: {
-    caller?: HttpTaskCaller;
+    caller?: TaskServiceCaller;
     taskId: string;
     clientOpId: string | null;
   }): Promise<DeleteTaskResult>;
@@ -471,11 +471,11 @@ export interface TaskMutationService {
 export interface TaskReadService {
   listRestTasks(input: RestTaskListInput): Promise<unknown[]>;
   getStatus(input: {
-    caller?: HttpTaskCaller;
+    caller?: TaskServiceCaller;
     taskId: string;
   }): GetTaskStatusResult;
   getDetail(input: {
-    caller?: HttpTaskCaller;
+    caller?: TaskServiceCaller;
     taskId: string;
     warm: boolean;
   }): GetTaskDetailResult;

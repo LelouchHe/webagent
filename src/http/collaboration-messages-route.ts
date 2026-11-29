@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import type { TaskMutationService } from "../api/task-http.ts";
+import type { TaskMutationService } from "../api/index.ts";
 import type { TokenRecord } from "../auth-store.ts";
 import { HTTP_STATUS } from "../http-status.ts";
 import { parseClientOpIdHeader } from "./ops-adapter.ts";

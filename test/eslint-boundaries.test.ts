@@ -64,16 +64,21 @@ describe("ESLint architecture dependency boundary matrix", () => {
     }
   });
 
-  it("forbids Core modules from importing concrete host implementations", async () => {
+  it("forbids Core modules from importing host/index.ts or concrete host implementations", async () => {
     for (const [file, specifier] of [
+      ["src/task-ops.ts", "./host/index.ts"],
       ["src/task-ops.ts", "./host/local/adapter.ts"],
       ["src/task-ops.ts", "./host/remote/registry.ts"],
       ["src/task-ops.ts", "./host/tasks.ts"],
       ["src/task-ops.ts", "./host/link-sync.ts"],
+      ["src/task/index.ts", "../host/index.ts"],
       ["src/task/index.ts", "../host/local/adapter.ts"],
       ["src/task/index.ts", "../host/tasks.ts"],
+      ["src/task/turns.ts", "../host/index.ts"],
       ["src/task/turns.ts", "../host/local/adapter.ts"],
+      ["src/store/index.ts", "../host/index.ts"],
       ["src/store/index.ts", "../host/tasks.ts"],
+      ["src/store/tasks.ts", "../host/index.ts"],
       ["src/store/tasks.ts", "../host/local/adapter.ts"],
     ] as const) {
       const errors = await restrictedImportErrors(
@@ -87,13 +92,19 @@ describe("ESLint architecture dependency boundary matrix", () => {
     }
   });
 
-  it("forbids HTTP, MCP, and api/** from importing host/** including host/api.ts", async () => {
+  it("forbids HTTP, MCP, api/**, and shared/sync/** from importing host/** including host/api.ts and host/index.ts", async () => {
     for (const [file, specifier] of [
-      ["src/http/routes.ts", "../host/api.ts"],
-      ["src/http/routes.ts", "../host/tasks.ts"],
+      ["src/http/index.ts", "../host/api.ts"],
+      ["src/http/index.ts", "../host/index.ts"],
+      ["src/http/tasks.ts", "../host/api.ts"],
+      ["src/http/tasks.ts", "../host/tasks.ts"],
       ["src/mcp/tools.ts", "../host/api.ts"],
+      ["src/mcp/tools.ts", "../host/index.ts"],
       ["src/mcp/tools.ts", "../host/tasks.ts"],
       ["src/api/tasks.ts", "../host/api.ts"],
+      ["src/api/tasks.ts", "../host/index.ts"],
+      ["src/shared/sync/request.ts", "../../host/api.ts"],
+      ["src/shared/sync/request.ts", "../../host/index.ts"],
     ] as const) {
       const errors = await restrictedImportErrors(
         file,
@@ -106,14 +117,35 @@ describe("ESLint architecture dependency boundary matrix", () => {
     }
   });
 
-  it("forbids host/local and host/remote cross-imports across shallow and deep relative paths", async () => {
+  it("forbids host/local and host/remote cross-imports and own host/index.ts back-imports", async () => {
+    for (const [file, specifier] of [
+      ["src/host/local/adapter.ts", "../api.ts"],
+      ["src/host/remote/registry.ts", "../api.ts"],
+    ] as const) {
+      const errors = await restrictedImportErrors(
+        file,
+        `import type * as x from "${specifier}";\nexport type X = typeof x;\n`,
+      );
+      assert.deepEqual(
+        errors,
+        [],
+        `${file} should be allowed to import ${specifier}`,
+      );
+    }
+
     for (const [file, specifier] of [
       ["src/host/local/adapter.ts", "../remote/registry.ts"],
       ["src/host/local/adapter.ts", "../../remote/connection.ts"],
       ["src/host/local/adapter.ts", "../../host/remote/registry.ts"],
+      ["src/host/local/adapter.ts", "../index.ts"],
+      ["src/host/local/adapter.ts", "../../host/index.ts"],
       ["src/host/remote/registry.ts", "../local/adapter.ts"],
       ["src/host/remote/registry.ts", "../../local/adapter.ts"],
       ["src/host/remote/registry.ts", "../../host/local/adapter.ts"],
+      ["src/host/remote/registry.ts", "../index.ts"],
+      ["src/host/remote/registry.ts", "../../host/index.ts"],
+      ["src/host/tasks.ts", "./index.ts"],
+      ["src/host/tasks.ts", "../host/index.ts"],
     ] as const) {
       const errors = await restrictedImportErrors(
         file,
@@ -128,17 +160,18 @@ describe("ESLint architecture dependency boundary matrix", () => {
 
   it("forbids TaskManager, Store, and Host modules from importing HTTP or MCP entrypoints", async () => {
     for (const [file, specifier] of [
+      ["src/task/index.ts", "../mcp/index.ts"],
       ["src/task/index.ts", "../mcp/server.ts"],
       ["src/task/index.ts", "../mcp/capability.ts"],
-      ["src/task/index.ts", "../http/routes.ts"],
-      ["src/task/turns.ts", "../mcp/server.ts"],
-      ["src/task/turns.ts", "../http/routes.ts"],
-      ["src/store/index.ts", "../http/routes.ts"],
-      ["src/store/index.ts", "../mcp/server.ts"],
-      ["src/store/tasks.ts", "../http/routes.ts"],
-      ["src/store/tasks.ts", "../mcp/server.ts"],
-      ["src/host/tasks.ts", "../mcp/server.ts"],
-      ["src/host/tasks.ts", "../http/routes.ts"],
+      ["src/task/index.ts", "../http/index.ts"],
+      ["src/task/turns.ts", "../mcp/index.ts"],
+      ["src/task/turns.ts", "../http/index.ts"],
+      ["src/store/index.ts", "../http/index.ts"],
+      ["src/store/index.ts", "../mcp/index.ts"],
+      ["src/store/tasks.ts", "../http/index.ts"],
+      ["src/store/tasks.ts", "../mcp/index.ts"],
+      ["src/host/tasks.ts", "../mcp/index.ts"],
+      ["src/host/tasks.ts", "../http/index.ts"],
     ] as const) {
       const errors = await restrictedImportErrors(
         file,
@@ -151,18 +184,20 @@ describe("ESLint architecture dependency boundary matrix", () => {
     }
   });
 
-  it("forbids host/api.ts from importing or re-exporting concrete Host implementations or local services", async () => {
+  it("forbids host/api.ts from importing or re-exporting host/index.ts, concrete Host implementations, or local services", async () => {
     const allowed = await restrictedImportErrors(
       "src/host/api.ts",
-      'import type { TaskOps } from "../api/tasks.ts";\nexport type X = TaskOps;\n',
+      'import type { TaskOps } from "../api/index.ts";\nexport type X = TaskOps;\n',
     );
     assert.deepEqual(
       allowed,
       [],
-      "host/api.ts should be allowed to import ../api/tasks.ts",
+      "host/api.ts should be allowed to import ../api/index.ts",
     );
 
     for (const specifier of [
+      "./index.ts",
+      "../host/index.ts",
       "./local/adapter.ts",
       "./remote/registry.ts",
       "./tasks.ts",
@@ -171,6 +206,9 @@ describe("ESLint architecture dependency boundary matrix", () => {
       "../store/ops.ts",
       "../task/index.ts",
       "../task/turns.ts",
+      "../http/index.ts",
+      "../mcp/index.ts",
+      "../api/tasks.ts",
     ]) {
       const importErrors = await restrictedImportErrors(
         "src/host/api.ts",
@@ -191,8 +229,16 @@ describe("ESLint architecture dependency boundary matrix", () => {
     }
   });
 
-  it("forbids restricted layers from importing or re-exporting store/ or task/ entrypoints or deep submodules", async () => {
+  it("forbids HTTP, MCP, api/**, host/remote, host/api, and shared/sync from importing or re-exporting store/ or task/ (zero exceptions)", async () => {
     for (const [file, specifier] of [
+      ["src/http/index.ts", "../store/index.ts"],
+      ["src/http/index.ts", "../store/ops.ts"],
+      ["src/http/index.ts", "../task/index.ts"],
+      ["src/http/index.ts", "../task/turns.ts"],
+      ["src/http/tasks.ts", "../store/index.ts"],
+      ["src/http/tasks.ts", "../task/index.ts"],
+      ["src/http/ops-adapter.ts", "../store/index.ts"],
+      ["src/http/ops-adapter.ts", "../store/ops.ts"],
       ["src/api/tasks.ts", "../store/index.ts"],
       ["src/api/tasks.ts", "../store/ops.ts"],
       ["src/api/tasks.ts", "../task/index.ts"],
@@ -233,22 +279,44 @@ describe("ESLint architecture dependency boundary matrix", () => {
     }
   });
 
-  it("allows accessible layers to import store/index.ts and task/index.ts while forbidding deep submodule imports", async () => {
+  it("enforces package index.ts entrypoints across store, task, api, http, mcp, host, and shared/sync", async () => {
     for (const [file, specifier] of [
-      ["src/http/ops-adapter.ts", "../store/index.ts"],
-      ["src/http/routes.ts", "../task/index.ts"],
       ["src/task-ops.ts", "./store/index.ts"],
       ["src/task-ops.ts", "./task/index.ts"],
+      ["src/task-ops.ts", "./api/index.ts"],
+      ["src/task-ops.ts", "./shared/sync/index.ts"],
+      ["src/http/tasks.ts", "../api/index.ts"],
+      ["src/http/tasks.ts", "../shared/sync/index.ts"],
+      ["src/mcp/tools.ts", "../api/index.ts"],
       ["src/host/tasks.ts", "../store/index.ts"],
       ["src/host/tasks.ts", "../task/index.ts"],
+      ["src/host/tasks.ts", "../api/index.ts"],
       ["src/host/local/adapter.ts", "../../store/index.ts"],
       ["src/host/local/adapter.ts", "../../task/index.ts"],
+      ["src/host/local/adapter.ts", "../../api/index.ts"],
       ["src/server.ts", "./store/index.ts"],
       ["src/server.ts", "./task/index.ts"],
+      ["src/server.ts", "./api/index.ts"],
+      ["src/server.ts", "./http/index.ts"],
+      ["src/server.ts", "./mcp/index.ts"],
+      ["src/server.ts", "./host/index.ts"],
+      ["src/server.ts", "./shared/sync/index.ts"],
       ["test/ops-store.test.ts", "../src/store/index.ts"],
       ["test/ops-store.test.ts", "../src/task/index.ts"],
+      ["test/ops-store.test.ts", "../src/api/index.ts"],
+      ["test/ops-store.test.ts", "../src/http/index.ts"],
+      ["test/ops-store.test.ts", "../src/mcp/index.ts"],
+      ["test/ops-store.test.ts", "../src/host/index.ts"],
+      ["test/ops-store.test.ts", "../src/host/api.ts"],
+      ["test/ops-store.test.ts", "../src/shared/sync/index.ts"],
       ["scripts/create-token.ts", "../src/store/index.ts"],
       ["scripts/create-token.ts", "../src/task/index.ts"],
+      ["scripts/create-token.ts", "../src/api/index.ts"],
+      ["scripts/create-token.ts", "../src/http/index.ts"],
+      ["scripts/create-token.ts", "../src/mcp/index.ts"],
+      ["scripts/create-token.ts", "../src/host/index.ts"],
+      ["scripts/create-token.ts", "../src/host/api.ts"],
+      ["scripts/create-token.ts", "../src/shared/sync/index.ts"],
     ] as const) {
       const errors = await restrictedImportErrors(
         file,
@@ -262,22 +330,44 @@ describe("ESLint architecture dependency boundary matrix", () => {
     }
 
     for (const [file, specifier] of [
-      ["src/http/ops-adapter.ts", "../store/ops.ts"],
-      ["src/http/routes.ts", "../task/turns.ts"],
       ["src/task-ops.ts", "./store/tasks.ts"],
       ["src/task-ops.ts", "./task/turns.ts"],
+      ["src/task-ops.ts", "./api/tasks.ts"],
+      ["src/task-ops.ts", "./shared/sync/request.ts"],
+      ["src/http/tasks.ts", "../api/tasks.ts"],
+      ["src/http/tasks.ts", "../shared/sync/request.ts"],
+      ["src/mcp/tools.ts", "../api/tasks.ts"],
       ["src/host/tasks.ts", "../store/tasks.ts"],
       ["src/host/tasks.ts", "../task/turns.ts"],
+      ["src/host/tasks.ts", "../api/tasks.ts"],
       ["src/host/local/adapter.ts", "../../store/tasks.ts"],
       ["src/host/local/adapter.ts", "../../task/turns.ts"],
+      ["src/host/local/adapter.ts", "../../api/tasks.ts"],
       ["src/server.ts", "./store/tasks.ts"],
       ["src/server.ts", "./task/turns.ts"],
+      ["src/server.ts", "./api/tasks.ts"],
+      ["src/server.ts", "./http/tasks.ts"],
+      ["src/server.ts", "./mcp/server.ts"],
+      ["src/server.ts", "./host/tasks.ts"],
+      ["src/server.ts", "./host/local/adapter.ts"],
+      ["src/server.ts", "./host/remote/registry.ts"],
+      ["src/server.ts", "./shared/sync/request.ts"],
       ["test/ops-store.test.ts", "../src/store/ops.ts"],
       ["test/ops-store.test.ts", "../src/task/turns.ts"],
+      ["test/ops-store.test.ts", "../src/api/tasks.ts"],
+      ["test/ops-store.test.ts", "../src/http/ops-adapter.ts"],
+      ["test/ops-store.test.ts", "../src/mcp/server.ts"],
+      ["test/ops-store.test.ts", "../src/host/tasks.ts"],
+      ["test/ops-store.test.ts", "../src/host/local/adapter.ts"],
+      ["test/ops-store.test.ts", "../src/host/remote/registry.ts"],
+      ["test/ops-store.test.ts", "../src/shared/sync/request.ts"],
       ["scripts/create-token.ts", "../src/store/tasks.ts"],
       ["scripts/create-token.ts", "../src/task/turns.ts"],
-      ["public/js/state.ts", "../../src/store/types.ts"],
-      ["public/js/state.ts", "../../src/task/types.ts"],
+      ["scripts/create-token.ts", "../src/api/tasks.ts"],
+      ["scripts/create-token.ts", "../src/http/tasks.ts"],
+      ["scripts/create-token.ts", "../src/mcp/server.ts"],
+      ["scripts/create-token.ts", "../src/host/tasks.ts"],
+      ["scripts/create-token.ts", "../src/shared/sync/request.ts"],
     ] as const) {
       const errors = await restrictedImportErrors(
         file,
@@ -290,12 +380,16 @@ describe("ESLint architecture dependency boundary matrix", () => {
     }
   });
 
-  it("allows store/ and task/ internals to import siblings and cross-package entrypoints while forbidding own index.ts and cross-package deep imports", async () => {
+  it("forbids package submodules from importing their own index.ts while allowing sibling imports", async () => {
     for (const [file, specifier] of [
       ["src/store/tasks.ts", "./types.ts"],
       ["src/store/tasks.ts", "../task/index.ts"],
       ["src/task/turns.ts", "./types.ts"],
       ["src/task/turns.ts", "../store/index.ts"],
+      ["src/api/task-services.ts", "./tasks.ts"],
+      ["src/http/tasks.ts", "./shared.ts"],
+      ["src/mcp/tools.ts", "./capability.ts"],
+      ["src/shared/sync/feed.ts", "./request.ts"],
     ] as const) {
       const errors = await restrictedImportErrors(
         file,
@@ -315,6 +409,14 @@ describe("ESLint architecture dependency boundary matrix", () => {
       ["src/task/turns.ts", "./index.ts"],
       ["src/task/turns.ts", "../task/index.ts"],
       ["src/task/turns.ts", "../store/tasks.ts"],
+      ["src/api/task-services.ts", "./index.ts"],
+      ["src/api/task-services.ts", "../api/index.ts"],
+      ["src/http/tasks.ts", "./index.ts"],
+      ["src/http/tasks.ts", "../http/index.ts"],
+      ["src/mcp/tools.ts", "./index.ts"],
+      ["src/mcp/tools.ts", "../mcp/index.ts"],
+      ["src/shared/sync/feed.ts", "./index.ts"],
+      ["src/shared/sync/feed.ts", "../sync/index.ts"],
     ] as const) {
       const errors = await restrictedImportErrors(
         file,
@@ -327,22 +429,109 @@ describe("ESLint architecture dependency boundary matrix", () => {
     }
   });
 
-  it("exempts server.ts as the composition root", async () => {
+  it("forbids browser code in public/js/ from importing http/, mcp/, host/, store/, task/, or deep shared/sync/", async () => {
+    for (const specifier of [
+      "../../src/shared/sync/index.ts",
+      "../../src/shared/file-viewer-limits.ts",
+    ]) {
+      const errors = await restrictedImportErrors(
+        "public/js/state.ts",
+        `import type * as x from "${specifier}";\nexport type X = typeof x;\n`,
+      );
+      assert.deepEqual(
+        errors,
+        [],
+        `public/js/state.ts should be allowed to import ${specifier}`,
+      );
+    }
+
+    for (const specifier of [
+      "../../src/http/index.ts",
+      "../../src/http/files.ts",
+      "../../src/mcp/index.ts",
+      "../../src/host/index.ts",
+      "../../src/host/api.ts",
+      "../../src/store/index.ts",
+      "../../src/store/types.ts",
+      "../../src/task/index.ts",
+      "../../src/task/types.ts",
+      "../../src/shared/sync/request.ts",
+    ]) {
+      const errors = await restrictedImportErrors(
+        "public/js/state.ts",
+        `import type * as x from "${specifier}";\nexport type X = typeof x;\n`,
+      );
+      assert.ok(
+        errors.length > 0,
+        `public/js/state.ts must not be allowed to import ${specifier}`,
+      );
+    }
+  });
+
+  it("allows server.ts to compose package entrypoints without deep internal imports or host/api.ts", async () => {
     const errors = await restrictedImportErrors(
       "src/server.ts",
       [
-        'import type * as a from "./mcp/server.ts";',
-        'import type * as b from "./http/routes.ts";',
-        'import type * as c from "./host/tasks.ts";',
-        'import type * as d from "./host/local/adapter.ts";',
-        'import type * as e from "./host/remote/registry.ts";',
-        "export type X = [typeof a, typeof b, typeof c, typeof d, typeof e];",
+        'import type * as a from "./mcp/index.ts";',
+        'import type * as b from "./http/index.ts";',
+        'import type * as c from "./host/index.ts";',
+        'import type * as e from "./api/index.ts";',
+        'import type * as f from "./store/index.ts";',
+        'import type * as g from "./task/index.ts";',
+        'import type * as h from "./shared/sync/index.ts";',
+        "export type X = [typeof a, typeof b, typeof c, typeof e, typeof f, typeof g, typeof h];",
       ].join("\n"),
     );
     assert.deepEqual(
       errors,
       [],
-      "server.ts must remain exempt as the composition root",
+      "server.ts must be allowed to assemble package entrypoints",
     );
+
+    const serverHostApiErrors = await restrictedImportErrors(
+      "src/server.ts",
+      'import type * as x from "./host/api.ts";\nexport type X = typeof x;\n',
+    );
+    assert.ok(
+      serverHostApiErrors.length > 0,
+      "server.ts must assemble Host via ./host/index.ts, not Core-only ./host/api.ts",
+    );
+
+    for (const [file, specifier] of [
+      ["src/host/api.ts", "././index.ts"],
+      ["src/host/api.ts", ".//index.ts"],
+      ["src/host/api.ts", "../host/./local/../index.ts"],
+      ["src/host/remote/registry.ts", "./../index.ts"],
+      ["src/host/remote/registry.ts", "..//index.ts"],
+      ["src/host/remote/registry.ts", "../remote/../index.ts"],
+      ["src/host/local/adapter.ts", "../../host/./index.ts"],
+      ["src/host/local/adapter.ts", "..//index.ts"],
+      ["src/host/local/adapter.ts", "../local/../index.ts"],
+      ["src/host/local/adapter.ts", "../local./../index.ts"],
+    ] as const) {
+      const backImportErrors = await restrictedImportErrors(
+        file,
+        `import type * as x from "${specifier}";\nexport type X = typeof x;\n`,
+      );
+      assert.ok(
+        backImportErrors.length > 0,
+        `${file} must not be allowed to back-import Host barrel via ${specifier}`,
+      );
+    }
+
+    for (const file of [
+      "src/host/local/adapter.ts",
+      "src/host/remote/registry.ts",
+    ] as const) {
+      const hostApiErrors = await restrictedImportErrors(
+        file,
+        'import type * as x from "../api.ts";\nexport type X = typeof x;\n',
+      );
+      assert.deepEqual(
+        hostApiErrors,
+        [],
+        `${file} must remain allowed to import ../api.ts`,
+      );
+    }
   });
 });

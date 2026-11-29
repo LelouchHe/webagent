@@ -92,7 +92,7 @@ const MAX_UTF8_CHAR_BYTES = 4;
  * character to be cut off at the buffer end.
  *
  * Why the tolerance: sniffMime only receives the first 4096 bytes of a
- * larger file (the viewer's `SNIFF_BYTES` window in src/files/routes.ts and
+ * larger file (the viewer's `SNIFF_BYTES` window in src/http/files.ts and
  * the upload-pipeline head). Content dense in multi-byte characters —
  * Chinese, Japanese, emoji, ... — regularly leaves that window slicing
  * clean through a character. A strict whole-buffer fatal decode then

@@ -11,14 +11,14 @@ import type {
   TaskQueryResult,
   TaskReadInput,
   TaskReadResult,
-} from "../../api/tasks.ts";
+} from "../../api/index.ts";
 import { buildTaskHistoryQuery } from "../../task-history.ts";
 import {
   TaskHostNotConfiguredError,
   TaskRemoteCreateNotSentError,
   TaskRemoteCreateRejectedError,
   TaskRemoteCreateUnknownError,
-} from "../../api/tasks.ts";
+} from "../../api/index.ts";
 import { log } from "../../log.ts";
 import {
   HostConnection,

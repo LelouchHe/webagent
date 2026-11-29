@@ -8,7 +8,7 @@ import { Store } from "../src/store/index.ts";
 import { AuthStore } from "../src/auth-store.ts";
 import { createTestRequestHandler as createRequestHandler } from "./fixtures.ts";
 import { hashToken } from "../src/auth.ts";
-import { HostRegistry } from "../src/host/remote/registry.ts";
+import { HostRegistry } from "../src/host/index.ts";
 
 interface Response {
   status: number;

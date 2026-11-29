@@ -10,27 +10,27 @@ import { TaskManager, createObligationController } from "./task/index.ts";
 import { TaskStateManager } from "./task-state.ts";
 import { AgentRegistry } from "./agent-registry.ts";
 import { ExecutionAuthority } from "./execution-authority.ts";
-import { CapabilityStore } from "./mcp/capability.ts";
+import { CapabilityStore } from "./mcp/index.ts";
 import {
   createMcpEndpoint,
   createMcpSessionCapabilities,
-} from "./mcp/server.ts";
-import { createLocalTaskHost } from "./host/local/adapter.ts";
-import { createTaskHost } from "./host/tasks.ts";
+} from "./mcp/index.ts";
+import { createLocalTaskHost } from "./host/index.ts";
+import { createTaskHost } from "./host/index.ts";
 import {
   LinkSyncHubConsumer,
   LinkSyncHubPusher,
   LinkSyncOwner,
-} from "./host/link-sync.ts";
-import { HostConnection } from "./host/remote/connection.ts";
-import { retryDelay } from "./host/remote/state.ts";
+} from "./host/index.ts";
+import { HostConnection } from "./host/index.ts";
+import { retryDelay } from "./host/index.ts";
 import {
   SSE_HEARTBEAT_INTERVAL_MS,
   STREAM_STALL_TIMEOUT_MS,
 } from "./shared/stream-supervisor.ts";
 import { createTaskOpsCore } from "./task-ops.ts";
 import { createCoreServices } from "./core-services.ts";
-import { createRequestHandler } from "./http/routes.ts";
+import { createRequestHandler } from "./http/index.ts";
 import { withRequestErrorBoundary } from "./request-boundary.ts";
 import { handleAgentEvent } from "./event-handler.ts";
 import { PushService } from "./push-service.ts";
@@ -55,8 +55,8 @@ import {
   type InterceptorCounters,
 } from "./attachment-interceptor.ts";
 import type { AgentEvent } from "./types.ts";
-import { HostRegistry } from "./host/remote/registry.ts";
-import type { TaskOps } from "./api/tasks.ts";
+import { HostRegistry } from "./host/index.ts";
+import type { TaskOps } from "./api/index.ts";
 
 // Prefix all console output with ISO-ish timestamps (YYYY-MM-DD HH:MM:SS)
 for (const method of ["log", "error", "warn"] as const) {

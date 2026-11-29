@@ -4,7 +4,7 @@ import http from "node:http";
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { HTML_ENTRYPOINTS, CSP_POLICY } from "../src/http/routes.ts";
+import { HTML_ENTRYPOINTS, CSP_POLICY } from "../src/http/index.ts";
 import { createTestRequestHandler as createRequestHandler } from "./fixtures.ts";
 import { Store } from "../src/store/index.ts";
 

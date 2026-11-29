@@ -9,7 +9,7 @@ import { createTestRequestHandler as createRequestHandler } from "./fixtures.ts"
 import { AuthStore } from "../src/auth-store.ts";
 import { TicketStore } from "../src/sse-ticket.ts";
 import { SseManager } from "../src/sse-manager.ts";
-import { LinkSyncOwner } from "../src/host/link-sync.ts";
+import { LinkSyncOwner } from "../src/host/index.ts";
 
 interface Resp {
   status: number;

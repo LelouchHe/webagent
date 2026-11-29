@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { registerMcpTools } from "../src/mcp/tools.ts";
-import { MCP_SERVER_INSTRUCTIONS } from "../src/mcp/server.ts";
+import { registerMcpTools } from "../src/mcp/index.ts";
+import { MCP_SERVER_INSTRUCTIONS } from "../src/mcp/index.ts";
 
 const ROOT = join(import.meta.dirname, "..");
 const MCP_DOC = readFileSync(join(ROOT, "docs/task-mcp.md"), "utf-8");

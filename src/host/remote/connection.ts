@@ -21,7 +21,7 @@ import {
   type TaskReadInput,
   type TaskReadResult,
   type TaskCreateResult,
-} from "../../api/tasks.ts";
+} from "../../api/index.ts";
 import type { CanonicalTaskHistoryEvent } from "../../task-history.ts";
 import {
   buildTaskHistoryRead,

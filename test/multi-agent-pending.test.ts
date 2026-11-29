@@ -8,13 +8,13 @@ import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { AgentBridge } from "../src/bridge.ts";
 import { AgentRegistry } from "../src/agent-registry.ts";
-import { CapabilityStore } from "../src/mcp/capability.ts";
+import { CapabilityStore } from "../src/mcp/index.ts";
 import {
   createMcpEndpoint,
   createMcpSessionCapabilities,
-} from "../src/mcp/server.ts";
+} from "../src/mcp/index.ts";
 import { createLocalTaskOps } from "./fixtures.ts";
-import type { TaskOps } from "../src/api/tasks.ts";
+import type { TaskOps } from "../src/api/index.ts";
 import { ExecutionAuthority } from "../src/execution-authority.ts";
 import { Store } from "../src/store/index.ts";
 import { TaskStateManager } from "../src/task-state.ts";

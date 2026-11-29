@@ -5,7 +5,7 @@ import type {
   InboxCreateResult,
   InboxMessageView,
   InboxService,
-} from "./api/messages.ts";
+} from "./api/index.ts";
 import { log } from "./log.ts";
 import type { PushService } from "./push-service.ts";
 import { isoFromMillis } from "./shared/time.ts";

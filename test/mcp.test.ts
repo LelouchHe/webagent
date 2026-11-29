@@ -2,13 +2,13 @@ import { after, before, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
-import { CapabilityStore } from "../src/mcp/capability.ts";
+import { CapabilityStore } from "../src/mcp/index.ts";
 import {
   buildMcpServerEntry,
   createMcpEndpoint,
   MCP_SERVER_INSTRUCTIONS,
   MCP_SERVER_NAME,
-} from "../src/mcp/server.ts";
+} from "../src/mcp/index.ts";
 
 // Description text of a registered Task tool, or "" when the tool is absent.
 // Keeps the tools/list description assertions free of optional chaining so the
