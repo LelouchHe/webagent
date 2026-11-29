@@ -557,6 +557,7 @@ function compileObjectSchema(
       registry,
       imports,
       propCtx,
+      !requiredSet.has(propName),
     );
     if (!requiredSet.has(propName) && !hasDefault) {
       fieldExpr += ".optional()";
@@ -637,8 +638,17 @@ export function compileSchemaExpr(
   registry: SchemaRegistry,
   imports: Map<string, Set<string>>,
   ctx: string,
+  allowDefault = false,
 ): string {
   assertSupportedKeywords(schema, ctx);
+  if (Object.prototype.hasOwnProperty.call(schema, "default")) {
+    if (!allowDefault) {
+      throw new Error(
+        `${ctx}: default is only supported on optional object properties (fail closed)`,
+      );
+    }
+    assertValidDefaultValue(schema, currentFile, registry, ctx);
+  }
 
   if (schema.$ref !== undefined) {
     return compileRefSchema(schema, currentFile, registry, imports, ctx);

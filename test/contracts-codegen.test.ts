@@ -695,6 +695,33 @@ describe("contracts codegen", () => {
       /default is only supported on optional enum or const/,
     );
 
+    // Fail-closed on top-level and array items defaults
+    assert.throws(
+      () =>
+        compileSchemaExpr(
+          { type: "string", minLength: 2, default: "a" },
+          "common",
+          registry,
+          new Map(),
+          "TopLevelDefault",
+        ),
+      /default is only supported on optional object properties/,
+    );
+    assert.throws(
+      () =>
+        compileSchemaExpr(
+          {
+            type: "array",
+            items: { type: "integer", minimum: 0, maximum: 10, default: 11 },
+          },
+          "common",
+          registry,
+          new Map(),
+          "ArrayItemDefault",
+        ),
+      /default is only supported on optional object properties/,
+    );
+
     // Calendar-invalid date & leap second rejected consistently by both oracle and Zod
     const isoDef = registry.files.get("common")?.defs.IsoTimestamp as Record<
       string,
