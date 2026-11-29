@@ -2156,9 +2156,10 @@ Set or clear the owner's default `display_name`.
 #### `GET /api/v1/shared/:token/events`
 
 **Public viewer JSON** — no Bearer auth. The sanitizer re-runs on every
-fetch (no projection cache); `taskId`, `fromRef`, and `ownerLabel` are never
-exposed. Events use the dedicated `SharedEvent` shape (`data` as sanitized
-object, `createdAt` as epoch milliseconds).
+fetch (no projection cache); public outer `share` and `SharedEvent` DTOs never
+expose `taskId`, `fromRef`, or `ownerLabel`. Events use the dedicated
+`SharedEvent` shape (`data` as sanitized object, `createdAt` as epoch
+milliseconds — distinct from ISO-8601 share metadata timestamps).
 
 **Response** `200`:
 
@@ -2181,16 +2182,53 @@ object, `createdAt` as epoch milliseconds).
 }
 ```
 
-**Errors:** `404` (token unknown), `410` (share revoked or expired).
+**Errors:** `410` (unknown, revoked, or expired share token; malformed path shapes return `404`).
+
+---
+
+### Client Visibility
+
+#### `POST /api/v1/clients/:clientId/visibility`
+
+Report the complete set of tasks visible to one client. This drives global,
+task-scoped push suppression. See [Visibility Sync & Push Suppression](architecture/client.md#visibility-sync--push-suppression).
+`X-Visibility-Rev` is required and must be a positive safe integer; stale or
+repeated revisions are ignored.
+
+**Request body:**
+
+```json
+{ "taskIds": ["task-a", "task-b"] }
+```
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `taskIds` | string[] | yes | Complete replacement set; `[]` means no task is visible. |
+
+**Behavior:**
+
+- Every accepted call replaces the set and stamps `visibleSince`; records older
+  than 60s are ignored by the suppression check.
+- Newly visible ids trigger completion-banner and pending-permission cleanup.
+  A stale revision or repeated set does not retrigger the edge while the prior
+  visibility remains within the 60-second TTL. After that record expires, a
+  newer revision reporting the same set makes those ids newly visible again.
+
+The SSE client must still be connected both before and after the body is read.
+A client that disconnects during the body read returns 404 and is not
+re-created.
+
+**Response** `200`: `{ "ok": true }`
+
+**Errors:** `400` (invalid revision or `taskIds`), `404` (client not connected)
 
 ---
 
 ## Beta Endpoints (`/api/beta/`)
 
-These endpoints are under `/api/beta/` because their design is not yet stable. Specifically:
+These endpoints remain under `/api/beta/` because their design is not yet stable:
 
 - **Web Push** is inherently browser-specific (VAPID, Service Workers, Push API) and doesn't generalize well to non-browser clients. The subscription model, VAPID key management, and endpoint lifecycle are all tied to browser push services (FCM, WNS, APNs).
-- **Client visibility** depends on the browser's Page Visibility API, which has known reliability issues — iOS PWA visibility state can be stale, background tabs may not fire events consistently, and different browsers behave differently during multitasking.
 
 These APIs work and are used in production, but may be redesigned or replaced when we have a better abstraction for cross-client notifications. Breaking changes are possible without a major version bump.
 
@@ -2253,44 +2291,6 @@ Associate an SSE client with a push subscription endpoint. Used for per-task vis
 ```
 
 **Response** `200`: `{ "ok": true }`
-
----
-
-### Client Visibility
-
-#### `POST /api/v1/clients/:clientId/visibility`
-
-Report the complete set of tasks visible to one client. This drives global,
-task-scoped push suppression. See [Visibility Sync & Push Suppression](architecture/client.md#visibility-sync--push-suppression).
-`X-Visibility-Rev` is required and must be a positive safe integer; stale or
-repeated revisions are ignored.
-
-**Request body:**
-
-```json
-{ "taskIds": ["task-a", "task-b"] }
-```
-
-| Field       | Type           | Required | Description                                                                                                                                 |
-| ----------- | -------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| `taskIds` | string[] | yes | Complete replacement set; `[]` means no task is visible. |
-
-**Behavior:**
-
-- Every accepted call replaces the set and stamps `visibleSince`; records older
-  than 60s are ignored by the suppression check.
-- Newly visible ids trigger completion-banner and pending-permission cleanup.
-  A stale revision or repeated set does not retrigger the edge while the prior
-  visibility remains within the 60-second TTL. After that record expires, a
-  newer revision reporting the same set makes those ids newly visible again.
-
-The SSE client must still be connected both before and after the body is read.
-A client that disconnects during the body read returns 404 and is not
-re-created.
-
-**Response** `200`: `{ "ok": true }`
-
-**Errors:** `400` (invalid revision or `taskIds`), `404` (client not connected)
 
 ---
 

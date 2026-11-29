@@ -36,16 +36,20 @@ export function reSignEventPayloadAttachments(
   if (type !== "permission_request") {
     return reSignAttachmentUrlsInJson(json, secret);
   }
-  let parsed: Record<string, unknown>;
+  let parsed: unknown;
   try {
-    parsed = JSON.parse(json) as Record<string, unknown>;
+    parsed = JSON.parse(json);
   } catch {
     return json;
   }
-  if (!("rawInput" in parsed)) {
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
     return reSignAttachmentUrlsInJson(json, secret);
   }
-  const { rawInput, ...rest } = parsed;
+  const record = parsed as Record<string, unknown>;
+  if (!("rawInput" in record)) {
+    return reSignAttachmentUrlsInJson(json, secret);
+  }
+  const { rawInput, ...rest } = record;
   const reSignedRest = JSON.parse(
     reSignAttachmentUrlsInJson(JSON.stringify(rest), secret),
   ) as Record<string, unknown>;
