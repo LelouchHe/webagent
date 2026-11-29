@@ -2,9 +2,9 @@
 
 WebAgent exposes a **REST + SSE** API for managing agent tasks, sending prompts, handling permissions, running shell commands, and receiving real-time events. This document is the authoritative reference for every endpoint and SSE event.
 
-> **Staleness guard:** Endpoint paths are validated by the `test/doc-coverage.test.ts` test suite against the main route modules under `src/http/` (`admin.ts`, `events.ts`, `tasks.ts`, `task-writes.ts`, `attachments.ts`, `inbox.ts`). If a route is added there without updating this document, CI fails.
+> **Contract single source of truth:** External wire DTOs and HTTP routes are defined language-neutrally in `contracts/schemas/*.json` (JSON Schema 2020-12) and `contracts/openapi.json` (OpenAPI 3.1). Run `npm run codegen` to deterministically regenerate the Zod 4 schemas and TypeScript types under `src/contracts/generated/` (imported exclusively through `src/contracts/index.ts`), and `npm run codegen:check` (enforced in CI and pre-push) to verify there is no drift or orphaned generated file.
 >
-> **Type source of truth:** Runtime validation uses Zod schemas in `src/types.ts`. This document references schema/type names so changes are grep-traceable.
+> **Staleness guards:** `test/openapi-coverage.test.ts` performs bidirectional `(method, path)` checks between `contracts/openapi.json` and all HTTP route modules (`src/http/*` and `src/share/routes.ts`) plus `$ref` resolution; `test/doc-coverage.test.ts` ensures this document covers the main route modules.
 
 ---
 
