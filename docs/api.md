@@ -121,7 +121,7 @@ All paths, query parameters, request/response schemas, and status codes are auth
 ### Agents, Config and System
 
 - `GET /api/v1` — discovery index of primary endpoint prefixes
-- `GET /api/v1/openapi.json` — self-contained bundled OpenAPI 3.1 specification (Bearer-authenticated, all `$ref`s resolved into `components.schemas`)
+- `GET /api/v1/openapi.json` — public self-contained bundled OpenAPI 3.1 specification (no Bearer auth; all `$ref`s resolved into `components.schemas`)
 - `GET /api/v1/agents` — cold-safe configured agent directory (`defaultAgentId`, `agents[{ id, info }]`; allowed for `api`, `admin`, `host`)
 - `POST /api/v1/agents/reload` — restart an agent subprocess (default agent or bound agent for `taskId`)
 - `GET /api/v1/config` — workspace static config (`rootTaskId`, `defaultAgentId`, `cancelTimeout`, `recentPathsLimit`)

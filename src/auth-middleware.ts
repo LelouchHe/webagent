@@ -17,6 +17,7 @@ interface WhitelistEntry {
 const WHITELIST: readonly WhitelistEntry[] = [
   // Public probes
   { method: "GET", test: (p) => p === "/api/v1/version" },
+  { method: "GET", test: (p) => p === "/api/v1/openapi.json" },
   { method: "GET", test: (p) => p === "/api/beta/push/vapid-key" },
 
   // Static shell + login UI

@@ -96,6 +96,7 @@
       "get": {
         "operationId": "getOpenApiDocument",
         "tags": ["system"],
+        "security": [],
         "responses": {
           "200": {
             "description": "Self-contained bundled OpenAPI 3.1 specification",
