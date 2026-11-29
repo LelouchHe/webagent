@@ -112,31 +112,6 @@
         }
       }
     },
-    "BusyState": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["kind", "since", "promptId"],
-      "properties": {
-        "kind": { "$ref": "./common.json#/$defs/BusyKind" },
-        "since": { "type": "string" },
-        "promptId": { "type": ["string", "null"] },
-        "cancelStatus": {
-          "oneOf": [
-            { "$ref": "./common.json#/$defs/CancelStatus" },
-            { "type": "null" }
-          ]
-        }
-      }
-    },
-    "StreamingState": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["assistant", "thinking"],
-      "properties": {
-        "assistant": { "type": "boolean" },
-        "thinking": { "type": "boolean" }
-      }
-    },
     "TaskRuntime": {
       "type": "object",
       "additionalProperties": false,
@@ -149,13 +124,16 @@
       ],
       "properties": {
         "busy": {
-          "oneOf": [{ "$ref": "#/$defs/BusyState" }, { "type": "null" }]
+          "oneOf": [
+            { "$ref": "./common.json#/$defs/BusyState" },
+            { "type": "null" }
+          ]
         },
         "pendingPermissions": {
           "type": "array",
           "items": { "$ref": "./common.json#/$defs/PublicPendingPermission" }
         },
-        "streaming": { "$ref": "#/$defs/StreamingState" },
+        "streaming": { "$ref": "./common.json#/$defs/StreamingState" },
         "plan": {
           "oneOf": [
             {
@@ -391,9 +369,10 @@
     },
     "PromptRequest": {
       "type": "object",
-      "additionalProperties": false,
+      "additionalProperties": true,
+      "required": ["text"],
       "properties": {
-        "text": { "type": "string" },
+        "text": { "type": "string", "minLength": 1 },
         "attachments": {
           "type": "array",
           "items": { "$ref": "./common.json#/$defs/PromptAttachmentRef" }
@@ -402,14 +381,16 @@
     },
     "BashRequest": {
       "type": "object",
-      "additionalProperties": false,
+      "additionalProperties": true,
+      "required": ["command"],
       "properties": {
-        "command": { "type": "string" }
+        "command": { "type": "string", "minLength": 1 }
       }
     },
     "SetConfigRequest": {
       "type": "object",
-      "additionalProperties": false,
+      "additionalProperties": true,
+      "required": ["value"],
       "properties": {
         "value": { "$ref": "./common.json#/$defs/ConfigValue" }
       }
@@ -427,9 +408,10 @@
     },
     "SetTitleRequest": {
       "type": "object",
-      "additionalProperties": false,
+      "additionalProperties": true,
+      "required": ["value"],
       "properties": {
-        "value": { "type": "string" }
+        "value": { "type": "string", "minLength": 1 }
       }
     },
     "SetTitleResponse": {
@@ -442,14 +424,14 @@
     },
     "CompactRequest": {
       "type": "object",
-      "additionalProperties": false,
+      "additionalProperties": true,
       "properties": {
         "prompt": { "type": "string" }
       }
     },
     "ClearRequest": {
       "type": "object",
-      "additionalProperties": false,
+      "additionalProperties": true,
       "properties": {
         "cwd": { "type": "string" },
         "agentId": { "type": "string" }
@@ -563,13 +545,29 @@
         "clientOpId": { "type": "string" }
       }
     },
-    "PermissionActionRequest": {
+    "PermissionResolveRequest": {
       "type": "object",
-      "additionalProperties": false,
+      "additionalProperties": true,
+      "required": ["optionId"],
       "properties": {
-        "optionId": { "type": "string" },
-        "denied": { "type": "boolean" }
+        "optionId": { "type": "string", "minLength": 1 },
+        "denied": { "const": false }
       }
+    },
+    "PermissionDenyRequest": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["denied"],
+      "properties": {
+        "denied": { "const": true },
+        "optionId": { "type": "string" }
+      }
+    },
+    "PermissionActionRequest": {
+      "oneOf": [
+        { "$ref": "#/$defs/PermissionResolveRequest" },
+        { "$ref": "#/$defs/PermissionDenyRequest" }
+      ]
     },
     "PermissionListResponse": {
       "type": "array",

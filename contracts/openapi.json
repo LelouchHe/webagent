@@ -11,6 +11,41 @@
         "type": "http",
         "scheme": "bearer"
       }
+    },
+    "parameters": {
+      "ClientOpId": {
+        "name": "X-Client-Op-Id",
+        "in": "header",
+        "required": false,
+        "description": "Optional idempotency key for write operations.",
+        "schema": { "type": "string" }
+      }
+    },
+    "responses": {
+      "BadRequest": {
+        "description": "Invalid request payload or parameters",
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "./schemas/common.json#/$defs/ErrorResponse" }
+          }
+        }
+      },
+      "Conflict": {
+        "description": "Operation conflict (busy, duplicate, or state mismatch)",
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "./schemas/common.json#/$defs/ErrorResponse" }
+          }
+        }
+      },
+      "ServiceUnavailable": {
+        "description": "Task manager, agent, or link sync unavailable",
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "./schemas/common.json#/$defs/ErrorResponse" }
+          }
+        }
+      }
     }
   },
   "security": [{ "bearerAuth": [] }],
@@ -153,6 +188,7 @@
       "get": {
         "operationId": "getVersion",
         "tags": ["system"],
+        "security": [],
         "responses": {
           "200": {
             "description": "Server version",
@@ -229,15 +265,28 @@
             "schema": { "type": "integer", "minimum": 0 }
           }
         ],
+        "x-sse-events": {
+          "connected": {
+            "$ref": "./schemas/sync.json#/$defs/SseHeartbeatFrame"
+          },
+          "entry": {
+            "$ref": "./schemas/sync.json#/$defs/LinkOutboxEntry"
+          },
+          "heartbeat": {
+            "$ref": "./schemas/sync.json#/$defs/SseHeartbeatFrame"
+          }
+        },
         "responses": {
           "200": {
-            "description": "Server-Sent Events stream of link outbox entries and heartbeats",
+            "description": "Server-Sent Events stream of peer link outbox entries and heartbeats",
             "content": {
               "text/event-stream": {
                 "schema": { "type": "string" }
               }
             }
-          }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
         }
       }
     },
@@ -254,7 +303,7 @@
           }
         },
         "responses": {
-          "200": {
+          "202": {
             "description": "Link entry accepted",
             "content": {
               "application/json": {
@@ -263,7 +312,10 @@
                 }
               }
             }
-          }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
         }
       }
     },
@@ -395,13 +447,52 @@
           {
             "name": "ticket",
             "in": "query",
-            "required": false,
+            "required": true,
+            "description": "Single-use ticket minted by POST /api/v1/sse-ticket.",
             "schema": { "type": "string" }
           }
         ],
+        "x-sse-events": {
+          "heartbeat": {
+            "$ref": "./schemas/sync.json#/$defs/SseHeartbeatFrame"
+          },
+          "message": [
+            { "$ref": "./schemas/sync.json#/$defs/EventFeedEntry" },
+            { "$ref": "./schemas/sync.json#/$defs/SseConnectedFrame" },
+            { "$ref": "./schemas/sync.json#/$defs/SseAgentConnectedFrame" },
+            { "$ref": "./schemas/sync.json#/$defs/SseStatePatchFrame" },
+            { "$ref": "./schemas/sync.json#/$defs/SseTaskCreatedFrame" },
+            { "$ref": "./schemas/sync.json#/$defs/SseTaskDeletedFrame" },
+            { "$ref": "./schemas/sync.json#/$defs/SseTaskTitleUpdatedFrame" },
+            { "$ref": "./schemas/sync.json#/$defs/SseTaskExpiredFrame" },
+            { "$ref": "./schemas/sync.json#/$defs/SseConfigOptionUpdateFrame" },
+            { "$ref": "./schemas/sync.json#/$defs/SseConfigSetFrame" },
+            {
+              "$ref": "./schemas/sync.json#/$defs/SseAvailableCommandsUpdateFrame"
+            },
+            { "$ref": "./schemas/sync.json#/$defs/SseMessageChunkFrame" },
+            { "$ref": "./schemas/sync.json#/$defs/SseThoughtChunkFrame" },
+            { "$ref": "./schemas/sync.json#/$defs/SseToolCallRawOutputFrame" },
+            {
+              "$ref": "./schemas/sync.json#/$defs/SseCollaborationDeliveryFrame"
+            },
+            { "$ref": "./schemas/sync.json#/$defs/SseTaskRuntimeWarmedFrame" },
+            { "$ref": "./schemas/sync.json#/$defs/SseBashOutputFrame" },
+            { "$ref": "./schemas/sync.json#/$defs/SseBashDoneFrame" },
+            { "$ref": "./schemas/sync.json#/$defs/SseAgentReloadingFrame" },
+            {
+              "$ref": "./schemas/sync.json#/$defs/SseAgentReloadingFailedFrame"
+            },
+            { "$ref": "./schemas/sync.json#/$defs/SseAgentDisconnectedFrame" },
+            { "$ref": "./schemas/sync.json#/$defs/SseMessageCreatedFrame" },
+            { "$ref": "./schemas/sync.json#/$defs/SseMessageConsumedFrame" },
+            { "$ref": "./schemas/sync.json#/$defs/SseMessageAckedFrame" },
+            { "$ref": "./schemas/sync.json#/$defs/SseInboxCountChangedFrame" }
+          ]
+        },
         "responses": {
           "200": {
-            "description": "Global Server-Sent Events stream (connected, heartbeat, EventFeedEntry, and ephemeral frames)",
+            "description": "Global client Server-Sent Events stream",
             "content": {
               "text/event-stream": {
                 "schema": { "type": "string" }
@@ -677,7 +768,8 @@
             "in": "path",
             "required": true,
             "schema": { "type": "string" }
-          }
+          },
+          { "$ref": "#/components/parameters/ClientOpId" }
         ],
         "requestBody": {
           "required": true,
@@ -697,7 +789,10 @@
                 }
               }
             }
-          }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
         }
       }
     },
@@ -711,7 +806,8 @@
             "in": "path",
             "required": true,
             "schema": { "type": "string" }
-          }
+          },
+          { "$ref": "#/components/parameters/ClientOpId" }
         ],
         "requestBody": {
           "required": true,
@@ -731,7 +827,10 @@
                 }
               }
             }
-          }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
         }
       }
     },
@@ -847,10 +946,11 @@
             "in": "path",
             "required": true,
             "schema": { "type": "string" }
-          }
+          },
+          { "$ref": "#/components/parameters/ClientOpId" }
         ],
         "requestBody": {
-          "required": false,
+          "required": true,
           "content": {
             "application/json": {
               "schema": { "$ref": "./schemas/tasks.json#/$defs/CompactRequest" }
@@ -867,7 +967,10 @@
                 }
               }
             }
-          }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
         }
       }
     },
@@ -1179,9 +1282,9 @@
         ],
         "responses": {
           "200": {
-            "description": "Attachment bytes",
+            "description": "Attachment bytes (dynamic Content-Type matching sniffed/stored MIME)",
             "content": {
-              "application/octet-stream": {
+              "*/*": {
                 "schema": { "type": "string", "contentEncoding": "binary" }
               }
             }
@@ -1274,9 +1377,9 @@
         ],
         "responses": {
           "200": {
-            "description": "File content bytes",
+            "description": "File content bytes (dynamic Content-Type matching sniffed MIME)",
             "content": {
-              "application/octet-stream": {
+              "*/*": {
                 "schema": { "type": "string", "contentEncoding": "binary" }
               }
             }
@@ -1414,6 +1517,7 @@
       "get": {
         "operationId": "getPushVapidKey",
         "tags": ["push"],
+        "security": [],
         "responses": {
           "200": {
             "description": "VAPID public key",
@@ -1823,9 +1927,9 @@
         ],
         "responses": {
           "200": {
-            "description": "Token-scoped public attachment bytes",
+            "description": "Token-scoped public attachment bytes (dynamic Content-Type matching stored/sniffed MIME)",
             "content": {
-              "application/octet-stream": {
+              "*/*": {
                 "schema": { "type": "string", "contentEncoding": "binary" }
               }
             }
@@ -1848,10 +1952,10 @@
         ],
         "responses": {
           "200": {
-            "description": "Public share viewer static CSS/JS bundle",
+            "description": "Public share viewer static CSS/JS bundle (text/css or text/javascript)",
             "content": {
-              "application/octet-stream": {
-                "schema": { "type": "string", "contentEncoding": "binary" }
+              "*/*": {
+                "schema": { "type": "string" }
               }
             }
           }

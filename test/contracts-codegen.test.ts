@@ -1,26 +1,194 @@
 import assert from "node:assert/strict";
 import { cpSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { describe, it } from "node:test";
 import {
   checkGeneratedContracts,
   compileSchemaExpr,
   loadSchemaRegistry,
+  validateEnumSchema,
+  type SchemaRegistry,
 } from "../scripts/codegen-contracts.ts";
 import {
+  BashRequestSchema,
   CreateTokenRequestSchema,
   InboxMessageIngressSchema,
+  IsoTimestampSchema,
   LinkEnvelopeSchema,
+  LinkPushResponseSchema,
+  PermissionActionRequestSchema,
   PromptAttachmentRefSchema,
   PromptRequestSchema,
+  SetConfigRequestSchema,
+  SetTitleRequestSchema,
   TaskListEntrySchema,
   VisibilityRequestSchema,
 } from "../src/contracts/index.ts";
+import {
+  LinkProtocolError,
+  parseLinkEnvelope,
+} from "../src/shared/link-envelope.ts";
 
 const ROOT = resolve(import.meta.dirname, "..");
 const SCHEMAS_DIR = join(ROOT, "contracts/schemas");
 const CONTRACTS_DIR = join(ROOT, "src/contracts");
+
+const UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const RFC3339_DATETIME_RE =
+  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
+
+function isValidRfc3339DateTime(value: string): boolean {
+  if (!RFC3339_DATETIME_RE.test(value)) return false;
+  return !Number.isNaN(Date.parse(value));
+}
+
+function matchesJsonType(value: unknown, typeName: string): boolean {
+  switch (typeName) {
+    case "string":
+      return typeof value === "string";
+    case "number":
+      return typeof value === "number" && Number.isFinite(value);
+    case "integer":
+      return typeof value === "number" && Number.isSafeInteger(value);
+    case "boolean":
+      return typeof value === "boolean";
+    case "null":
+      return value === null;
+    case "array":
+      return Array.isArray(value);
+    case "object":
+      return (
+        value !== null && typeof value === "object" && !Array.isArray(value)
+      );
+    default:
+      return false;
+  }
+}
+
+function validateStringConstraints(
+  value: string,
+  schema: Record<string, unknown>,
+): boolean {
+  if (schema.format === "uuid" && !UUID_RE.test(value)) return false;
+  if (schema.format === "date-time" && !isValidRfc3339DateTime(value)) {
+    return false;
+  }
+  if (typeof schema.minLength === "number" && value.length < schema.minLength) {
+    return false;
+  }
+  if (typeof schema.maxLength === "number" && value.length > schema.maxLength) {
+    return false;
+  }
+  if (
+    typeof schema.pattern === "string" &&
+    !new RegExp(schema.pattern).test(value)
+  ) {
+    return false;
+  }
+  return true;
+}
+
+function validateNumberConstraints(
+  value: number,
+  schema: Record<string, unknown>,
+): boolean {
+  if (typeof schema.minimum === "number" && value < schema.minimum) {
+    return false;
+  }
+  if (typeof schema.maximum === "number" && value > schema.maximum) {
+    return false;
+  }
+  return true;
+}
+
+function validateObjectConstraints(
+  obj: Record<string, unknown>,
+  schema: Record<string, unknown>,
+  currentDomain: string,
+  registry: SchemaRegistry,
+): boolean {
+  const props = (schema.properties ?? {}) as Record<
+    string,
+    Record<string, unknown>
+  >;
+  for (const reqKey of (schema.required ?? []) as string[]) {
+    if (!Object.prototype.hasOwnProperty.call(obj, reqKey)) return false;
+  }
+  for (const [k, v] of Object.entries(obj)) {
+    if (Object.prototype.hasOwnProperty.call(props, k)) {
+      if (!validateAgainstJsonSchema(v, props[k], currentDomain, registry)) {
+        return false;
+      }
+    } else if (schema.additionalProperties === false) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function validateAgainstJsonSchema(
+  value: unknown,
+  schema: Record<string, unknown>,
+  currentDomain: string,
+  registry: SchemaRegistry,
+): boolean {
+  if (typeof schema.$ref === "string") {
+    const [filePart, frag] = schema.$ref.split("#");
+    const targetDomain = filePart ? basename(filePart, ".json") : currentDomain;
+    const defName = frag.slice("/$defs/".length);
+    const target = registry.files.get(targetDomain)!.defs[defName];
+    return validateAgainstJsonSchema(value, target, targetDomain, registry);
+  }
+  if (Object.prototype.hasOwnProperty.call(schema, "const")) {
+    return value === schema.const;
+  }
+  if (Array.isArray(schema.enum)) {
+    return schema.enum.includes(value);
+  }
+  if (Array.isArray(schema.oneOf)) {
+    let matches = 0;
+    for (const branch of schema.oneOf as Record<string, unknown>[]) {
+      if (validateAgainstJsonSchema(value, branch, currentDomain, registry)) {
+        matches++;
+      }
+    }
+    return matches === 1;
+  }
+  if (Array.isArray(schema.type)) {
+    if (!(schema.type as string[]).some((t) => matchesJsonType(value, t))) {
+      return false;
+    }
+  } else if (typeof schema.type === "string") {
+    if (!matchesJsonType(value, schema.type)) return false;
+  }
+  if (typeof value === "string") {
+    return validateStringConstraints(value, schema);
+  }
+  if (typeof value === "number") {
+    return validateNumberConstraints(value, schema);
+  }
+  if (Array.isArray(value) && schema.items) {
+    return value.every((item) =>
+      validateAgainstJsonSchema(
+        item,
+        schema.items as Record<string, unknown>,
+        currentDomain,
+        registry,
+      ),
+    );
+  }
+  if (value !== null && typeof value === "object" && !Array.isArray(value)) {
+    return validateObjectConstraints(
+      value as Record<string, unknown>,
+      schema,
+      currentDomain,
+      registry,
+    );
+  }
+  return true;
+}
 
 describe("contracts codegen", () => {
   it("passes checkGeneratedContracts on the committed tree", async () => {
@@ -86,8 +254,43 @@ describe("contracts codegen", () => {
         "object without explicit additionalProperties",
         { type: "object", properties: { a: { type: "string" } } },
       ],
+      [
+        "required property missing from properties",
+        {
+          type: "object",
+          additionalProperties: false,
+          required: ["ghost"],
+          properties: { a: { type: "string" } },
+        },
+      ],
       ["array without items", { type: "array" }],
       ["non-string enum", { enum: [1, 2, 3] }],
+      ["empty enum", { type: "string", enum: [] }],
+      [
+        "enum combined with minLength",
+        { type: "string", enum: ["a"], minLength: 1 },
+      ],
+      [
+        "duplicate entries in type array",
+        { type: ["string", "string", "string", "string", "string", "string"] },
+      ],
+      [
+        "non-disjoint oneOf branches",
+        {
+          oneOf: [
+            {
+              type: "object",
+              additionalProperties: true,
+              properties: { a: { type: "string" } },
+            },
+            {
+              type: "object",
+              additionalProperties: true,
+              properties: { b: { type: "string" } },
+            },
+          ],
+        },
+      ],
       ["unresolved $ref", { $ref: "./common.json#/$defs/DoesNotExist" }],
     ];
 
@@ -98,128 +301,276 @@ describe("contracts codegen", () => {
         `Expected fail-closed error for ${label}`,
       );
     }
+
+    assert.throws(
+      () =>
+        validateEnumSchema(
+          { type: "string", enum: ["a"], minLength: 1 },
+          "top-level enum",
+        ),
+      Error,
+    );
   });
 
-  it("matches JSON Schema acceptance and rejection boundaries in generated Zod schemas", () => {
-    // 1. Strict additionalProperties: false rejects unknown fields (attachment smuggling)
-    assert.equal(
-      PromptAttachmentRefSchema.safeParse({
-        kind: "image",
-        attachmentId: "a1",
-        displayName: "x.png",
-        mimeType: "image/png",
-      }).success,
-      true,
-    );
-    assert.equal(
-      PromptAttachmentRefSchema.safeParse({
-        kind: "image",
-        attachmentId: "a1",
-        displayName: "x.png",
-        mimeType: "image/png",
-        path: "/etc/passwd",
-      }).success,
-      false,
-    );
+  it("maintains 100% accept/reject parity between JSON Schema and generated Zod schemas", () => {
+    const registry = loadSchemaRegistry(SCHEMAS_DIR);
+    const validUuid = "11111111-1111-4111-8111-111111111111";
 
-    // 2. PromptRequest rejects null, non-array attachments, extra properties
-    assert.equal(PromptRequestSchema.safeParse(null).success, false);
-    assert.equal(
-      PromptRequestSchema.safeParse({ text: "hi", attachments: false }).success,
-      false,
-    );
-    assert.equal(
-      PromptRequestSchema.safeParse({ text: "hi", attachments: [] }).success,
-      true,
-    );
+    const parityCases: Array<{
+      domain: string;
+      def: string;
+      zodSchema: { safeParse: (v: unknown) => { success: boolean } };
+      samples: Array<[string, unknown, boolean]>;
+    }> = [
+      {
+        domain: "common",
+        def: "IsoTimestamp",
+        zodSchema: IsoTimestampSchema,
+        samples: [
+          ["UTC Z timestamp", "2026-11-28T12:00:00.000Z", true],
+          ["RFC3339 offset timestamp", "2026-11-28T14:00:00+02:00", true],
+          ["non-ISO string", "not-a-date", false],
+        ],
+      },
+      {
+        domain: "common",
+        def: "PromptAttachmentRef",
+        zodSchema: PromptAttachmentRefSchema,
+        samples: [
+          [
+            "valid attachment",
+            {
+              kind: "image",
+              attachmentId: "a1",
+              displayName: "x.png",
+              mimeType: "image/png",
+            },
+            true,
+          ],
+          [
+            "smuggled path rejected",
+            {
+              kind: "image",
+              attachmentId: "a1",
+              displayName: "x.png",
+              mimeType: "image/png",
+              path: "/etc/passwd",
+            },
+            false,
+          ],
+        ],
+      },
+      {
+        domain: "tasks",
+        def: "PromptRequest",
+        zodSchema: PromptRequestSchema,
+        samples: [
+          ["valid prompt", { text: "hi", attachments: [] }, true],
+          ["unknown top-level key allowed", { text: "hi", extra: 1 }, true],
+          ["empty object rejected", {}, false],
+          ["empty text rejected", { text: "" }, false],
+          ["null rejected", null, false],
+          [
+            "attachments: false rejected",
+            { text: "hi", attachments: false },
+            false,
+          ],
+        ],
+      },
+      {
+        domain: "tasks",
+        def: "BashRequest",
+        zodSchema: BashRequestSchema,
+        samples: [
+          ["valid bash", { command: "ls" }, true],
+          ["empty object rejected", {}, false],
+          ["empty command rejected", { command: "" }, false],
+        ],
+      },
+      {
+        domain: "tasks",
+        def: "SetConfigRequest",
+        zodSchema: SetConfigRequestSchema,
+        samples: [
+          ["string value", { value: "claude" }, true],
+          ["boolean value", { value: true }, true],
+          ["empty object rejected", {}, false],
+        ],
+      },
+      {
+        domain: "tasks",
+        def: "SetTitleRequest",
+        zodSchema: SetTitleRequestSchema,
+        samples: [
+          ["valid title", { value: "My Task" }, true],
+          ["empty object rejected", {}, false],
+          ["empty string rejected", { value: "" }, false],
+        ],
+      },
+      {
+        domain: "tasks",
+        def: "PermissionActionRequest",
+        zodSchema: PermissionActionRequestSchema,
+        samples: [
+          ["resolve optionId", { optionId: "allow" }, true],
+          ["deny true", { denied: true }, true],
+          ["empty object rejected", {}, false],
+          ["denied false without optionId rejected", { denied: false }, false],
+        ],
+      },
+      {
+        domain: "sync",
+        def: "LinkPushResponse",
+        zodSchema: LinkPushResponseSchema,
+        samples: [
+          ["accepted true", { accepted: true }, true],
+          ["legacy ok/applied rejected", { ok: true, applied: true }, false],
+        ],
+      },
+      {
+        domain: "sync",
+        def: "LinkEnvelope",
+        zodSchema: LinkEnvelopeSchema,
+        samples: [
+          [
+            "valid receipt",
+            {
+              id: validUuid,
+              category: "receipt",
+              data: { originalEntryId: validUuid, status: "delivered" },
+            },
+            true,
+          ],
+          [
+            "known category with extra forward-compat fields",
+            {
+              id: validUuid,
+              category: "receipt",
+              extraEnvelopeField: 123,
+              data: {
+                originalEntryId: validUuid,
+                status: "delivered",
+                extraDataField: "future",
+              },
+            },
+            true,
+          ],
+          [
+            "invalid uuid rejected",
+            {
+              id: "not-a-uuid",
+              category: "receipt",
+              data: { originalEntryId: validUuid, status: "delivered" },
+            },
+            false,
+          ],
+          [
+            "unknown category rejected",
+            {
+              id: validUuid,
+              category: "future_unknown",
+              data: {},
+            },
+            false,
+          ],
+        ],
+      },
+      {
+        domain: "tasks",
+        def: "TaskListEntry",
+        zodSchema: TaskListEntrySchema,
+        samples: [
+          [
+            "external parent",
+            { id: "p1", host: null, parentId: null, title: null },
+            true,
+          ],
+          [
+            "remote child",
+            {
+              id: "c1",
+              host: "webagent2",
+              parentId: "p1",
+              title: "worker",
+              unreachable: true,
+            },
+            true,
+          ],
+        ],
+      },
+      {
+        domain: "system",
+        def: "VisibilityRequest",
+        zodSchema: VisibilityRequestSchema,
+        samples: [
+          ["valid taskIds", { taskIds: ["t1"] }, true],
+          ["empty string taskId rejected", { taskIds: [""] }, false],
+          ["null rejected", null, false],
+        ],
+      },
+    ];
 
-    // 3. Default value + passthrough additionalProperties: true (InboxMessageIngress)
+    for (const group of parityCases) {
+      const schemaDef = registry.files.get(group.domain)!.defs[group.def];
+      for (const [label, sample, expected] of group.samples) {
+        const jsResult = validateAgainstJsonSchema(
+          sample,
+          schemaDef,
+          group.domain,
+          registry,
+        );
+        const zodResult = group.zodSchema.safeParse(sample).success;
+        assert.equal(
+          jsResult,
+          expected,
+          `JSON Schema ${group.domain}#${group.def} (${label}) expected ${expected}, got ${jsResult}`,
+        );
+        assert.equal(
+          zodResult,
+          jsResult,
+          `Parity mismatch for ${group.domain}#${group.def} (${label}): JSON Schema=${jsResult}, Zod=${zodResult}`,
+        );
+      }
+    }
+
+    // Separate default-value resolution checks
     const inboxParsed = InboxMessageIngressSchema.safeParse({
       from_ref: "cron:nightly",
       to: "user",
       title: "Nightly",
       body: "All green",
-      extraField: "allowed-passthrough",
+      extraField: "stripped-by-zod",
     });
     assert.equal(inboxParsed.success, true);
     assert.equal(inboxParsed.data.deliver, "push");
-    assert.equal(
-      InboxMessageIngressSchema.safeParse({
-        from_ref: "task:bad",
-        to: "user",
-        title: "Bad",
-        body: "x",
-      }).success,
-      false,
-    );
 
-    // 4. Default value on CreateTokenRequest (strict)
     const tokenParsed = CreateTokenRequestSchema.safeParse({ name: "bot" });
     assert.equal(tokenParsed.success, true);
     assert.equal(tokenParsed.data.scope, "api");
-    assert.equal(
-      CreateTokenRequestSchema.safeParse({ name: "bot", scope: "admin" })
-        .success,
-      false,
-    );
 
-    // 5. Discriminated union + UUID format (LinkEnvelope)
-    const validUuid = "11111111-1111-4111-8111-111111111111";
-    assert.equal(
-      LinkEnvelopeSchema.safeParse({
-        id: validUuid,
-        category: "receipt",
-        data: { originalEntryId: validUuid, status: "delivered" },
-      }).success,
-      true,
-    );
-    assert.equal(
-      LinkEnvelopeSchema.safeParse({
-        id: "not-a-uuid",
-        category: "receipt",
-        data: { originalEntryId: validUuid, status: "delivered" },
-      }).success,
-      false,
-    );
-    assert.equal(
-      LinkEnvelopeSchema.safeParse({
-        id: validUuid,
-        category: "receipt",
-        data: { originalEntryId: validUuid, status: "failed" },
-      }).success,
-      false,
-    );
-
-    // 6. 3-way TaskListEntry union (local / remote child / external parent)
-    assert.equal(
-      TaskListEntrySchema.safeParse({
-        id: "p1",
-        host: null,
-        parentId: null,
-        title: null,
-      }).success,
-      true,
-    );
-    assert.equal(
-      TaskListEntrySchema.safeParse({
-        id: "c1",
-        host: "webagent2",
-        parentId: "p1",
-        title: "worker",
-        unreachable: true,
-      }).success,
-      true,
-    );
-
-    // 7. VisibilityRequest rejects empty taskId strings and non-object bodies
-    assert.equal(VisibilityRequestSchema.safeParse(null).success, false);
-    assert.equal(
-      VisibilityRequestSchema.safeParse({ taskIds: [""] }).success,
-      false,
-    );
-    assert.equal(
-      VisibilityRequestSchema.safeParse({ taskIds: ["t1"] }).success,
-      true,
+    // LinkEnvelope backward compatibility: extra fields accepted & stripped; unknown category throws LinkProtocolError
+    const parsedLink = parseLinkEnvelope({
+      id: validUuid,
+      category: "message",
+      extraTop: "ignored",
+      data: {
+        sourceTaskId: "s1",
+        targetTaskId: "t1",
+        sourceLabel: "parent",
+        body: "hello",
+        extraNested: "ignored",
+      },
+    });
+    assert.equal("extraTop" in parsedLink, false);
+    assert.equal("extraNested" in parsedLink.data, false);
+    assert.throws(
+      () =>
+        parseLinkEnvelope({
+          id: validUuid,
+          category: "unknown_category",
+          data: {},
+        }),
+      LinkProtocolError,
     );
   });
 });

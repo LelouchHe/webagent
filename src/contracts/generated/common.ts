@@ -13,10 +13,6 @@ export const WorkflowStatusValues = [
 export const WorkflowStatusSchema = z.enum(WorkflowStatusValues);
 export type WorkflowStatus = z.infer<typeof WorkflowStatusSchema>;
 
-export const TaskUpdateStatusValues = ["waiting", "blocked", "done"] as const;
-export const TaskUpdateStatusSchema = z.enum(TaskUpdateStatusValues);
-export type TaskUpdateStatus = z.infer<typeof TaskUpdateStatusSchema>;
-
 export const CollaborationDeliveryStatusValues = [
   "queued",
   "delivered",
@@ -58,7 +54,7 @@ export const CreateTokenScopeValues = ["api", "host"] as const;
 export const CreateTokenScopeSchema = z.enum(CreateTokenScopeValues);
 export type CreateTokenScope = z.infer<typeof CreateTokenScopeSchema>;
 
-export const IsoTimestampSchema = z.iso.datetime();
+export const IsoTimestampSchema = z.iso.datetime({ offset: true });
 export type IsoTimestamp = z.infer<typeof IsoTimestampSchema>;
 
 export const UuidSchema = z.uuid();
@@ -72,7 +68,7 @@ export const AcceptedResponseSchema = z.strictObject({
 });
 export type AcceptedResponse = z.infer<typeof AcceptedResponseSchema>;
 
-export const ErrorResponseSchema = z.looseObject({
+export const ErrorResponseSchema = z.object({
   error: z.string(),
   code: z.string().optional(),
   reason: z.string().optional(),
@@ -83,9 +79,11 @@ export type ErrorResponse = z.infer<typeof ErrorResponseSchema>;
 export const ConfigValueSchema = z.union([z.string(), z.boolean()]);
 export type ConfigValue = z.infer<typeof ConfigValueSchema>;
 
-export const ConfigSelectChoiceSchema = z.looseObject({
+export const ConfigSelectChoiceSchema = z.object({
   value: z.string(),
   name: z.string(),
+  description: z.string().nullable().optional(),
+  _meta: z.record(z.string(), z.unknown()).optional(),
 });
 export type ConfigSelectChoice = z.infer<typeof ConfigSelectChoiceSchema>;
 
@@ -193,3 +191,43 @@ export const ContextUsageSchema = z.strictObject({
   cost: ContextUsageCostSchema.nullable().optional(),
 });
 export type ContextUsage = z.infer<typeof ContextUsageSchema>;
+
+export const AgentInfoSchema = z.strictObject({
+  name: z.string(),
+  version: z.string(),
+});
+export type AgentInfo = z.infer<typeof AgentInfoSchema>;
+
+export const BusyStateSchema = z.strictObject({
+  kind: BusyKindSchema,
+  since: z.string(),
+  promptId: z.string().nullable(),
+  cancelStatus: CancelStatusSchema.nullable().optional(),
+});
+export type BusyState = z.infer<typeof BusyStateSchema>;
+
+export const StreamingStateSchema = z.strictObject({
+  assistant: z.boolean(),
+  thinking: z.boolean(),
+});
+export type StreamingState = z.infer<typeof StreamingStateSchema>;
+
+export const StreamingStatePatchSchema = z.strictObject({
+  assistant: z.boolean().optional(),
+  thinking: z.boolean().optional(),
+});
+export type StreamingStatePatch = z.infer<typeof StreamingStatePatchSchema>;
+
+export const RuntimePatchSchema = z.strictObject({
+  busy: BusyStateSchema.nullable().optional(),
+  pendingPermissions: z.array(PublicPendingPermissionSchema).optional(),
+  streaming: StreamingStatePatchSchema.optional(),
+  plan: z.array(PlanEntrySchema).nullable().optional(),
+  contextUsage: ContextUsageSchema.nullable().optional(),
+});
+export type RuntimePatch = z.infer<typeof RuntimePatchSchema>;
+
+export const StatePatchSchema = z.strictObject({
+  runtime: RuntimePatchSchema.optional(),
+});
+export type StatePatch = z.infer<typeof StatePatchSchema>;

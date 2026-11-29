@@ -25,26 +25,13 @@ import { setMarkdownImageReferenceScope } from "../markdown-image-references.ts"
 import "../lightbox.ts"; // click-to-enlarge user-image, same as main app
 import "../theme.ts"; // wires #theme-btn click + applies saved theme
 import type {
-  MarkdownImageReference,
+  PublicSharedEventsResponse,
   SharedEvent,
-  ToolContentItem,
-} from "../../../src/types.ts";
+} from "../../../src/contracts/index.ts";
+import type { ToolContentItem } from "../../../src/types.ts";
 import { HTTP_STATUS } from "../../../src/http-status.ts";
 
-interface SharePayload {
-  schemaVersion: string;
-  share: {
-    token: string;
-    taskTitle: string | null;
-    shareSnapshotSeq: number;
-    sharedAt: string | null;
-    displayName: string | null;
-    createdAt: string;
-    ttlHours?: number | null;
-  };
-  events: SharedEvent[];
-  imageReferences?: MarkdownImageReference[];
-}
+type SharePayload = PublicSharedEventsResponse;
 
 function parseData(ev: SharedEvent): Record<string, unknown> {
   return ev.data;
@@ -219,10 +206,7 @@ async function main(): Promise<void> {
     footerAuthorEl.textContent = name ? `by ${name}` : "";
   }
 
-  setMarkdownImageReferenceScope(
-    `share:${token}`,
-    payload.imageReferences ?? [],
-  );
+  setMarkdownImageReferenceScope(`share:${token}`, payload.imageReferences);
   renderEvents(payload.events, messagesEl, token);
 
   if (footerMetaEl) {

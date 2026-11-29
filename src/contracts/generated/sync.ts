@@ -3,10 +3,14 @@
 
 import { z } from "zod";
 import {
+  AgentCommandSchema,
   AgentCommandSnapshotSchema,
+  AgentInfoSchema,
   CollaborationDeliveryStatusSchema,
   ConfigOptionSchema,
+  ConfigValueSchema,
   IsoTimestampSchema,
+  StatePatchSchema,
   UuidSchema,
 } from "./common.ts";
 
@@ -46,7 +50,7 @@ export const StreamingWatermarkSchema = z.strictObject({
 });
 export type StreamingWatermark = z.infer<typeof StreamingWatermarkSchema>;
 
-export const LinkMessageDataSchema = z.strictObject({
+export const LinkMessageDataSchema = z.object({
   sourceTaskId: z.string(),
   targetTaskId: z.string(),
   sourceLabel: z.string(),
@@ -54,7 +58,7 @@ export const LinkMessageDataSchema = z.strictObject({
 });
 export type LinkMessageData = z.infer<typeof LinkMessageDataSchema>;
 
-export const LinkReceiptDeliveredDataSchema = z.strictObject({
+export const LinkReceiptDeliveredDataSchema = z.object({
   originalEntryId: UuidSchema,
   status: z.literal("delivered"),
 });
@@ -62,7 +66,7 @@ export type LinkReceiptDeliveredData = z.infer<
   typeof LinkReceiptDeliveredDataSchema
 >;
 
-export const LinkReceiptFailedDataSchema = z.strictObject({
+export const LinkReceiptFailedDataSchema = z.object({
   originalEntryId: UuidSchema,
   status: z.literal("failed"),
   failureReason: z.string(),
@@ -75,7 +79,7 @@ export const LinkReceiptDataSchema = z.discriminatedUnion("status", [
 ]);
 export type LinkReceiptData = z.infer<typeof LinkReceiptDataSchema>;
 
-export const LinkNoticeDataSchema = z.strictObject({
+export const LinkNoticeDataSchema = z.object({
   sourceTaskId: z.string(),
   targetTaskId: z.string(),
   reason: z.enum(["no_update", "no_activity", "target_removed"]),
@@ -84,7 +88,7 @@ export const LinkNoticeDataSchema = z.strictObject({
 });
 export type LinkNoticeData = z.infer<typeof LinkNoticeDataSchema>;
 
-export const LinkRelationDataSchema = z.strictObject({
+export const LinkRelationDataSchema = z.object({
   kind: z.literal("child_left"),
   parentTaskId: z.string(),
   childTaskId: z.string(),
@@ -92,35 +96,35 @@ export const LinkRelationDataSchema = z.strictObject({
 });
 export type LinkRelationData = z.infer<typeof LinkRelationDataSchema>;
 
-export const LinkMessageEnvelopeSchema = z.strictObject({
+export const LinkMessageEnvelopeSchema = z.object({
   id: UuidSchema,
   category: z.literal("message"),
   data: LinkMessageDataSchema,
 });
 export type LinkMessageEnvelope = z.infer<typeof LinkMessageEnvelopeSchema>;
 
-export const LinkReportEnvelopeSchema = z.strictObject({
+export const LinkReportEnvelopeSchema = z.object({
   id: UuidSchema,
   category: z.literal("report"),
   data: LinkMessageDataSchema,
 });
 export type LinkReportEnvelope = z.infer<typeof LinkReportEnvelopeSchema>;
 
-export const LinkReceiptEnvelopeSchema = z.strictObject({
+export const LinkReceiptEnvelopeSchema = z.object({
   id: UuidSchema,
   category: z.literal("receipt"),
   data: LinkReceiptDataSchema,
 });
 export type LinkReceiptEnvelope = z.infer<typeof LinkReceiptEnvelopeSchema>;
 
-export const LinkNoticeEnvelopeSchema = z.strictObject({
+export const LinkNoticeEnvelopeSchema = z.object({
   id: UuidSchema,
   category: z.literal("notice"),
   data: LinkNoticeDataSchema,
 });
 export type LinkNoticeEnvelope = z.infer<typeof LinkNoticeEnvelopeSchema>;
 
-export const LinkRelationEnvelopeSchema = z.strictObject({
+export const LinkRelationEnvelopeSchema = z.object({
   id: UuidSchema,
   category: z.literal("relation"),
   data: LinkRelationDataSchema,
@@ -149,8 +153,7 @@ export const LinkOutboxResponseSchema = z.strictObject({
 export type LinkOutboxResponse = z.infer<typeof LinkOutboxResponseSchema>;
 
 export const LinkPushResponseSchema = z.strictObject({
-  ok: z.literal(true),
-  applied: z.boolean(),
+  accepted: z.literal(true),
 });
 export type LinkPushResponse = z.infer<typeof LinkPushResponseSchema>;
 
@@ -269,3 +272,115 @@ export const SseInboxCountChangedFrameSchema = z.strictObject({
 export type SseInboxCountChangedFrame = z.infer<
   typeof SseInboxCountChangedFrameSchema
 >;
+
+export const SseAgentConnectedFrameSchema = z.strictObject({
+  type: z.literal("connected"),
+  agentId: z.string(),
+  agent: AgentInfoSchema,
+  configOptions: z.array(ConfigOptionSchema),
+  cancelTimeout: z.number().int().min(0).optional(),
+  recentPathsLimit: z.number().int().min(0).optional(),
+  debugLevel: z.string().optional(),
+});
+export type SseAgentConnectedFrame = z.infer<
+  typeof SseAgentConnectedFrameSchema
+>;
+
+export const SseStatePatchFrameSchema = z.strictObject({
+  type: z.literal("state_patch"),
+  taskId: z.string(),
+  seq: z.number().int().min(0),
+  patch: StatePatchSchema,
+});
+export type SseStatePatchFrame = z.infer<typeof SseStatePatchFrameSchema>;
+
+export const SseTaskCreatedFrameSchema = z.strictObject({
+  type: z.literal("task_created"),
+  taskId: z.string(),
+  agentId: z.string().nullable().optional(),
+  parentId: z.string().nullable().optional(),
+  parentAgentId: z.string().nullable().optional(),
+  cwd: z.string().optional(),
+  cwdDisplay: z.string().optional(),
+  title: z.string().nullable().optional(),
+  configOptions: z.array(ConfigOptionSchema),
+  agentCommands: AgentCommandSnapshotSchema.optional(),
+  clientOpId: z.string().optional(),
+});
+export type SseTaskCreatedFrame = z.infer<typeof SseTaskCreatedFrameSchema>;
+
+export const SseTaskDeletedFrameSchema = z.strictObject({
+  type: z.literal("task_deleted"),
+  taskId: z.string(),
+  agentId: z.string().nullable().optional(),
+  parentId: z.string().nullable().optional(),
+  replacedBy: z.string().optional(),
+  clientOpId: z.string().optional(),
+});
+export type SseTaskDeletedFrame = z.infer<typeof SseTaskDeletedFrameSchema>;
+
+export const SseTaskTitleUpdatedFrameSchema = z.strictObject({
+  type: z.literal("task_title_updated"),
+  taskId: z.string(),
+  title: z.string(),
+});
+export type SseTaskTitleUpdatedFrame = z.infer<
+  typeof SseTaskTitleUpdatedFrameSchema
+>;
+
+export const SseTaskExpiredFrameSchema = z.strictObject({
+  type: z.literal("task_expired"),
+  taskId: z.string(),
+});
+export type SseTaskExpiredFrame = z.infer<typeof SseTaskExpiredFrameSchema>;
+
+export const SseConfigOptionUpdateFrameSchema = z.strictObject({
+  type: z.literal("config_option_update"),
+  taskId: z.string(),
+  configOptions: z.array(ConfigOptionSchema),
+});
+export type SseConfigOptionUpdateFrame = z.infer<
+  typeof SseConfigOptionUpdateFrameSchema
+>;
+
+export const SseConfigSetFrameSchema = z.strictObject({
+  type: z.literal("config_set"),
+  taskId: z.string().optional(),
+  configId: z.string(),
+  value: ConfigValueSchema,
+});
+export type SseConfigSetFrame = z.infer<typeof SseConfigSetFrameSchema>;
+
+export const SseAvailableCommandsUpdateFrameSchema = z.strictObject({
+  type: z.literal("available_commands_update"),
+  taskId: z.string(),
+  commands: z.array(AgentCommandSchema),
+  epoch: z.string().optional(),
+  revision: z.number().int().min(0).optional(),
+});
+export type SseAvailableCommandsUpdateFrame = z.infer<
+  typeof SseAvailableCommandsUpdateFrameSchema
+>;
+
+export const SseMessageCreatedFrameSchema = z.strictObject({
+  type: z.literal("message_created"),
+  messageId: z.string(),
+});
+export type SseMessageCreatedFrame = z.infer<
+  typeof SseMessageCreatedFrameSchema
+>;
+
+export const SseMessageConsumedFrameSchema = z.strictObject({
+  type: z.literal("message_consumed"),
+  messageId: z.string(),
+  taskId: z.string(),
+});
+export type SseMessageConsumedFrame = z.infer<
+  typeof SseMessageConsumedFrameSchema
+>;
+
+export const SseMessageAckedFrameSchema = z.strictObject({
+  type: z.literal("message_acked"),
+  messageId: z.string(),
+});
+export type SseMessageAckedFrame = z.infer<typeof SseMessageAckedFrameSchema>;

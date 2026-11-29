@@ -7,10 +7,6 @@
       "type": "string",
       "enum": ["running", "idle", "waiting", "blocked", "done"]
     },
-    "TaskUpdateStatus": {
-      "type": "string",
-      "enum": ["waiting", "blocked", "done"]
-    },
     "CollaborationDeliveryStatus": {
       "type": "string",
       "enum": ["queued", "delivered", "failed"]
@@ -83,7 +79,9 @@
       "required": ["value", "name"],
       "properties": {
         "value": { "type": "string" },
-        "name": { "type": "string" }
+        "name": { "type": "string" },
+        "description": { "type": ["string", "null"] },
+        "_meta": { "type": "object", "additionalProperties": true }
       }
     },
     "ConfigSelectOption": {
@@ -237,6 +235,78 @@
         "cost": {
           "oneOf": [{ "$ref": "#/$defs/ContextUsageCost" }, { "type": "null" }]
         }
+      }
+    },
+    "AgentInfo": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "version"],
+      "properties": {
+        "name": { "type": "string" },
+        "version": { "type": "string" }
+      }
+    },
+    "BusyState": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "since", "promptId"],
+      "properties": {
+        "kind": { "$ref": "#/$defs/BusyKind" },
+        "since": { "type": "string" },
+        "promptId": { "type": ["string", "null"] },
+        "cancelStatus": {
+          "oneOf": [{ "$ref": "#/$defs/CancelStatus" }, { "type": "null" }]
+        }
+      }
+    },
+    "StreamingState": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["assistant", "thinking"],
+      "properties": {
+        "assistant": { "type": "boolean" },
+        "thinking": { "type": "boolean" }
+      }
+    },
+    "StreamingStatePatch": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "assistant": { "type": "boolean" },
+        "thinking": { "type": "boolean" }
+      }
+    },
+    "RuntimePatch": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "busy": {
+          "oneOf": [{ "$ref": "#/$defs/BusyState" }, { "type": "null" }]
+        },
+        "pendingPermissions": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/PublicPendingPermission" }
+        },
+        "streaming": { "$ref": "#/$defs/StreamingStatePatch" },
+        "plan": {
+          "oneOf": [
+            {
+              "type": "array",
+              "items": { "$ref": "#/$defs/PlanEntry" }
+            },
+            { "type": "null" }
+          ]
+        },
+        "contextUsage": {
+          "oneOf": [{ "$ref": "#/$defs/ContextUsage" }, { "type": "null" }]
+        }
+      }
+    },
+    "StatePatch": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "runtime": { "$ref": "#/$defs/RuntimePatch" }
       }
     }
   }

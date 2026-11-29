@@ -8,7 +8,7 @@ export const InboxDeliverModeValues = ["silent", "inapp", "push"] as const;
 export const InboxDeliverModeSchema = z.enum(InboxDeliverModeValues);
 export type InboxDeliverMode = z.infer<typeof InboxDeliverModeSchema>;
 
-export const InboxMessageIngressSchema = z.looseObject({
+export const InboxMessageIngressSchema = z.object({
   from_ref: z
     .string()
     .min(1)
@@ -54,7 +54,7 @@ export const InboxListResponseSchema = z.strictObject({
 });
 export type InboxListResponse = z.infer<typeof InboxListResponseSchema>;
 
-export const InboxConsumeRequestSchema = z.strictObject({
+export const InboxConsumeRequestSchema = z.object({
   inheritFromTaskId: z.string().optional(),
 });
 export type InboxConsumeRequest = z.infer<typeof InboxConsumeRequestSchema>;

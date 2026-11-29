@@ -48,24 +48,24 @@ async function handleConsumeMessage(
 ): Promise<void> {
   const { req, res, deps, readBody } = ctx;
   const id = decodeURIComponent(rawId);
+  const rawBody = await readBody(req);
   let inheritFromTaskId: string | undefined;
-  try {
-    const rawBody = await readBody(req);
-    if (rawBody) {
-      const parsed = InboxConsumeRequestSchema.safeParse(
-        JSON.parse(rawBody) as unknown,
-      );
-      if (!parsed.success) {
-        json(res, HTTP_STATUS.BAD_REQUEST, {
-          error: "inheritFromTaskId must be a string",
-        });
-        return;
-      }
-      inheritFromTaskId = parsed.data.inheritFromTaskId;
+  if (rawBody) {
+    let rawParsed: unknown;
+    try {
+      rawParsed = JSON.parse(rawBody) as unknown;
+    } catch {
+      json(res, HTTP_STATUS.BAD_REQUEST, { error: "Invalid JSON" });
+      return;
     }
-  } catch {
-    json(res, HTTP_STATUS.BAD_REQUEST, { error: "Invalid JSON" });
-    return;
+    const parsed = InboxConsumeRequestSchema.safeParse(rawParsed);
+    if (!parsed.success) {
+      json(res, HTTP_STATUS.BAD_REQUEST, {
+        error: "inheritFromTaskId must be a string",
+      });
+      return;
+    }
+    inheritFromTaskId = parsed.data.inheritFromTaskId;
   }
   const result = await deps.inbox.consume(id, inheritFromTaskId);
   switch (result.kind) {

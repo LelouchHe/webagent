@@ -38,15 +38,6 @@
         "endpoints": { "$ref": "#/$defs/ApiDiscoveryEndpoints" }
       }
     },
-    "AgentInfo": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["name", "version"],
-      "properties": {
-        "name": { "type": "string" },
-        "version": { "type": "string" }
-      }
-    },
     "AgentDirectoryEntry": {
       "type": "object",
       "additionalProperties": false,
@@ -54,7 +45,10 @@
       "properties": {
         "id": { "type": "string" },
         "info": {
-          "oneOf": [{ "$ref": "#/$defs/AgentInfo" }, { "type": "null" }]
+          "oneOf": [
+            { "$ref": "./common.json#/$defs/AgentInfo" },
+            { "type": "null" }
+          ]
         }
       }
     },
@@ -137,14 +131,14 @@
     },
     "ReloadAgentRequest": {
       "type": "object",
-      "additionalProperties": false,
+      "additionalProperties": true,
       "properties": {
         "taskId": { "type": "string" }
       }
     },
     "VisibilityRequest": {
       "type": "object",
-      "additionalProperties": false,
+      "additionalProperties": true,
       "required": ["taskIds"],
       "properties": {
         "taskIds": {
@@ -185,7 +179,7 @@
     },
     "CreateTokenRequest": {
       "type": "object",
-      "additionalProperties": false,
+      "additionalProperties": true,
       "required": ["name"],
       "properties": {
         "name": { "type": "string" },
@@ -277,7 +271,7 @@
     },
     "PushRegisterClientRequest": {
       "type": "object",
-      "additionalProperties": false,
+      "additionalProperties": true,
       "required": ["clientId", "endpoint"],
       "properties": {
         "clientId": { "type": "string", "minLength": 1 },
@@ -286,7 +280,7 @@
     },
     "PushUnsubscribeRequest": {
       "type": "object",
-      "additionalProperties": false,
+      "additionalProperties": true,
       "properties": {
         "endpoint": { "type": "string" }
       }

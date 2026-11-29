@@ -600,10 +600,13 @@ describe("ESLint architecture dependency boundary matrix", () => {
       );
     }
 
-    // Forbidden: contracts/** importing Node, SQLite, server/domain layers, or back-importing index.ts
+    // Forbidden: contracts/** importing Node, bare fs, SQLite, server/domain layers, or back-importing index.ts
     for (const specifier of [
+      "fs",
       "node:fs",
       "better-sqlite3",
+      "../../core-services.ts",
+      "../../auth.ts",
       "../../store/index.ts",
       "../../task/index.ts",
       "../../host/api.ts",

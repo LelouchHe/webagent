@@ -28,13 +28,20 @@ export interface CollaborationMessageRouteContext {
   ) => void;
 }
 
-function parseCollaborationBody(body: string): CollaborationMessageRequest {
-  const raw = JSON.parse(body) as unknown;
+function parseCollaborationBody(
+  body: string,
+): { ok: true; data: CollaborationMessageRequest } | { ok: false } {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(body) as unknown;
+  } catch {
+    return { ok: false };
+  }
   const parsed = CollaborationMessageRequestSchema.safeParse(raw);
   if (!parsed.success || !parsed.data.body.trim()) {
-    throw new Error("invalid_collaboration_body");
+    return { ok: false };
   }
-  return parsed.data;
+  return { ok: true, data: parsed.data };
 }
 
 function buildAcceptedResponse(
@@ -79,15 +86,15 @@ export async function handleCollaborationMessageRoute(
   }
   const opId = parsedOpId.kind === "valid" ? parsedOpId.opId : null;
 
-  let body: CollaborationMessageRequest;
-  try {
-    body = parseCollaborationBody(await readBody(req));
-  } catch {
+  const rawBody = await readBody(req);
+  const parsedBody = parseCollaborationBody(rawBody);
+  if (!parsedBody.ok) {
     json(res, HTTP_STATUS.BAD_REQUEST, {
       error: "targetTaskId and non-empty body are required",
     });
     return;
   }
+  const body = parsedBody.data;
 
   const outcome = taskMutations.sendCollaborationMessage({
     sourceTaskId,

@@ -59,7 +59,7 @@
     },
     "LinkMessageData": {
       "type": "object",
-      "additionalProperties": false,
+      "additionalProperties": true,
       "required": ["sourceTaskId", "targetTaskId", "sourceLabel", "body"],
       "properties": {
         "sourceTaskId": { "type": "string" },
@@ -70,7 +70,7 @@
     },
     "LinkReceiptDeliveredData": {
       "type": "object",
-      "additionalProperties": false,
+      "additionalProperties": true,
       "required": ["originalEntryId", "status"],
       "properties": {
         "originalEntryId": { "$ref": "./common.json#/$defs/Uuid" },
@@ -79,7 +79,7 @@
     },
     "LinkReceiptFailedData": {
       "type": "object",
-      "additionalProperties": false,
+      "additionalProperties": true,
       "required": ["originalEntryId", "status", "failureReason"],
       "properties": {
         "originalEntryId": { "$ref": "./common.json#/$defs/Uuid" },
@@ -96,7 +96,7 @@
     },
     "LinkNoticeData": {
       "type": "object",
-      "additionalProperties": false,
+      "additionalProperties": true,
       "required": [
         "sourceTaskId",
         "targetTaskId",
@@ -117,7 +117,7 @@
     },
     "LinkRelationData": {
       "type": "object",
-      "additionalProperties": false,
+      "additionalProperties": true,
       "required": ["kind", "parentTaskId", "childTaskId", "accountOpen"],
       "properties": {
         "kind": { "const": "child_left" },
@@ -128,7 +128,7 @@
     },
     "LinkMessageEnvelope": {
       "type": "object",
-      "additionalProperties": false,
+      "additionalProperties": true,
       "required": ["id", "category", "data"],
       "properties": {
         "id": { "$ref": "./common.json#/$defs/Uuid" },
@@ -138,7 +138,7 @@
     },
     "LinkReportEnvelope": {
       "type": "object",
-      "additionalProperties": false,
+      "additionalProperties": true,
       "required": ["id", "category", "data"],
       "properties": {
         "id": { "$ref": "./common.json#/$defs/Uuid" },
@@ -148,7 +148,7 @@
     },
     "LinkReceiptEnvelope": {
       "type": "object",
-      "additionalProperties": false,
+      "additionalProperties": true,
       "required": ["id", "category", "data"],
       "properties": {
         "id": { "$ref": "./common.json#/$defs/Uuid" },
@@ -158,7 +158,7 @@
     },
     "LinkNoticeEnvelope": {
       "type": "object",
-      "additionalProperties": false,
+      "additionalProperties": true,
       "required": ["id", "category", "data"],
       "properties": {
         "id": { "$ref": "./common.json#/$defs/Uuid" },
@@ -168,7 +168,7 @@
     },
     "LinkRelationEnvelope": {
       "type": "object",
-      "additionalProperties": false,
+      "additionalProperties": true,
       "required": ["id", "category", "data"],
       "properties": {
         "id": { "$ref": "./common.json#/$defs/Uuid" },
@@ -210,10 +210,9 @@
     "LinkPushResponse": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["ok", "applied"],
+      "required": ["accepted"],
       "properties": {
-        "ok": { "const": true },
-        "applied": { "type": "boolean" }
+        "accepted": { "const": true }
       }
     },
     "SseConnectedFrame": {
@@ -369,6 +368,156 @@
       "properties": {
         "type": { "const": "inbox_count_changed" },
         "pendingCount": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "SseAgentConnectedFrame": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "agentId", "agent", "configOptions"],
+      "properties": {
+        "type": { "const": "connected" },
+        "agentId": { "type": "string" },
+        "agent": { "$ref": "./common.json#/$defs/AgentInfo" },
+        "configOptions": {
+          "type": "array",
+          "items": { "$ref": "./common.json#/$defs/ConfigOption" }
+        },
+        "cancelTimeout": { "type": "integer", "minimum": 0 },
+        "recentPathsLimit": { "type": "integer", "minimum": 0 },
+        "debugLevel": { "type": "string" }
+      }
+    },
+    "SseStatePatchFrame": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "taskId", "seq", "patch"],
+      "properties": {
+        "type": { "const": "state_patch" },
+        "taskId": { "type": "string" },
+        "seq": { "type": "integer", "minimum": 0 },
+        "patch": { "$ref": "./common.json#/$defs/StatePatch" }
+      }
+    },
+    "SseTaskCreatedFrame": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "taskId", "configOptions"],
+      "properties": {
+        "type": { "const": "task_created" },
+        "taskId": { "type": "string" },
+        "agentId": { "type": ["string", "null"] },
+        "parentId": { "type": ["string", "null"] },
+        "parentAgentId": { "type": ["string", "null"] },
+        "cwd": { "type": "string" },
+        "cwdDisplay": { "type": "string" },
+        "title": { "type": ["string", "null"] },
+        "configOptions": {
+          "type": "array",
+          "items": { "$ref": "./common.json#/$defs/ConfigOption" }
+        },
+        "agentCommands": {
+          "$ref": "./common.json#/$defs/AgentCommandSnapshot"
+        },
+        "clientOpId": { "type": "string" }
+      }
+    },
+    "SseTaskDeletedFrame": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "taskId"],
+      "properties": {
+        "type": { "const": "task_deleted" },
+        "taskId": { "type": "string" },
+        "agentId": { "type": ["string", "null"] },
+        "parentId": { "type": ["string", "null"] },
+        "replacedBy": { "type": "string" },
+        "clientOpId": { "type": "string" }
+      }
+    },
+    "SseTaskTitleUpdatedFrame": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "taskId", "title"],
+      "properties": {
+        "type": { "const": "task_title_updated" },
+        "taskId": { "type": "string" },
+        "title": { "type": "string" }
+      }
+    },
+    "SseTaskExpiredFrame": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "taskId"],
+      "properties": {
+        "type": { "const": "task_expired" },
+        "taskId": { "type": "string" }
+      }
+    },
+    "SseConfigOptionUpdateFrame": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "taskId", "configOptions"],
+      "properties": {
+        "type": { "const": "config_option_update" },
+        "taskId": { "type": "string" },
+        "configOptions": {
+          "type": "array",
+          "items": { "$ref": "./common.json#/$defs/ConfigOption" }
+        }
+      }
+    },
+    "SseConfigSetFrame": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "configId", "value"],
+      "properties": {
+        "type": { "const": "config_set" },
+        "taskId": { "type": "string" },
+        "configId": { "type": "string" },
+        "value": { "$ref": "./common.json#/$defs/ConfigValue" }
+      }
+    },
+    "SseAvailableCommandsUpdateFrame": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "taskId", "commands"],
+      "properties": {
+        "type": { "const": "available_commands_update" },
+        "taskId": { "type": "string" },
+        "commands": {
+          "type": "array",
+          "items": { "$ref": "./common.json#/$defs/AgentCommand" }
+        },
+        "epoch": { "type": "string" },
+        "revision": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "SseMessageCreatedFrame": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "messageId"],
+      "properties": {
+        "type": { "const": "message_created" },
+        "messageId": { "type": "string" }
+      }
+    },
+    "SseMessageConsumedFrame": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "messageId", "taskId"],
+      "properties": {
+        "type": { "const": "message_consumed" },
+        "messageId": { "type": "string" },
+        "taskId": { "type": "string" }
+      }
+    },
+    "SseMessageAckedFrame": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "messageId"],
+      "properties": {
+        "type": { "const": "message_acked" },
+        "messageId": { "type": "string" }
       }
     }
   }

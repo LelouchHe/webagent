@@ -13,7 +13,7 @@ export const SharedEventSchema = z.strictObject({
 });
 export type SharedEvent = z.infer<typeof SharedEventSchema>;
 
-export const CreateShareRequestSchema = z.looseObject({
+export const CreateShareRequestSchema = z.object({
   ttl_hours: z.number().nullable().optional(),
   display_name: z.string().nullable().optional(),
   owner_label: z.string().nullable().optional(),
@@ -55,7 +55,7 @@ export const SharePreviewResponseSchema = z.strictObject({
 });
 export type SharePreviewResponse = z.infer<typeof SharePreviewResponseSchema>;
 
-export const PublishShareRequestSchema = z.looseObject({
+export const PublishShareRequestSchema = z.object({
   token: z.string().min(1),
   display_name: z.string().nullable().optional(),
   owner_label: z.string().nullable().optional(),
@@ -93,9 +93,7 @@ export type PublicSharedEventsResponse = z.infer<
   typeof PublicSharedEventsResponseSchema
 >;
 
-export const RevokeShareRequestSchema = z.looseObject({
-  token: z.string().min(1),
-});
+export const RevokeShareRequestSchema = z.object({ token: z.string().min(1) });
 export type RevokeShareRequest = z.infer<typeof RevokeShareRequestSchema>;
 
 export const RevokeShareResponseSchema = z.strictObject({
@@ -106,7 +104,7 @@ export const RevokeShareResponseSchema = z.strictObject({
 });
 export type RevokeShareResponse = z.infer<typeof RevokeShareResponseSchema>;
 
-export const PatchShareRequestSchema = z.looseObject({
+export const PatchShareRequestSchema = z.object({
   token: z.string().min(1),
   owner_label: z.string().nullable().optional(),
   display_name: z.string().nullable().optional(),
@@ -149,7 +147,7 @@ export type ShareDisplayNameResponse = z.infer<
   typeof ShareDisplayNameResponseSchema
 >;
 
-export const SetShareDisplayNameRequestSchema = z.looseObject({
+export const SetShareDisplayNameRequestSchema = z.object({
   value: z.string().nullable().optional(),
 });
 export type SetShareDisplayNameRequest = z.infer<

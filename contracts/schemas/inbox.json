@@ -85,7 +85,7 @@
     },
     "InboxConsumeRequest": {
       "type": "object",
-      "additionalProperties": false,
+      "additionalProperties": true,
       "properties": {
         "inheritFromTaskId": { "type": "string" }
       }

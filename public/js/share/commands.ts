@@ -21,45 +21,12 @@ import { updateModeUI } from "../state.ts";
 import { addSystem } from "../render.ts";
 import { log } from "../log.ts";
 import { HTTP_STATUS } from "../../../src/http-status.ts";
+import type { OwnerShareItem } from "../../../src/contracts/index.ts";
 import * as api from "../api.ts";
 
 const slog = log.scope("share");
 
-interface PreviewResponse {
-  token: string;
-  taskId: string;
-  shareSnapshotSeq: number;
-  ttlHours: number | null;
-  displayName: string | null;
-  ownerLabel: string | null;
-  /** ISO-8601 UTC with an explicit `Z` (`null` while still a preview). */
-  sharedAt: string | null;
-  reused: boolean;
-}
-
-interface PublishResponse {
-  token: string;
-  /** ISO-8601 UTC with an explicit `Z`. */
-  sharedAt: string;
-  publicUrl: string;
-  displayName: string | null;
-}
-
-export interface ShareListRow {
-  token: string;
-  taskId: string;
-  taskTitle: string | null;
-  /** ISO-8601 UTC with an explicit `Z` (`null` while still a preview). */
-  sharedAt: string | null;
-  /** ISO-8601 UTC with an explicit `Z`. */
-  createdAt: string;
-  displayName: string | null;
-  ownerLabel: string | null;
-  shareSnapshotSeq: number;
-  ttlHours: number | null;
-  /** ISO-8601 UTC with an explicit `Z`, or `null` when never opened. */
-  lastAccessedAt: string | null;
-}
+export type ShareListRow = OwnerShareItem;
 
 function publicUrl(rawPath: string, token: string): string {
   if (rawPath.startsWith("http")) return rawPath;
@@ -80,7 +47,7 @@ export async function createPreview(): Promise<void> {
   }
   const taskId = state.taskId;
   try {
-    const data = await api.createSharePreview<PreviewResponse>(taskId);
+    const data = await api.createSharePreview(taskId);
     state.previewToken = data.token;
     updateModeUI();
 
@@ -127,7 +94,7 @@ export async function publishPreview(): Promise<void> {
   const taskId = state.taskId;
   const token = state.previewToken;
   try {
-    const data = await api.publishSharePreview<PublishResponse>(taskId, token);
+    const data = await api.publishSharePreview(taskId, token);
     const url = publicUrl(data.publicUrl, data.token);
     state.previewToken = null;
     updateModeUI();
@@ -181,7 +148,7 @@ export function cancelPreview(): void {
  * into the menu / list view.
  */
 export async function listOwnerShares(): Promise<ShareListRow[]> {
-  const data = await api.listShares<ShareListRow>();
+  const data = await api.listShares();
   return data.shares.filter((s) => s.sharedAt != null);
 }
 

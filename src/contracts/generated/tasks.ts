@@ -5,7 +5,7 @@ import { z } from "zod";
 import {
   AgentCommandSnapshotSchema,
   BusyKindSchema,
-  CancelStatusSchema,
+  BusyStateSchema,
   CollaborationDeliveryStatusSchema,
   ConfigOptionSchema,
   ConfigValueSchema,
@@ -16,6 +16,7 @@ import {
   PlanEntrySchema,
   PromptAttachmentRefSchema,
   PublicPendingPermissionSchema,
+  StreamingStateSchema,
   TaskCancelStatusSchema,
   WorkflowStatusSchema,
 } from "./common.ts";
@@ -91,20 +92,6 @@ export const TaskDetailSchema = z.strictObject({
 });
 export type TaskDetail = z.infer<typeof TaskDetailSchema>;
 
-export const BusyStateSchema = z.strictObject({
-  kind: BusyKindSchema,
-  since: z.string(),
-  promptId: z.string().nullable(),
-  cancelStatus: CancelStatusSchema.nullable().optional(),
-});
-export type BusyState = z.infer<typeof BusyStateSchema>;
-
-export const StreamingStateSchema = z.strictObject({
-  assistant: z.boolean(),
-  thinking: z.boolean(),
-});
-export type StreamingState = z.infer<typeof StreamingStateSchema>;
-
 export const TaskRuntimeSchema = z.strictObject({
   busy: BusyStateSchema.nullable(),
   pendingPermissions: z.array(PublicPendingPermissionSchema),
@@ -159,7 +146,7 @@ export const TaskEventsResponseSchema = z.strictObject({
 });
 export type TaskEventsResponse = z.infer<typeof TaskEventsResponseSchema>;
 
-export const CreateTaskRequestSchema = z.looseObject({
+export const CreateTaskRequestSchema = z.object({
   cwd: z.string().optional(),
   inheritFromTaskId: z.string().nullable().optional(),
   source: z.string().optional(),
@@ -209,20 +196,16 @@ export const BootstrapTaskResponseSchema = z.strictObject({
 });
 export type BootstrapTaskResponse = z.infer<typeof BootstrapTaskResponseSchema>;
 
-export const PromptRequestSchema = z.strictObject({
-  text: z.string().optional(),
+export const PromptRequestSchema = z.object({
+  text: z.string().min(1),
   attachments: z.array(PromptAttachmentRefSchema).optional(),
 });
 export type PromptRequest = z.infer<typeof PromptRequestSchema>;
 
-export const BashRequestSchema = z.strictObject({
-  command: z.string().optional(),
-});
+export const BashRequestSchema = z.object({ command: z.string().min(1) });
 export type BashRequest = z.infer<typeof BashRequestSchema>;
 
-export const SetConfigRequestSchema = z.strictObject({
-  value: ConfigValueSchema.optional(),
-});
+export const SetConfigRequestSchema = z.object({ value: ConfigValueSchema });
 export type SetConfigRequest = z.infer<typeof SetConfigRequestSchema>;
 
 export const SetConfigResponseSchema = z.strictObject({
@@ -230,20 +213,16 @@ export const SetConfigResponseSchema = z.strictObject({
 });
 export type SetConfigResponse = z.infer<typeof SetConfigResponseSchema>;
 
-export const SetTitleRequestSchema = z.strictObject({
-  value: z.string().optional(),
-});
+export const SetTitleRequestSchema = z.object({ value: z.string().min(1) });
 export type SetTitleRequest = z.infer<typeof SetTitleRequestSchema>;
 
 export const SetTitleResponseSchema = z.strictObject({ title: z.string() });
 export type SetTitleResponse = z.infer<typeof SetTitleResponseSchema>;
 
-export const CompactRequestSchema = z.strictObject({
-  prompt: z.string().optional(),
-});
+export const CompactRequestSchema = z.object({ prompt: z.string().optional() });
 export type CompactRequest = z.infer<typeof CompactRequestSchema>;
 
-export const ClearRequestSchema = z.strictObject({
+export const ClearRequestSchema = z.object({
   cwd: z.string().optional(),
   agentId: z.string().optional(),
 });
@@ -312,10 +291,24 @@ export const DeleteTaskResponseSchema = z.strictObject({
 });
 export type DeleteTaskResponse = z.infer<typeof DeleteTaskResponseSchema>;
 
-export const PermissionActionRequestSchema = z.strictObject({
-  optionId: z.string().optional(),
-  denied: z.boolean().optional(),
+export const PermissionResolveRequestSchema = z.object({
+  optionId: z.string().min(1),
+  denied: z.literal(false).optional(),
 });
+export type PermissionResolveRequest = z.infer<
+  typeof PermissionResolveRequestSchema
+>;
+
+export const PermissionDenyRequestSchema = z.object({
+  denied: z.literal(true),
+  optionId: z.string().optional(),
+});
+export type PermissionDenyRequest = z.infer<typeof PermissionDenyRequestSchema>;
+
+export const PermissionActionRequestSchema = z.union([
+  PermissionResolveRequestSchema,
+  PermissionDenyRequestSchema,
+]);
 export type PermissionActionRequest = z.infer<
   typeof PermissionActionRequestSchema
 >;
@@ -327,7 +320,7 @@ export type PermissionListResponse = z.infer<
   typeof PermissionListResponseSchema
 >;
 
-export const CollaborationMessageRequestSchema = z.looseObject({
+export const CollaborationMessageRequestSchema = z.object({
   targetTaskId: z.string(),
   body: z.string().min(1),
 });

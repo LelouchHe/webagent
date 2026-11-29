@@ -320,18 +320,10 @@ export default tseslint.config(
         "error",
         {
           patterns: [
-            noEntrypointDependency,
             {
-              group: [
-                "node:*",
-                "better-sqlite3",
-                "**/store/**",
-                "**/task/**",
-                "**/host/**",
-                "**/api/**",
-              ],
+              regex: "^(?!zod$|\\./(?:generated/)?[^/]+\\.ts$).*",
               message:
-                "contracts/** must remain platform-neutral and independent of Node, persistence, runtime, host, entrypoint, and internal api modules.",
+                "contracts/** must remain platform-neutral and may only import 'zod' or sibling './*.ts' modules (index.ts may re-export './generated/*.ts').",
             },
             noOwnPackageIndex("contracts"),
           ],

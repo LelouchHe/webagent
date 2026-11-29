@@ -10,6 +10,7 @@ import type {
   CancelTaskResponse,
   ClearTaskResponse,
   CollaborationMessageResponse,
+  CreateShareResponse,
   CreateTaskResponse,
   CreateTokenResponse,
   DeleteTaskResponse,
@@ -21,10 +22,13 @@ import type {
   InboxConsumeResponse,
   InboxListResponse,
   InboxMessage,
+  OwnerSharesListResponse,
   PromptAttachmentRef,
+  PublishShareResponse,
   PushVapidKeyResponse,
   RecentPathEntry,
   RemoteChildTaskSummary,
+  RevokeShareResponse,
   ShareDisplayNameResponse,
   SseTicketResponse,
   StoredEvent,
@@ -663,22 +667,27 @@ export function registerPushClient(
 
 // --- Shares ---
 
-export function createSharePreview<T = unknown>(taskId: string): Promise<T> {
-  return postWrite<T>(`/api/v1/tasks/${encodeURIComponent(taskId)}/share`, {});
+export function createSharePreview(
+  taskId: string,
+): Promise<CreateShareResponse> {
+  return postWrite<CreateShareResponse>(
+    `/api/v1/tasks/${encodeURIComponent(taskId)}/share`,
+    {},
+  );
 }
 
-export function publishSharePreview<T = unknown>(
+export function publishSharePreview(
   taskId: string,
   token: string,
-): Promise<T> {
-  return postWrite<T>(
+): Promise<PublishShareResponse> {
+  return postWrite<PublishShareResponse>(
     `/api/v1/tasks/${encodeURIComponent(taskId)}/share/publish`,
     { token },
   );
 }
 
-export function listShares<T = unknown>(): Promise<{ shares: T[] }> {
-  return request<{ shares: T[] }>("/api/v1/shares", {
+export function listShares(): Promise<OwnerSharesListResponse> {
+  return request<OwnerSharesListResponse>("/api/v1/shares", {
     credentials: "same-origin",
   });
 }
@@ -686,8 +695,8 @@ export function listShares<T = unknown>(): Promise<{ shares: T[] }> {
 export function revokeTaskShare(
   taskId: string,
   token: string,
-): Promise<{ revoked: boolean }> {
-  return deleteWrite<{ revoked: boolean }>(
+): Promise<RevokeShareResponse> {
+  return deleteWrite<RevokeShareResponse>(
     `/api/v1/tasks/${encodeURIComponent(taskId)}/share`,
     { token },
   );

@@ -21,8 +21,8 @@ import {
   type TaskDetail,
   type TaskListEntry,
   type TaskSummary,
-  type TaskUpdateStatus,
 } from "./contracts/index.ts";
+import type { TaskUpdateStatus } from "./shared/workflow-status.ts";
 
 export type {
   AgentCommand,

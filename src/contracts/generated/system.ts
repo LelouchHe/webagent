@@ -3,6 +3,7 @@
 
 import { z } from "zod";
 import {
+  AgentInfoSchema,
   CreateTokenScopeSchema,
   IsoTimestampSchema,
   TokenScopeSchema,
@@ -26,12 +27,6 @@ export const ApiDiscoveryResponseSchema = z.strictObject({
   endpoints: ApiDiscoveryEndpointsSchema,
 });
 export type ApiDiscoveryResponse = z.infer<typeof ApiDiscoveryResponseSchema>;
-
-export const AgentInfoSchema = z.strictObject({
-  name: z.string(),
-  version: z.string(),
-});
-export type AgentInfo = z.infer<typeof AgentInfoSchema>;
 
 export const AgentDirectoryEntrySchema = z.strictObject({
   id: z.string(),
@@ -92,12 +87,12 @@ export type HostStatusListResponse = z.infer<
   typeof HostStatusListResponseSchema
 >;
 
-export const ReloadAgentRequestSchema = z.strictObject({
+export const ReloadAgentRequestSchema = z.object({
   taskId: z.string().optional(),
 });
 export type ReloadAgentRequest = z.infer<typeof ReloadAgentRequestSchema>;
 
-export const VisibilityRequestSchema = z.strictObject({
+export const VisibilityRequestSchema = z.object({
   taskIds: z.array(z.string().min(1)),
 });
 export type VisibilityRequest = z.infer<typeof VisibilityRequestSchema>;
@@ -120,7 +115,7 @@ export type TokenSummary = z.infer<typeof TokenSummarySchema>;
 export const TokenListResponseSchema = z.array(TokenSummarySchema);
 export type TokenListResponse = z.infer<typeof TokenListResponseSchema>;
 
-export const CreateTokenRequestSchema = z.strictObject({
+export const CreateTokenRequestSchema = z.object({
   name: z.string(),
   scope: CreateTokenScopeSchema.default("api"),
 });
@@ -169,20 +164,20 @@ export const PushVapidKeyResponseSchema = z.strictObject({
 });
 export type PushVapidKeyResponse = z.infer<typeof PushVapidKeyResponseSchema>;
 
-export const PushKeysSchema = z.looseObject({
+export const PushKeysSchema = z.object({
   auth: z.string().min(1),
   p256dh: z.string().min(1),
 });
 export type PushKeys = z.infer<typeof PushKeysSchema>;
 
-export const PushSubscribeRequestSchema = z.looseObject({
+export const PushSubscribeRequestSchema = z.object({
   endpoint: z.string().min(1),
   keys: PushKeysSchema,
   clientId: z.string().nullable().optional(),
 });
 export type PushSubscribeRequest = z.infer<typeof PushSubscribeRequestSchema>;
 
-export const PushRegisterClientRequestSchema = z.strictObject({
+export const PushRegisterClientRequestSchema = z.object({
   clientId: z.string().min(1),
   endpoint: z.string().min(1),
 });
@@ -190,7 +185,7 @@ export type PushRegisterClientRequest = z.infer<
   typeof PushRegisterClientRequestSchema
 >;
 
-export const PushUnsubscribeRequestSchema = z.strictObject({
+export const PushUnsubscribeRequestSchema = z.object({
   endpoint: z.string().optional(),
 });
 export type PushUnsubscribeRequest = z.infer<
