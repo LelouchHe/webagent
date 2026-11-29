@@ -1,8 +1,11 @@
-import type {
-  AgentCommandSnapshot,
-  ConfigOption,
-  PendingPermission,
-} from "../types.ts";
+import type { AgentCommandSnapshot, ConfigOption } from "../types.ts";
+
+export interface PublicPendingPermission {
+  requestId: string;
+  toolName: string;
+  title: string;
+  options: Array<{ optionId: string; label: string; kind?: string }>;
+}
 import type { CollaborationDeliveryStatus } from "../shared/delivery-status.ts";
 import type { TaskWorkflowStatus } from "./tasks.ts";
 import type { HostCaller, TaskCancelOutcome, UserCaller } from "./tasks.ts";
@@ -323,7 +326,7 @@ export interface RestTaskListInput {
 export interface TaskStatusResult {
   busy: boolean;
   busyKind: "agent" | "bash" | null;
-  pendingPermissions: PendingPermission[];
+  pendingPermissions: PublicPendingPermission[];
   title: string | null;
   workflowStatus: TaskWorkflowStatus;
   executionState: "idle" | "agent" | "bash";
@@ -394,7 +397,7 @@ export interface TaskCompactService {
 }
 
 export interface TaskPermissionService {
-  listPermissions(taskId: string): PendingPermission[];
+  listPermissions(taskId: string): PublicPendingPermission[];
   respondPermission(
     taskId: string,
     requestId: string,

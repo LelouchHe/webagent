@@ -46,7 +46,7 @@ export interface AttachmentMetaRow {
   size: number;
   width: number | null;
   height: number | null;
-  kind: "image" | "file";
+  kind: string;
 }
 
 export interface AttachmentMetaPort {
