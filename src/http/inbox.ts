@@ -1,6 +1,6 @@
 import { HTTP_STATUS } from "../http-status.ts";
 import { MessageIngressSchema } from "../types.ts";
-import { json, type RouteContext } from "./shared.ts";
+import { json, type RouteContext, type RouteDispatchResult } from "./shared.ts";
 
 async function handleCreateMessage(ctx: RouteContext): Promise<void> {
   const { req, res, deps, readBody } = ctx;
@@ -99,13 +99,12 @@ async function handleConsumeMessage(
   }
 }
 
-export async function handleInboxRoutes(ctx: RouteContext): Promise<boolean> {
+export function handleInboxRoutes(ctx: RouteContext): RouteDispatchResult {
   const { req, res, url, deps } = ctx;
 
   // --- Inbox messages ---
   if (url === "/api/v1/messages" && req.method === "POST") {
-    await handleCreateMessage(ctx);
-    return true;
+    return handleCreateMessage(ctx);
   }
 
   if (url === "/api/v1/messages" && req.method === "GET") {
@@ -118,8 +117,7 @@ export async function handleInboxRoutes(ctx: RouteContext): Promise<boolean> {
 
     const consumeMatch = tail.match(/^([^/?]+)\/consume\/?$/);
     if (consumeMatch && req.method === "POST") {
-      await handleConsumeMessage(ctx, consumeMatch[1]);
-      return true;
+      return handleConsumeMessage(ctx, consumeMatch[1]);
     }
 
     const ackPost = tail.match(/^([^/?]+)\/ack\/?$/);

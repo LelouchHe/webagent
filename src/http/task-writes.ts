@@ -1,6 +1,11 @@
 import { HTTP_STATUS } from "../http-status.ts";
 import { getValidatedClientOpId, isOpsClaimedRequest } from "./ops-adapter.ts";
-import { json, parseJsonBody, type RouteContext } from "./shared.ts";
+import {
+  json,
+  parseJsonBody,
+  type RouteContext,
+  type RouteDispatchResult,
+} from "./shared.ts";
 
 async function handlePrompt(
   ctx: RouteContext,
@@ -330,9 +335,7 @@ async function handleClear(
   }
 }
 
-export async function handleTaskWriteRoutes(
-  ctx: RouteContext,
-): Promise<boolean> {
+export function handleTaskWriteRoutes(ctx: RouteContext): RouteDispatchResult {
   const { req, res, url, deps } = ctx;
 
   // POST /api/v1/tasks/:id/prompt
@@ -340,15 +343,13 @@ export async function handleTaskWriteRoutes(
     /^\/api\/v1\/tasks\/([^/]+)\/prompt\/?(\?.*)?$/,
   );
   if (promptMatch && req.method === "POST") {
-    await handlePrompt(ctx, promptMatch[1]);
-    return true;
+    return handlePrompt(ctx, promptMatch[1]);
   }
 
   // POST /api/v1/tasks/:id/bash
   const bashMatch = url.match(/^\/api\/v1\/tasks\/([^/]+)\/bash\/?$/);
   if (bashMatch && req.method === "POST") {
-    await handleBash(ctx, bashMatch[1]);
-    return true;
+    return handleBash(ctx, bashMatch[1]);
   }
 
   // POST /api/v1/tasks/:id/bash/cancel
@@ -371,15 +372,13 @@ export async function handleTaskWriteRoutes(
     /^\/api\/v1\/tasks\/([^/]+)\/config\/([^/]+)\/?$/,
   );
   if (configPutMatch && req.method === "PUT") {
-    await handleSetConfig(ctx, configPutMatch[1], configPutMatch[2]);
-    return true;
+    return handleSetConfig(ctx, configPutMatch[1], configPutMatch[2]);
   }
 
   // PUT /api/v1/tasks/:id/title
   const titlePutMatch = url.match(/^\/api\/v1\/tasks\/([^/]+)\/title\/?$/);
   if (titlePutMatch && req.method === "PUT") {
-    await handleSetTitle(ctx, titlePutMatch[1]);
-    return true;
+    return handleSetTitle(ctx, titlePutMatch[1]);
   }
 
   // POST /api/v1/tasks/:id/compact
@@ -387,15 +386,13 @@ export async function handleTaskWriteRoutes(
     /^\/api\/v1\/tasks\/([^/?]+)\/compact\/?$/,
   );
   if (compactTaskMatch && req.method === "POST") {
-    await handleCompact(ctx, compactTaskMatch[1]);
-    return true;
+    return handleCompact(ctx, compactTaskMatch[1]);
   }
 
   // POST /api/v1/tasks/:id/clear
   const clearTaskMatch = url.match(/^\/api\/v1\/tasks\/([^/?]+)\/clear\/?$/);
   if (clearTaskMatch && req.method === "POST") {
-    await handleClear(ctx, clearTaskMatch[1]);
-    return true;
+    return handleClear(ctx, clearTaskMatch[1]);
   }
 
   return false;

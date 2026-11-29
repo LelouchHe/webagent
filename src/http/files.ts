@@ -11,7 +11,7 @@
  * it instead requires an HMAC sig+exp signed URL (issued by `info`),
  * mirroring the attachment scheme.
  *
- * Guards (see paths.ts + limits.ts): only regular files/dirs are served
+ * Guards (see file-paths.ts + ../shared/file-viewer-limits.ts): only regular files/dirs are served
  * (no fifos/sockets/devices), directory scans and inline previews are bounded,
  * downloads stream with backpressure, and responses carry nosniff + a
  * restrictive CSP. The viewer renders text/markdown/image only — nothing here

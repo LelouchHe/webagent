@@ -300,7 +300,6 @@ describe("ESLint architecture dependency boundary matrix", () => {
       ["src/server.ts", "./http/index.ts"],
       ["src/server.ts", "./mcp/index.ts"],
       ["src/server.ts", "./host/index.ts"],
-      ["src/server.ts", "./host/api.ts"],
       ["src/server.ts", "./shared/sync/index.ts"],
       ["test/ops-store.test.ts", "../src/store/index.ts"],
       ["test/ops-store.test.ts", "../src/task/index.ts"],
@@ -469,19 +468,18 @@ describe("ESLint architecture dependency boundary matrix", () => {
     }
   });
 
-  it("allows server.ts to compose package entrypoints without deep internal imports", async () => {
+  it("allows server.ts to compose package entrypoints without deep internal imports or host/api.ts", async () => {
     const errors = await restrictedImportErrors(
       "src/server.ts",
       [
         'import type * as a from "./mcp/index.ts";',
         'import type * as b from "./http/index.ts";',
         'import type * as c from "./host/index.ts";',
-        'import type * as d from "./host/api.ts";',
         'import type * as e from "./api/index.ts";',
         'import type * as f from "./store/index.ts";',
         'import type * as g from "./task/index.ts";',
         'import type * as h from "./shared/sync/index.ts";',
-        "export type X = [typeof a, typeof b, typeof c, typeof d, typeof e, typeof f, typeof g, typeof h];",
+        "export type X = [typeof a, typeof b, typeof c, typeof e, typeof f, typeof g, typeof h];",
       ].join("\n"),
     );
     assert.deepEqual(
@@ -489,5 +487,29 @@ describe("ESLint architecture dependency boundary matrix", () => {
       [],
       "server.ts must be allowed to assemble package entrypoints",
     );
+
+    const serverHostApiErrors = await restrictedImportErrors(
+      "src/server.ts",
+      'import type * as x from "./host/api.ts";\nexport type X = typeof x;\n',
+    );
+    assert.ok(
+      serverHostApiErrors.length > 0,
+      "server.ts must assemble Host via ./host/index.ts, not Core-only ./host/api.ts",
+    );
+
+    for (const [file, specifier] of [
+      ["src/host/api.ts", "././index.ts"],
+      ["src/host/remote/registry.ts", "./../index.ts"],
+      ["src/host/local/adapter.ts", "../../host/./index.ts"],
+    ] as const) {
+      const backImportErrors = await restrictedImportErrors(
+        file,
+        `import type * as x from "${specifier}";\nexport type X = typeof x;\n`,
+      );
+      assert.ok(
+        backImportErrors.length > 0,
+        `${file} must not be allowed to back-import Host barrel via ${specifier}`,
+      );
+    }
   });
 });

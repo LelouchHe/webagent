@@ -22,6 +22,7 @@ import {
   MIME,
   type RequestHandlerDeps,
   type RouteContext,
+  type RouteDispatchResult,
 } from "./shared.ts";
 
 const SAFE_ID = /^[a-zA-Z0-9_-]+$/;
@@ -289,9 +290,7 @@ async function handleAttachmentGet(
   }
 }
 
-export async function handleAttachmentRoutes(
-  ctx: RouteContext,
-): Promise<boolean> {
+export function handleAttachmentRoutes(ctx: RouteContext): RouteDispatchResult {
   const { req, res, url, deps } = ctx;
 
   // --- Attachments (task-scoped) ---
@@ -310,8 +309,7 @@ export async function handleAttachmentRoutes(
       });
       return true;
     }
-    await handleAttachmentUpload(req, res, taskId, deps);
-    return true;
+    return handleAttachmentUpload(req, res, taskId, deps);
   }
 
   // GET /api/v1/tasks/:id/attachments/:file
@@ -319,8 +317,7 @@ export async function handleAttachmentRoutes(
     /^\/api\/v1\/tasks\/([^/]+)\/attachments\/([^/?]+)(\?.*)?$/,
   );
   if (imgGetMatch && req.method === "GET") {
-    await handleAttachmentGet(ctx, imgGetMatch[1], imgGetMatch[2]);
-    return true;
+    return handleAttachmentGet(ctx, imgGetMatch[1], imgGetMatch[2]);
   }
 
   return false;

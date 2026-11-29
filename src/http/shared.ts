@@ -26,6 +26,8 @@ import type { SseManager } from "../sse-manager.ts";
 import type { TicketStore } from "../sse-ticket.ts";
 import type { ActiveOpKeySet } from "./ops-adapter.ts";
 
+export type RouteDispatchResult = boolean | Promise<void>;
+
 export const MIME: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
   ".js": "application/javascript; charset=utf-8",

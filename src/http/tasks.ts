@@ -15,6 +15,7 @@ import {
   principalByRequest,
   toHttpCaller,
   type RouteContext,
+  type RouteDispatchResult,
 } from "./shared.ts";
 import {
   handleCancelTaskRoute,
@@ -380,7 +381,7 @@ async function handleCreateTask(ctx: RouteContext): Promise<void> {
   }
 }
 
-async function handleTaskSubroutes(ctx: RouteContext): Promise<boolean> {
+function handleTaskSubroutes(ctx: RouteContext): RouteDispatchResult {
   const { req, res, url, deps, readBody } = ctx;
 
   // --- Permissions (task-scoped) ---
@@ -399,14 +400,13 @@ async function handleTaskSubroutes(ctx: RouteContext): Promise<boolean> {
     /^\/api\/v1\/tasks\/([^/]+)\/permissions\/([^/?]+)\/?$/,
   );
   if (permActionMatch && req.method === "POST") {
-    await handlePermissionAction(ctx, permActionMatch[1], permActionMatch[2]);
-    return true;
+    return handlePermissionAction(ctx, permActionMatch[1], permActionMatch[2]);
   }
 
   // POST /api/v1/tasks/:id/cancel
   const cancelMatch = url.match(/^\/api\/v1\/tasks\/([^/]+)\/cancel\/?$/);
   if (cancelMatch && req.method === "POST") {
-    await handleCancelTaskRoute({
+    return handleCancelTaskRoute({
       req,
       res,
       taskId: decodeURIComponent(cancelMatch[1]),
@@ -415,13 +415,12 @@ async function handleTaskSubroutes(ctx: RouteContext): Promise<boolean> {
       readBody,
       json,
     });
-    return true;
   }
 
   // POST /api/v1/tasks/:sourceTaskId/messages
   const collaborationMessageMatch = url.match(COLLABORATION_MESSAGE_ROUTE_RE);
   if (collaborationMessageMatch && req.method === "POST") {
-    await handleCollaborationMessageRoute({
+    return handleCollaborationMessageRoute({
       req,
       res,
       sourceTaskId: decodeURIComponent(collaborationMessageMatch[1]),
@@ -430,13 +429,11 @@ async function handleTaskSubroutes(ctx: RouteContext): Promise<boolean> {
       readBody,
       json,
     });
-    return true;
   }
 
   // POST /api/v1/tasks/bootstrap
   if (url === "/api/v1/tasks/bootstrap" && req.method === "POST") {
-    await handleBootstrap(ctx);
-    return true;
+    return handleBootstrap(ctx);
   }
 
   // POST /api/v1/tasks/:id/archive
@@ -460,7 +457,7 @@ async function handleTaskSubroutes(ctx: RouteContext): Promise<boolean> {
   return false;
 }
 
-export async function handleTaskRoutes(ctx: RouteContext): Promise<boolean> {
+export function handleTaskRoutes(ctx: RouteContext): RouteDispatchResult {
   const { req, res, url, path, requestParams, deps } = ctx;
 
   // GET /api/v1/tasks
@@ -469,11 +466,11 @@ export async function handleTaskRoutes(ctx: RouteContext): Promise<boolean> {
     !url.slice("/api/v1/tasks".length).match(/^\//) &&
     req.method === "GET"
   ) {
-    await handleListTasks(ctx);
-    return true;
+    return handleListTasks(ctx);
   }
 
-  if (await handleTaskSubroutes(ctx)) return true;
+  const subrouteMatch = handleTaskSubroutes(ctx);
+  if (subrouteMatch) return subrouteMatch;
 
   // --- Task CRUD: /api/v1/tasks/:id ---
   const taskIdMatch = path.match(/^\/api\/v1\/tasks\/([^/]+)\/?$/);
@@ -498,7 +495,7 @@ export async function handleTaskRoutes(ctx: RouteContext): Promise<boolean> {
 
     // DELETE /api/v1/tasks/:id
     if (req.method === "DELETE") {
-      await handleDeleteTaskRoute({
+      return handleDeleteTaskRoute({
         req,
         res,
         taskId,
@@ -507,14 +504,12 @@ export async function handleTaskRoutes(ctx: RouteContext): Promise<boolean> {
         taskMutations: deps.taskMutations,
         json,
       });
-      return true;
     }
   }
 
   // POST /api/v1/tasks (create new task)
   if (url === "/api/v1/tasks" && req.method === "POST") {
-    await handleCreateTask(ctx);
-    return true;
+    return handleCreateTask(ctx);
   }
 
   return false;

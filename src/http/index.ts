@@ -97,12 +97,17 @@ export function createRequestHandler(deps: RequestHandlerDeps): RequestHandler {
 
     if (url === "/api/v1" || url.startsWith("/api/v1/")) {
       res.setHeader("Content-Type", "application/json");
-      if (await handleAdminV1Routes(ctx)) return;
-      if (handleEventRoutes(ctx)) return;
-      if (await handleTaskWriteRoutes(ctx)) return;
-      if (await handleTaskRoutes(ctx)) return;
-      if (await handleAttachmentRoutes(ctx)) return;
-      if (await handleInboxRoutes(ctx)) return;
+      const matched =
+        handleAdminV1Routes(ctx) ||
+        handleEventRoutes(ctx) ||
+        handleTaskWriteRoutes(ctx) ||
+        handleTaskRoutes(ctx) ||
+        handleAttachmentRoutes(ctx) ||
+        handleInboxRoutes(ctx);
+      if (matched) {
+        if (matched !== true) await matched;
+        return;
+      }
       json(res, HTTP_STATUS.NOT_FOUND, { error: "Not found" });
       return;
     }

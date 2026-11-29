@@ -48,6 +48,12 @@ const hostEntrypointOnly = {
     "Import host/ only through host/index.ts or host/api.ts; internal submodules are private.",
 };
 
+const hostIndexOnly = {
+  group: ["**/host/**", "!**/host/index.ts"],
+  message:
+    "server.ts must assemble Host implementations through host/index.ts (host/api.ts is the Core-only port).",
+};
+
 function packageEntrypointOnly(pkg) {
   return {
     group: [`**/${pkg}/**`, `!**/${pkg}/index.ts`],
@@ -55,9 +61,13 @@ function packageEntrypointOnly(pkg) {
   };
 }
 
-function noOwnPackageIndex(pkg, extraGroups = []) {
+function noOwnPackageIndex(pkg) {
+  const escaped = pkg.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const tail = pkg.includes("/")
+    ? `(?:${escaped}|${pkg.split("/").pop()})`
+    : escaped;
   return {
-    group: ["./index.ts", `**/${pkg}/index.ts`, ...extraGroups],
+    regex: `^(?:\\.\\.?\\/)+index\\.ts$|(?:^|\\/)${tail}\\/(?:\\.\\/)*index\\.ts$`,
     message: `${pkg}/ submodules must import sibling modules directly, not through ${pkg}/index.ts.`,
   };
 }
@@ -252,7 +262,7 @@ export default tseslint.config(
       "no-restricted-imports": [
         "error",
         {
-          patterns: externalPackageEntrypointPatterns,
+          patterns: [...entrypointsFor(allEntrypointPackages), hostIndexOnly],
         },
       ],
     },
@@ -364,10 +374,9 @@ export default tseslint.config(
         {
           patterns: [
             noEntrypointDependency,
+            noOwnPackageIndex("host"),
             {
               group: [
-                "./index.ts",
-                "**/host/index.ts",
                 "./local/**",
                 "./remote/**",
                 "./tasks.ts",
@@ -407,7 +416,7 @@ export default tseslint.config(
               message:
                 "Remote host code cannot depend on local task persistence, runtime services, or local adapters.",
             },
-            noOwnPackageIndex("host", ["../index.ts"]),
+            noOwnPackageIndex("host"),
             ...entrypointsFor(["api", "shared/sync"]),
           ],
         },
@@ -428,7 +437,7 @@ export default tseslint.config(
               message:
                 "Local host code cannot depend on remote host implementations.",
             },
-            noOwnPackageIndex("host", ["../index.ts"]),
+            noOwnPackageIndex("host"),
             ...entrypointsFor(["store", "task", "api", "shared/sync"]),
           ],
         },
@@ -455,7 +464,7 @@ export default tseslint.config(
               message:
                 "shared/sync must remain platform-neutral and depend only on injected transport, persistence, and timer ports.",
             },
-            noOwnPackageIndex("shared/sync", ["../sync/index.ts"]),
+            noOwnPackageIndex("shared/sync"),
             ...entrypointsFor(["api"]),
           ],
         },

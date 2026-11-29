@@ -2,7 +2,12 @@ import { HTTP_STATUS } from "../http-status.ts";
 import { isoFromMillis, isoFromMillisOrNull } from "../shared/time.ts";
 import { errorMessage } from "../types.ts";
 import { TOKEN_DELETE_ROUTE_RE } from "./ops-adapter.ts";
-import { json, principalByRequest, type RouteContext } from "./shared.ts";
+import {
+  json,
+  principalByRequest,
+  type RouteContext,
+  type RouteDispatchResult,
+} from "./shared.ts";
 
 function handleLinkOutbox(ctx: RouteContext): void {
   const { req, res, requestParams, deps } = ctx;
@@ -334,7 +339,7 @@ function handleAdminBasicRoutes(ctx: RouteContext): boolean {
   return false;
 }
 
-export async function handleAdminV1Routes(ctx: RouteContext): Promise<boolean> {
+export function handleAdminV1Routes(ctx: RouteContext): RouteDispatchResult {
   if (handleAdminBasicRoutes(ctx)) return true;
 
   const { req, url, path } = ctx;
@@ -349,8 +354,7 @@ export async function handleAdminV1Routes(ctx: RouteContext): Promise<boolean> {
     return true;
   }
   if (path === "/api/v1/link/entries" && req.method === "POST") {
-    await handleLinkEntries(ctx);
-    return true;
+    return handleLinkEntries(ctx);
   }
 
   // --- Token management (admin scope) ---
@@ -359,21 +363,18 @@ export async function handleAdminV1Routes(ctx: RouteContext): Promise<boolean> {
     return true;
   }
   if (url === "/api/v1/tokens" && req.method === "POST") {
-    await handleTokensCreate(ctx);
-    return true;
+    return handleTokensCreate(ctx);
   }
 
   // DELETE /api/v1/tokens/:name — revoke
   const tokenDelMatch = url.match(TOKEN_DELETE_ROUTE_RE);
   if (tokenDelMatch && req.method === "DELETE") {
-    await handleTokensDelete(ctx, tokenDelMatch[1]);
-    return true;
+    return handleTokensDelete(ctx, tokenDelMatch[1]);
   }
 
   // POST /api/v1/bridge/reload
   if (url === "/api/v1/bridge/reload" && req.method === "POST") {
-    await handleBridgeReload(ctx);
-    return true;
+    return handleBridgeReload(ctx);
   }
 
   return false;
