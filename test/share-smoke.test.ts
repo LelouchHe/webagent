@@ -173,7 +173,7 @@ describe("share smoke — end-to-end lifecycle", () => {
       share: Record<string, unknown>;
       events: unknown[];
     };
-    assert.equal(pv.schemaVersion, "2.0");
+    assert.equal(pv.schemaVersion, "1.0");
     assert.equal(
       pv.share.taskId,
       undefined,

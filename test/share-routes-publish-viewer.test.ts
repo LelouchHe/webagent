@@ -560,7 +560,7 @@ describe("share public viewer — GET /s/:token + /api/v1/shared/:token/events",
       events: unknown[];
     };
     // taskId / task_id / ownerLabel MUST NOT be in the public JSON.
-    assert.equal((body as { schemaVersion?: string }).schemaVersion, "2.0");
+    assert.equal((body as { schemaVersion?: string }).schemaVersion, "1.0");
     assert.ok(!("task_id" in body.share), "task_id leaked to public viewer");
     assert.ok(!("taskId" in body.share), "taskId leaked to public viewer");
     assert.ok(

@@ -2033,7 +2033,7 @@ events have changed since the snapshot was frozen.
 
 ```json
 {
-  "schemaVersion": "2.0",
+  "schemaVersion": "1.0",
   "share": {
     "token": "…",
     "taskId": "abc-123",
@@ -2165,7 +2165,7 @@ milliseconds — distinct from ISO-8601 share metadata timestamps).
 
 ```json
 {
-  "schemaVersion": "2.0",
+  "schemaVersion": "1.0",
   "share": {
     "token": "…",
     "taskTitle": "Demo",

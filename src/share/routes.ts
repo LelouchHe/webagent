@@ -502,7 +502,7 @@ async function handlePreviewRead(
     );
 
     json(res, HTTP_STATUS.OK, {
-      schemaVersion: "2.0",
+      schemaVersion: "1.0",
       share: {
         token: row.token,
         taskId,
@@ -796,7 +796,7 @@ async function handleSharedEvents(
     });
     res.end(
       JSON.stringify({
-        schemaVersion: "2.0",
+        schemaVersion: "1.0",
         share: {
           token: row.token,
           taskTitle: task.title,

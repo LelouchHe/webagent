@@ -404,7 +404,7 @@ describe("share preview routes — GET /api/v1/tasks/:id/share/preview", () => {
         sharedAt: string | null;
       };
     };
-    assert.equal(b.schemaVersion, "2.0");
+    assert.equal(b.schemaVersion, "1.0");
     assert.equal(b.events.length, 1, "stale event after snapshot excluded");
     assert.equal(
       b.events[0].data.text,

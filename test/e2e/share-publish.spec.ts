@@ -53,7 +53,7 @@ test("share: create preview, publish, public viewer renders without CSP violatio
   const jsonRes = await request.get(`/api/v1/shared/${token}/events`);
   expect(jsonRes.status()).toBe(200);
   const body = await jsonRes.json();
-  expect(body.schemaVersion).toBe("2.0");
+  expect(body.schemaVersion).toBe("1.0");
   expect(body.share.taskId).toBeUndefined();
   expect(body.share.task_id).toBeUndefined();
   expect(body.share.ownerLabel).toBeUndefined();
