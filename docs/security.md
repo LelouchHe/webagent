@@ -110,10 +110,16 @@ Every HTTP request flows through `src/auth-middleware.ts`:
 1. If the path matches a whitelist entry → pass through unauthenticated.
 2. Otherwise extract `Authorization: Bearer <token>` from the request header.
 3. Hash the token, look up in `AuthStore`. On match, attach `principal: TokenRecord` to the request and continue. On any failure, return `401 Unauthorized`.
-4. A `host` principal is checked against its explicit connection/create
-   allowlist. Every allowed task read is side-effect-free by default;
-   `warm=1` or `flush=1` explicitly requests that effect. Scopes gate routes,
-   not query parameters.
+4. A `host` principal is checked against its explicit connection/create/directory
+   allowlist (including read-only `GET /api/v1/agents`, which never allocates a
+   slot or spawns a cold agent; `POST /api/v1/agents/reload` and
+   `POST /api/v1/clients/:clientId/visibility` remain `api`/`admin` only). Every
+   allowed task read is side-effect-free by default; `warm=1` or `flush=1`
+   explicitly requests that effect. Scopes gate routes, not query parameters.
+5. At egress (`src/event-egress.ts`, `src/sse-manager.ts`), attachment label
+   enrichment and attachment URL re-signing explicitly exclude
+   `permission_request.rawInput` so security-sensitive permission inputs are
+   never mutated or re-signed.
 
 Whitelisted paths (no auth required):
 

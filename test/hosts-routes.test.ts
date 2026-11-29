@@ -91,10 +91,7 @@ describe("multi-host routes", () => {
     const version = await request(port, "/api/v1/version", apiToken);
     const verified = await request(port, "/api/v1/auth/verify", apiToken);
     assert.equal(version.status, 200);
-    assert.deepEqual(Object.keys(version.body as object).sort(), [
-      "agent",
-      "server",
-    ]);
+    assert.deepEqual(Object.keys(version.body as object).sort(), ["server"]);
     assert.equal(verified.status, 200);
     assert.deepEqual(verified.body, {
       ok: true,
@@ -201,9 +198,9 @@ describe("task list egress with remote children", () => {
       {
         id: "remote-child",
         host: "owner",
-        parent_id: store.rootTaskId,
+        parentId: store.rootTaskId,
         title: "Remote child",
-        workflow_status: "done",
+        workflowStatus: "done",
       },
     );
 
@@ -222,7 +219,7 @@ describe("task list egress with remote children", () => {
       {
         id: "external-parent",
         host: null,
-        parent_id: null,
+        parentId: null,
         title: null,
       },
     );

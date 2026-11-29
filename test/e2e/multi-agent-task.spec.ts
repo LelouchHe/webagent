@@ -40,15 +40,15 @@ function modelOf(payload: { configOptions?: unknown }): string | undefined {
 test("the metadata read face names both configured agents", async ({
   request,
 }) => {
-  const config = await request.get("/api/v1/config");
-  expect(config.ok()).toBeTruthy();
-  const body = (await config.json()) as {
-    agents: Array<Record<string, unknown>>;
+  const agentsRes = await request.get("/api/v1/agents");
+  expect(agentsRes.ok()).toBeTruthy();
+  const body = (await agentsRes.json()) as {
+    agents: Array<{ id: string; info: unknown }>;
     defaultAgentId: string;
   };
-  // The directory is configuration: ids, in configuration order, and nothing
-  // about liveness (a PATH snapshot is neither current nor a start promise).
-  expect(body.agents).toEqual([{ id: "mock" }, { id: "mock2" }]);
+  // The directory is configuration: ids in configuration order plus optional
+  // warm info (null when cold).
+  expect(body.agents.map((a) => a.id)).toEqual(["mock", "mock2"]);
   expect(body.defaultAgentId).toBe("mock");
 
   const boot = await request.post("/api/v1/tasks/bootstrap");
@@ -57,7 +57,7 @@ test("the metadata read face names both configured agents", async ({
     agents: unknown;
     defaultAgentId: unknown;
   };
-  expect(bootstrap.agents).toEqual(body.agents);
+  expect(bootstrap.agents).toEqual([{ id: "mock" }, { id: "mock2" }]);
   expect(bootstrap.defaultAgentId).toBe("mock");
 });
 

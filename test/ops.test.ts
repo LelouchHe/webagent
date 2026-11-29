@@ -473,24 +473,18 @@ describe("Operations REST API", () => {
   });
 
   describe("GET /api/v1/config", () => {
-    it("returns configOptions and cancelTimeout", async () => {
-      // Create a task to populate cachedConfigOptions
-      await createTask();
-
+    it("returns narrowed server config fields", async () => {
       const res = await makeRequest(port, "GET", "/api/v1/config");
       assert.equal(res.status, 200);
       const body = JSON.parse(res.body);
-      assert.ok(Array.isArray(body.configOptions));
+      assert.deepEqual(Object.keys(body).sort(), [
+        "cancelTimeout",
+        "defaultAgentId",
+        "recentPathsLimit",
+        "rootTaskId",
+      ]);
       assert.equal(body.rootTaskId, store.rootTaskId);
       assert.equal(body.cancelTimeout, 10000);
-    });
-
-    it("returns empty configOptions when no tasks exist", async () => {
-      const res = await makeRequest(port, "GET", "/api/v1/config");
-      assert.equal(res.status, 200);
-      const body = JSON.parse(res.body);
-      assert.deepEqual(body.configOptions, []);
-      assert.equal(body.rootTaskId, store.rootTaskId);
     });
   });
 });

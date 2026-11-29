@@ -43,14 +43,8 @@ connect();
 // Fetch version info (non-blocking)
 void api
   .getVersion()
-  .then((v: Record<string, unknown>) => {
+  .then((v) => {
     if (typeof v.server === "string") state.serverVersion = v.server;
-    const agent = v.agent as Record<string, string> | null;
-    if (agent) {
-      state.agentName = typeof agent.name === "string" ? agent.name : null;
-      state.agentVersion =
-        typeof agent.version === "string" ? agent.version : null;
-    }
   })
   .catch(() => {});
 

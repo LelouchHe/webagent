@@ -18,6 +18,12 @@ import { abbreviateHomePath } from "./home-path.ts";
 import { isoFromMillis, isoFromMillisOrNull } from "./shared/time.ts";
 import type { Store } from "./store/index.ts";
 import type { TaskManager } from "./task/index.ts";
+import type {
+  ExternalParentTaskSummary,
+  RemoteChildTaskSummary,
+  TaskListEntry,
+  TaskSummary,
+} from "./types.ts";
 
 export interface HostChildrenReader {
   listRemoteChildrenOf(
@@ -127,33 +133,33 @@ export function createTaskReadService(
   }
 
   return {
-    async listRestTasks(input: RestTaskListInput): Promise<unknown[]> {
+    async listRestTasks(input: RestTaskListInput): Promise<TaskListEntry[]> {
       const archivedIds = store.listArchivedTaskIds();
       const listedTasks = store.listTasks({
         ...(input.source ? { source: input.source } : {}),
         ...(input.agentId !== undefined ? { agentId: input.agentId } : {}),
         archived: input.archived,
       });
-      const publicTasks = listedTasks.map((task) => {
-        const {
-          pending_compact_summary: _pendingCompactSummary,
-          has_user_input: hasUserInput,
-          remote_parent_id: _remoteParentId,
-          ...publicTask
-        } = task;
-        return {
-          ...publicTask,
-          agentId: store.getBindingAgent(task.id) ?? null,
-          created_at: isoFromMillis(task.created_at),
-          last_active_at: isoFromMillis(task.last_active_at),
-          deleted_at: isoFromMillisOrNull(task.deleted_at),
-          cwdDisplay: abbreviateHomePath(task.cwd),
-          hasUserInput: Boolean(hasUserInput),
-          isRoot: store.isRootTaskId(task.id),
-          archived: archivedIds.has(task.id),
-        };
-      });
-      const externalParents = [
+      const publicTasks: TaskSummary[] = listedTasks.map((task) => ({
+        id: task.id,
+        cwd: task.cwd,
+        cwdDisplay: abbreviateHomePath(task.cwd),
+        title: task.title,
+        model: task.model,
+        mode: task.mode,
+        reasoningEffort: task.reasoning_effort,
+        source: task.source,
+        createdAt: isoFromMillis(task.created_at),
+        lastActiveAt: isoFromMillis(task.last_active_at),
+        deletedAt: isoFromMillisOrNull(task.deleted_at),
+        parentId: task.parent_id,
+        workflowStatus: task.workflow_status,
+        hasUserInput: Boolean(task.has_user_input),
+        agentId: store.getBindingAgent(task.id) ?? null,
+        isRoot: store.isRootTaskId(task.id),
+        archived: archivedIds.has(task.id),
+      }));
+      const externalParents: ExternalParentTaskSummary[] = [
         ...new Set(
           listedTasks
             .filter((task) => task.remote_parent_id)
@@ -162,23 +168,28 @@ export function createTaskReadService(
       ].map((id) => ({
         id,
         host: null,
-        parent_id: null,
+        parentId: null,
         title: null,
       }));
-      const remoteTasks = (
+      const remoteTasks: RemoteChildTaskSummary[] = (
         (await hostChildrenReader?.listRemoteChildrenOf(
           new Set(publicTasks.map((task) => task.id)),
         )) ?? []
-      ).map((item) => ({
-        id: item.id,
-        host: item.host,
-        parent_id: item.parentTaskId,
-        title: item.title ?? null,
-        ...(item.workflowStatus !== undefined
-          ? { workflow_status: item.workflowStatus }
-          : {}),
-        ...(item.unreachable ? { unreachable: true } : {}),
-      }));
+      )
+        .filter(
+          (item): item is typeof item & { host: string } =>
+            typeof item.host === "string",
+        )
+        .map((item) => ({
+          id: item.id,
+          host: item.host,
+          parentId: item.parentTaskId,
+          title: item.title ?? null,
+          ...(item.workflowStatus !== undefined
+            ? { workflowStatus: item.workflowStatus }
+            : {}),
+          ...(item.unreachable ? { unreachable: true } : {}),
+        }));
       return [...publicTasks, ...remoteTasks, ...externalParents];
     },
 

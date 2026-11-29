@@ -18,47 +18,62 @@ import {
  * decided when one is started.
  */
 describe("configured agent directory", () => {
-  it("appears on the config read face as configuration order and ids only", async () => {
+  it("appears on GET /api/v1/agents in configuration order with null info when cold", async () => {
     const harness = await startHarness({
       // No transport is bound, so an adapter can only appear if the directory
       // read resolved an agent to answer.
       started: [],
     });
     try {
-      const config = await harness.request("GET", "/api/v1/config");
-      assert.equal(config.status, 200);
-      assert.deepEqual(config.json.agents, [{ id: AGENT_A }, { id: AGENT_B }]);
-      assert.equal(config.json.defaultAgentId, AGENT_A);
-      // The entry is an id and nothing else: launch detail and PATH state stay
-      // server-side.
-      for (const entry of config.json.agents as Array<
-        Record<string, unknown>
-      >) {
-        assert.deepEqual(Object.keys(entry), ["id"]);
-      }
+      const res = await harness.request("GET", "/api/v1/agents");
+      assert.equal(res.status, 200);
+      assert.deepEqual(res.json, {
+        defaultAgentId: AGENT_A,
+        agents: [
+          { id: AGENT_A, info: null },
+          { id: AGENT_B, info: null },
+        ],
+      });
       // Taking the directory created no adapter and no ACP session.
       assert.equal(harness.env().existing(AGENT_A), undefined);
       assert.equal(harness.env().existing(AGENT_B), undefined);
       assert.deepEqual(harness.agents.a.newSessions, []);
       assert.deepEqual(harness.agents.b.newSessions, []);
+
+      // GET /api/v1/config stays narrowed (no agents or configOptions).
+      const config = await harness.request("GET", "/api/v1/config");
+      assert.equal(config.status, 200);
+      assert.deepEqual(Object.keys(config.json).sort(), [
+        "cancelTimeout",
+        "defaultAgentId",
+        "recentPathsLimit",
+        "rootTaskId",
+      ]);
+      assert.equal(config.json.defaultAgentId, AGENT_A);
     } finally {
       await harness.close();
     }
   });
 
-  it("lists a configured agent that has no started transport", async () => {
-    // Configuration is the fact, not whether a transport is bound: nothing is
-    // started here, and both agents are listed anyway. (A configured agent
-    // whose launch command is missing is covered where that condition is really
-    // established: the `ghost` case in `test/e2e/agent-hint.spec.ts`.)
+  it("returns warm agent info alongside cold null entries without spawning cold agents", async () => {
     const harness = await startHarness({ configured: ["a", "b"], started: [] });
     try {
-      const config = await harness.request("GET", "/api/v1/config");
-      assert.equal(config.status, 200);
-      assert.deepEqual(
-        (config.json.agents as Array<{ id: string }>).map(({ id }) => id),
-        [AGENT_A, AGENT_B],
-      );
+      harness.tasks().setAgentInfo(AGENT_A, {
+        name: "Agent A CLI",
+        version: "2.1.0",
+      });
+      const res = await harness.request("GET", "/api/v1/agents");
+      assert.equal(res.status, 200);
+      assert.deepEqual(res.json, {
+        defaultAgentId: AGENT_A,
+        agents: [
+          { id: AGENT_A, info: { name: "Agent A CLI", version: "2.1.0" } },
+          { id: AGENT_B, info: null },
+        ],
+      });
+      assert.equal(harness.env().existing(AGENT_B), undefined);
+      assert.deepEqual(harness.agents.a.newSessions, []);
+      assert.deepEqual(harness.agents.b.newSessions, []);
     } finally {
       await harness.close();
     }

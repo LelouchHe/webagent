@@ -111,7 +111,7 @@ describe("handleAgentEvent", () => {
         activeMockBroadcasted.push({
           ...JSON.parse(entry.data.data),
           type: entry.data.type,
-          taskId: entry.data.task_id,
+          taskId: entry.data.taskId,
         } as AgentEvent);
       }
     });

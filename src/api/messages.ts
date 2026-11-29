@@ -2,15 +2,15 @@ import type { MessageIngressInput } from "../types.ts";
 
 export interface InboxMessageView {
   id: string;
-  from_ref: string;
-  from_label: string | null;
-  to_ref: string;
+  fromRef: string;
+  fromLabel: string | null;
+  toRef: string;
   deliver: string;
-  dedup_key: string | null;
+  dedupKey: string | null;
   title: string;
   body: string;
   cwd: string | null;
-  created_at: string;
+  createdAt: string;
 }
 
 export type InboxCreateResult =
@@ -32,7 +32,6 @@ export interface InboxService {
   list(): InboxMessageView[];
   getById(id: string): InboxMessageView | undefined;
   consume(id: string, inheritFromTaskId?: string): Promise<InboxConsumeResult>;
-  ack(id: string): InboxAckResult;
   delete(id: string): InboxAckResult;
   pendingCount(): number;
 }

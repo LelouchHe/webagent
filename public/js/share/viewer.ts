@@ -24,41 +24,35 @@ import { makeAttachmentRewriter } from "./attachment-rewriter.ts";
 import { setMarkdownImageReferenceScope } from "../markdown-image-references.ts";
 import "../lightbox.ts"; // click-to-enlarge user-image, same as main app
 import "../theme.ts"; // wires #theme-btn click + applies saved theme
-import type { StoredEvent } from "../../../src/types.ts";
 import type {
   MarkdownImageReference,
+  SharedEvent,
   ToolContentItem,
 } from "../../../src/types.ts";
 import { HTTP_STATUS } from "../../../src/http-status.ts";
 
 interface SharePayload {
-  schema_version: string;
+  schemaVersion: string;
   share: {
     token: string;
-    task_title: string | null;
-    snapshot_seq: number;
-    shared_at: string | null;
-    display_name: string | null;
-    created_at: string;
+    taskTitle: string | null;
+    shareSnapshotSeq: number;
+    sharedAt: string | null;
+    displayName: string | null;
+    createdAt: string;
+    ttlHours?: number | null;
   };
-  events: StoredEvent[];
+  events: SharedEvent[];
   imageReferences?: MarkdownImageReference[];
 }
 
-function parseData(ev: StoredEvent): Record<string, unknown> {
-  if (typeof ev.data === "string") {
-    try {
-      return JSON.parse(ev.data) as Record<string, unknown>;
-    } catch {
-      return {};
-    }
-  }
+function parseData(ev: SharedEvent): Record<string, unknown> {
   return ev.data;
 }
 
 function mergeAdjacentAssistant(
-  event: StoredEvent,
-  previous: StoredEvent | null,
+  event: SharedEvent,
+  previous: SharedEvent | null,
   previousEl: HTMLElement | null,
   data: Record<string, unknown>,
 ): boolean {
@@ -80,7 +74,7 @@ function mergeAdjacentAssistant(
 }
 
 function renderEvents(
-  events: StoredEvent[],
+  events: SharedEvent[],
   host: HTMLElement,
   token: string,
 ): void {
@@ -90,12 +84,8 @@ function renderEvents(
   const resolved = new Set<string>();
   for (const ev of events) {
     if (ev.type === "permission_response") {
-      try {
-        const p = JSON.parse(ev.data) as { requestId?: string };
-        if (typeof p.requestId === "string") resolved.add(p.requestId);
-      } catch {
-        /* skip malformed */
-      }
+      const p = parseData(ev) as { requestId?: string };
+      if (typeof p.requestId === "string") resolved.add(p.requestId);
     }
   }
 
@@ -208,8 +198,8 @@ async function main(): Promise<void> {
     return;
   }
 
-  document.title = payload.share.task_title
-    ? `${payload.share.task_title} — shared`
+  document.title = payload.share.taskTitle
+    ? `${payload.share.taskTitle} — shared`
     : "shared task";
 
   if (infoEl) {
@@ -218,11 +208,11 @@ async function main(): Promise<void> {
     // gets its own line on narrow screens via flex-wrap. The header
     // [shared] badge already conveys "this is a shared snapshot",
     // so the footer line is just `by <name>` (no repeated "shared").
-    infoEl.textContent = payload.share.task_title ?? "(untitled)";
+    infoEl.textContent = payload.share.taskTitle ?? "(untitled)";
   }
 
   if (footerAuthorEl) {
-    const name = payload.share.display_name ?? "";
+    const name = payload.share.displayName ?? "";
     // Empty textContent is fine: CSS `.share-footer-author:empty {
     // display: none }` removes it from layout, and the ::after-bullet
     // rule's `:not(:empty)` predicate suppresses the separator in turn.
@@ -236,7 +226,7 @@ async function main(): Promise<void> {
   renderEvents(payload.events, messagesEl, token);
 
   if (footerMetaEl) {
-    const iso = payload.share.shared_at ?? payload.share.created_at;
+    const iso = payload.share.sharedAt ?? payload.share.createdAt;
     footerMetaEl.textContent = formatRelativeTime(iso, new Date());
     // Hover tooltip shows the precise UTC timestamp for readers who want
     // exact provenance — keeps the visible label short while preserving

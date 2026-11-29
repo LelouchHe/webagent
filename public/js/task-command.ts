@@ -74,7 +74,7 @@ interface TaskNode {
   title: string | null;
   cwd: string;
   cwdDisplay?: string;
-  workflowStatus?: TaskSummary["workflow_status"];
+  workflowStatus?: TaskSummary["workflowStatus"];
   parentId: string | null;
   children: TaskNode[];
 }
@@ -87,8 +87,8 @@ function buildTaskTree(tasks: TaskSummary[]): Map<string, TaskNode> {
       title: t.title,
       cwd: t.cwd,
       cwdDisplay: t.cwdDisplay,
-      workflowStatus: t.workflow_status,
-      parentId: t.parent_id,
+      workflowStatus: t.workflowStatus,
+      parentId: t.parentId,
       children: [],
     });
   }

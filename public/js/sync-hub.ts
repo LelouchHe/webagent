@@ -710,7 +710,7 @@ export class SyncHub {
     };
     if (token) headers.Authorization = `Bearer ${token}`;
     void this.doFetch(
-      `/api/beta/clients/${encodeURIComponent(clientId)}/visibility`,
+      `/api/v1/clients/${encodeURIComponent(clientId)}/visibility`,
       {
         method: "POST",
         headers,

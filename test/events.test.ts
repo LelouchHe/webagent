@@ -2547,7 +2547,7 @@ describe("events", () => {
                   {
                     seq: 2,
                     type: "user_message",
-                    task_id: "s1",
+                    taskId: "s1",
                     data: JSON.stringify({
                       text: "new question",
                       clientOpId: "op-new",
@@ -2556,13 +2556,13 @@ describe("events", () => {
                   {
                     seq: 3,
                     type: "assistant_message",
-                    task_id: "s1",
+                    taskId: "s1",
                     data: JSON.stringify({ text: "late terminal output" }),
                   },
                   {
                     seq: 4,
                     type: "prompt_done",
-                    task_id: "s1",
+                    taskId: "s1",
                     data: JSON.stringify({ stopReason: "cancelled" }),
                   },
                 ],
@@ -2613,7 +2613,7 @@ describe("events", () => {
                   {
                     seq: 1,
                     type: "user_message",
-                    task_id: "s1",
+                    taskId: "s1",
                     data: JSON.stringify({
                       text: "first question",
                       clientOpId: "op-fresh",
@@ -2622,7 +2622,7 @@ describe("events", () => {
                   {
                     seq: 2,
                     type: "assistant_message",
-                    task_id: "s1",
+                    taskId: "s1",
                     data: JSON.stringify({ text: "late first output" }),
                   },
                 ],
@@ -2754,9 +2754,10 @@ describe("events", () => {
           role: "source" | "target",
         ): StoredEvent => ({
           id,
-          task_id: taskId,
+          taskId,
           seq: 1,
           type: "system_message",
+          fromRef: "system",
           data: JSON.stringify({
             kind: "collaboration",
             messageId: "m1",
@@ -2768,7 +2769,7 @@ describe("events", () => {
             title: "@what sent @child-a",
             body: "please review",
           }),
-          created_at: new Date(0).toISOString(),
+          createdAt: new Date(0).toISOString(),
         });
 
         // Target-side copy: the same title is projected here, and both of its
@@ -3152,11 +3153,12 @@ describe("events", () => {
         const asStored = (rows: ReturnType<typeof store.getEvents>) =>
           rows.map((row): StoredEvent => ({
             id: row.id,
-            task_id: row.task_id,
+            taskId: row.task_id,
             seq: row.seq,
             type: row.type,
             data: row.data,
-            created_at: new Date(row.created_at).toISOString(),
+            fromRef: row.from_ref,
+            createdAt: new Date(row.created_at).toISOString(),
           }));
         const frames = [
           ...store.getEvents(source.id),
@@ -3308,7 +3310,7 @@ describe("events", () => {
       const storedEvents = [
         {
           seq: 1,
-          task_id: "s1",
+          taskId: "s1",
           type: "user_message",
           data: JSON.stringify({ text: "hello" }),
         },
@@ -3344,7 +3346,7 @@ describe("events", () => {
       const storedEvents = [
         {
           seq: 5,
-          task_id: "s1",
+          taskId: "s1",
           type: "user_message",
           data: JSON.stringify({ text: "old" }),
         },
@@ -3371,7 +3373,7 @@ describe("events", () => {
         [
           {
             seq: 10,
-            task_id: "s1",
+            taskId: "s1",
             type: "prompt_done",
             data: JSON.stringify({ stopReason: "end_turn" }),
           },
@@ -3419,13 +3421,13 @@ describe("events", () => {
       const storedEvents = [
         {
           seq: 10,
-          task_id: "s1",
+          taskId: "s1",
           type: "prompt_done",
           data: JSON.stringify({ stopReason: "end_turn" }),
         },
         {
           seq: 11,
-          task_id: "s1",
+          taskId: "s1",
           type: "user_message",
           data: JSON.stringify({ text: "new" }),
         },
@@ -4325,7 +4327,7 @@ describe("events", () => {
               events: [
                 {
                   seq: 301,
-                  task_id: "s1",
+                  taskId: "s1",
                   type: "tool_call_update",
                   data: JSON.stringify({
                     id: "tc-cross-page",
@@ -4350,7 +4352,7 @@ describe("events", () => {
             events: [
               {
                 seq: 100,
-                task_id: "s1",
+                taskId: "s1",
                 type: "tool_call",
                 data: JSON.stringify({
                   id: "tc-cross-page",
@@ -4361,7 +4363,7 @@ describe("events", () => {
               },
               {
                 seq: 200,
-                task_id: "s1",
+                taskId: "s1",
                 type: "tool_call_update",
                 data: JSON.stringify({
                   id: "tc-cross-page",
@@ -5918,7 +5920,7 @@ describe("events", () => {
           taskTitle: "Replayed child",
           title: 'Created task @"Replayed child"',
         },
-        [{ task_id: "s1" } as never],
+        [{ taskId: "s1" } as never],
         0,
       );
       const row = render.addSystemMessage({
@@ -6019,7 +6021,7 @@ describe("events", () => {
       const fakeEvents = [
         {
           seq: 11,
-          task_id: "s1",
+          taskId: "s1",
           type: "user_message",
           data: JSON.stringify({
             text: "new",
@@ -6098,7 +6100,7 @@ describe("events", () => {
       const fakeEvents = [
         {
           seq: 1,
-          task_id: "s1",
+          taskId: "s1",
           type: "user_message",
           data: JSON.stringify({
             text: "new question",
@@ -6107,7 +6109,7 @@ describe("events", () => {
         },
         {
           seq: 2,
-          task_id: "s1",
+          taskId: "s1",
           type: "assistant_message",
           data: JSON.stringify({ text: "new answer" }),
         },
@@ -6144,7 +6146,7 @@ describe("events", () => {
       const fakeEvents = [
         {
           seq: 1,
-          task_id: "s1",
+          taskId: "s1",
           type: "user_message",
           data: JSON.stringify({
             text: "new question",
@@ -6192,7 +6194,7 @@ describe("events", () => {
       const fakeEvents = [
         {
           seq: 1,
-          task_id: "s1",
+          taskId: "s1",
           type: "user_message",
           data: JSON.stringify({
             text: "active question",
@@ -6230,7 +6232,7 @@ describe("events", () => {
       const fakeEvents = [
         {
           seq: 1,
-          task_id: "s1",
+          taskId: "s1",
           type: "user_message",
           data: JSON.stringify({
             text: "new question",
@@ -6279,7 +6281,7 @@ describe("events", () => {
       const fakeEvents = [
         {
           seq: 1,
-          task_id: "s1",
+          taskId: "s1",
           type: "user_message",
           data: JSON.stringify({
             text: "new question",

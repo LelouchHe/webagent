@@ -12,6 +12,7 @@ import {
   onTaskReset,
   setConnectionStatus,
   clearCancelTimer,
+  applyAgentDirectory,
   applySnapshot,
   updateInboxCount,
   beginConnectionEpoch,
@@ -43,7 +44,6 @@ import {
   handleUnauthorizedToken,
   onStoredTokenChange,
 } from "./auth-fetch.ts";
-import { installAgentDirectory } from "./agent-directory.ts";
 import {
   beginTaskTopologyGeneration,
   loadStartupTaskList,
@@ -672,9 +672,9 @@ export function checkStreamLiveness(): void {
 async function initializeTaskAndIntent(connectionEpoch: number): Promise<void> {
   const navigationGeneration = state.taskSwitchGen;
   try {
-    const config = await api.getConfig();
+    const dir = await api.getAgents();
     if (connectionEpoch !== state.connectionEpoch) return;
-    installAgentDirectory(config.agents, config.defaultAgentId);
+    applyAgentDirectory(dir.agents, dir.defaultAgentId);
     if (navigationGeneration !== state.taskSwitchGen) return;
   } catch {
     if (

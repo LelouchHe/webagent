@@ -18,6 +18,7 @@ WebAgent exposes a **REST + SSE** API for managing agent tasks, sending prompts,
   - [Tasks](#tasks)
   - [Messages](#messages)
   - [Permissions](#permissions)
+  - [Agents](#agents)
   - [Config](#config)
   - [Recent Paths](#recent-paths)
   - [Version](#version)
@@ -25,7 +26,7 @@ WebAgent exposes a **REST + SSE** API for managing agent tasks, sending prompts,
   - [Auth](#auth)
   - [Tokens](#tokens)
   - [Bash](#bash)
-  - [Bridge](#bridge)
+  - [Agents Reload](#agents-reload)
   - [Inbox](#inbox)
   - [Files](#files)
   - [Attachments](#attachments)
@@ -122,12 +123,13 @@ API discovery endpoint. Returns the API version and top-level endpoint paths.
   "version": "v1",
   "endpoints": {
     "tasks": "/api/v1/tasks",
+    "agents": "/api/v1/agents",
     "paths": "/api/v1/recent-paths",
     "files": "/api/v1/files",
     "config": "/api/v1/config",
-    "events_stream": "/api/v1/events/stream",
+    "eventsStream": "/api/v1/events/stream",
     "push": "/api/beta/push",
-    "clients": "/api/beta/clients",
+    "clients": "/api/v1/clients",
     "hosts": "/api/v1/hosts"
   }
 }
@@ -169,39 +171,44 @@ so a client never has to recognise Root by its id; and `archived`: `true` when
 the task belongs to an archived tree. `archived` is an egress fact derived from
 the structure, not a column. The frontend reads the active list for `/switch`
 and startup, and `archived=true` for `/archive`; inside an archived task it uses
-that archived list for `@` path resolution. `created_at` and
-`last_active_at` are rendered ISO-8601 UTC with `Z` (see
+that archived list for `@` path resolution. `createdAt` and
+`lastActiveAt` are rendered ISO-8601 UTC with `Z` (see
 [Timestamps](#timestamps)). The Root id itself is reported only by
 `GET /api/v1/config`.
 
 When hosts are configured, each listed task's linked remote children follow it
 into the same response, after the local entries, so a client sees the tree that
 MCP `task_list` sees. A remote entry is
-`{id, host, parent_id, title, workflow_status?, unreachable?}`:
-`parent_id` is the local parent, and the remaining fields are read in parallel
+`{id, host, parentId, title, workflowStatus?, unreachable?}`:
+`parentId` is the local parent, and the remaining fields are read in parallel
 from each owner's `GET /api/v1/tasks/:id/status` within a short (~2 s) deadline
 covering credential resolution and response parsing. A failed/timed-out status
-read returns `{id, host, parent_id, title: null, unreachable: true}`. When the
+read returns `{id, host, parentId, title: null, unreachable: true}`. When the
 status read succeeds while the link watch is offline, the returned status fields
-are preserved alongside `unreachable: true`. The browser uses remote entries
+are preserved alongside `unreachable: true`. External parent placeholders have
+the shape `{id, host: null, parentId: null, title: null}`. The browser uses remote entries
 only to know that a referenced task exists; it does not open them yet.
 
 ```json
 [
   {
-      "id": "abc-123",
-      "cwd": "/home/user/project",
-      "cwdDisplay": "~/project",
-      "title": "Fix login bug",
-      "model": "claude-sonnet-4-20250514",
-      "mode": "agent",
-      "reasoning_effort": null,
-      "source": "auto",
-      "created_at": "2025-01-15T10:30:00.123Z",
-      "last_active_at": "2025-01-15T11:45:22.456Z",
-      "workflow_status": "idle",
+    "id": "abc-123",
+    "cwd": "/home/user/project",
+    "cwdDisplay": "~/project",
+    "title": "Fix login bug",
+    "model": "claude-sonnet-4-20250514",
+    "mode": "agent",
+    "reasoningEffort": null,
+    "source": "auto",
+    "createdAt": "2025-01-15T10:30:00.123Z",
+    "lastActiveAt": "2025-01-15T11:45:22.456Z",
+    "deletedAt": null,
+    "parentId": null,
+    "workflowStatus": "idle",
     "hasUserInput": true,
-    "isRoot": false
+    "agentId": "pi",
+    "isRoot": false,
+    "archived": false
   }
 ]
 ```
@@ -1021,12 +1028,12 @@ thinking/assistant buffer is flushed and `seq` does not advance.
       "prev": 11,
       "data": {
         "id": 90,
-        "task_id": "abc-123",
+        "taskId": "abc-123",
         "seq": 12,
         "type": "user_message",
         "data": "{\"text\":\"Hello\"}",
-        "from_ref": "user",
-        "created_at": "2025-01-15T10:31:00.000Z"
+        "fromRef": "user",
+        "createdAt": "2025-01-15T10:31:00.000Z"
       }
     }
   ],
@@ -1137,38 +1144,54 @@ Resolve a pending permission request (approve or deny). With `X-Client-Op-Id`, r
 
 ---
 
+### Agents
+
+#### `GET /api/v1/agents`
+
+Return the lightweight local agent directory. Allowed for `api`, `admin`, and `host` scopes (not public). Never allocates an adapter slot or spawns a cold agent.
+
+**Response** `200`:
+
+```json
+{
+  "defaultAgentId": "pi",
+  "agents": [
+    { "id": "pi", "info": { "name": "Pi CLI", "version": "1.0.0" } },
+    { "id": "copilot", "info": null }
+  ]
+}
+```
+
+| Field            | Type                                           | Description                                                                                                       |
+| ---------------- | ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `defaultAgentId` | string \| null                                 | Configured `default_agent`, or `null` if unavailable                                                              |
+| `agents`         | `{ id: string; info: { name, version } \| null }[]` | Configured agents in configuration order. `info` is always present and is `null` until that agent has initialized |
+
+---
+
 ### Config
 
 #### `GET /api/v1/config`
 
-Get server configuration and available config options.
+Get server configuration metadata.
 
 **Response** `200`:
 
 ```json
 {
   "rootTaskId": "4f0c8a52-3b1e-4d7a-9c2e-8b5d1f6a0e37",
-  "configOptions": [...],
+  "defaultAgentId": "pi",
   "cancelTimeout": 10000,
-  "recentPathsLimit": 10,
-  "agents": [{ "id": "pi" }, { "id": "copilot" }],
-  "defaultAgentId": "pi"
+  "recentPathsLimit": 10
 }
 ```
 
-| Field              | Type             | Description                                                                                 |
-| ------------------ | ---------------- | ------------------------------------------------------------------------------------------- |
-| `rootTaskId`       | string           | The workspace Root's id (a per-database UUID). The only place it is reported; task lists flag Root with `isRoot` instead |
-| `configOptions`    | `ConfigOption[]` | Available config options from the default agent's live execution (empty until it has one)  |
-| `cancelTimeout`    | number           | Cancel timeout in ms (from `limits.cancel_timeout` config). `0` = disabled                  |
-| `recentPathsLimit` | number           | Max recent paths to show in the `/new` / `+` path pickers (from `limits.recent_paths` config). `0` = show all |
-| `agents`           | `{ id }[]` | Every configured agent, in configuration order, and nothing else. The directory carries no liveness: whether an agent can start is decided when one is started (503 with the real reason). Reporting it never resolves or starts an agent |
-| `defaultAgentId` | string         | The configured `default_agent`: the agent a task targets when it has no binding to inherit from. Clients must read it instead of assuming the first `agents` entry |
-
-The directory is a configuration fact, not a runtime one: it is listed on a
-cold workspace (`configOptions: []`), while the default agent is not running.
-It also lists an agent whose launch command is missing from PATH — that is a
-start-time failure, reported with its real reason when the agent is used.
+| Field              | Type           | Description                                                                                                          |
+| ------------------ | -------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `rootTaskId`       | string         | The workspace Root's id (a per-database UUID). The only place it is reported; task lists flag Root with `isRoot` instead |
+| `defaultAgentId`   | string \| null | The configured `default_agent`                                                                                       |
+| `cancelTimeout`    | number         | Cancel timeout in ms (from `limits.cancel_timeout` config). `0` = disabled                                           |
+| `recentPathsLimit` | number         | Max recent paths to show in the `/new` / `+` path pickers (from `limits.recent_paths` config). `0` = show all       |
 
 ---
 
@@ -1258,8 +1281,8 @@ when the store opens.
 
 ```json
 [
-  { "cwd": "/projects/webagent", "last_used_at": "2025-04-15T10:30:00.000Z" },
-  { "cwd": "/projects/other", "last_used_at": "2025-04-14T08:00:00.000Z" }
+  { "cwd": "/projects/webagent", "lastUsedAt": "2025-04-15T10:30:00.000Z", "cwdDisplay": "/projects/webagent" },
+  { "cwd": "/projects/other", "lastUsedAt": "2025-04-14T08:00:00.000Z", "cwdDisplay": "/projects/other" }
 ]
 ```
 
@@ -1269,23 +1292,19 @@ when the store opens.
 
 #### `GET /api/v1/version`
 
-Get server and agent version information.
+Get server version information.
 
 **Response** `200`:
 
 ```json
 {
-  "server": "0.1.10",
-  "agent": { "name": "Copilot CLI", "version": "1.0.5" }
+  "server": "0.1.10"
 }
 ```
 
-| Field           | Type           | Description                                               |
-| --------------- | -------------- | --------------------------------------------------------- |
-| `server`        | string         | WebAgent server version (from `package.json`)             |
-| `agent`         | object \| null | Default agent's ACP identity; `null` until it has started (reading metadata never starts it) |
-| `agent.name`    | string         | Agent name reported via ACP                               |
-| `agent.version` | string         | Agent version reported via ACP                            |
+| Field    | Type   | Description                                   |
+| -------- | ------ | --------------------------------------------- |
+| `server` | string | WebAgent server version (from `package.json`) |
 
 ---
 
@@ -1607,9 +1626,9 @@ token name, returning `404` otherwise. Agent cancels write the owner-side
 
 ---
 
-### Bridge
+### Agents Reload
 
-#### `POST /api/v1/bridge/reload`
+#### `POST /api/v1/agents/reload`
 
 Restart one agent's subprocess without restarting the server. Cancels that
 agent's active prompts, flushes their buffers, and re-spawns the process. Only
@@ -1704,7 +1723,7 @@ List all unprocessed inbox messages (ordered by `created_at` DESC).
 **Response** `200`:
 
 ```json
-{ "messages": [ { "id": "msg-...", "from_ref": "...", "title": "...", ... } ] }
+{ "messages": [ { "id": "msg-...", "fromRef": "...", "fromLabel": null, "toRef": "user", "dedupKey": null, "title": "...", "createdAt": "..." } ] }
 ```
 
 ---
@@ -1739,7 +1758,7 @@ When provided, task creation uses the same inheritance rules as `POST /api/v1/ta
 
 ---
 
-#### `POST /api/v1/messages/:id/ack` / `DELETE /api/v1/messages/:id`
+#### `DELETE /api/v1/messages/:id`
 
 Ack (dismiss) a message without consuming. Deletes the row.
 
@@ -1946,7 +1965,7 @@ data: {"type":"connected","clientId":"cl-a1b2c3d4e5f6"}
 Committed rows use the feed envelope:
 
 ```
-data: {"feed":"abc-123","pos":42,"prev":41,"data":{"id":12,"task_id":"abc-123","seq":42,"type":"assistant_message","data":"...","from_ref":"agent","created_at":"..."}}
+data: {"feed":"abc-123","pos":42,"prev":41,"data":{"id":12,"taskId":"abc-123","seq":42,"type":"assistant_message","data":"...","fromRef":"agent","createdAt":"..."}}
 ```
 
 Ephemeral events, such as `task_runtime_warmed` or `bash_done`, remain ordinary
@@ -1992,37 +2011,46 @@ Concurrent calls for the same task dedup to a single in-flight build.
 ```json
 {
   "token": "a1b2…24url",
-  "task_id": "abc-123",
-  "snapshot_seq": 42,
-  "ttl_hours": 24,
-  "display_name": "demo run",
-  "owner_label": null,
-  "shared_at": null,
+  "taskId": "abc-123",
+  "shareSnapshotSeq": 42,
+  "ttlHours": 24,
+  "displayName": "demo run",
+  "ownerLabel": null,
+  "sharedAt": null,
   "reused": false
 }
 ```
 
-**Errors:** `400` (sanitizer rejected — body includes `event_id` + `rule`; or label validation: bidi override / control char / size cap), `404` (task), `503` (share disabled).
+**Errors:** `400` (sanitizer rejected — body includes `eventId` + `rule`; or label validation: bidi override / control char / size cap), `404` (task), `503` (share disabled).
 
 #### `GET /api/v1/tasks/:id/share/preview`
 
 Read the active preview row (if any) and re-run the sanitizer to expose
-a `stale: true` flag when underlying events have changed since the
-snapshot was frozen.
+staleness counters (`currentLastSeq`, `eventsSinceSnapshot`) when underlying
+events have changed since the snapshot was frozen.
 
 **Response** `200`:
 
 ```json
 {
-  "token": "…",
-  "snapshot_seq": 42,
-  "current_seq": 47,
-  "stale": true,
-  "ttl_hours": 24,
-  "display_name": "demo",
-  "owner_label": null,
-  "shared_at": null,
-  "created_at": "2026-04-28T20:55:00.000Z"
+  "schemaVersion": "1.0",
+  "share": {
+    "token": "…",
+    "taskId": "abc-123",
+    "taskTitle": "Demo",
+    "sharedAt": null,
+    "shareSnapshotSeq": 42,
+    "currentLastSeq": 47,
+    "eventsSinceSnapshot": 5,
+    "createdAt": "2026-04-28T20:55:00.000Z",
+    "displayName": "demo",
+    "ownerLabel": null,
+    "ttlHours": 24
+  },
+  "events": [
+    { "seq": 1, "type": "user_message", "data": { "text": "…" }, "createdAt": 1777409700000 }
+  ],
+  "imageReferences": []
 }
 ```
 
@@ -2030,22 +2058,23 @@ snapshot was frozen.
 
 #### `POST /api/v1/tasks/:id/share/publish`
 
-Promote the preview to a public share — sets `shared_at`, refreshes
-`snapshot_seq` to current head. After this call the URL `/s/<token>`
-serves the viewer.
+Promote the preview to a public share — sets `sharedAt` and returns `publicUrl`.
+After this call the URL `/s/<token>` serves the viewer.
 
 **Response** `200`:
 
 ```json
 {
   "token": "…",
-  "snapshot_seq": 47,
-  "shared_at": "2026-04-28T21:00:00.000Z",
-  "ttl_hours": 24
+  "taskId": "abc-123",
+  "sharedAt": "2026-04-28T21:00:00.000Z",
+  "displayName": "demo",
+  "ownerLabel": null,
+  "publicUrl": "/s/…"
 }
 ```
 
-**Errors:** `400` (sanitizer rejected at publish time; preview row is left intact), `404` (no preview to publish).
+**Errors:** `400` (validation error), `404` (no preview to publish), `409` (already active — includes `token` and `sharedAt`).
 
 #### `DELETE /api/v1/tasks/:id/share`
 
@@ -2060,7 +2089,7 @@ last one reaps the tombstone — task row, events, attachment rows, and
 `<data_dir>/tasks/<id>/` — and a hard-deleted task (no row) still answers
 `404`. See [Share Links](share.md#security-model).
 
-**Response** `200`: `{ "ok": true, "revoked": … }`. A replay after the
+**Response** `200`: `{ "ok": true, "token": "…", "revoked": …, "purgeStatus": "skipped" }`. A replay after the
 call reaped the tombstone answers `404`, because the task row the gate needs
 is gone.
 
@@ -2078,7 +2107,7 @@ Update `display_name` or `owner_label` on an existing share.
 Both fields go through the same validator as create — bidi override,
 control characters, and size caps reject with `400`.
 
-**Response** `200`: updated row (same shape as `POST` response).
+**Response** `200`: `{ "token": "…", "taskId": "…", "ownerLabel": …, "displayName": … }`.
 
 **Errors:** `400` (validation), `404` (no share).
 
@@ -2093,13 +2122,15 @@ List the caller's active shares (both previews and published).
   "shares": [
     {
       "token": "…",
-      "task_id": "…",
-      "snapshot_seq": 42,
-      "ttl_hours": 24,
-      "display_name": "demo",
-      "owner_label": null,
-      "shared_at": "2026-04-28T21:00:00.000Z",
-      "created_at": "2026-04-28T20:55:00.000Z"
+      "taskId": "…",
+      "taskTitle": "Demo",
+      "sharedAt": "2026-04-28T21:00:00.000Z",
+      "createdAt": "2026-04-28T20:55:00.000Z",
+      "displayName": "demo",
+      "ownerLabel": null,
+      "shareSnapshotSeq": 42,
+      "ttlHours": 24,
+      "lastAccessedAt": null
     }
   ]
 }
@@ -2110,46 +2141,94 @@ List the caller's active shares (both previews and published).
 Read the owner's saved default `display_name` (used as the fallback for
 new shares when no per-share `display_name` is provided).
 
-**Response** `200`: `{ "display_name": "alice" }` or `{ "display_name": null }`.
+**Response** `200`: `{ "value": "alice" }` or `{ "value": null }`.
 
 #### `PUT /api/v1/share/by`
 
 Set or clear the owner's default `display_name`.
 
-**Request body:** `{ "display_name": string | null }` — `null` clears.
+**Request body:** `{ "value": string | null }` — `null` clears.
 
-**Response** `200`: `{ "display_name": "alice" }` (or `null`).
+**Response** `200`: `{ "value": "alice" }` (or `null`).
 
 **Errors:** `400` (validation: bidi / control / size cap).
 
 #### `GET /api/v1/shared/:token/events`
 
 **Public viewer JSON** — no Bearer auth. The sanitizer re-runs on every
-fetch (no projection cache); `task_id` is stripped from the response.
+fetch (no projection cache); public outer `share` and `SharedEvent` DTOs never
+expose `taskId`, `fromRef`, or `ownerLabel`. Events use the dedicated
+`SharedEvent` shape (`data` as sanitized object, `createdAt` as epoch
+milliseconds — distinct from ISO-8601 share metadata timestamps).
 
 **Response** `200`:
 
 ```json
 {
-  "display_name": "demo",
-  "shared_at": "2026-04-28T21:00:00.000Z",
-  "created_at": "2026-04-28T20:55:00.000Z",
+  "schemaVersion": "1.0",
+  "share": {
+    "token": "…",
+    "taskTitle": "Demo",
+    "sharedAt": "2026-04-28T21:00:00.000Z",
+    "shareSnapshotSeq": 42,
+    "displayName": "demo",
+    "createdAt": "2026-04-28T20:55:00.000Z",
+    "ttlHours": 24
+  },
   "events": [
-    { "seq": 1, "type": "user_message", "data": { "text": "…" } }
-  ]
+    { "seq": 1, "type": "user_message", "data": { "text": "…" }, "createdAt": 1777409700000 }
+  ],
+  "imageReferences": []
 }
 ```
 
-**Errors:** `404` (token unknown), `410` (share revoked or expired).
+**Errors:** `410` (unknown, revoked, or expired share token; malformed path shapes return `404`).
+
+---
+
+### Client Visibility
+
+#### `POST /api/v1/clients/:clientId/visibility`
+
+Report the complete set of tasks visible to one client. This drives global,
+task-scoped push suppression. See [Visibility Sync & Push Suppression](architecture/client.md#visibility-sync--push-suppression).
+`X-Visibility-Rev` is required and must be a positive safe integer; stale or
+repeated revisions are ignored.
+
+**Request body:**
+
+```json
+{ "taskIds": ["task-a", "task-b"] }
+```
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `taskIds` | string[] | yes | Complete replacement set; `[]` means no task is visible. |
+
+**Behavior:**
+
+- Every accepted call replaces the set and stamps `visibleSince`; records older
+  than 60s are ignored by the suppression check.
+- Newly visible ids trigger completion-banner and pending-permission cleanup.
+  A stale revision or repeated set does not retrigger the edge while the prior
+  visibility remains within the 60-second TTL. After that record expires, a
+  newer revision reporting the same set makes those ids newly visible again.
+
+The SSE client must still be connected both before and after the body is read.
+A client that disconnects during the body read returns 404 and is not
+re-created.
+
+**Response** `200`: `{ "ok": true }`
+
+**Errors:** `400` (invalid revision or `taskIds`), `404` (client not connected)
 
 ---
 
 ## Beta Endpoints (`/api/beta/`)
 
-These endpoints are under `/api/beta/` because their design is not yet stable. Specifically:
+These endpoints remain under `/api/beta/` because their design is not yet stable:
 
 - **Web Push** is inherently browser-specific (VAPID, Service Workers, Push API) and doesn't generalize well to non-browser clients. The subscription model, VAPID key management, and endpoint lifecycle are all tied to browser push services (FCM, WNS, APNs).
-- **Client visibility** depends on the browser's Page Visibility API, which has known reliability issues — iOS PWA visibility state can be stale, background tabs may not fire events consistently, and different browsers behave differently during multitasking.
 
 These APIs work and are used in production, but may be redesigned or replaced when we have a better abstraction for cross-client notifications. Breaking changes are possible without a major version bump.
 
@@ -2212,44 +2291,6 @@ Associate an SSE client with a push subscription endpoint. Used for per-task vis
 ```
 
 **Response** `200`: `{ "ok": true }`
-
----
-
-### Client Visibility
-
-#### `POST /api/beta/clients/:clientId/visibility`
-
-Report the complete set of tasks visible to one client. This drives global,
-task-scoped push suppression. See [Visibility Sync & Push Suppression](architecture/client.md#visibility-sync--push-suppression).
-`X-Visibility-Rev` is required and must be a positive safe integer; stale or
-repeated revisions are ignored.
-
-**Request body:**
-
-```json
-{ "taskIds": ["task-a", "task-b"] }
-```
-
-| Field       | Type           | Required | Description                                                                                                                                 |
-| ----------- | -------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| `taskIds` | string[] | yes | Complete replacement set; `[]` means no task is visible. |
-
-**Behavior:**
-
-- Every accepted call replaces the set and stamps `visibleSince`; records older
-  than 60s are ignored by the suppression check.
-- Newly visible ids trigger completion-banner and pending-permission cleanup.
-  A stale revision or repeated set does not retrigger the edge while the prior
-  visibility remains within the 60-second TTL. After that record expires, a
-  newer revision reporting the same set makes those ids newly visible again.
-
-The SSE client must still be connected both before and after the body is read.
-A client that disconnects during the body read returns 404 and is not
-re-created.
-
-**Response** `200`: `{ "ok": true }`
-
-**Errors:** `400` (invalid revision or `taskIds`), `404` (client not connected)
 
 ---
 

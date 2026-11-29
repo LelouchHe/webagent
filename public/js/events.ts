@@ -767,7 +767,7 @@ async function _loadNewEventsImpl(
           feed: sid,
           pos: ev.seq,
           prev: ev.seq - 1,
-          data: ev as unknown as api.StoredEventRow,
+          data: ev,
         },
         { catchingUp: true },
       );
@@ -1298,10 +1298,10 @@ export function replayEvent(
       break;
     case "system_message":
       // A replayed archive row is the same structural fact as the live event.
-      // The stored row's `task_id` is the archived task; the JSON payload holds
+      // The stored row's `taskId` is the archived task; the JSON payload holds
       // only the message fields.
       if (d.kind === "task_archive") {
-        const archivedTaskId = events[idx]?.task_id;
+        const archivedTaskId = events[idx]?.taskId;
         if (typeof archivedTaskId === "string")
           noteTaskArchived(archivedTaskId);
       }
@@ -1309,7 +1309,7 @@ export function replayEvent(
         // A persisted row names the tasks it refers to in `data`.
         // `events[idx]` is this row's own task; a direct render (tests, a
         // synthetic row) may omit the stored row entirely.
-        const storedTaskId = events[idx]?.task_id;
+        const storedTaskId = events[idx]?.taskId;
         addSystemMessage({
           title: d.title,
           body: typeof d.body === "string" ? d.body : undefined,
@@ -1588,7 +1588,7 @@ function handleReplayContentEvent(
           {
             ...d,
             type: "tool_call_update",
-            taskId: stored.task_id,
+            taskId: stored.taskId,
           } as ToolCallUpdateEvent,
           stored.seq,
         );
@@ -1632,7 +1632,7 @@ function handleReplayContentEvent(
       if (
         type === "user_message" &&
         state.awaitingOwnUserEcho &&
-        events[idx]?.task_id === state.sentMessageForTask &&
+        events[idx]?.taskId === state.sentMessageForTask &&
         d.clientOpId === state.sentMessageOpId
       ) {
         // Only record that replay observed the echo; do NOT clear the guard or

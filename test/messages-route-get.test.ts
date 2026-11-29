@@ -122,7 +122,7 @@ describe("GET /api/v1/messages — list + single", () => {
     const body = JSON.parse(res.body);
     assert.equal(body.id, "abc");
     assert.equal(body.body, "hello world");
-    assert.equal(body.from_ref, "cron:nightly");
+    assert.equal(body.fromRef, "cron:nightly");
   });
 
   it("GET /api/v1/messages/:id returns 404 for unknown id", async () => {

@@ -915,7 +915,7 @@ describe("Push API routes", () => {
   });
 });
 
-describe("POST /api/v1/bridge/reload", () => {
+describe("POST /api/v1/agents/reload", () => {
   let store: Store;
   let tmpDir: string;
   let publicDir: string;
@@ -981,7 +981,7 @@ describe("POST /api/v1/bridge/reload", () => {
       restartCalled = true;
     };
 
-    const res = await makeRequest(port, "POST", "/api/v1/bridge/reload");
+    const res = await makeRequest(port, "POST", "/api/v1/agents/reload");
     assert.equal(res.status, 200);
     const body = JSON.parse(res.body);
     assert.equal(body.ok, true);
@@ -993,7 +993,7 @@ describe("POST /api/v1/bridge/reload", () => {
       throw new Error("agent crashed");
     };
 
-    const res = await makeRequest(port, "POST", "/api/v1/bridge/reload");
+    const res = await makeRequest(port, "POST", "/api/v1/agents/reload");
     assert.equal(res.status, 500);
     const body = JSON.parse(res.body);
     assert.ok(body.error.includes("agent crashed"));
@@ -1009,7 +1009,7 @@ describe("POST /api/v1/bridge/reload", () => {
     const res = await makeRequest(
       port,
       "POST",
-      "/api/v1/bridge/reload",
+      "/api/v1/agents/reload",
       JSON.stringify({ taskId: "task-a" }),
     );
     assert.equal(res.status, 200);
@@ -1034,7 +1034,7 @@ describe("POST /api/v1/bridge/reload", () => {
     const res = await makeRequest(
       port,
       "POST",
-      "/api/v1/bridge/reload",
+      "/api/v1/agents/reload",
       JSON.stringify({ taskId: "retired-task" }),
     );
     // A removed owner is replaced implicitly, so the reload targets the agent
@@ -1054,7 +1054,7 @@ describe("POST /api/v1/bridge/reload", () => {
     const res = await makeRequest(
       port,
       "POST",
-      "/api/v1/bridge/reload",
+      "/api/v1/agents/reload",
       JSON.stringify({ taskId: "unbound-task" }),
     );
     assert.equal(res.status, 409);
@@ -1064,7 +1064,7 @@ describe("POST /api/v1/bridge/reload", () => {
   it("returns 409 when already reloading", async () => {
     mockBridge.reloading = true;
 
-    const res = await makeRequest(port, "POST", "/api/v1/bridge/reload");
+    const res = await makeRequest(port, "POST", "/api/v1/agents/reload");
     assert.equal(res.status, 409);
   });
 
@@ -1084,7 +1084,7 @@ describe("POST /api/v1/bridge/reload", () => {
     );
     const port2 = (server2.address() as { port: number }).port;
 
-    const res = await makeRequest(port2, "POST", "/api/v1/bridge/reload");
+    const res = await makeRequest(port2, "POST", "/api/v1/agents/reload");
     assert.equal(res.status, 503);
 
     await new Promise<void>((resolve) =>

@@ -390,8 +390,8 @@ describe("slash menu — Tab vs Click behavior", () => {
     globalThis.fetch = ((url: string, init?: any) => {
       fetchCalls.push({ url, init });
       const data = [
-        { cwd: "/current", last_used_at: "2026-04-29T09:00:00.000Z" },
-        { cwd: "/tmp/other", last_used_at: "2026-04-29T08:00:00.000Z" },
+        { cwd: "/current", lastUsedAt: "2026-04-29T09:00:00.000Z" },
+        { cwd: "/tmp/other", lastUsedAt: "2026-04-29T08:00:00.000Z" },
       ];
       return Promise.resolve({
         ok: true,
@@ -431,8 +431,8 @@ describe("slash menu — Tab vs Click behavior", () => {
           ok: true,
           json: () =>
             Promise.resolve([
-              { cwd: "/current", last_used_at: "2026-04-29T09:00:00.000Z" },
-              { cwd: "/tmp/other", last_used_at: "2026-04-29T08:00:00.000Z" },
+              { cwd: "/current", lastUsedAt: "2026-04-29T09:00:00.000Z" },
+              { cwd: "/tmp/other", lastUsedAt: "2026-04-29T08:00:00.000Z" },
             ]),
         });
       }
@@ -485,8 +485,8 @@ describe("slash menu — Tab vs Click behavior", () => {
           ok: true,
           json: () =>
             Promise.resolve([
-              { cwd: "/current", last_used_at: "2026-04-29T09:00:00.000Z" },
-              { cwd: "/tmp/other", last_used_at: "2026-04-29T08:00:00.000Z" },
+              { cwd: "/current", lastUsedAt: "2026-04-29T09:00:00.000Z" },
+              { cwd: "/tmp/other", lastUsedAt: "2026-04-29T08:00:00.000Z" },
             ]),
         });
       }
@@ -955,50 +955,50 @@ describe("slash menu — Tab vs Click behavior", () => {
         id: "root",
         cwd: "/work",
         title: "Root",
-        parent_id: null,
-        workflow_status: "idle",
+        parentId: null,
+        workflowStatus: "idle",
       },
       {
         id: "backend",
         cwd: "/work/backend",
         title: "backend",
-        parent_id: "root",
-        workflow_status: "idle",
+        parentId: "root",
+        workflowStatus: "idle",
       },
       {
         id: "api",
         cwd: "/work/backend/api",
         title: "api",
-        parent_id: "backend",
-        workflow_status: "running",
+        parentId: "backend",
+        workflowStatus: "running",
       },
       {
         id: "api-unit",
         cwd: "/work/backend/api/unit",
         title: "unit",
-        parent_id: "api",
-        workflow_status: "idle",
+        parentId: "api",
+        workflowStatus: "idle",
       },
       {
         id: "tests",
         cwd: "/work/backend/tests",
         title: "tests",
-        parent_id: "backend",
-        workflow_status: "blocked",
+        parentId: "backend",
+        workflowStatus: "blocked",
       },
       {
         id: "tests-unit",
         cwd: "/work/backend/tests/unit",
         title: "unit",
-        parent_id: "tests",
-        workflow_status: "idle",
+        parentId: "tests",
+        workflowStatus: "idle",
       },
       {
         id: "frontend",
         cwd: "/work/frontend",
         title: "frontend",
-        parent_id: "root",
-        workflow_status: "done",
+        parentId: "root",
+        workflowStatus: "done",
       },
     ];
     globalThis.fetch = ((url: string, init?: any) => {
@@ -1274,35 +1274,35 @@ describe("slash menu — Tab vs Click behavior", () => {
     // The activation detail read supplies the server fact; the active list
     // deliberately does not contain the viewed task.
     topology.setViewedTaskArchived("archived-child", true);
-    const active = [{ id: "active-task", title: "Active", parent_id: "root" }];
+    const active = [{ id: "active-task", title: "Active", parentId: "root" }];
     const archived = [
       {
         id: "archived-top",
         title: "Archived top",
         cwd: "/work/a",
-        parent_id: null,
-        workflow_status: "idle",
+        parentId: null,
+        workflowStatus: "idle",
       },
       {
         id: "archived-child",
         title: "Archived child",
         cwd: "/work/a/child",
-        parent_id: "archived-top",
-        workflow_status: "idle",
+        parentId: "archived-top",
+        workflowStatus: "idle",
       },
       {
         id: "archived-sibling",
         title: "Archived sibling",
         cwd: "/work/a/sibling",
-        parent_id: "archived-top",
-        workflow_status: "idle",
+        parentId: "archived-top",
+        workflowStatus: "idle",
       },
       {
         id: "archived-grandchild",
         title: "Archived grandchild",
         cwd: "/work/a/child/grand",
-        parent_id: "archived-child",
-        workflow_status: "idle",
+        parentId: "archived-child",
+        workflowStatus: "idle",
       },
     ];
     globalThis.fetch = ((url: string, init?: any) => {
@@ -1391,10 +1391,10 @@ describe("inbox consume — switches task via switchToTask", () => {
   it("consumeInbox switches task state to the consumed taskId", async () => {
     await slashCommands.consumeInbox({
       id: "m1",
-      from_ref: "x",
+      fromRef: "x",
       title: "t",
       body: "b",
-      createdAt: 0,
+      createdAt: "2026-01-01T00:00:00.000Z",
     } as any);
     assert.equal(state.taskId, "new-task", "should switch to the new task");
     const consumeCall = fetchCalls.find((c) => c.url.endsWith("/consume"));

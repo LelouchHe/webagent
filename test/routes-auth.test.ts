@@ -131,6 +131,38 @@ describe("routes auth gate", () => {
         Authorization: `Bearer ${hostToken}`,
       });
       assert.equal(allowed.status, 403);
+
+      const agentsAllowed = await req(port, "GET", "/api/v1/agents", {
+        Authorization: `Bearer ${hostToken}`,
+      });
+      assert.equal(agentsAllowed.status, 200);
+
+      const reloadDenied = await req(port, "POST", "/api/v1/agents/reload", {
+        Authorization: `Bearer ${hostToken}`,
+      });
+      assert.equal(reloadDenied.status, 403);
+      assert.match(reloadDenied.body, /host_scope/);
+
+      const visDenied = await req(
+        port,
+        "POST",
+        "/api/v1/clients/cl-1/visibility",
+        {
+          Authorization: `Bearer ${hostToken}`,
+        },
+      );
+      assert.equal(visDenied.status, 403);
+      assert.match(visDenied.body, /host_scope/);
+    });
+
+    it("GET /api/v1/agents requires auth (401 without Bearer)", async () => {
+      const unauth = await req(port, "GET", "/api/v1/agents");
+      assert.equal(unauth.status, 401);
+
+      const ok = await req(port, "GET", "/api/v1/agents", {
+        Authorization: `Bearer ${token}`,
+      });
+      assert.equal(ok.status, 200);
     });
 
     for (const retired of [
@@ -148,6 +180,21 @@ describe("routes auth gate", () => {
         method: "POST",
         label: "beta prompt",
         path: () => "/api/beta/prompt",
+      },
+      {
+        method: "POST",
+        label: "bridge reload",
+        path: () => "/api/v1/bridge/reload",
+      },
+      {
+        method: "POST",
+        label: "beta visibility",
+        path: () => "/api/beta/clients/cl-1/visibility",
+      },
+      {
+        method: "POST",
+        label: "messages ack",
+        path: () => "/api/v1/messages/m1/ack",
       },
     ]) {
       it(`${retired.method} ${retired.label} stays 401 without auth`, async () => {

@@ -433,11 +433,11 @@ describe("POST /api/v1/messages/:id/consume + ack + DELETE", () => {
     assert.equal(r.status, 404);
   });
 
-  // ack / DELETE ---------------------------------------------------------
+  // DELETE ---------------------------------------------------------------
 
-  it("ack deletes row, broadcasts message_acked", async () => {
+  it("DELETE /api/v1/messages/:id deletes row and broadcasts message_acked", async () => {
     mkMsg("m3");
-    const r = await send(port, "POST", "/api/v1/messages/m3/ack");
+    const r = await send(port, "DELETE", "/api/v1/messages/m3");
     assert.equal(r.status, 200);
     assert.equal(store.getMessage("m3"), undefined);
 
@@ -450,16 +450,15 @@ describe("POST /api/v1/messages/:id/consume + ack + DELETE", () => {
     );
   });
 
-  it("DELETE /api/v1/messages/:id is an alias for ack", async () => {
-    mkMsg("m4");
-    const r = await send(port, "DELETE", "/api/v1/messages/m4");
-    assert.equal(r.status, 200);
-    assert.equal(store.getMessage("m4"), undefined);
-    assert.ok(broadcasts.find((e) => e.type === "message_acked"));
+  it("DELETE of unknown id returns 404", async () => {
+    const r = await send(port, "DELETE", "/api/v1/messages/nope");
+    assert.equal(r.status, 404);
   });
 
-  it("ack of unknown id returns 404", async () => {
-    const r = await send(port, "POST", "/api/v1/messages/nope/ack");
+  it("POST /api/v1/messages/:id/ack is retired and returns 404", async () => {
+    mkMsg("m4");
+    const r = await send(port, "POST", "/api/v1/messages/m4/ack");
     assert.equal(r.status, 404);
+    assert.ok(store.getMessage("m4"));
   });
 });

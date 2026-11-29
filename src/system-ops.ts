@@ -1,5 +1,6 @@
 import { AgentUnavailableError } from "./agent-registry.ts";
 import type {
+  AgentDirectoryResult,
   HostStatusView,
   RecentPathView,
   ReloadAgentBodyReadResult,
@@ -52,21 +53,28 @@ export function createSystemService(deps: SystemServiceDeps): SystemService {
   } = deps;
 
   return {
+    listAgents(): AgentDirectoryResult {
+      return {
+        defaultAgentId: tasks?.defaultAgentId ?? null,
+        agents: (agentIds ?? []).map((id) => ({
+          id,
+          info: tasks?.agentInfoFor(id) ?? null,
+        })),
+      };
+    },
+
     getConfig(): SystemConfigResult {
       return {
         rootTaskId: store.rootTaskId,
-        configOptions: tasks?.configOptionsFor(tasks.defaultAgentId) ?? [],
+        defaultAgentId: tasks?.defaultAgentId ?? null,
         cancelTimeout,
         recentPathsLimit,
-        agents: (agentIds ?? []).map((id) => ({ id })),
-        defaultAgentId: tasks?.defaultAgentId ?? null,
       };
     },
 
     getVersion(): SystemVersionResult {
       return {
         server: serverVersion ?? "unknown",
-        agent: tasks?.agentInfoFor(tasks.defaultAgentId) ?? null,
       };
     },
 
@@ -76,8 +84,8 @@ export function createSystemService(deps: SystemServiceDeps): SystemService {
         ttlDays: recentPathsTtlDays,
       });
       return paths.map((entry) => ({
-        ...entry,
-        last_used_at: isoFromMillis(entry.last_used_at),
+        cwd: entry.cwd,
+        lastUsedAt: isoFromMillis(entry.last_used_at),
         cwdDisplay: abbreviateHomePath(entry.cwd),
       }));
     },

@@ -156,12 +156,9 @@ describe("share smoke — end-to-end lifecycle", () => {
       deps,
     );
     assert.equal(r2.status(), 200);
-    const pub = r2.json() as { public_url: string; shared_at: string };
-    assert.match(pub.public_url, new RegExp(`/s/${token}$`));
-    assert.match(
-      pub.shared_at,
-      /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/,
-    );
+    const pub = r2.json() as { publicUrl: string; sharedAt: string };
+    assert.match(pub.publicUrl, new RegExp(`/s/${token}$`));
+    assert.match(pub.sharedAt, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
 
     // 3. Public viewer JSON.
     const r3 = mockRes();
@@ -172,15 +169,22 @@ describe("share smoke — end-to-end lifecycle", () => {
     );
     assert.equal(r3.status(), 200);
     const pv = r3.json() as {
+      schemaVersion: string;
       share: Record<string, unknown>;
       events: unknown[];
     };
+    assert.equal(pv.schemaVersion, "1.0");
+    assert.equal(
+      pv.share.taskId,
+      undefined,
+      "public JSON must NOT expose taskId",
+    );
     assert.equal(
       pv.share.task_id,
       undefined,
       "public JSON must NOT expose task_id",
     );
-    assert.equal(pv.share.display_name, "smoker");
+    assert.equal(pv.share.displayName, "smoker");
     assert.ok(Array.isArray(pv.events));
 
     // 4. Owner list sees the active share.

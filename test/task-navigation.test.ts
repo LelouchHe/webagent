@@ -326,7 +326,7 @@ describe("shared task navigation", () => {
           runtime: { busy: null },
         });
       }
-      if (url.startsWith("/api/beta/clients/")) return response({});
+      if (url.startsWith("/api/v1/clients/")) return response({});
       throw new Error(`Unexpected fetch: ${url}`);
     }) as typeof fetch;
 

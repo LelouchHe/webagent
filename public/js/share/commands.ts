@@ -27,38 +27,38 @@ const slog = log.scope("share");
 
 interface PreviewResponse {
   token: string;
-  task_id: string;
-  snapshot_seq: number;
-  ttl_hours: number | null;
-  display_name: string | null;
-  owner_label: string | null;
+  taskId: string;
+  shareSnapshotSeq: number;
+  ttlHours: number | null;
+  displayName: string | null;
+  ownerLabel: string | null;
   /** ISO-8601 UTC with an explicit `Z` (`null` while still a preview). */
-  shared_at: string | null;
+  sharedAt: string | null;
   reused: boolean;
 }
 
 interface PublishResponse {
   token: string;
   /** ISO-8601 UTC with an explicit `Z`. */
-  shared_at: string;
-  public_url: string;
-  display_name: string | null;
+  sharedAt: string;
+  publicUrl: string;
+  displayName: string | null;
 }
 
 export interface ShareListRow {
   token: string;
-  task_id: string;
-  task_title: string | null;
+  taskId: string;
+  taskTitle: string | null;
   /** ISO-8601 UTC with an explicit `Z` (`null` while still a preview). */
-  shared_at: string | null;
+  sharedAt: string | null;
   /** ISO-8601 UTC with an explicit `Z`. */
-  created_at: string;
-  display_name: string | null;
-  owner_label: string | null;
-  share_snapshot_seq: number;
-  ttl_hours: number | null;
+  createdAt: string;
+  displayName: string | null;
+  ownerLabel: string | null;
+  shareSnapshotSeq: number;
+  ttlHours: number | null;
   /** ISO-8601 UTC with an explicit `Z`, or `null` when never opened. */
-  last_accessed_at: string | null;
+  lastAccessedAt: string | null;
 }
 
 function publicUrl(rawPath: string, token: string): string {
@@ -128,7 +128,7 @@ export async function publishPreview(): Promise<void> {
   const token = state.previewToken;
   try {
     const data = await api.publishSharePreview<PublishResponse>(taskId, token);
-    const url = publicUrl(data.public_url, data.token);
+    const url = publicUrl(data.publicUrl, data.token);
     state.previewToken = null;
     updateModeUI();
 
@@ -182,12 +182,12 @@ export function cancelPreview(): void {
  */
 export async function listOwnerShares(): Promise<ShareListRow[]> {
   const data = await api.listShares<ShareListRow>();
-  return data.shares.filter((s) => s.shared_at != null);
+  return data.shares.filter((s) => s.sharedAt != null);
 }
 
 /**
- * Revoke a public share. We need the row's task_id so look it up via
- * the list endpoint first; preview-only rows (shared_at == null) are
+ * Revoke a public share. We need the row's taskId so look it up via
+ * the list endpoint first; preview-only rows (sharedAt == null) are
  * intentionally not revocable through here — they only TTL out.
  */
 export async function revokeShare(token: string): Promise<void> {
@@ -202,7 +202,7 @@ export async function revokeShare(token: string): Promise<void> {
       addSystem("share: token not found (already revoked?)");
       return;
     }
-    const j = await api.revokeTaskShare(row.task_id, token);
+    const j = await api.revokeTaskShare(row.taskId, token);
     addSystem(
       j.revoked ? `share: revoked ${token}` : `share: ${token} already revoked`,
     );

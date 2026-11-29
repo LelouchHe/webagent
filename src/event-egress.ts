@@ -6,22 +6,15 @@ import { enrichStoredEventsForDisplay } from "./attachment-labels.ts";
 import { reSignAttachmentUrlsInJson } from "./auth.ts";
 import { isoFromMillis } from "./shared/time.ts";
 import { projectMarkdownImageReferences } from "./markdown-image-references.ts";
+import type { StoredEvent } from "./types.ts";
 
-export interface StoredEventEgress {
-  id: number;
-  task_id: string;
-  seq: number;
-  type: string;
-  data: string;
-  from_ref: string;
-  created_at: string;
-}
+export type StoredEventEgress = StoredEvent;
 
 export interface EventFeedEntry {
   feed: string;
   pos: number;
   prev: number;
-  data: StoredEventEgress;
+  data: StoredEvent;
 }
 
 export interface EventEgressDeps {
@@ -31,17 +24,51 @@ export interface EventEgressDeps {
 }
 
 /**
+ * Re-sign attachment URLs in a serialized event payload while explicitly
+ * preserving `permission_request.rawInput` verbatim (security invariant).
+ */
+export function reSignEventPayloadAttachments(
+  type: string,
+  json: string,
+  secret: Buffer,
+): string {
+  if (!json.includes("/attachments/")) return json;
+  if (type !== "permission_request") {
+    return reSignAttachmentUrlsInJson(json, secret);
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(json);
+  } catch {
+    return json;
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    return reSignAttachmentUrlsInJson(json, secret);
+  }
+  const record = parsed as Record<string, unknown>;
+  if (!("rawInput" in record)) {
+    return reSignAttachmentUrlsInJson(json, secret);
+  }
+  const { rawInput, ...rest } = record;
+  const reSignedRest = JSON.parse(
+    reSignAttachmentUrlsInJson(JSON.stringify(rest), secret),
+  ) as Record<string, unknown>;
+  return JSON.stringify({ ...reSignedRest, rawInput });
+}
+
+/**
  * Shared egress projection for persisted `events` rows (used by both
  * `GET /api/v1/tasks/:id/events` and outer-commit SSE feed publication).
  *
  * Raw DB rows remain untouched; this adds collaboration delivery state,
  * attachment display labels (never rewriting `permission_request.rawInput`),
- * fresh signed attachment URLs, and ISO `created_at`.
+ * fresh signed attachment URLs (excluding `permission_request.rawInput`),
+ * and explicit camelCase DTO fields with ISO `createdAt`.
  */
 export function projectStoredEvents(
   rows: readonly EventRow[],
   deps: EventEgressDeps,
-): StoredEventEgress[] {
+): StoredEvent[] {
   if (rows.length === 0) return [];
   const copies = rows.map((row) => ({ ...row }));
 
@@ -81,22 +108,31 @@ export function projectStoredEvents(
   if (deps.attachmentSecret) {
     for (const row of copies) {
       if (typeof row.data === "string" && row.data.includes("/attachments/")) {
-        row.data = reSignAttachmentUrlsInJson(row.data, deps.attachmentSecret);
+        row.data = reSignEventPayloadAttachments(
+          row.type,
+          row.data,
+          deps.attachmentSecret,
+        );
       }
     }
   }
 
   return copies.map((row) => ({
-    ...row,
-    created_at: isoFromMillis(row.created_at),
+    id: row.id,
+    taskId: row.task_id,
+    seq: row.seq,
+    type: row.type,
+    data: row.data,
+    fromRef: row.from_ref,
+    createdAt: isoFromMillis(row.created_at),
   }));
 }
 
 export function toEventFeedEntries(
-  rows: readonly StoredEventEgress[],
+  rows: readonly StoredEvent[],
 ): EventFeedEntry[] {
   return rows.map((row) => ({
-    feed: row.task_id,
+    feed: row.taskId,
     pos: row.seq,
     prev: row.seq - 1,
     data: row,
