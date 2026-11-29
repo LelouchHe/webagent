@@ -947,6 +947,10 @@ describe("Prompt REST API", () => {
         origRelease(...args);
       };
       try {
+        let resolveReadStart!: () => void;
+        const readStarted = new Promise<void>((resolve) => {
+          resolveReadStart = resolve;
+        });
         const handler = createRequestHandler({
           attachmentSecret: Buffer.alloc(32, 7),
           store,
@@ -955,6 +959,9 @@ describe("Prompt REST API", () => {
           dataDir: tmpDir,
           limits: { bash_output: 1024, image_upload: 1024 },
           sseManager: { broadcast() {} } as any,
+          onRequestBodyReadStart: () => {
+            resolveReadStart();
+          },
         });
         const req = Object.assign(new EventEmitter(), {
           method: "POST",
@@ -962,10 +969,13 @@ describe("Prompt REST API", () => {
           headers: {},
           headersDistinct: {},
         }) as any;
+        let status = 0;
         const res = Object.assign(new EventEmitter(), {
           writableEnded: false,
           setHeader() {},
-          writeHead() {},
+          writeHead(s: number) {
+            status = s;
+          },
           end() {
             this.writableEnded = true;
             order.push("res.end");
@@ -973,11 +983,12 @@ describe("Prompt REST API", () => {
         }) as any;
 
         const pending = handler(req, res);
-        await new Promise((r) => setTimeout(r, 10));
+        await readStarted;
         req.emit("data", Buffer.from("{}"));
         req.emit("end");
         await pending;
 
+        assert.equal(status, 400);
         assert.deepEqual(order.slice(0, 2), ["res.end", "release"]);
       } finally {
         tasks.releasePromptSubmission = origRelease;
@@ -987,15 +998,26 @@ describe("Prompt REST API", () => {
     it("writes compact 202 response before an immediately rejected promptForText persists its error [ordering proof]", async () => {
       const taskId = await createTask();
       const order: string[] = [];
+      let resolveErrorSaved!: () => void;
+      const errorSaved = new Promise<void>((resolve) => {
+        resolveErrorSaved = resolve;
+      });
       const origSaveEvent = store.saveEvent.bind(store);
       store.saveEvent = (...args) => {
-        if (args[1] === "error") order.push("saveEvent:error");
+        if (args[1] === "error") {
+          order.push("saveEvent:error");
+          resolveErrorSaved();
+        }
         return origSaveEvent(...args);
       };
       const origPromptForText = (mockBridge as any).promptForText;
       (mockBridge as any).promptForText = () =>
         Promise.reject(new Error("immediate compact boom"));
       try {
+        let resolveReadStart!: () => void;
+        const readStarted = new Promise<void>((resolve) => {
+          resolveReadStart = resolve;
+        });
         const handler = createRequestHandler({
           attachmentSecret: Buffer.alloc(32, 7),
           store,
@@ -1004,6 +1026,9 @@ describe("Prompt REST API", () => {
           dataDir: tmpDir,
           limits: { bash_output: 1024, image_upload: 1024 },
           sseManager: { broadcast() {} } as any,
+          onRequestBodyReadStart: () => {
+            resolveReadStart();
+          },
         });
         const req = Object.assign(new EventEmitter(), {
           method: "POST",
@@ -1011,10 +1036,13 @@ describe("Prompt REST API", () => {
           headers: {},
           headersDistinct: {},
         }) as any;
+        let status = 0;
         const res = Object.assign(new EventEmitter(), {
           writableEnded: false,
           setHeader() {},
-          writeHead() {},
+          writeHead(s: number) {
+            status = s;
+          },
           end() {
             this.writableEnded = true;
             order.push("res.end");
@@ -1022,12 +1050,13 @@ describe("Prompt REST API", () => {
         }) as any;
 
         const pending = handler(req, res);
-        await new Promise((r) => setTimeout(r, 10));
+        await readStarted;
         req.emit("data", Buffer.from("{}"));
         req.emit("end");
         await pending;
-        await new Promise((r) => setTimeout(r, 20));
+        await errorSaved;
 
+        assert.equal(status, 202);
         assert.deepEqual(order, ["res.end", "saveEvent:error"]);
       } finally {
         store.saveEvent = origSaveEvent;
@@ -1037,6 +1066,7 @@ describe("Prompt REST API", () => {
 
     it("preserves baseline truthy attachments gate (attachments: false does not 400) and null JSON 500 boundary", async () => {
       const taskId = await createTask();
+      let onReadStart: (() => void) | null = null;
       const handler = createRequestHandler({
         attachmentSecret: Buffer.alloc(32, 7),
         store,
@@ -1045,9 +1075,12 @@ describe("Prompt REST API", () => {
         dataDir: tmpDir,
         limits: { bash_output: 1024, image_upload: 1024 },
         sseManager: { broadcast() {} } as any,
+        onRequestBodyReadStart: () => {
+          onReadStart?.();
+        },
       });
 
-      const sendRaw = (method: string, url: string, body: string) => {
+      const sendRaw = async (method: string, url: string, body: string) => {
         const req = Object.assign(new EventEmitter(), {
           method,
           url,
@@ -1065,12 +1098,16 @@ describe("Prompt REST API", () => {
             this.writableEnded = true;
           },
         }) as any;
+        const readStarted = new Promise<void>((resolve) => {
+          onReadStart = resolve;
+        });
         const p = handler(req, res);
-        setTimeout(() => {
-          req.emit("data", Buffer.from(body));
-          req.emit("end");
-        }, 5);
-        return p.then(() => status);
+        await readStarted;
+        onReadStart = null;
+        req.emit("data", Buffer.from(body));
+        req.emit("end");
+        await p;
+        return status;
       };
 
       await assert.rejects(

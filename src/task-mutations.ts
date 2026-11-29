@@ -698,21 +698,22 @@ export function createTaskMutationService(
       };
     },
 
-    async sendCollaborationMessage(
+    isTaskManagerAvailable(): boolean {
+      return Boolean(tasks);
+    },
+
+    sendCollaborationMessage(
       options: SendCollaborationMessageOptions,
-    ): Promise<SendCollaborationMessageResult> {
+    ): SendCollaborationMessageResult {
       if (!tasks) return { kind: "manager_unavailable" };
-      const parsed = await options.readInput();
-      if (parsed.kind === "invalid_op_id") return { kind: "invalid_op_id" };
-      if (parsed.kind === "invalid_body") return { kind: "invalid_body" };
 
       const callerScope = `token:${options.callerTokenName ?? "anonymous"}`;
       const deterministicMessageId =
-        parsed.opId !== null
+        options.opId !== null
           ? opIdentity(
               COLLABORATION_MESSAGE_NAMESPACE,
               callerScope,
-              parsed.opId,
+              options.opId,
             )
           : null;
 
@@ -721,9 +722,9 @@ export function createTaskMutationService(
         outcome = store.createOrReplayCollaborationMessage({
           deterministicMessageId,
           sourceTaskId: options.sourceTaskId,
-          directTargetTaskId: parsed.targetTaskId,
+          directTargetTaskId: options.targetTaskId,
           sourceActor: "user",
-          body: parsed.body,
+          body: options.body,
         });
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
@@ -748,7 +749,7 @@ export function createTaskMutationService(
             messageId: outcome.message.id,
             deliveryId: outcome.delivery.id,
             status: outcome.delivery.status,
-            opId: parsed.opId,
+            opId: options.opId,
           };
         case "created": {
           store.updateTaskLastActive(options.sourceTaskId);
@@ -759,7 +760,7 @@ export function createTaskMutationService(
             messageId: outcome.message.id,
             deliveryId: outcome.delivery.id,
             status: outcome.delivery.status,
-            opId: parsed.opId,
+            opId: options.opId,
             afterResponse: () => {
               if (drained) return;
               drained = true;

@@ -286,15 +286,12 @@ export type RespondPermissionResult =
 
 // --- Collaboration message ---
 
-export type CollaborationMessageBodyReadResult =
-  | { kind: "ok"; targetTaskId: string; body: string; opId: string | null }
-  | { kind: "invalid_op_id" }
-  | { kind: "invalid_body" };
-
 export interface SendCollaborationMessageOptions {
   sourceTaskId: string;
+  targetTaskId: string;
+  body: string;
+  opId: string | null;
   callerTokenName?: string;
-  readInput: () => Promise<CollaborationMessageBodyReadResult>;
 }
 
 export type SendCollaborationMessageResult =
@@ -318,8 +315,6 @@ export type SendCollaborationMessageResult =
       opId: string | null;
     }
   | { kind: "manager_unavailable" }
-  | { kind: "invalid_op_id" }
-  | { kind: "invalid_body" }
   | { kind: "source_not_found" }
   | { kind: "target_not_found" }
   | { kind: "conflict" }
@@ -467,9 +462,10 @@ export interface TaskMutationService {
     taskId: string;
     clientOpId: string | null;
   }): Promise<DeleteTaskResult>;
+  isTaskManagerAvailable(): boolean;
   sendCollaborationMessage(
     options: SendCollaborationMessageOptions,
-  ): Promise<SendCollaborationMessageResult>;
+  ): SendCollaborationMessageResult;
 }
 
 export interface TaskReadService {

@@ -671,6 +671,93 @@ describe("S3 collaboration write routes", () => {
     }
   });
 
+  it("keeps commit -> 202 -> drain atomic per ready body across concurrent collaboration requests", async () => {
+    const { EventEmitter } = await import("node:events");
+    const order: string[] = [];
+    const origCreate = store.createOrReplayCollaborationMessage.bind(store);
+    const origDrain = tasks.drainCollaborationDeliveries.bind(tasks);
+    let drainSeq = 0;
+    store.createOrReplayCollaborationMessage = (input) => {
+      order.push(`commit:${input.body}`);
+      return origCreate(input);
+    };
+    tasks.drainCollaborationDeliveries = (targetTaskId, providedBridge) => {
+      drainSeq += 1;
+      order.push(`drain:${drainSeq}`);
+      return origDrain(targetTaskId, providedBridge);
+    };
+    let readStartCount = 0;
+    let resolveBothReading!: () => void;
+    const bothReading = new Promise<void>((resolve) => {
+      resolveBothReading = resolve;
+    });
+    try {
+      const handler = createRequestHandler({
+        attachmentSecret: Buffer.alloc(32, 7),
+        sseManager: Object.assign(new SseManager(), { broadcast() {} }),
+        store,
+        tasks,
+        publicDir: join(tmpDir, "public"),
+        dataDir: tmpDir,
+        limits: { bash_output: 1_048_576, image_upload: 10_485_760 },
+        onRequestBodyReadStart: () => {
+          readStartCount += 1;
+          if (readStartCount === 2) resolveBothReading();
+        },
+      });
+      const makeReqRes = (label: string) => {
+        const req = Object.assign(new EventEmitter(), {
+          method: "POST",
+          url: "/api/v1/tasks/parent/messages",
+          headers: {},
+          headersDistinct: {},
+        }) as any;
+        let status = 0;
+        const res = Object.assign(new EventEmitter(), {
+          writableEnded: false,
+          setHeader() {},
+          writeHead(s: number) {
+            status = s;
+          },
+          end() {
+            this.writableEnded = true;
+            order.push(`202:${label}:${status}`);
+          },
+        }) as any;
+        return { req, res };
+      };
+      const a = makeReqRes("A");
+      const b = makeReqRes("B");
+      const pA = handler(a.req, a.res);
+      const pB = handler(b.req, b.res);
+      await bothReading;
+
+      a.req.emit(
+        "data",
+        Buffer.from(JSON.stringify({ targetTaskId: "sibling", body: "A" })),
+      );
+      a.req.emit("end");
+      b.req.emit(
+        "data",
+        Buffer.from(JSON.stringify({ targetTaskId: "sibling", body: "B" })),
+      );
+      b.req.emit("end");
+
+      await Promise.all([pA, pB]);
+      assert.deepEqual(order, [
+        "commit:A",
+        "202:A:202",
+        "drain:1",
+        "commit:B",
+        "202:B:202",
+        "drain:2",
+      ]);
+    } finally {
+      store.createOrReplayCollaborationMessage = origCreate;
+      tasks.drainCollaborationDeliveries = origDrain;
+    }
+  });
+
   it("allows a cross-tree target with only source and target projections", async () => {
     store.createTask(
       "other-parent",

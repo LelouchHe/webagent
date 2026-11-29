@@ -10,7 +10,10 @@ export interface CollaborationMessageRouteContext {
   res: ServerResponse;
   sourceTaskId: string;
   principal?: TokenRecord;
-  taskMutations: Pick<TaskMutationService, "sendCollaborationMessage">;
+  taskMutations: Pick<
+    TaskMutationService,
+    "isTaskManagerAvailable" | "sendCollaborationMessage"
+  >;
   readBody: (req: IncomingMessage) => Promise<string>;
   json: (
     res: ServerResponse,
@@ -79,45 +82,45 @@ export async function handleCollaborationMessageRoute(
     return;
   }
 
-  const outcome = await taskMutations.sendCollaborationMessage({
+  if (!taskMutations.isTaskManagerAvailable()) {
+    json(res, HTTP_STATUS.SERVICE_UNAVAILABLE, {
+      error: "Task manager not available",
+    });
+    return;
+  }
+
+  const parsedOpId = parseClientOpIdHeader(req);
+  if (parsedOpId.kind === "invalid") {
+    json(res, HTTP_STATUS.BAD_REQUEST, {
+      error: "Invalid X-Client-Op-Id header",
+      code: "invalid_op_id",
+    });
+    return;
+  }
+  const opId = parsedOpId.kind === "valid" ? parsedOpId.opId : null;
+
+  let body: CollaborationMessageRequestBody;
+  try {
+    body = parseCollaborationBody(await readBody(req));
+  } catch {
+    json(res, HTTP_STATUS.BAD_REQUEST, {
+      error: "targetTaskId and non-empty body are required",
+    });
+    return;
+  }
+
+  const outcome = taskMutations.sendCollaborationMessage({
     sourceTaskId,
+    targetTaskId: body.targetTaskId,
+    body: body.body,
+    opId,
     callerTokenName: principal?.name,
-    readInput: async () => {
-      const parsedOpId = parseClientOpIdHeader(req);
-      if (parsedOpId.kind === "invalid") {
-        return { kind: "invalid_op_id" };
-      }
-      const opId = parsedOpId.kind === "valid" ? parsedOpId.opId : null;
-      let body: CollaborationMessageRequestBody;
-      try {
-        body = parseCollaborationBody(await readBody(req));
-      } catch {
-        return { kind: "invalid_body" };
-      }
-      return {
-        kind: "ok",
-        targetTaskId: body.targetTaskId,
-        body: body.body,
-        opId,
-      };
-    },
   });
 
   switch (outcome.kind) {
     case "manager_unavailable":
       json(res, HTTP_STATUS.SERVICE_UNAVAILABLE, {
         error: "Task manager not available",
-      });
-      return;
-    case "invalid_op_id":
-      json(res, HTTP_STATUS.BAD_REQUEST, {
-        error: "Invalid X-Client-Op-Id header",
-        code: "invalid_op_id",
-      });
-      return;
-    case "invalid_body":
-      json(res, HTTP_STATUS.BAD_REQUEST, {
-        error: "targetTaskId and non-empty body are required",
       });
       return;
     case "source_not_found":
