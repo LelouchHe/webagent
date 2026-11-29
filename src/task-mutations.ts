@@ -207,6 +207,9 @@ export function createTaskMutationService(
       if (parsed.kind === "invalid_json") {
         return { kind: "invalid_input", message: "Invalid JSON" };
       }
+      if (parsed.kind === "invalid_input") {
+        return { kind: "invalid_input", message: parsed.message };
+      }
       if (parsed.value === undefined) {
         return {
           kind: "invalid_input",
@@ -283,6 +286,9 @@ export function createTaskMutationService(
       const parsed = await readInput();
       if (parsed.kind === "invalid_json") {
         return { kind: "invalid_input", message: "Invalid JSON" };
+      }
+      if (parsed.kind === "invalid_input") {
+        return { kind: "invalid_input", message: parsed.message };
       }
       if (!parsed.value) {
         return {
@@ -444,8 +450,8 @@ export function createTaskMutationService(
       if (parsed.kind === "invalid_json") {
         return { kind: "invalid_input", message: "Invalid JSON" };
       }
-      if (parsed.agentId !== undefined && typeof parsed.agentId !== "string") {
-        return { kind: "invalid_input", message: "agentId must be a string" };
+      if (parsed.kind === "invalid_input") {
+        return { kind: "invalid_input", message: parsed.message };
       }
 
       const boundAgent = store.getBindingAgent(taskId);

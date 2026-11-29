@@ -1,17 +1,6 @@
-import type { MessageIngressInput } from "../types.ts";
+import type { InboxMessage, InboxMessageIngress } from "../contracts/index.ts";
 
-export interface InboxMessageView {
-  id: string;
-  fromRef: string;
-  fromLabel: string | null;
-  toRef: string;
-  deliver: string;
-  dedupKey: string | null;
-  title: string;
-  body: string;
-  cwd: string | null;
-  createdAt: string;
-}
+export type InboxMessageView = InboxMessage;
 
 export type InboxCreateResult =
   | { kind: "ok"; id: string; delivered: "task" | "pending" }
@@ -28,7 +17,7 @@ export type InboxConsumeResult =
 export type InboxAckResult = { kind: "ok" } | { kind: "not_found" };
 
 export interface InboxService {
-  create(input: MessageIngressInput): InboxCreateResult;
+  create(input: InboxMessageIngress): InboxCreateResult;
   list(): InboxMessageView[];
   getById(id: string): InboxMessageView | undefined;
   consume(id: string, inheritFromTaskId?: string): Promise<InboxConsumeResult>;

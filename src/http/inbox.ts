@@ -1,5 +1,8 @@
+import {
+  InboxConsumeRequestSchema,
+  InboxMessageIngressSchema,
+} from "../contracts/index.ts";
 import { HTTP_STATUS } from "../http-status.ts";
-import { MessageIngressSchema } from "../types.ts";
 import { json, type RouteContext, type RouteDispatchResult } from "./shared.ts";
 
 async function handleCreateMessage(ctx: RouteContext): Promise<void> {
@@ -20,7 +23,7 @@ async function handleCreateMessage(ctx: RouteContext): Promise<void> {
     json(res, HTTP_STATUS.BAD_REQUEST, { error: "Invalid JSON" });
     return;
   }
-  const validation = MessageIngressSchema.safeParse(parsed);
+  const validation = InboxMessageIngressSchema.safeParse(parsed);
   if (!validation.success) {
     json(res, HTTP_STATUS.BAD_REQUEST, {
       error: "Invalid body",
@@ -49,17 +52,16 @@ async function handleConsumeMessage(
   try {
     const rawBody = await readBody(req);
     if (rawBody) {
-      const body = JSON.parse(rawBody) as Record<string, unknown>;
-      if (
-        body.inheritFromTaskId !== undefined &&
-        typeof body.inheritFromTaskId !== "string"
-      ) {
+      const parsed = InboxConsumeRequestSchema.safeParse(
+        JSON.parse(rawBody) as unknown,
+      );
+      if (!parsed.success) {
         json(res, HTTP_STATUS.BAD_REQUEST, {
           error: "inheritFromTaskId must be a string",
         });
         return;
       }
-      inheritFromTaskId = body.inheritFromTaskId;
+      inheritFromTaskId = parsed.data.inheritFromTaskId;
     }
   } catch {
     json(res, HTTP_STATUS.BAD_REQUEST, { error: "Invalid JSON" });

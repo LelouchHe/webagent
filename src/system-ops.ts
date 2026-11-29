@@ -98,8 +98,8 @@ export function createSystemService(deps: SystemServiceDeps): SystemService {
       if (parsed.kind === "invalid_json") {
         return { kind: "invalid_input", message: "Invalid JSON" };
       }
-      if (parsed.taskId !== undefined && typeof parsed.taskId !== "string") {
-        return { kind: "invalid_input", message: "Invalid taskId" };
+      if (parsed.kind === "invalid_input") {
+        return { kind: "invalid_input", message: parsed.message };
       }
       const taskId = parsed.taskId;
       if (taskId && !store.hasBinding(taskId)) {

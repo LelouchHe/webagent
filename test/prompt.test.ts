@@ -1064,69 +1064,117 @@ describe("Prompt REST API", () => {
       }
     });
 
-    it("preserves baseline truthy attachments gate (attachments: false does not 400) and null JSON 500 boundary", async () => {
+    it("returns 400 with no side effects for null JSON and invalid attachments across write routes (with and without X-Client-Op-Id)", async () => {
       const taskId = await createTask();
-      let onReadStart: (() => void) | null = null;
-      const handler = createRequestHandler({
-        attachmentSecret: Buffer.alloc(32, 7),
-        store,
-        tasks,
-        publicDir,
-        dataDir: tmpDir,
-        limits: { bash_output: 1024, image_upload: 1024 },
-        sseManager: { broadcast() {} } as any,
-        onRequestBodyReadStart: () => {
-          onReadStart?.();
-        },
+      const initialEvents = store.getEvents(taskId).length;
+      const initialTitle = store.getTask(taskId)?.title;
+
+      // Prompt: attachments: false / 0 / "" / null, and JSON null / array
+      for (const payload of [
+        JSON.stringify({ text: "hi", attachments: false }),
+        JSON.stringify({ text: "hi", attachments: 0 }),
+        JSON.stringify({ text: "hi", attachments: "" }),
+        JSON.stringify({ text: "hi", attachments: null }),
+        "null",
+        "[]",
+      ]) {
+        const resNoOp = await makeRequest(
+          port,
+          "POST",
+          `/api/v1/tasks/${taskId}/prompt`,
+          payload,
+        );
+        assert.equal(resNoOp.status, 400, `no-op prompt payload=${payload}`);
+
+        const resWithOp = await makeRequest(
+          port,
+          "POST",
+          `/api/v1/tasks/${taskId}/prompt`,
+          payload,
+          { "X-Client-Op-Id": `op-bad-${Math.random().toString(36).slice(2)}` },
+        );
+        assert.equal(
+          resWithOp.status,
+          400,
+          `with-op prompt payload=${payload}`,
+        );
+      }
+
+      // Other write routes with JSON "null" (previously threw TypeError → 500)
+      for (const [method, path] of [
+        ["PUT", `/api/v1/tasks/${taskId}/title`],
+        ["POST", `/api/v1/tasks/${taskId}/bash`],
+        ["PUT", `/api/v1/tasks/${taskId}/config/model`],
+        ["POST", `/api/v1/tasks/${taskId}/clear`],
+        ["POST", `/api/v1/tasks/${taskId}/compact`],
+        ["POST", "/api/v1/agents/reload"],
+      ] as const) {
+        const res = await makeRequest(port, method, path, "null");
+        assert.equal(res.status, 400, `${method} ${path} with "null"`);
+      }
+
+      // Permission response: 503 when unbound before body read; 400 when bound with JSON "null"
+      tasks.pendingPermissions.set("req-unbound-test", {
+        requestId: "req-unbound-test",
+        taskId,
+        title: "Allow?",
+        options: [{ optionId: "allow", label: "Allow" }],
       });
+      const permUnboundRes = await makeRequest(
+        port,
+        "POST",
+        `/api/v1/tasks/${taskId}/permissions/req-unbound-test`,
+        "null",
+      );
+      assert.equal(permUnboundRes.status, 503);
+      tasks.pendingPermissions.delete("req-unbound-test");
 
-      const sendRaw = async (method: string, url: string, body: string) => {
-        const req = Object.assign(new EventEmitter(), {
-          method,
-          url,
-          headers: {},
-          headersDistinct: {},
-        }) as any;
-        let status = 0;
-        const res = Object.assign(new EventEmitter(), {
-          writableEnded: false,
-          setHeader() {},
-          writeHead(s: number) {
-            status = s;
-          },
-          end() {
-            this.writableEnded = true;
-          },
-        }) as any;
-        const readStarted = new Promise<void>((resolve) => {
-          onReadStart = resolve;
-        });
-        const p = handler(req, res);
-        await readStarted;
-        onReadStart = null;
-        req.emit("data", Buffer.from(body));
-        req.emit("end");
-        await p;
-        return status;
-      };
+      const lease = tasks.authority.leaseFor(taskId);
+      assert.ok(lease, "expected live task lease");
+      tasks.pendingPermissions.set("req-null-test", {
+        requestId: "req-null-test",
+        taskId,
+        title: "Allow?",
+        options: [{ optionId: "allow", label: "Allow" }],
+        execution: { agentId: tasks.defaultAgentId, lease },
+      });
+      const permRes = await makeRequest(
+        port,
+        "POST",
+        `/api/v1/tasks/${taskId}/permissions/req-null-test`,
+        "null",
+      );
+      assert.equal(permRes.status, 400);
+      assert.ok(
+        tasks.pendingPermissions.has("req-null-test"),
+        "invalid permission body must not consume pending permission",
+      );
+      tasks.pendingPermissions.delete("req-null-test");
 
-      await assert.rejects(
-        () =>
-          sendRaw(
-            "POST",
-            `/api/v1/tasks/${taskId}/prompt`,
-            JSON.stringify({ text: "hi", attachments: false }),
-          ),
-        TypeError,
+      // Zero side effects
+      assert.equal(mockBridge.lastPromptArgs, null);
+      assert.equal(store.getEvents(taskId).length, initialEvents);
+      assert.equal(store.getTask(taskId)?.title, initialTitle);
+
+      // Business error precedence preserved: 404 before body validation
+      const missingRes = await makeRequest(
+        port,
+        "POST",
+        "/api/v1/tasks/nonexistent-task/prompt",
+        "null",
       );
-      await assert.rejects(
-        () => sendRaw("PUT", `/api/v1/tasks/${taskId}/title`, "null"),
-        TypeError,
+      assert.equal(missingRes.status, 404);
+
+      // Business error precedence preserved: 409 busy before body validation
+      tasks.activePrompts.add(taskId);
+      const busyRes = await makeRequest(
+        port,
+        "POST",
+        `/api/v1/tasks/${taskId}/prompt`,
+        "null",
       );
-      await assert.rejects(
-        () => sendRaw("POST", `/api/v1/tasks/${taskId}/bash`, "null"),
-        TypeError,
-      );
+      tasks.activePrompts.delete(taskId);
+      assert.equal(busyRes.status, 409);
     });
   });
 

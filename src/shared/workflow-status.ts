@@ -1,16 +1,17 @@
-export const WORKFLOW_STATUSES = [
-  "running",
-  "idle",
-  "waiting",
-  "blocked",
-  "done",
-] as const;
+import {
+  TaskUpdateStatusValues,
+  WorkflowStatusValues,
+  type TaskUpdateStatus,
+  type WorkflowStatus,
+} from "../contracts/index.ts";
 
-export type WorkflowStatus = (typeof WORKFLOW_STATUSES)[number];
+export const WORKFLOW_STATUSES = WorkflowStatusValues;
 
-export const TASK_UPDATE_STATUSES = ["waiting", "blocked", "done"] as const;
+export type { WorkflowStatus };
 
-export type TaskUpdateStatus = (typeof TASK_UPDATE_STATUSES)[number];
+export const TASK_UPDATE_STATUSES = TaskUpdateStatusValues;
+
+export type { TaskUpdateStatus };
 
 export function isWorkflowStatus(value: unknown): value is WorkflowStatus {
   return (

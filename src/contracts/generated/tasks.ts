@@ -161,9 +161,9 @@ export type TaskEventsResponse = z.infer<typeof TaskEventsResponseSchema>;
 
 export const CreateTaskRequestSchema = z.looseObject({
   cwd: z.string().optional(),
-  inheritFromTaskId: z.string().optional(),
+  inheritFromTaskId: z.string().nullable().optional(),
   source: z.string().optional(),
-  parentId: z.string().optional(),
+  parentId: z.string().nullable().optional(),
   title: z.string().optional(),
   agentId: z.string().optional(),
   host: z.string().optional(),
@@ -327,7 +327,7 @@ export type PermissionListResponse = z.infer<
   typeof PermissionListResponseSchema
 >;
 
-export const CollaborationMessageRequestSchema = z.strictObject({
+export const CollaborationMessageRequestSchema = z.looseObject({
   targetTaskId: z.string(),
   body: z.string().min(1),
 });

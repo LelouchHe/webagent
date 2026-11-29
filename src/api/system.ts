@@ -1,40 +1,23 @@
-export interface AgentDirectoryEntry {
-  id: string;
-  info: { name: string; version: string } | null;
-}
+import type {
+  AgentDirectoryEntry,
+  AgentDirectoryResponse,
+  HostStatusEntry,
+  RecentPathEntry,
+  SystemConfigResponse,
+  SystemVersionResponse,
+} from "../contracts/index.ts";
 
-export interface AgentDirectoryResult {
-  defaultAgentId: string | null;
-  agents: AgentDirectoryEntry[];
-}
-
-export interface SystemConfigResult {
-  rootTaskId: string;
-  defaultAgentId: string | null;
-  cancelTimeout: number;
-  recentPathsLimit: number;
-}
-
-export interface SystemVersionResult {
-  server: string;
-}
-
-export interface RecentPathView {
-  cwd: string;
-  lastUsedAt: string;
-  cwdDisplay: string;
-}
-
-export interface HostStatusView {
-  name: string;
-  url: string;
-  state: string;
-  reason?: string;
-  since: string;
-}
+export type { AgentDirectoryEntry };
+export type AgentDirectoryResult = AgentDirectoryResponse;
+export type SystemConfigResult = SystemConfigResponse;
+export type SystemVersionResult = SystemVersionResponse;
+export type RecentPathView = RecentPathEntry;
+export type HostStatusView = HostStatusEntry;
 
 export type ReloadAgentBodyReadResult =
-  { kind: "ok"; taskId?: unknown } | { kind: "invalid_json" };
+  | { kind: "ok"; taskId?: string }
+  | { kind: "invalid_json" }
+  | { kind: "invalid_input"; message: string };
 
 export type ReloadAgentResult =
   | { kind: "ok" }

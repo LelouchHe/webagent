@@ -1,11 +1,12 @@
-export const COLLABORATION_DELIVERY_STATUSES = [
-  "queued",
-  "delivered",
-  "failed",
-] as const;
+import {
+  CollaborationDeliveryStatusValues,
+  type CollaborationDeliveryStatus,
+} from "../contracts/index.ts";
 
-export type CollaborationDeliveryStatus =
-  (typeof COLLABORATION_DELIVERY_STATUSES)[number];
+export const COLLABORATION_DELIVERY_STATUSES =
+  CollaborationDeliveryStatusValues;
+
+export type { CollaborationDeliveryStatus };
 
 export interface CollaborationDeliveryState {
   status: CollaborationDeliveryStatus;

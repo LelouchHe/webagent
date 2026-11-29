@@ -14,6 +14,23 @@ export interface TaskPermissionServiceDeps {
   pushService?: Pick<PushService, "sendClose">;
 }
 
+function extractPermissionDecision(
+  parsed: PermissionResponseBodyReadResult,
+):
+  | { ok: true; optionId?: string; denied?: boolean }
+  | { ok: false; message: string } {
+  if (parsed.kind === "invalid_json") {
+    return { ok: false, message: "Invalid JSON" };
+  }
+  if (parsed.kind === "invalid_input") {
+    return { ok: false, message: parsed.message };
+  }
+  if (!parsed.optionId && !parsed.denied) {
+    return { ok: false, message: "Provide optionId or denied:true" };
+  }
+  return { ok: true, optionId: parsed.optionId, denied: parsed.denied };
+}
+
 export function createTaskPermissionService(
   deps: TaskPermissionServiceDeps,
 ): TaskPermissionService {
@@ -35,15 +52,9 @@ export function createTaskPermissionService(
       const pendingTransport = tasks?.permissionTransport(perm) ?? null;
       if (!pendingTransport) return { kind: "agent_not_ready" };
 
-      const parsed = await readInput();
-      if (parsed.kind === "invalid_json") {
-        return { kind: "invalid_input", message: "Invalid JSON" };
-      }
-      if (!parsed.optionId && !parsed.denied) {
-        return {
-          kind: "invalid_input",
-          message: "Provide optionId or denied:true",
-        };
+      const decision = extractPermissionDecision(await readInput());
+      if (!decision.ok) {
+        return { kind: "invalid_input", message: decision.message };
       }
 
       // Re-verify identity, lease, and transport availability synchronously
@@ -57,8 +68,8 @@ export function createTaskPermissionService(
         return { kind: "execution_replaced" };
       }
 
-      const denied = Boolean(parsed.denied);
-      const optionId = parsed.optionId ?? "deny";
+      const denied = Boolean(decision.denied);
+      const optionId = decision.optionId ?? "deny";
       const optionName =
         perm.options.find((o) => o.optionId === optionId)?.label ?? optionId;
 

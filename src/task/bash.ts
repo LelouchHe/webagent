@@ -167,6 +167,9 @@ export function createTaskBashService(
       if (parsed.kind === "invalid_json") {
         return { kind: "invalid_input", message: "Invalid JSON" };
       }
+      if (parsed.kind === "invalid_input") {
+        return { kind: "invalid_input", message: parsed.message };
+      }
       if (!parsed.command) {
         return {
           kind: "invalid_input",

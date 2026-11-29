@@ -1,3 +1,11 @@
+import {
+  BashRequestSchema,
+  ClearRequestSchema,
+  CompactRequestSchema,
+  PromptRequestSchema,
+  SetConfigRequestSchema,
+  SetTitleRequestSchema,
+} from "../contracts/index.ts";
 import { HTTP_STATUS } from "../http-status.ts";
 import { getValidatedClientOpId, isOpsClaimedRequest } from "./ops-adapter.ts";
 import {
@@ -6,6 +14,36 @@ import {
   type RouteContext,
   type RouteDispatchResult,
 } from "./shared.ts";
+
+const FORBIDDEN_ATTACHMENT_KEYS = new Set([
+  "uri",
+  "data",
+  "path",
+  "width",
+  "height",
+]);
+
+function formatPromptBodyError(
+  issues: ReadonlyArray<{
+    code: string;
+    keys?: unknown[];
+    path: PropertyKey[];
+  }>,
+): string {
+  for (const issue of issues) {
+    if (
+      issue.code === "unrecognized_keys" &&
+      issue.path[0] === "attachments" &&
+      Array.isArray(issue.keys) &&
+      issue.keys.some(
+        (k) => typeof k === "string" && FORBIDDEN_ATTACHMENT_KEYS.has(k),
+      )
+    ) {
+      return "Client must not supply uri/data/path/width/height";
+    }
+  }
+  return "Invalid prompt request body";
+}
 
 async function handlePrompt(
   ctx: RouteContext,
@@ -37,18 +75,23 @@ async function handlePrompt(
     opId,
     cancellation,
     readInput: async () => {
+      let rawParsed: unknown;
       try {
         const raw = await readBody(req);
-        const body = JSON.parse(raw) as {
-          text?: string;
-          attachments?: unknown;
-        };
-        return { kind: "ok", body };
+        rawParsed = JSON.parse(raw) as unknown;
       } catch {
         return requestState.aborted
           ? { kind: "aborted" }
           : { kind: "invalid_json" };
       }
+      const validated = PromptRequestSchema.safeParse(rawParsed);
+      if (!validated.success) {
+        return {
+          kind: "invalid_input",
+          message: formatPromptBodyError(validated.error.issues),
+        };
+      }
+      return { kind: "ok", body: validated.data };
     },
     respond: (result) => {
       switch (result.kind) {
@@ -105,10 +148,13 @@ async function handleBash(ctx: RouteContext, rawTaskId: string): Promise<void> {
   const { req, res, deps, readBody } = ctx;
   const taskId = decodeURIComponent(rawTaskId);
   const result = await deps.taskBash.startBash(taskId, async () => {
-    const parsed = await parseJsonBody<{ command?: string }>(req, readBody);
-    return parsed.ok
-      ? { kind: "ok", command: parsed.body.command }
-      : { kind: "invalid_json" };
+    const parsed = await parseJsonBody<unknown>(req, readBody);
+    if (!parsed.ok) return { kind: "invalid_json" };
+    const validated = BashRequestSchema.safeParse(parsed.body);
+    if (!validated.success) {
+      return { kind: "invalid_input", message: "Invalid bash request body" };
+    }
+    return { kind: "ok", command: validated.data.command };
   });
   switch (result.kind) {
     case "accepted":
@@ -145,13 +191,16 @@ async function handleSetConfig(
     taskId,
     configId,
     async () => {
-      const parsed = await parseJsonBody<{ value?: string | boolean }>(
-        req,
-        readBody,
-      );
-      return parsed.ok
-        ? { kind: "ok", value: parsed.body.value }
-        : { kind: "invalid_json" };
+      const parsed = await parseJsonBody<unknown>(req, readBody);
+      if (!parsed.ok) return { kind: "invalid_json" };
+      const validated = SetConfigRequestSchema.safeParse(parsed.body);
+      if (!validated.success) {
+        return {
+          kind: "invalid_input",
+          message: "Invalid config request body",
+        };
+      }
+      return { kind: "ok", value: validated.data.value };
     },
   );
   switch (result.kind) {
@@ -197,10 +246,13 @@ async function handleSetTitle(
   const { req, res, deps, readBody } = ctx;
   const taskId = decodeURIComponent(rawTaskId);
   const result = await deps.taskMutations.setTitle(taskId, async () => {
-    const parsed = await parseJsonBody<{ value?: string }>(req, readBody);
-    return parsed.ok
-      ? { kind: "ok", value: parsed.body.value }
-      : { kind: "invalid_json" };
+    const parsed = await parseJsonBody<unknown>(req, readBody);
+    if (!parsed.ok) return { kind: "invalid_json" };
+    const validated = SetTitleRequestSchema.safeParse(parsed.body);
+    if (!validated.success) {
+      return { kind: "invalid_input", message: "Invalid title request body" };
+    }
+    return { kind: "ok", value: validated.data.value };
   });
   switch (result.kind) {
     case "ok":
@@ -224,14 +276,20 @@ async function handleCompact(
   const result = await deps.taskCompact.compact(
     taskId,
     async () => {
+      let rawParsed: unknown;
       try {
-        const body = JSON.parse(await readBody(req)) as {
-          prompt?: unknown;
-        };
-        return { kind: "ok", prompt: body.prompt };
+        rawParsed = JSON.parse(await readBody(req)) as unknown;
       } catch {
         return { kind: "invalid_json" };
       }
+      const validated = CompactRequestSchema.safeParse(rawParsed);
+      if (!validated.success) {
+        return {
+          kind: "invalid_input",
+          message: "Compact prompt must be a string",
+        };
+      }
+      return { kind: "ok", prompt: validated.data.prompt };
     },
     () => {
       json(res, HTTP_STATUS.ACCEPTED, { status: "accepted" });
@@ -292,19 +350,35 @@ async function handleClear(
   const { req, res, deps, readBody } = ctx;
   const taskId = decodeURIComponent(rawTaskId);
   const result = await deps.taskMutations.clear(taskId, async () => {
-    let body: { cwd?: string; agentId?: unknown } = {};
+    let raw: string;
     try {
-      const raw = await readBody(req);
-      if (raw) {
-        body = JSON.parse(raw) as {
-          cwd?: string;
-          agentId?: unknown;
-        };
-      }
+      raw = await readBody(req);
     } catch {
       return { kind: "invalid_json" };
     }
-    return { kind: "ok", cwd: body.cwd, agentId: body.agentId };
+    if (!raw) return { kind: "ok" };
+    let rawParsed: unknown;
+    try {
+      rawParsed = JSON.parse(raw) as unknown;
+    } catch {
+      return { kind: "invalid_json" };
+    }
+    const validated = ClearRequestSchema.safeParse(rawParsed);
+    if (!validated.success) {
+      const firstPath = validated.error.issues[0]?.path[0];
+      return {
+        kind: "invalid_input",
+        message:
+          firstPath === "agentId"
+            ? "agentId must be a string"
+            : "Invalid clear request body",
+      };
+    }
+    return {
+      kind: "ok",
+      cwd: validated.data.cwd,
+      agentId: validated.data.agentId,
+    };
   });
   switch (result.kind) {
     case "ok":

@@ -6,16 +6,14 @@ import { enrichStoredEventsForDisplay } from "./attachment-labels.ts";
 import { reSignAttachmentUrlsInJson } from "./auth.ts";
 import { isoFromMillis } from "./shared/time.ts";
 import { projectMarkdownImageReferences } from "./markdown-image-references.ts";
-import type { StoredEvent } from "./types.ts";
+import type {
+  EventFeedEntry,
+  MarkdownImageReference,
+  StoredEvent,
+} from "./contracts/index.ts";
 
 export type StoredEventEgress = StoredEvent;
-
-export interface EventFeedEntry {
-  feed: string;
-  pos: number;
-  prev: number;
-  data: StoredEvent;
-}
+export type { EventFeedEntry };
 
 export interface EventEgressDeps {
   store: Store;
@@ -143,13 +141,13 @@ export function projectImageReferences(
   store: Store,
   taskId: string,
   attachmentSecret?: Buffer,
-): unknown {
+): MarkdownImageReference[] {
   const allEvents = store.getEvents(taskId);
   const projected = projectMarkdownImageReferences(store, taskId, allEvents);
   if (!attachmentSecret) return projected;
   return JSON.parse(
     reSignAttachmentUrlsInJson(JSON.stringify(projected), attachmentSecret),
-  ) as unknown;
+  ) as MarkdownImageReference[];
 }
 
 export interface CommittedEventTracker {

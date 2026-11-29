@@ -108,7 +108,7 @@
     "RecentPathEntry": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["cwd", "lastUsedAt", "cwdDisplay"],
+      "required": ["cwd", "lastUsedAt"],
       "properties": {
         "cwd": { "type": "string" },
         "lastUsedAt": { "$ref": "./common.json#/$defs/IsoTimestamp" },

@@ -54,11 +54,8 @@ export function createTaskCompactService(
       if (parsed.kind === "invalid_json") {
         return { kind: "invalid_input", message: "Invalid JSON" };
       }
-      if (parsed.prompt !== undefined && typeof parsed.prompt !== "string") {
-        return {
-          kind: "invalid_input",
-          message: "Compact prompt must be a string",
-        };
+      if (parsed.kind === "invalid_input") {
+        return { kind: "invalid_input", message: parsed.message };
       }
       const compactGuidance = parsed.prompt;
 

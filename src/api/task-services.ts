@@ -1,34 +1,34 @@
-import type { AgentCommandSnapshot, ConfigOption } from "../types.ts";
+import type {
+  AgentCommandSnapshot,
+  CollaborationDeliveryStatus,
+  ConfigOption,
+  PromptAttachmentRef,
+  PromptRequest,
+  PublicPendingPermission,
+  TaskEventsResponse,
+  TaskListEntry,
+  TaskSnapshotResponse,
+  TaskStatusResponse,
+} from "../contracts/index.ts";
+import type {
+  HostCaller,
+  TaskCancelOutcome,
+  TaskWorkflowStatus,
+  UserCaller,
+} from "./tasks.ts";
 
-export interface PublicPendingPermission {
-  requestId: string;
-  toolName: string;
-  title: string;
-  options: Array<{ optionId: string; label: string; kind?: string }>;
-}
-import type { CollaborationDeliveryStatus } from "../shared/delivery-status.ts";
-import type { TaskWorkflowStatus } from "./tasks.ts";
-import type { HostCaller, TaskCancelOutcome, UserCaller } from "./tasks.ts";
+export type { PromptAttachmentRef, PublicPendingPermission };
 
 export type TaskServiceCaller = UserCaller | HostCaller;
 
 // --- Prompt ---
 
-export interface PromptAttachmentRef {
-  kind: "image" | "file";
-  attachmentId: string;
-  displayName: string;
-  mimeType: string;
-}
-
-export interface PromptBodyInput {
-  text?: string;
-  attachments?: unknown;
-}
+export type PromptBodyInput = PromptRequest;
 
 export type PromptBodyReadResult =
   | { kind: "ok"; body: PromptBodyInput }
   | { kind: "invalid_json" }
+  | { kind: "invalid_input"; message: string }
   | { kind: "aborted" };
 
 export interface PromptCancellationAdapter {
@@ -68,7 +68,9 @@ export type SubmitPromptResult =
 // --- Bash ---
 
 export type BashBodyReadResult =
-  { kind: "ok"; command?: string } | { kind: "invalid_json" };
+  | { kind: "ok"; command?: string }
+  | { kind: "invalid_json" }
+  | { kind: "invalid_input"; message: string };
 
 export type StartBashResult =
   | { kind: "accepted" }
@@ -82,7 +84,9 @@ export type CancelBashResult = { kind: "ok" } | { kind: "not_found" };
 // --- Config ---
 
 export type SetConfigBodyReadResult =
-  { kind: "ok"; value?: string | boolean } | { kind: "invalid_json" };
+  | { kind: "ok"; value?: string | boolean }
+  | { kind: "invalid_json" }
+  | { kind: "invalid_input"; message: string };
 
 export type SetConfigResult =
   | { kind: "ok"; configOptions: ConfigOption[] }
@@ -97,7 +101,9 @@ export type SetConfigResult =
 // --- Title ---
 
 export type SetTitleBodyReadResult =
-  { kind: "ok"; value?: string } | { kind: "invalid_json" };
+  | { kind: "ok"; value?: string }
+  | { kind: "invalid_json" }
+  | { kind: "invalid_input"; message: string };
 
 export type SetTitleResult =
   | { kind: "ok"; title: string }
@@ -130,7 +136,9 @@ export type BootstrapResult =
 // --- Compact ---
 
 export type CompactBodyReadResult =
-  { kind: "ok"; prompt?: unknown } | { kind: "invalid_json" };
+  | { kind: "ok"; prompt?: string }
+  | { kind: "invalid_json" }
+  | { kind: "invalid_input"; message: string };
 
 export type CompactResult =
   | { kind: "accepted" }
@@ -147,7 +155,9 @@ export type CompactResult =
 // --- Clear ---
 
 export type ClearBodyReadResult =
-  { kind: "ok"; cwd?: string; agentId?: unknown } | { kind: "invalid_json" };
+  | { kind: "ok"; cwd?: string; agentId?: string }
+  | { kind: "invalid_json" }
+  | { kind: "invalid_input"; message: string };
 
 export interface ClearTaskOutput {
   id: string;
@@ -274,7 +284,8 @@ export type DeleteTaskResult =
 
 export type PermissionResponseBodyReadResult =
   | { kind: "ok"; optionId?: string; denied?: boolean }
-  | { kind: "invalid_json" };
+  | { kind: "invalid_json" }
+  | { kind: "invalid_input"; message: string };
 
 export type RespondPermissionResult =
   | { kind: "ok" }
@@ -348,16 +359,7 @@ export interface RestTaskListInput {
   archived: boolean;
 }
 
-export interface TaskStatusResult {
-  busy: boolean;
-  busyKind: "agent" | "bash" | null;
-  pendingPermissions: PublicPendingPermission[];
-  title: string | null;
-  workflowStatus: TaskWorkflowStatus;
-  executionState: "idle" | "agent" | "bash";
-  lastEventAt: string | null;
-  lastAgentActivityAt: string | null;
-}
+export type TaskStatusResult = TaskStatusResponse;
 
 export type GetTaskStatusResult =
   { kind: "ok"; data: TaskStatusResult } | { kind: "not_found" };
@@ -382,7 +384,7 @@ export type GetTaskDetailResult =
   { kind: "ok"; data: TaskDetailResult } | { kind: "not_found" };
 
 export type GetTaskSnapshotResult =
-  | { kind: "ok"; data: Record<string, unknown> }
+  | { kind: "ok"; data: TaskSnapshotResponse }
   | { kind: "not_found" }
   | { kind: "manager_unavailable" };
 
@@ -398,7 +400,7 @@ export interface GetTaskEventsInput {
 }
 
 export type GetTaskEventsResult =
-  { kind: "ok"; data: Record<string, unknown> } | { kind: "not_found" };
+  { kind: "ok"; data: TaskEventsResponse } | { kind: "not_found" };
 
 // --- Service ports ---
 
@@ -469,7 +471,7 @@ export interface TaskMutationService {
 }
 
 export interface TaskReadService {
-  listRestTasks(input: RestTaskListInput): Promise<unknown[]>;
+  listRestTasks(input: RestTaskListInput): Promise<TaskListEntry[]>;
   getStatus(input: {
     caller?: TaskServiceCaller;
     taskId: string;

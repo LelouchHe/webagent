@@ -71,7 +71,7 @@ export type AuthVerifyResponse = z.infer<typeof AuthVerifyResponseSchema>;
 export const RecentPathEntrySchema = z.strictObject({
   cwd: z.string(),
   lastUsedAt: IsoTimestampSchema,
-  cwdDisplay: z.string(),
+  cwdDisplay: z.string().optional(),
 });
 export type RecentPathEntry = z.infer<typeof RecentPathEntrySchema>;
 

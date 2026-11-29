@@ -295,9 +295,9 @@
       "additionalProperties": true,
       "properties": {
         "cwd": { "type": "string" },
-        "inheritFromTaskId": { "type": "string" },
+        "inheritFromTaskId": { "type": ["string", "null"] },
         "source": { "type": "string" },
-        "parentId": { "type": "string" },
+        "parentId": { "type": ["string", "null"] },
         "title": { "type": "string" },
         "agentId": { "type": "string" },
         "host": { "type": "string" }
@@ -577,7 +577,7 @@
     },
     "CollaborationMessageRequest": {
       "type": "object",
-      "additionalProperties": false,
+      "additionalProperties": true,
       "required": ["targetTaskId", "body"],
       "properties": {
         "targetTaskId": { "type": "string" },
