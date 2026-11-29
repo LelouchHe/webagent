@@ -28,6 +28,7 @@ import {
 import { isHostScopeAllowedPath } from "../src/auth-middleware.ts";
 import { AgentUnavailableError } from "../src/agent-registry.ts";
 import { handleDeleteTaskRoute } from "../src/http/task-lifecycle.ts";
+import { createTaskMutationService } from "../src/task-mutations.ts";
 import { HTTP_STATUS } from "../src/http-status.ts";
 import type { TokenRecord } from "../src/auth-store.ts";
 
@@ -487,10 +488,11 @@ describe("remote lifecycle: synchronous remote delete orchestrator and host DELE
           taskId: c.childId,
           principal: hostPrincipal("hub-wrong"),
           clientOpId: null,
-          store,
-          tasks,
-          sseManager: { broadcast: () => {} } as never,
-          activationFields: () => ({}),
+          taskMutations: createTaskMutationService({
+            store,
+            tasks,
+            broadcast: () => {},
+          }),
           json: (_res, status, data) => {
             capturedStatus = status;
             capturedBody = data;
@@ -607,10 +609,11 @@ describe("remote lifecycle: synchronous remote delete orchestrator and host DELE
           taskId: mid.childId,
           principal: hostPrincipal("hub-a"),
           clientOpId: null,
-          store,
-          tasks,
-          sseManager: { broadcast: () => {} } as never,
-          activationFields: () => ({}),
+          taskMutations: createTaskMutationService({
+            store,
+            tasks,
+            broadcast: () => {},
+          }),
           json: (_res, s, data) => {
             status = s;
             body = data as Record<string, unknown>;
@@ -639,10 +642,11 @@ describe("remote lifecycle: synchronous remote delete orchestrator and host DELE
           taskId: mid2.childId,
           principal: hostPrincipal("hub-a"),
           clientOpId: null,
-          store,
-          tasks,
-          sseManager: { broadcast: () => {} } as never,
-          activationFields: () => ({}),
+          taskMutations: createTaskMutationService({
+            store,
+            tasks,
+            broadcast: () => {},
+          }),
           json: (_res, s, data) => {
             status = s;
             body = data as Record<string, unknown>;
@@ -1340,14 +1344,13 @@ describe("remote lifecycle: review hardening (credential fence, missing-lock, de
               taskId: c.childId,
               principal: hostPrincipal("hub-a"),
               clientOpId: null,
-              store,
-              tasks,
-              sseManager: {
+              taskMutations: createTaskMutationService({
+                store,
+                tasks,
                 broadcast: () => {
                   throw new Error("sse_broadcast_boom");
                 },
-              } as never,
-              activationFields: () => ({}),
+              }),
               json: () => {
                 responded = true;
               },
@@ -1381,10 +1384,11 @@ describe("remote lifecycle: review hardening (credential fence, missing-lock, de
               taskId: c2.childId,
               principal: hostPrincipal("hub-a"),
               clientOpId: null,
-              store,
-              tasks,
-              sseManager: { broadcast: () => {} } as never,
-              activationFields: () => ({}),
+              taskMutations: createTaskMutationService({
+                store,
+                tasks,
+                broadcast: () => {},
+              }),
               json: () => {
                 responded = true;
               },

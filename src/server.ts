@@ -29,6 +29,7 @@ import {
   STREAM_STALL_TIMEOUT_MS,
 } from "./shared/stream-supervisor.ts";
 import { createTaskOpsCore } from "./task-ops.ts";
+import { createCoreServices } from "./core-services.ts";
 import { createRequestHandler } from "./http/routes.ts";
 import { withRequestErrorBoundary } from "./request-boundary.ts";
 import { handleAgentEvent } from "./event-handler.ts";
@@ -338,7 +339,7 @@ let sharePreviewCleanup: SharePreviewCleanupHandle | null = null;
 
 // --- HTTP server ---
 
-const requestHandler = createRequestHandler({
+const coreServices = createCoreServices({
   store,
   tasks,
   taskOps,
@@ -351,12 +352,21 @@ const requestHandler = createRequestHandler({
   agentIds: Object.keys(config.agents),
   pushService,
   serverVersion: PKG_VERSION,
-  debugLevel: config.debug.level,
-  authStore,
-  ticketStore,
   hostRegistry,
   attachmentSecret,
   shareConfig: config.share,
+});
+
+const requestHandler = createRequestHandler({
+  ...coreServices,
+  sseManager,
+  publicDir: PUBLIC_DIR,
+  dataDir: config.data_dir,
+  limits: config.limits,
+  debugLevel: config.debug.level,
+  authStore,
+  ticketStore,
+  attachmentSecret,
   mcpEndpoint: createMcpEndpoint({
     capabilities,
     isTaskActive: (taskId) => tasks.isMcpSessionActive(taskId),

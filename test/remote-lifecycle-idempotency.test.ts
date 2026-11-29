@@ -11,7 +11,7 @@ import { AuthStore } from "../src/auth-store.ts";
 import { ExecutionAuthority } from "../src/execution-authority.ts";
 import { HostConnection } from "../src/host/remote/connection.ts";
 import { HostRegistry } from "../src/host/remote/registry.ts";
-import { createRequestHandler } from "../src/http/routes.ts";
+import { createTestRequestHandler as createRequestHandler } from "./fixtures.ts";
 import { CapabilityStore } from "../src/mcp/capability.ts";
 import { createMcpSessionCapabilities } from "../src/mcp/server.ts";
 import { withRequestErrorBoundary } from "../src/request-boundary.ts";

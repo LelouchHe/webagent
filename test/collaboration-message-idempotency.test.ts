@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, it } from "node:test";
 import { AgentRegistry } from "../src/agent-registry.ts";
 import { AuthStore } from "../src/auth-store.ts";
 import { ExecutionAuthority } from "../src/execution-authority.ts";
-import { createRequestHandler } from "../src/http/routes.ts";
+import { createTestRequestHandler as createRequestHandler } from "./fixtures.ts";
 import { CapabilityStore } from "../src/mcp/capability.ts";
 import { createMcpSessionCapabilities } from "../src/mcp/server.ts";
 import { SseManager } from "../src/sse-manager.ts";

@@ -15,7 +15,7 @@ import { SseManager } from "../src/sse-manager.ts";
 import { Store } from "../src/store/index.ts";
 import { TaskStateManager } from "../src/task-state.ts";
 import { TaskManager } from "../src/task/index.ts";
-import { createRequestHandler } from "../src/http/routes.ts";
+import { createTestRequestHandler as createRequestHandler } from "./fixtures.ts";
 
 /**
  * A configuration request that is already in flight when the task rotates.

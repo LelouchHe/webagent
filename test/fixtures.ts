@@ -14,6 +14,15 @@ import type { AgentEvent } from "../src/types.ts";
 import { createLocalTaskHost } from "../src/host/local/adapter.ts";
 import { createTaskHost, type RoutedRemoteHost } from "../src/host/tasks.ts";
 import { createTaskOpsCore } from "../src/task-ops.ts";
+import {
+  createCoreServices,
+  type CoreServicesDeps,
+} from "../src/core-services.ts";
+import {
+  createRequestHandler,
+  type RequestHandler,
+  type RequestHandlerDeps,
+} from "../src/http/routes.ts";
 
 export function makeEventHandlerConfig(
   overrides: Partial<EventHandlerConfig> = {},
@@ -120,5 +129,40 @@ export function createLocalTaskOps(deps: {
     store: deps.store,
     tasks: deps.tasks,
     broadcastConfigUpdate: deps.broadcastConfigUpdate,
+  });
+}
+
+export type TestRequestHandlerDeps = CoreServicesDeps &
+  Pick<
+    RequestHandlerDeps,
+    | "debugLevel"
+    | "authStore"
+    | "ticketStore"
+    | "onRequestBodyReadStart"
+    | "mcpEndpoint"
+    | "opsClock"
+  >;
+
+/**
+ * Shared test fixture wrapper that assembles Core services via the production
+ * `createCoreServices` factory and returns a wired HTTP `RequestHandler`.
+ */
+export function createTestRequestHandler(
+  deps: TestRequestHandlerDeps,
+): RequestHandler {
+  const coreServices = createCoreServices(deps);
+  return createRequestHandler({
+    ...coreServices,
+    sseManager: deps.sseManager,
+    publicDir: deps.publicDir,
+    dataDir: deps.dataDir,
+    limits: deps.limits,
+    debugLevel: deps.debugLevel,
+    authStore: deps.authStore,
+    ticketStore: deps.ticketStore,
+    onRequestBodyReadStart: deps.onRequestBodyReadStart,
+    attachmentSecret: deps.attachmentSecret,
+    mcpEndpoint: deps.mcpEndpoint,
+    opsClock: deps.opsClock,
   });
 }

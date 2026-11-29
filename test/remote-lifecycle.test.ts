@@ -11,7 +11,7 @@ import { isHostScopeAllowedPath } from "../src/auth-middleware.ts";
 import { HostRegistry } from "../src/host/remote/registry.ts";
 import { resolveCancelTarget } from "../src/host/tasks.ts";
 import { createLocalTaskOps } from "./fixtures.ts";
-import { createRequestHandler } from "../src/http/routes.ts";
+import { createTestRequestHandler as createRequestHandler } from "./fixtures.ts";
 import {
   isDeliveryLinkCategory,
   LinkProtocolError,

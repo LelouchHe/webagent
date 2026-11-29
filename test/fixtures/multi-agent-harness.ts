@@ -15,7 +15,7 @@ import {
   StaticAgentEnvironment,
 } from "../../src/agent-registry.ts";
 import { TaskManager } from "../../src/task/index.ts";
-import { createRequestHandler } from "../../src/http/routes.ts";
+import { createTestRequestHandler as createRequestHandler } from "../fixtures.ts";
 import { createLocalTaskOps } from "../fixtures.ts";
 import type { ConfigOption } from "../../src/types.ts";
 import {

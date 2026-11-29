@@ -234,7 +234,7 @@ export function createCoreServices(deps: CoreServicesDeps): CoreServices {
     : undefined;
 
   return {
-    taskOps: deps.taskOps,
+    taskOps: deps.tasks ? deps.taskOps : undefined,
     taskPrompt,
     taskBash,
     taskCompact,

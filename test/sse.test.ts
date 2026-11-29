@@ -8,7 +8,7 @@ import { Store } from "../src/store/index.ts";
 import type { TaskManager } from "../src/task/index.ts";
 import { createTaskManager } from "../src/task/index.ts";
 import { SseManager } from "../src/sse-manager.ts";
-import { createRequestHandler } from "../src/http/routes.ts";
+import { createTestRequestHandler as createRequestHandler } from "./fixtures.ts";
 import { createLocalTaskOps } from "./fixtures.ts";
 import type { ConfigOption } from "../src/types.ts";
 import type { AgentBridge } from "../src/bridge.ts";

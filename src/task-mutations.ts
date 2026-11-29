@@ -444,25 +444,23 @@ export function createTaskMutationService(
           reason: "explicit_clear",
         });
         const fresh = store.getTask(taskId)!;
-        const activation = buildActivationFields(store, fresh, { taskId });
-        const agentCommands = tasks.getAgentCommands(taskId);
         broadcast({
           type: "task_created",
           taskId,
-          ...activation,
+          ...buildActivationFields(store, fresh, { taskId }),
           title: fresh.title,
           configOptions: result.configOptions,
-          agentCommands,
+          agentCommands: tasks.getAgentCommands(taskId),
         } satisfies AgentEvent);
         return {
           kind: "ok",
           data: {
             id: taskId,
-            ...activation,
+            ...buildActivationFields(store, fresh, { taskId }),
             title: fresh.title,
             source: fresh.source,
             configOptions: result.configOptions,
-            agentCommands,
+            agentCommands: tasks.getAgentCommands(taskId),
           },
         };
       } catch (err) {
