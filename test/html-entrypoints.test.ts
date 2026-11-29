@@ -2,7 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
-import { HTML_ENTRYPOINTS } from "../src/http/routes.ts";
+import { HTML_ENTRYPOINTS } from "../src/http/index.ts";
 
 /**
  * Security invariant: Every `public/*.html` file on disk MUST be registered

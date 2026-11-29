@@ -22,7 +22,7 @@ import {
   createRequestHandler,
   type RequestHandler,
   type RequestHandlerDeps,
-} from "../src/http/routes.ts";
+} from "../src/http/index.ts";
 
 export function makeEventHandlerConfig(
   overrides: Partial<EventHandlerConfig> = {},

@@ -30,7 +30,7 @@ import {
 } from "./shared/stream-supervisor.ts";
 import { createTaskOpsCore } from "./task-ops.ts";
 import { createCoreServices } from "./core-services.ts";
-import { createRequestHandler } from "./http/routes.ts";
+import { createRequestHandler } from "./http/index.ts";
 import { withRequestErrorBoundary } from "./request-boundary.ts";
 import { handleAgentEvent } from "./event-handler.ts";
 import { PushService } from "./push-service.ts";

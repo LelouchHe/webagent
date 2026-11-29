@@ -89,8 +89,8 @@ describe("ESLint architecture dependency boundary matrix", () => {
 
   it("forbids HTTP, MCP, and api/** from importing host/** including host/api.ts", async () => {
     for (const [file, specifier] of [
-      ["src/http/routes.ts", "../host/api.ts"],
-      ["src/http/routes.ts", "../host/tasks.ts"],
+      ["src/http/index.ts", "../host/api.ts"],
+      ["src/http/index.ts", "../host/tasks.ts"],
       ["src/mcp/tools.ts", "../host/api.ts"],
       ["src/mcp/tools.ts", "../host/tasks.ts"],
       ["src/api/tasks.ts", "../host/api.ts"],
@@ -130,15 +130,15 @@ describe("ESLint architecture dependency boundary matrix", () => {
     for (const [file, specifier] of [
       ["src/task/index.ts", "../mcp/server.ts"],
       ["src/task/index.ts", "../mcp/capability.ts"],
-      ["src/task/index.ts", "../http/routes.ts"],
+      ["src/task/index.ts", "../http/index.ts"],
       ["src/task/turns.ts", "../mcp/server.ts"],
-      ["src/task/turns.ts", "../http/routes.ts"],
-      ["src/store/index.ts", "../http/routes.ts"],
+      ["src/task/turns.ts", "../http/index.ts"],
+      ["src/store/index.ts", "../http/index.ts"],
       ["src/store/index.ts", "../mcp/server.ts"],
-      ["src/store/tasks.ts", "../http/routes.ts"],
+      ["src/store/tasks.ts", "../http/index.ts"],
       ["src/store/tasks.ts", "../mcp/server.ts"],
       ["src/host/tasks.ts", "../mcp/server.ts"],
-      ["src/host/tasks.ts", "../http/routes.ts"],
+      ["src/host/tasks.ts", "../http/index.ts"],
     ] as const) {
       const errors = await restrictedImportErrors(
         file,
@@ -236,7 +236,7 @@ describe("ESLint architecture dependency boundary matrix", () => {
   it("allows accessible layers to import store/index.ts and task/index.ts while forbidding deep submodule imports", async () => {
     for (const [file, specifier] of [
       ["src/http/ops-adapter.ts", "../store/index.ts"],
-      ["src/http/routes.ts", "../task/index.ts"],
+      ["src/http/index.ts", "../task/index.ts"],
       ["src/task-ops.ts", "./store/index.ts"],
       ["src/task-ops.ts", "./task/index.ts"],
       ["src/host/tasks.ts", "../store/index.ts"],
@@ -263,7 +263,7 @@ describe("ESLint architecture dependency boundary matrix", () => {
 
     for (const [file, specifier] of [
       ["src/http/ops-adapter.ts", "../store/ops.ts"],
-      ["src/http/routes.ts", "../task/turns.ts"],
+      ["src/http/index.ts", "../task/turns.ts"],
       ["src/task-ops.ts", "./store/tasks.ts"],
       ["src/task-ops.ts", "./task/turns.ts"],
       ["src/host/tasks.ts", "../store/tasks.ts"],
@@ -332,7 +332,7 @@ describe("ESLint architecture dependency boundary matrix", () => {
       "src/server.ts",
       [
         'import type * as a from "./mcp/server.ts";',
-        'import type * as b from "./http/routes.ts";',
+        'import type * as b from "./http/index.ts";',
         'import type * as c from "./host/tasks.ts";',
         'import type * as d from "./host/local/adapter.ts";',
         'import type * as e from "./host/remote/registry.ts";',
