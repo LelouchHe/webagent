@@ -1,6 +1,12 @@
+import {
+  createLocalAgentDirectory,
+  type LocalAgentDirectory,
+} from "./agent-directory.ts";
 import { AgentUnavailableError } from "./agent-registry.ts";
 import type {
+  AgentDetailResult,
   AgentDirectoryResult,
+  AgentProbeResult,
   HostStatusView,
   RecentPathView,
   ReloadAgentBodyReadResult,
@@ -33,6 +39,7 @@ export interface SystemServiceDeps {
   store: Store;
   tasks?: TaskManager;
   agentIds?: readonly string[];
+  agentDirectory?: LocalAgentDirectory;
   serverVersion?: string;
   cancelTimeout: number;
   recentPathsLimit: number;
@@ -52,15 +59,24 @@ export function createSystemService(deps: SystemServiceDeps): SystemService {
     hostStatusLister,
   } = deps;
 
+  const directory: LocalAgentDirectory =
+    deps.agentDirectory ??
+    createLocalAgentDirectory({
+      agentIds: agentIds ?? [],
+      agents: tasks?.agents,
+    });
+
   return {
     listAgents(): AgentDirectoryResult {
-      return {
-        defaultAgentId: tasks?.defaultAgentId ?? null,
-        agents: (agentIds ?? []).map((id) => ({
-          id,
-          info: tasks?.agentInfoFor(id) ?? null,
-        })),
-      };
+      return directory.list();
+    },
+
+    getAgent(agentId: string): AgentDetailResult {
+      return directory.get(agentId);
+    },
+
+    probeAgent(agentId: string): Promise<AgentProbeResult> {
+      return directory.probe(agentId);
     },
 
     getConfig(): SystemConfigResult {

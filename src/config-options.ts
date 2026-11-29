@@ -55,3 +55,15 @@ export function flattenConfigOptions(
     return { ...option, options: choices };
   });
 }
+
+/** Extract `configOptions` from an ACP `config_option_update` session notification. */
+export function configOptionsFromSessionUpdate(update: {
+  sessionUpdate: string;
+}): ConfigOption[] | undefined {
+  if (update.sessionUpdate !== "config_option_update") return undefined;
+  const configOptions = (update as unknown as { configOptions?: unknown })
+    .configOptions;
+  return Array.isArray(configOptions)
+    ? (configOptions as ConfigOption[])
+    : undefined;
+}

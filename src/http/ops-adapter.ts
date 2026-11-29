@@ -19,6 +19,8 @@ const olog = log.scope("ops");
 export const OPS_WRITE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
 export const TOKEN_DELETE_ROUTE_RE = /^\/api\/v1\/tokens\/([^/?]+)\/?$/;
+export const AGENT_PROBE_ROUTE_RE =
+  /^\/api\/v1\/agents\/([^/?]+)\/probe\/?(?:\?.*)?$/;
 export const ATTACHMENT_UPLOAD_ROUTE_RE =
   /^\/api\/v1\/tasks\/([^/]+)\/attachments\/?$/;
 export const COLLABORATION_MESSAGE_ROUTE_RE =
@@ -86,7 +88,8 @@ export function isOpsRejectedRoute(method: string, url: string): boolean {
     method === "POST" &&
     (url === "/api/v1/tokens" ||
       url === "/api/v1/sse-ticket" ||
-      ATTACHMENT_UPLOAD_ROUTE_RE.test(url))
+      ATTACHMENT_UPLOAD_ROUTE_RE.test(url) ||
+      AGENT_PROBE_ROUTE_RE.test(url))
   );
 }
 

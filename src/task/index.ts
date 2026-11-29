@@ -186,7 +186,7 @@ export class TaskManager implements ObligationHost {
   private readonly store: Store;
   private readonly defaultCwd: string;
   /** The execution environment coordinator this runtime resolves through. */
-  private readonly agents: AgentEnvironment;
+  readonly agents: AgentEnvironment;
   /** Hierarchical lock for task-tree structure mutations. */
   private readonly treeLock = new TaskTreeLock();
 

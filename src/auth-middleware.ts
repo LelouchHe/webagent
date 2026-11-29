@@ -93,6 +93,14 @@ export function isWhitelistedPath(method: string, path: string): boolean {
 const HOST_SCOPE_PATHS: readonly WhitelistEntry[] = [
   { method: "GET", test: (p) => p === "/api/v1/auth/verify" },
   { method: "GET", test: (p) => p === "/api/v1/agents" },
+  {
+    method: "GET",
+    test: (p) => /^\/api\/v1\/agents\/[a-z0-9][a-z0-9-]*$/.test(p),
+  },
+  {
+    method: "POST",
+    test: (p) => /^\/api\/v1\/agents\/[a-z0-9][a-z0-9-]*\/probe$/.test(p),
+  },
   { method: "POST", test: (p) => p === "/api/v1/tasks" },
   {
     method: "POST",

@@ -1,3 +1,4 @@
+export * from "./directory.ts";
 export * from "./messages.ts";
 export * from "./ports.ts";
 export * from "./system.ts";

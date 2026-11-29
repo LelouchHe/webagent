@@ -1,4 +1,10 @@
 import {
+  AgentNotFoundError,
+  AgentProbeFailedError,
+  AgentProbeTimeoutError,
+  AgentStartFailedError,
+} from "../api/index.ts";
+import {
   CreateTokenRequestSchema,
   OPENAPI_DOCUMENT_JSON,
   PushRegisterClientRequestSchema,
@@ -233,6 +239,65 @@ async function handleTokensDelete(
   }
 }
 
+function handleAgentGet(ctx: RouteContext, rawAgentId: string): void {
+  const { res, deps } = ctx;
+  const agentId = decodeURIComponent(rawAgentId);
+  try {
+    json(res, HTTP_STATUS.OK, deps.system.getAgent(agentId));
+  } catch (err: unknown) {
+    if (err instanceof AgentNotFoundError) {
+      json(res, HTTP_STATUS.NOT_FOUND, {
+        error: err.message,
+        code: err.code,
+      });
+      return;
+    }
+    json(res, HTTP_STATUS.INTERNAL_SERVER_ERROR, { error: errorMessage(err) });
+  }
+}
+
+async function handleAgentProbe(
+  ctx: RouteContext,
+  rawAgentId: string,
+): Promise<void> {
+  const { res, deps } = ctx;
+  const agentId = decodeURIComponent(rawAgentId);
+  try {
+    const result = await deps.system.probeAgent(agentId);
+    json(res, HTTP_STATUS.OK, result);
+  } catch (err: unknown) {
+    if (err instanceof AgentNotFoundError) {
+      json(res, HTTP_STATUS.NOT_FOUND, {
+        error: err.message,
+        code: err.code,
+      });
+      return;
+    }
+    if (err instanceof AgentStartFailedError) {
+      json(res, HTTP_STATUS.SERVICE_UNAVAILABLE, {
+        error: err.message,
+        code: err.code,
+      });
+      return;
+    }
+    if (err instanceof AgentProbeTimeoutError) {
+      json(res, HTTP_STATUS.GATEWAY_TIMEOUT, {
+        error: err.message,
+        code: err.code,
+      });
+      return;
+    }
+    if (err instanceof AgentProbeFailedError) {
+      json(res, HTTP_STATUS.BAD_GATEWAY, {
+        error: err.message,
+        code: err.code,
+      });
+      return;
+    }
+    json(res, HTTP_STATUS.INTERNAL_SERVER_ERROR, { error: errorMessage(err) });
+  }
+}
+
 async function handleAgentsReload(ctx: RouteContext): Promise<void> {
   const { req, res, deps, readBody } = ctx;
   const result = await deps.system.reloadAgent(async () => {
@@ -376,6 +441,29 @@ function handleAdminBasicRoutes(ctx: RouteContext): boolean {
   return false;
 }
 
+function handleAgentRoutes(ctx: RouteContext): RouteDispatchResult {
+  const { req, url, path } = ctx;
+  // POST /api/v1/agents/reload
+  if (url === "/api/v1/agents/reload" && req.method === "POST") {
+    return handleAgentsReload(ctx);
+  }
+
+  // POST /api/v1/agents/:agentId/probe
+  const agentProbeMatch = path.match(/^\/api\/v1\/agents\/([^/]+)\/probe$/);
+  if (agentProbeMatch && req.method === "POST") {
+    return handleAgentProbe(ctx, agentProbeMatch[1]);
+  }
+
+  // GET /api/v1/agents/:agentId
+  const agentGetMatch = path.match(/^\/api\/v1\/agents\/([^/]+)$/);
+  if (agentGetMatch && req.method === "GET") {
+    handleAgentGet(ctx, agentGetMatch[1]);
+    return true;
+  }
+
+  return false;
+}
+
 export function handleAdminV1Routes(ctx: RouteContext): RouteDispatchResult {
   if (handleAdminBasicRoutes(ctx)) return true;
 
@@ -409,10 +497,8 @@ export function handleAdminV1Routes(ctx: RouteContext): RouteDispatchResult {
     return handleTokensDelete(ctx, tokenDelMatch[1]);
   }
 
-  // POST /api/v1/agents/reload
-  if (url === "/api/v1/agents/reload" && req.method === "POST") {
-    return handleAgentsReload(ctx);
-  }
+  const agentResult = handleAgentRoutes(ctx);
+  if (agentResult) return agentResult;
 
   // POST /api/v1/clients/:clientId/visibility
   const visMatch = url.match(/^\/api\/v1\/clients\/([^/]+)\/visibility$/);
