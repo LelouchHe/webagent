@@ -35,8 +35,10 @@ and no `/tasks/:id/messages`. Per-Task reads, cancels, and deletes are further l
 `parent` row names the authenticated token.
 
 There is no multi-host protocol version. When upgrading across instances, update
-and restart owners before hubs so owner entry `ops` is active before hubs emit
-single-hop retries; malformed current-wire responses fail as invalid responses.
+and restart owners before hubs so owner entry `ops` and new routes (such as
+`GET /api/v1/agents/:agentId` and `POST /api/v1/agents/:agentId/probe`) are
+active before hubs call them; malformed current-wire responses fail as invalid
+responses.
 
 ## Two paths for every remote call
 
@@ -656,14 +658,14 @@ environment, not to any Task; it lives in memory and dies with the process.
               |                                               |
               v                                               |
  +------------------------------------------+                 |
- | host/directory.ts  (DirectoryOps)        |                 |
+ | host/directory.ts  (createDirectoryOps)  |                 |
  |   authorizeCaller (same gate as TaskOps) |                 |
  |   host omitted -> local, named -> remote |                 |
  +------------------------------------------+                 |
         | local                     | remote                  |
         v                           v                         |
  +------------------------+   +---------------------------+   |
- | agent-directory.ts     |   | HostConnection            |   |
+ | host/local/directory.ts|   | HostConnection            |   |
  |   list / get (pure)    |<--|   bearer, no redirect,    |   |
  |   probe: single-flight |   |   one attempt, validates  |   |
  |   + deadline           |   |   status, schema, agentId |   |
@@ -695,11 +697,11 @@ Cache states per agent process:
                                                        never overwrites it
 ```
 
-`GET` reads never start a process: a cold agent reports `live: false` and
-`configOptions: null`. `POST .../probe` is the only operation that starts one;
-it refuses `X-Client-Op-Id`, so no response is persisted or replayed. MCP
-composes the two: `agent_get` reads, and probes only when the cache is
-unobserved.
+`GET` reads never start a process: a cold agent reports `configOptions: null`
+(agent-level options carry no `currentValue`). `POST .../probe` is the only
+operation that starts one; it refuses `X-Client-Op-Id`, so no response is
+persisted or replayed. MCP composes the two: `agent_get` reads, and probes only
+when the cache is unobserved.
 
 Remote `agent_get` on a cold owner agent:
 
@@ -724,12 +726,14 @@ Remote `agent_get` on a cold owner agent:
     |<-- options ------|<-------------------------|                          |
 ```
 
-Errors stay in the three request classes: a definitive `404` means the host has
-no such agent, `401`/`403` is an authorization failure, and anything else
-(unreachable, timeout, `5xx` with the owner's diagnostic) is a host error. The
-hub never returns an empty directory in place of an error. `host_list` lists
-only this instance's configured hosts, without URLs; a host token cannot read a
-peer's host list, so discovery stays one hop.
+Remote errors match local errors: when the owner's response body carries a
+known directory code (`agent_not_found`, `agent_unavailable`,
+`agent_probe_timeout`, `agent_probe_failed`), the hub surfaces that same code
+with the host named. `401`/`403` stay `host_unauthorized`, and transport-level
+failures (unreachable, hub-side timeout, unreadable/invalid body, or unknown
+code) become `host_error`. The hub never returns an empty directory in place of
+an error. `host_list` lists only this instance's configured hosts, without
+URLs; a host token cannot read a peer's host list, so discovery stays one hop.
 
 ## Dispatch
 

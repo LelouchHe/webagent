@@ -79,6 +79,7 @@ describe("implicit owner rotation", () => {
         async prompt(_taskId: string, text: string) {
           prompts.push(text);
         },
+        probeConfigOptions: async () => [],
       },
     };
   }

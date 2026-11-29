@@ -122,9 +122,9 @@ All paths, query parameters, request/response schemas, and status codes are auth
 
 - `GET /api/v1` — discovery index of primary endpoint prefixes
 - `GET /api/v1/openapi.json` — public self-contained bundled OpenAPI 3.1 specification (no Bearer auth; all `$ref`s resolved into `components.schemas`)
-- `GET /api/v1/agents` — cold-safe configured agent directory (`defaultAgentId`, `agents[{ id, info, live }]`; read-only, never starts a process; allowed for `api`, `admin`, `host`)
-- `GET /api/v1/agents/:agentId` — cold-safe agent detail (`{ id, info, live, configOptions }`, `configOptions: null` when unobserved; `404 agent_not_found` for unconfigured id; read-only, never starts a process; allowed for `api`, `admin`, `host`)
-- `POST /api/v1/agents/:agentId/probe` — probe a configured agent's config options via an internal ACP session (`{ id, info, live, configOptions }` with non-null `configOptions`; may start the agent process on demand; rejects `X-Client-Op-Id` with `400 op_id_not_supported`, never enters `ops`; `404 agent_not_found`, `503 agent_unavailable`, `502 agent_probe_failed`, `504 agent_probe_timeout`; allowed for `api`, `admin`, `host`)
+- `GET /api/v1/agents` — cold-safe configured agent directory (`defaultAgentId`, `agents[{ id, info }]`; read-only, never starts a process; allowed for `api`, `admin`, `host`)
+- `GET /api/v1/agents/:agentId` — cold-safe agent detail (`{ id, info, configOptions }`, `configOptions: AgentConfigOption[] | null` without `currentValue`, `null` when unobserved; `404 agent_not_found` for unconfigured id; read-only, never starts a process; allowed for `api`, `admin`, `host`)
+- `POST /api/v1/agents/:agentId/probe` — probe a configured agent's config options via an internal probe session (`{ id, info, configOptions }` with non-null `AgentConfigOption[]`, no `currentValue`; may start the agent process on demand; rejects `X-Client-Op-Id` with `400 op_id_not_supported`, never enters `ops`; `404 agent_not_found`, `503 agent_unavailable`, `502 agent_probe_failed`, `504 agent_probe_timeout`; allowed for `api`, `admin`, `host`)
 - `POST /api/v1/agents/reload` — restart an agent subprocess (default agent or bound agent for `taskId`)
 - `GET /api/v1/config` — workspace static config (`rootTaskId`, `defaultAgentId`, `cancelTimeout`, `recentPathsLimit`)
 - `GET /api/v1/version` — public server version probe (`{ server }`)

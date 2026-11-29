@@ -76,6 +76,7 @@ export type MockBridge = Pick<
   | "newSession"
   | "setConfigOption"
   | "loadSession"
+  | "probeConfigOptions"
   | "reloading"
   | "cancel"
   | "resolvePermission"
@@ -100,6 +101,7 @@ export function mockBridgeStubs(): MockBridge {
     newSession: async () => ({ sessionId: "", configOptions: [] }),
     loadSession: async () => ({ taskId: "", configOptions: [] }),
     setConfigOption: async () => [],
+    probeConfigOptions: async () => [],
     prompt: async () => {},
     cancel: async () => {},
     resolvePermission: async () => {},

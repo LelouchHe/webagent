@@ -133,6 +133,7 @@ function createMockBridge() {
     denyPermission: async () => {},
     restart: (async () => {}) as AgentBridge["restart"],
     reloading: false,
+    probeConfigOptions: async () => [],
   };
 }
 

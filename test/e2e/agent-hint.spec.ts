@@ -427,7 +427,7 @@ test("the directory carries ids only, and a missing command is not marked", asyn
       };
       expect(payload.agents.map((e) => e.id)).toEqual(["mock", "ghost"]);
       for (const entry of payload.agents) {
-        expect(Object.keys(entry).sort()).toEqual(["id", "info", "live"]);
+        expect(Object.keys(entry).sort()).toEqual(["id", "info"]);
       }
 
       // A task really bound to `mock`: the example is then the other agent,

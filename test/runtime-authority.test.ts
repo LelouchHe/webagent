@@ -45,6 +45,7 @@ describe("runtime authority regressions", () => {
       async loadSession(taskId: string) {
         return { taskId, configOptions: [] };
       },
+      probeConfigOptions: async () => [],
     };
   }
 

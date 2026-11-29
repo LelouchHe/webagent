@@ -604,6 +604,7 @@ describe("retirement follows the recorded binding", () => {
         retireExecution: async (sessionId: string) => {
           retired.push({ agentId, sessionId });
         },
+        probeConfigOptions: async () => [],
       });
     }
     const tasks = new TaskManager({
@@ -631,6 +632,7 @@ describe("retirement follows the recorded binding", () => {
       async retireExecution(sessionId: string) {
         retired.push({ agentId: "agent-a", sessionId });
       },
+      probeConfigOptions: async () => [],
     };
     try {
       // B holds one execution with sid "same-sid" and A holds another with the

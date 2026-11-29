@@ -71,6 +71,7 @@ describe("config option route authority", () => {
       cancel: async () => {},
       resolvePermission: () => {},
       denyPermission: () => {},
+      probeConfigOptions: async () => [],
     });
     const server = http.createServer(
       createRequestHandler({

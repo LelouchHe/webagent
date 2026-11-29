@@ -428,7 +428,6 @@ agent_list({ host?: string | null })
     agent_id: string;
     name: string | null;
     version: string | null;
-    live: boolean;
   }>;
 }
 ```

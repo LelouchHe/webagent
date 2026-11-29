@@ -62,6 +62,23 @@ const SAMPLE_OPTIONS: ConfigOption[] = [
   },
 ];
 
+const EXPECTED_REST_OPTIONS = [
+  {
+    type: "select",
+    id: "model",
+    name: "Model",
+    options: [
+      { value: "m-1", name: "Model One" },
+      { value: "m-2", name: "Model Two" },
+    ],
+  },
+  {
+    type: "boolean",
+    id: "fast",
+    name: "Fast Mode",
+  },
+];
+
 const EXPECTED_PROJECTED_OPTIONS = [
   {
     id: "model",
@@ -442,14 +459,13 @@ describe("LocalAgentDirectory core semantics", () => {
     assert.deepEqual(fx.dir.list(), {
       defaultAgentId: "agent-a",
       agents: [
-        { id: "agent-a", info: null, live: false },
-        { id: "agent-empty", info: null, live: false },
+        { id: "agent-a", info: null },
+        { id: "agent-empty", info: null },
       ],
     });
     assert.deepEqual(fx.dir.get("agent-a"), {
       id: "agent-a",
       info: null,
-      live: false,
       configOptions: null,
     });
     assert.throws(
@@ -475,11 +491,13 @@ describe("LocalAgentDirectory core semantics", () => {
 
     gate.resolve(SAMPLE_OPTIONS);
     const [r1, r2] = await Promise.all([p1, p2]);
-    assert.deepEqual(r1.configOptions, SAMPLE_OPTIONS);
-    assert.deepEqual(r2.configOptions, SAMPLE_OPTIONS);
+    assert.deepEqual(r1.configOptions, EXPECTED_REST_OPTIONS);
+    assert.deepEqual(r2.configOptions, EXPECTED_REST_OPTIONS);
+    assert.equal(JSON.stringify(r1).includes("currentValue"), false);
+    assert.equal("live" in r1, false);
 
     const r3 = await fx.dir.probe("agent-a");
-    assert.deepEqual(r3.configOptions, SAMPLE_OPTIONS);
+    assert.deepEqual(r3.configOptions, EXPECTED_REST_OPTIONS);
     assert.equal(fx.counts().probeCalls, 1);
   });
 
@@ -515,7 +533,14 @@ describe("LocalAgentDirectory core semantics", () => {
     gate.resolve(SAMPLE_OPTIONS);
 
     const result = await probeInFlight;
-    assert.deepEqual(result.configOptions, realOptions);
+    assert.deepEqual(result.configOptions, [
+      {
+        type: "select",
+        id: "model",
+        name: "Model",
+        options: [{ value: "real-model", name: "Real Model" }],
+      },
+    ]);
     assert.deepEqual(adapter.cachedConfigOptions, realOptions);
   });
 
@@ -533,7 +558,7 @@ describe("LocalAgentDirectory core semantics", () => {
 
     fx.setProbeBehavior(async () => SAMPLE_OPTIONS);
     const recovered = await fx.dir.probe("agent-a");
-    assert.deepEqual(recovered.configOptions, SAMPLE_OPTIONS);
+    assert.deepEqual(recovered.configOptions, EXPECTED_REST_OPTIONS);
   });
 });
 
@@ -689,12 +714,24 @@ describe("REST /api/v1/agents directory, ops rejection, host-token auth, and rea
       (await srv.req("POST", "/api/v1/agents/reload", srv.hostToken)).status,
       403,
     );
+    // Host-scope allowlist rejects ids outside AGENT_ID_PATTERN
+    for (const [m, p] of [
+      ["GET", "/api/v1/agents/Bad_Agent"],
+      ["POST", "/api/v1/agents/Bad_Agent/probe"],
+      ["GET", "/api/v1/agents/-leading"],
+    ]) {
+      assert.equal(
+        (await srv.req(m, p, srv.hostToken)).status,
+        403,
+        `${m} ${p} must be rejected by host-scope allowlist`,
+      );
+    }
 
     const coldList = await srv.req("GET", "/api/v1/agents", srv.hostToken);
     assert.equal(coldList.status, 200);
     assert.deepEqual(coldList.body, {
       defaultAgentId: "agent-a",
-      agents: [{ id: "agent-a", info: null, live: false }],
+      agents: [{ id: "agent-a", info: null }],
     });
 
     const coldGet = await srv.req(
@@ -706,9 +743,22 @@ describe("REST /api/v1/agents directory, ops rejection, host-token auth, and rea
     assert.deepEqual(coldGet.body, {
       id: "agent-a",
       info: null,
-      live: false,
       configOptions: null,
     });
+
+    const probed = await srv.req(
+      "POST",
+      "/api/v1/agents/agent-a/probe",
+      srv.hostToken,
+    );
+    assert.equal(probed.status, 200);
+    assert.deepEqual(probed.body, {
+      id: "agent-a",
+      info: { name: "Agent A", version: "1.2.3" },
+      configOptions: EXPECTED_REST_OPTIONS,
+    });
+    assert.equal(JSON.stringify(probed.body).includes("currentValue"), false);
+    assert.equal("live" in probed.body, false);
   });
 
   it("returns 404 agent_not_found for unconfigured agent on GET and probe", async () => {
@@ -822,8 +872,9 @@ describe("REST /api/v1/agents directory, ops rejection, host-token auth, and rea
 
       const probed = await localDir.probe("mock");
       assert.equal(probed.id, "mock");
-      assert.equal(probed.live, true);
       assert.ok(probed.configOptions.length > 0);
+      assert.equal(JSON.stringify(probed).includes("currentValue"), false);
+      assert.equal("live" in probed, false);
       assert.equal(countRows("tasks"), tasksBefore);
       assert.equal(countRows("agent_sessions"), sessionsBefore);
       assert.equal(countRows("events"), eventsBefore);
@@ -861,7 +912,10 @@ describe("MCP directory tools (local & remote) and authorization", () => {
     setPeerMode: (
       mode:
         | "cold"
-        | "down"
+        | "unavailable"
+        | "probe_timeout"
+        | "probe_failed"
+        | "transport_500"
         | "not_found"
         | "bad_shape"
         | "wrong_id"
@@ -888,12 +942,15 @@ describe("MCP directory tools (local & remote) and authorization", () => {
     const peerRequests: McpFixture["peerRequests"] = [];
     let peerMode:
       | "cold"
-      | "down"
+      | "unavailable"
+      | "probe_timeout"
+      | "probe_failed"
+      | "transport_500"
       | "not_found"
       | "bad_shape"
       | "wrong_id"
       | "unauthorized" = "cold";
-    let peerCachedOptions: ConfigOption[] | null = null;
+    let peerCachedOptions: typeof EXPECTED_REST_OPTIONS | null = null;
     let peerProbeCount = 0;
 
     const peerServer = http.createServer((req, res) => {
@@ -910,7 +967,7 @@ describe("MCP directory tools (local & remote) and authorization", () => {
         res.end(JSON.stringify({ error: "Unauthorized" }));
         return;
       }
-      if (peerMode === "down") {
+      if (peerMode === "unavailable") {
         res.writeHead(503);
         res.end(
           JSON.stringify({
@@ -918,6 +975,31 @@ describe("MCP directory tools (local & remote) and authorization", () => {
             code: "agent_unavailable",
           }),
         );
+        return;
+      }
+      if (peerMode === "probe_timeout") {
+        res.writeHead(504);
+        res.end(
+          JSON.stringify({
+            error: "Timed out probing agent peer-agent after 30000ms",
+            code: "agent_probe_timeout",
+          }),
+        );
+        return;
+      }
+      if (peerMode === "probe_failed") {
+        res.writeHead(502);
+        res.end(
+          JSON.stringify({
+            error: "Failed to probe agent peer-agent: session/new rejected",
+            code: "agent_probe_failed",
+          }),
+        );
+        return;
+      }
+      if (peerMode === "transport_500") {
+        res.writeHead(500);
+        res.end(JSON.stringify({ error: "Internal Server Error" }));
         return;
       }
       if (peerMode === "not_found") {
@@ -938,8 +1020,7 @@ describe("MCP directory tools (local & remote) and authorization", () => {
           JSON.stringify({
             id: "other-agent",
             info: null,
-            live: true,
-            configOptions: SAMPLE_OPTIONS,
+            configOptions: EXPECTED_REST_OPTIONS,
           }),
         );
         return;
@@ -955,7 +1036,6 @@ describe("MCP directory tools (local & remote) and authorization", () => {
                 info: peerCachedOptions
                   ? { name: "Peer CLI", version: "9.0.0" }
                   : null,
-                live: peerCachedOptions !== null,
               },
             ],
           }),
@@ -970,7 +1050,6 @@ describe("MCP directory tools (local & remote) and authorization", () => {
             info: peerCachedOptions
               ? { name: "Peer CLI", version: "9.0.0" }
               : null,
-            live: peerCachedOptions !== null,
             configOptions: peerCachedOptions,
           }),
         );
@@ -978,13 +1057,12 @@ describe("MCP directory tools (local & remote) and authorization", () => {
       }
       if (method === "POST" && url === "/api/v1/agents/peer-agent/probe") {
         peerProbeCount++;
-        peerCachedOptions = SAMPLE_OPTIONS;
+        peerCachedOptions = EXPECTED_REST_OPTIONS;
         res.writeHead(200);
         res.end(
           JSON.stringify({
             id: "peer-agent",
             info: { name: "Peer CLI", version: "9.0.0" },
-            live: true,
             configOptions: peerCachedOptions,
           }),
         );
@@ -1079,9 +1157,7 @@ describe("MCP directory tools (local & remote) and authorization", () => {
     assert.deepEqual(res.json, {
       host: null,
       default_agent_id: "local-agent",
-      agents: [
-        { agent_id: "local-agent", name: null, version: null, live: false },
-      ],
+      agents: [{ agent_id: "local-agent", name: null, version: null }],
     });
     assert.equal(fx.getLocalProbeCount(), 0);
   });
@@ -1194,31 +1270,59 @@ describe("MCP directory tools (local & remote) and authorization", () => {
     assert.equal(fx.getPeerProbeCount(), 1);
   });
 
-  it("classifies remote 404, 401, 5xx (preserving owner diagnostic, no retry), bad shape, wrong id, and unconfigured host", async () => {
-    fx.setPeerMode("not_found");
-    await assert.rejects(
-      () => fx.directoryOps.getAgent(fx.caller, "peer-agent", "mini"),
-      (err) => assertDirectoryError(err, "agent_not_found"),
-    );
+  it("passes through all owner directory codes remotely and classifies auth/transport/invalid responses", async () => {
+    // All four owner directory error codes pass through with host named, no retry
+    const ownerCases: Array<{
+      mode: "not_found" | "unavailable" | "probe_timeout" | "probe_failed";
+      code: DirectoryErrorCode;
+      match: RegExp;
+    }> = [
+      { mode: "not_found", code: "agent_not_found", match: /Host mini:/ },
+      {
+        mode: "unavailable",
+        code: "agent_unavailable",
+        match: /Host mini:.*Agent peer-agent failed to start: ENOENT/,
+      },
+      {
+        mode: "probe_timeout",
+        code: "agent_probe_timeout",
+        match: /Host mini:.*Timed out probing agent peer-agent/,
+      },
+      {
+        mode: "probe_failed",
+        code: "agent_probe_failed",
+        match: /Host mini:.*session\/new rejected/,
+      },
+    ];
+    for (const c of ownerCases) {
+      fx.setPeerMode(c.mode);
+      const before = fx.peerRequests.length;
+      await assert.rejects(
+        () => fx.directoryOps.probeAgent(fx.caller, "peer-agent", "mini"),
+        (err) => assertDirectoryError(err, c.code, c.match),
+      );
+      assert.equal(
+        fx.peerRequests.length - before,
+        1,
+        `remote ${c.code} must not retry`,
+      );
+    }
 
+    // 401/403 stay host_unauthorized
     fx.setPeerMode("unauthorized");
     await assert.rejects(
       () => fx.directoryOps.listAgents(fx.caller, "mini"),
       (err) => assertDirectoryError(err, "host_unauthorized"),
     );
 
-    fx.setPeerMode("down");
-    const beforeDown = fx.peerRequests.length;
+    // Unknown 5xx (no known directory code) -> host_error, no retry
+    fx.setPeerMode("transport_500");
+    const before500 = fx.peerRequests.length;
     await assert.rejects(
       () => fx.directoryOps.probeAgent(fx.caller, "peer-agent", "mini"),
-      (err) =>
-        assertDirectoryError(
-          err,
-          "host_error",
-          /Agent peer-agent failed to start: ENOENT/,
-        ),
+      (err) => assertDirectoryError(err, "host_error", /Internal Server Error/),
     );
-    assert.equal(fx.peerRequests.length - beforeDown, 1);
+    assert.equal(fx.peerRequests.length - before500, 1);
 
     fx.setPeerMode("bad_shape");
     await assert.rejects(

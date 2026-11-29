@@ -1640,6 +1640,7 @@ describe("MCP Task tool host", () => {
       prompt: async () => {},
       resolvePermission: () => {},
       denyPermission: () => {},
+      probeConfigOptions: async () => [],
     });
     tasks.activePrompts.add("alpha-child");
     tasks.syncBusy("alpha-child", "prompt-1");

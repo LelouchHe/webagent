@@ -339,9 +339,12 @@ time. An entry without a "closing condition" is a wish, not an issue.
   notifications probe as `[]`.** Internal probe sessions read only `session/new`
   responses and drop notifications. *Closing:* integrating an agent with that
   behavior.
-- **The in-memory capability cache is not actively refreshed.** Once populated,
-  it updates only on process restart or when a real session reports options.
-  *Closing:* when mid-process option drift needs periodic or explicit refresh.
+- **Within one agent process, a server-side change to the agent's model list is
+  not picked up.** The in-memory capability cache is reset only on process
+  start, reload, or disconnect, or replaced by real-session config updates.
+  *Closing:* a stale list is actually observed; then add a `refresh` option to
+  probe that opens a new probe session and overwrites the cache without
+  restarting the process.
 - **Trip-wire: Copilot's image tool.** Once it emits a real ACP image block,
   delete `src/agent-compatibility/copilot-image-path.ts`, its import in
   `src/event-handler.ts`, and the one call in that file's `tool_call_update`
