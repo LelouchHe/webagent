@@ -15,7 +15,8 @@
         "eventsStream",
         "push",
         "clients",
-        "hosts"
+        "hosts",
+        "openapi"
       ],
       "properties": {
         "tasks": {
@@ -43,6 +44,9 @@
           "type": "string"
         },
         "hosts": {
+          "type": "string"
+        },
+        "openapi": {
           "type": "string"
         }
       }

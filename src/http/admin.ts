@@ -1,5 +1,6 @@
 import {
   CreateTokenRequestSchema,
+  OPENAPI_DOCUMENT_JSON,
   PushRegisterClientRequestSchema,
   PushSubscribeRequestSchema,
   PushUnsubscribeRequestSchema,
@@ -307,8 +308,18 @@ function handleAdminBasicRoutes(ctx: RouteContext): boolean {
         push: "/api/beta/push",
         clients: "/api/v1/clients",
         hosts: "/api/v1/hosts",
+        openapi: "/api/v1/openapi.json",
       },
     });
+    return true;
+  }
+
+  // GET /api/v1/openapi.json
+  if (url === "/api/v1/openapi.json" && req.method === "GET") {
+    res.writeHead(HTTP_STATUS.OK, {
+      "Content-Type": "application/json",
+    });
+    res.end(OPENAPI_DOCUMENT_JSON);
     return true;
   }
 

@@ -573,6 +573,35 @@ describe("OpenAPI bidirectional route coverage", () => {
       }
 
       // Live wire response checks against generated Zod schemas
+      const openApiResp = await dispatchProbe(
+        handler,
+        "GET",
+        "/api/v1/openapi.json",
+        { headers: { authorization: `Bearer ${adminCreated.token}` } },
+      );
+      assert.equal(openApiResp.status, 200);
+      assert.equal(
+        openApiResp.body.includes("./schemas/"),
+        false,
+        "GET /api/v1/openapi.json must bundle all external ./schemas/ $refs into components.schemas",
+      );
+      const bundledOpenApi = JSON.parse(openApiResp.body) as {
+        openapi: string;
+        paths: Record<string, unknown>;
+        components: { schemas: Record<string, unknown> };
+      };
+      assert.equal(bundledOpenApi.openapi, "3.1.0");
+      assert.ok(bundledOpenApi.paths["/api/v1/openapi.json"]);
+      assert.ok(bundledOpenApi.components.schemas.TaskSummary);
+      assert.ok(bundledOpenApi.components.schemas.EventFeedEntry);
+
+      const unauthOpenApiResp = await dispatchProbe(
+        handler,
+        "GET",
+        "/api/v1/openapi.json",
+      );
+      assert.equal(unauthOpenApiResp.status, 401);
+
       const versionResp = await dispatchProbe(
         handler,
         "GET",

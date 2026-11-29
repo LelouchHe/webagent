@@ -19,6 +19,7 @@ export const ApiDiscoveryEndpointsSchema = z.strictObject({
   push: z.string(),
   clients: z.string(),
   hosts: z.string(),
+  openapi: z.string(),
 });
 export type ApiDiscoveryEndpoints = z.infer<typeof ApiDiscoveryEndpointsSchema>;
 

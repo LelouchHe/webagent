@@ -7,3 +7,4 @@ export * from "./generated/share.ts";
 export * from "./generated/sync.ts";
 export * from "./generated/system.ts";
 export * from "./generated/tasks.ts";
+export { OPENAPI_DOCUMENT_JSON } from "./generated/openapi.ts";
