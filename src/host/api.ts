@@ -18,25 +18,6 @@ export type RemoteTaskDeleteAttempt =
   | { kind: "rejected"; status: number; reason: string }
   | { kind: "unknown"; reason: string };
 
-export type RemoteTaskDeleter = (
-  host: string,
-  taskId: string,
-  beforeSend?: () => boolean | void,
-) => Promise<RemoteTaskDeleteAttempt>;
-
-export interface RemoteTaskCreateInput {
-  opId: string | null;
-  agentId: string;
-  parentId: string;
-  title?: string;
-  cwd?: string;
-  source: string;
-}
-
-export interface RemoteTaskCreateTransport {
-  create(host: string, input: RemoteTaskCreateInput): Promise<TaskCreateResult>;
-}
-
 export interface TaskCreateTarget {
   agentId?: string;
   host?: string;
@@ -178,4 +159,15 @@ export interface TaskHost {
   cancel(command: TaskCancelHostCommand): Promise<TaskCancelHostOutcome>;
   send(command: TaskSendHostCommand): Promise<TaskSendHostOutcome>;
   deliverReport(report: TaskReportDelivery): TaskReportDeliveryResult;
+  /**
+   * Present only when remote host connections are configured (`hasConnections()`).
+   * Absent when no remote hosts are configured so synchronized delete skips
+   * initial remote candidate enumeration / busy preflight while still running
+   * the in-lock `new_remote_child` guard.
+   */
+  deleteRemote?: (
+    host: string,
+    taskId: string,
+    beforeSend?: () => boolean | void,
+  ) => Promise<RemoteTaskDeleteAttempt>;
 }

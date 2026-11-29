@@ -13,7 +13,8 @@ import type { HostConfig } from "../../config.ts";
 import { errorMessage } from "../../types.ts";
 import { resolveHostToken, TokenCommandError } from "./credentials.ts";
 import type { HostUnreachableReason } from "./state.ts";
-import type { RemoteTaskCreateInput, RemoteTaskDeleteAttempt } from "../api.ts";
+import type { RemoteTaskDeleteAttempt } from "../api.ts";
+import type { RemoteTaskCreateInput } from "../tasks.ts";
 import {
   TaskRemoteCancelError,
   type TaskCancelOutcome,

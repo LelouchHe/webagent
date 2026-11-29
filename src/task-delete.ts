@@ -1,7 +1,8 @@
-import type { RemoteTaskDeleteAttempt, RemoteTaskDeleter } from "./host/api.ts";
+import type { RemoteTaskDeleteAttempt, TaskHost } from "./host/api.ts";
 import type { Store } from "./store/index.ts";
 
-export type { RemoteTaskDeleteAttempt, RemoteTaskDeleter };
+export type RemoteTaskDeleter = NonNullable<TaskHost["deleteRemote"]>;
+export type { RemoteTaskDeleteAttempt };
 
 export interface DeletedRemoteChildRef {
   host: string;

@@ -308,16 +308,17 @@ tasks.setRuntimeWarmBroadcast((event) => {
 tasks.setTaskCreatedBroadcast((event) => {
   sseManager.broadcast(event);
 });
-const taskOps: TaskOps = createTaskOpsCore({
-  host: createTaskHost({
-    local: createLocalTaskHost({
-      store,
-      tasks,
-      cancelTimeoutMs: config.limits.cancel_timeout,
-    }),
-    remote: hostRegistry,
+const taskHost = createTaskHost({
+  local: createLocalTaskHost({
     store,
+    tasks,
+    cancelTimeoutMs: config.limits.cancel_timeout,
   }),
+  remote: hostRegistry,
+  store,
+});
+const taskOps: TaskOps = createTaskOpsCore({
+  host: taskHost,
   store,
   tasks,
   broadcastConfigUpdate: (event) => {
@@ -325,11 +326,7 @@ const taskOps: TaskOps = createTaskOpsCore({
   },
 });
 tasks.setRemoteChildWakeSource((taskId) => hostRegistry.hasRemoteChild(taskId));
-if (hostRegistry.hasConnections()) {
-  tasks.setRemoteTaskDeleter((host, taskId, beforeSend) =>
-    hostRegistry.deleteRemote(host, taskId, beforeSend),
-  );
-}
+tasks.setRemoteTaskDeleter(taskHost.deleteRemote);
 const messageCleanup: CleanupHandle = startMessageCleanup(
   store,
   config.messages.unprocessed_ttl_days,

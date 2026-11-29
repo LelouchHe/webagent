@@ -14,9 +14,12 @@ import {
   TaskHostNotConfiguredError,
   TaskCreateInputError,
 } from "../src/api/tasks.ts";
-import type { RemoteTaskCreateTransport, TaskHost } from "../src/host/api.ts";
+import type { TaskHost } from "../src/host/api.ts";
 import { createTaskOpsCore } from "../src/task-ops.ts";
-import { createTaskHost } from "../src/host/tasks.ts";
+import {
+  createTaskHost,
+  type RemoteTaskCreateTransport,
+} from "../src/host/tasks.ts";
 import { HostRegistry } from "../src/host/remote/registry.ts";
 import { projectTaskHistoryRow } from "../src/task-history.ts";
 import type { AgentEvent } from "../src/types.ts";
