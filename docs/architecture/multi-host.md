@@ -654,29 +654,30 @@ and configured hosts. The capability cache belongs to the agent's execution
 environment, not to any Task; it lives in memory and dies with the process.
 
 ```text
- MCP agent_list / agent_get / host_list          REST /api/v1/agents[/:id[/probe]]
-              |                                               |
-              v                                               |
- +------------------------------------------+                 |
- | host/directory.ts  (createDirectoryOps)  |                 |
- |   authorizeCaller (same gate as TaskOps) |                 |
- |   host omitted -> local, named -> remote |                 |
- +------------------------------------------+                 |
-        | local                     | remote                  |
-        v                           v                         |
- +------------------------+   +---------------------------+   |
- | host/local/directory.ts|   | HostConnection            |   |
- |   list / get (pure)    |<--|   bearer, no redirect,    |   |
- |   probe: single-flight |   |   one attempt, validates  |   |
- |   + deadline           |   |   status, schema, agentId |   |
- +------------------------+   +---------------------------+   |
-        ^      |      |                    |                  |
-        |      |      +--> AgentRegistry.resolve (start)      |
-        |      +---------> bridge probe session               |
-        |                    (session/new, drop notifications,|
-        |                     retire in finally; not a Task)  |
-        +----------------------------------------------------+
-                 (REST is served by the local directory only)
+                     this instance                              |   owner instance (named host)
+                                                                |
+ REST /api/v1/agents[/:id[/probe]]   MCP agent_list / agent_get |
+   (local directory only)              / host_list              |
+          |                                 |                   |
+          |                                 v                   |
+          |        +------------------------------------------+ |
+          |        | host/directory.ts  (createDirectoryOps)  | |
+          |        |   authorizeCaller (same gate as TaskOps) | |
+          |        |   host omitted -> local, named -> remote | |
+          |        +------------------------------------------+ |
+          |                 | local               | remote      |
+          v                 v                     v             |
+ +----------------------------------+   +-----------------------+   +-------------------------+
+ | host/local/directory.ts          |   | HostConnection        |   | owner REST              |
+ |   list / get: pure reads         |   |   bearer, no redirect |-->|   GET /agents[/:id]     |
+ |   probe: single-flight, deadline |   |   one attempt         |   |   POST /agents/:id/probe|
+ +----------------------------------+   |   checks envelope,    |   |   -> the owner's own    |
+          |                   |         |   status, agent id    |   |      host/local/        |
+          |                   |         +-----------------------+   |      directory.ts       |
+          v                   v                                 |   +-------------------------+
+  AgentRegistry.resolve   bridge probe session                  |
+  (start the process)     (session/new, drop notifications,     |
+                           retire in finally; not a Task)       |
 ```
 
 Cache states per agent process:
@@ -697,8 +698,9 @@ Cache states per agent process:
                                                        never overwrites it
 ```
 
-`GET` reads never start a process: a cold agent reports `configOptions: null`
-(agent-level options carry no `currentValue`). `POST .../probe` is the only
+`GET` reads never start a process. The detail read `GET /agents/:id` reports a
+cold agent as `configOptions: null`; the list read carries no options at all.
+Agent-level options carry no `currentValue`. `POST .../probe` is the only
 operation that starts one; it refuses `X-Client-Op-Id`, so no response is
 persisted or replayed. MCP composes the two: `agent_get` reads, and probes only
 when the cache is unobserved.
@@ -720,20 +722,26 @@ Remote `agent_get` on a cold owner agent:
     |                  |                          |------------------------->|
     |                  |                          |        resolve -> probe session
     |                  |                          |        session/new -> options
-    |                  |                          |        seed cache if null; retire
+    |                  |                          |        retire (delete|close|skip)
+    |                  |                          |        seed cache if still null
+    |                  |                          |        (timeout: no seed, error)
     |                  |                          |<-- 200 entry ------------|
     |                  |                          | validate status/schema/id|
     |<-- options ------|<-------------------------|                          |
 ```
 
-Remote errors match local errors: when the owner's response body carries a
-known directory code (`agent_not_found`, `agent_unavailable`,
-`agent_probe_timeout`, `agent_probe_failed`), the hub surfaces that same code
-with the host named. `401`/`403` stay `host_unauthorized`, and transport-level
-failures (unreachable, hub-side timeout, unreadable/invalid body, or unknown
-code) become `host_error`. The hub never returns an empty directory in place of
-an error. `host_list` lists only this instance's configured hosts, without
-URLs; a host token cannot read a peer's host list, so discovery stays one hop.
+Remote errors match local errors. The hub keeps the owner's code only when the
+owner's response is a well-formed directory error: an `{ error, code }` body
+whose code is one of `agent_not_found` (`404`), `agent_unavailable` (`503`),
+`agent_probe_failed` (`502`), or `agent_probe_timeout` (`504`) with that status.
+`401`/`403` stay `host_unauthorized`. Everything else — unreachable, hub-side
+timeout, unreadable or malformed body, unknown code, mismatched status, or a
+bare `404` from a missing route or proxy — is `host_error`. The hub never
+returns an empty directory in place of an error. MCP tool errors are text, as
+for the other tools; a directory error's text starts with its code.
+
+`host_list` lists only this instance's configured hosts, without URLs; a host
+token cannot read a peer's host list, so discovery stays one hop.
 
 ## Dispatch
 
