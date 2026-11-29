@@ -59,6 +59,9 @@ state and must not be lost travels on the **link**; everything else is a
  |   delete (hop UUID, fenced retry) ---|-------------->| DELETE /api/v1/tasks/:id |
  |   task_list / REST list status    ---|-------------->| GET    /tasks/:id/status |
  |   task_query / task_read          ---|-------------->| GET    /tasks/:id/events |
+ |   agent_list (one attempt)        ---|-------------->| GET    /api/v1/agents    |
+ |   agent_get  (one attempt)        ---|-------------->| GET    /agents/:agentId  |
+ |   agent_get probe (no opId)       ---|-------------->| POST   /agents/:id/probe |
  +--------------------------------------+               +--------------------------+
 ```
 
@@ -641,6 +644,93 @@ owner authorizes status and events reads by matching the target's `parent` row
 to the authenticated host token name. Search cold-reads the complete owner
 history because the owner has no server-side search endpoint.
 
+## Agent directory
+
+`agent_list`, `agent_get`, and `host_list` let an agent discover what it can
+dispatch to: configured agents, their select options (model, thinking level),
+and configured hosts. The capability cache belongs to the agent's execution
+environment, not to any Task; it lives in memory and dies with the process.
+
+```text
+ MCP agent_list / agent_get / host_list          REST /api/v1/agents[/:id[/probe]]
+              |                                               |
+              v                                               |
+ +------------------------------------------+                 |
+ | host/directory.ts  (DirectoryOps)        |                 |
+ |   authorizeCaller (same gate as TaskOps) |                 |
+ |   host omitted -> local, named -> remote |                 |
+ +------------------------------------------+                 |
+        | local                     | remote                  |
+        v                           v                         |
+ +------------------------+   +---------------------------+   |
+ | agent-directory.ts     |   | HostConnection            |   |
+ |   list / get (pure)    |<--|   bearer, no redirect,    |   |
+ |   probe: single-flight |   |   one attempt, validates  |   |
+ |   + deadline           |   |   status, schema, agentId |   |
+ +------------------------+   +---------------------------+   |
+        ^      |      |                    |                  |
+        |      |      +--> AgentRegistry.resolve (start)      |
+        |      +---------> bridge probe session               |
+        |                    (session/new, drop notifications,|
+        |                     retire in finally; not a Task)  |
+        +----------------------------------------------------+
+                 (REST is served by the local directory only)
+```
+
+Cache states per agent process:
+
+```text
+             process start / reload / disconnect
+                          |
+                          v
+                   +-------------+   probe or real session report
+                   | unobserved  |-------------------------------+
+                   |   (null)    |                               |
+                   +-------------+                               v
+                                                     +-----------------------+
+                                                     | observed: [] or opts  |
+                                                     +-----------------------+
+                                                       real session reports
+                                                       may update it; a probe
+                                                       never overwrites it
+```
+
+`GET` reads never start a process: a cold agent reports `live: false` and
+`configOptions: null`. `POST .../probe` is the only operation that starts one;
+it refuses `X-Client-Op-Id`, so no response is persisted or replayed. MCP
+composes the two: `agent_get` reads, and probes only when the cache is
+unobserved.
+
+Remote `agent_get` on a cold owner agent:
+
+```text
+ hub agent      hub MCP / DirectoryOps      HostConnection          owner REST / directory
+    |                  |                          |                          |
+    | agent_get(x,h)   |                          |                          |
+    |----------------->| authorize, route remote  |                          |
+    |                  |------------------------->| GET /agents/x            |
+    |                  |                          |------------------------->|
+    |                  |                          |<-- configOptions: null --|
+    |                  | probe(x, h)              |                          |
+    |                  |------------------------->| POST /agents/x/probe     |
+    |                  |                          |  no opId, one attempt,   |
+    |                  |                          |  budget > owner deadline |
+    |                  |                          |------------------------->|
+    |                  |                          |        resolve -> probe session
+    |                  |                          |        session/new -> options
+    |                  |                          |        seed cache if null; retire
+    |                  |                          |<-- 200 entry ------------|
+    |                  |                          | validate status/schema/id|
+    |<-- options ------|<-------------------------|                          |
+```
+
+Errors stay in the three request classes: a definitive `404` means the host has
+no such agent, `401`/`403` is an authorization failure, and anything else
+(unreachable, timeout, `5xx` with the owner's diagnostic) is a host error. The
+hub never returns an empty directory in place of an error. `host_list` lists
+only this instance's configured hosts, without URLs; a host token cannot read a
+peer's host list, so discovery stays one hop.
+
 ## Dispatch
 
 MCP `task_send` to a linked child writes, in one hub transaction, the message
@@ -905,6 +995,7 @@ Two rules follow from it:
 | Restart and reconnect | Yes, from durable cursors; no full catch-up |
 | Remote cancel | Yes, synchronous request (agent `task_cancel` and user REST) |
 | Remote delete, unarchive, and archive boundary | Yes, synchronous children-first DELETE (including Root exit and recursion), owner `relation(child_left)` feed entries on delete/unarchive, hub archive preserves live remote child edges and accepted queued inbound rows |
+| Remote agent directory (`agent_list` / `agent_get` with on-demand probe) | Yes, one-attempt requests; cold owner agents probed via `POST /agents/:id/probe` |
 | Remote rename | No |
 | Browser task routing | No |
 | Server-side search | No |
