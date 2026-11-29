@@ -82,12 +82,6 @@ export function enforceTokensAdminWriteGate(
   return false;
 }
 
-/** Single probe-path predicate shared by REST dispatch and op-header rejection. */
-export function matchAgentProbePath(path: string): string | null {
-  const match = AGENT_PROBE_PATH_RE.exec(path);
-  return match ? match[1] : null;
-}
-
 export function isOpsRejectedRoute(
   method: string,
   url: string,
@@ -98,7 +92,7 @@ export function isOpsRejectedRoute(
     (url === "/api/v1/tokens" ||
       url === "/api/v1/sse-ticket" ||
       ATTACHMENT_UPLOAD_ROUTE_RE.test(url) ||
-      matchAgentProbePath(path) !== null)
+      AGENT_PROBE_PATH_RE.test(path))
   );
 }
 

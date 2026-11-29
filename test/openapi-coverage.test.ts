@@ -23,6 +23,7 @@ import {
 import { createCoreServices } from "../src/core-services.ts";
 import { LinkSyncOwner } from "../src/host/index.ts";
 import {
+  AGENT_PROBE_PATH_RE,
   ATTACHMENT_UPLOAD_ROUTE_RE,
   COLLABORATION_MESSAGE_ROUTE_RE,
   createRequestHandler,
@@ -45,6 +46,7 @@ const HTTP_METHOD_NAMES = new Set([
 ]);
 
 const KNOWN_ROUTE_REGEX_CONSTANTS: Record<string, RegExp> = {
+  AGENT_PROBE_PATH_RE,
   TOKEN_DELETE_ROUTE_RE,
   COLLABORATION_MESSAGE_ROUTE_RE,
   ATTACHMENT_UPLOAD_ROUTE_RE,

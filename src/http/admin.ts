@@ -11,7 +11,7 @@ import {
 import { HTTP_STATUS } from "../http-status.ts";
 import { isoFromMillis, isoFromMillisOrNull } from "../shared/time.ts";
 import { errorMessage } from "../types.ts";
-import { matchAgentProbePath, TOKEN_DELETE_ROUTE_RE } from "./ops-adapter.ts";
+import { AGENT_PROBE_PATH_RE, TOKEN_DELETE_ROUTE_RE } from "./ops-adapter.ts";
 import {
   json,
   principalByRequest,
@@ -434,9 +434,9 @@ function handleAgentRoutes(ctx: RouteContext): RouteDispatchResult {
   }
 
   // POST /api/v1/agents/:agentId/probe
-  const probeAgentId = matchAgentProbePath(path);
-  if (probeAgentId !== null && req.method === "POST") {
-    return handleAgentProbe(ctx, probeAgentId);
+  const agentProbeMatch = path.match(AGENT_PROBE_PATH_RE);
+  if (agentProbeMatch && req.method === "POST") {
+    return handleAgentProbe(ctx, agentProbeMatch[1]);
   }
 
   // GET /api/v1/agents/:agentId
