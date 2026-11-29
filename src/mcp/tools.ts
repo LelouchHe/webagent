@@ -5,7 +5,7 @@ import {
   isTaskCreateError,
   type AgentCaller,
   type TaskOps,
-} from "../api/tasks.ts";
+} from "../api/index.ts";
 import { toTaskQueryWire, toTaskReadWire } from "../task-history.ts";
 import {
   buildTaskCreateDescription,

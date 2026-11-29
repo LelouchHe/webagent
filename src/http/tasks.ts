@@ -1,7 +1,7 @@
 import type { ServerResponse } from "node:http";
 import { z } from "zod";
-import type { HttpTaskCaller } from "../api/task-http.ts";
-import { isTaskCreateError, type TaskCreateError } from "../api/tasks.ts";
+import type { TaskServiceCaller } from "../api/index.ts";
+import { isTaskCreateError, type TaskCreateError } from "../api/index.ts";
 import { HTTP_STATUS } from "../http-status.ts";
 import { handleCollaborationMessageRoute } from "./collaboration-messages-route.ts";
 import {
@@ -327,7 +327,7 @@ async function handleCreateTask(ctx: RouteContext): Promise<void> {
     return;
   }
   const requestPrincipal = principalByRequest.get(req);
-  const caller: HttpTaskCaller =
+  const caller: TaskServiceCaller =
     requestPrincipal?.scope === "host"
       ? { kind: "host", name: requestPrincipal.name }
       : { kind: "user", tokenName: requestPrincipal?.name };

@@ -6,21 +6,21 @@ import { tmpdir } from "node:os";
 import { isEmptyExecutionSlot, Store } from "../src/store/index.ts";
 import type { TaskManager } from "../src/task/index.ts";
 import { createTaskManager } from "../src/task/index.ts";
-import { createLocalTaskHost } from "../src/host/local/adapter.ts";
+import { createLocalTaskHost } from "../src/host/index.ts";
 import {
   TaskRemoteCreateConfigError,
   TaskRemoteCreatePartialSuccessError,
   TaskRemoteCreateUnknownError,
   TaskHostNotConfiguredError,
   TaskCreateInputError,
-} from "../src/api/tasks.ts";
+} from "../src/api/index.ts";
 import type { TaskHost } from "../src/host/api.ts";
 import { createTaskOpsCore } from "../src/task-ops.ts";
 import {
   createTaskHost,
   type RemoteTaskCreateTransport,
-} from "../src/host/tasks.ts";
-import { HostRegistry } from "../src/host/remote/registry.ts";
+} from "../src/host/index.ts";
+import { HostRegistry } from "../src/host/index.ts";
 import { projectTaskHistoryRow } from "../src/task-history.ts";
 import type { AgentEvent } from "../src/types.ts";
 import { createLocalTaskOps, mockBridgeStubs } from "./fixtures.ts";

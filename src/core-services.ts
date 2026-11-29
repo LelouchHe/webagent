@@ -5,9 +5,9 @@ import type {
   PushSubscriptionPort,
   ShareRouteHandler,
   VisibilityCoordinatorPort,
-} from "./api/http-ports.ts";
-import type { InboxService } from "./api/messages.ts";
-import type { SystemService } from "./api/system.ts";
+} from "./api/index.ts";
+import type { InboxService } from "./api/index.ts";
+import type { SystemService } from "./api/index.ts";
 import type {
   TaskBashService,
   TaskCompactService,
@@ -15,8 +15,8 @@ import type {
   TaskPermissionService,
   TaskPromptService,
   TaskReadService,
-} from "./api/task-http.ts";
-import type { TaskListItem, TaskOps } from "./api/tasks.ts";
+} from "./api/index.ts";
+import type { TaskListItem, TaskOps } from "./api/index.ts";
 import type { ClientRegistry } from "./client-registry.ts";
 import type { Config } from "./config.ts";
 import { projectStoredEvents, toEventFeedEntries } from "./event-egress.ts";

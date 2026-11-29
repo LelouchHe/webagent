@@ -6,7 +6,7 @@ import type {
   PromptAttachmentRef,
   SubmitPromptOptions,
   TaskPromptService,
-} from "./api/task-http.ts";
+} from "./api/index.ts";
 import { HTTP_STATUS } from "./http-status.ts";
 import { log } from "./log.ts";
 import type { PendingCompactSummary, Store } from "./store/index.ts";

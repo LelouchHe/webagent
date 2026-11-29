@@ -10,7 +10,7 @@ import type {
   TaskReadInput,
   TaskReadResult,
   TaskSendResult,
-} from "../api/tasks.ts";
+} from "../api/index.ts";
 
 export type RemoteTaskDeleteAttempt =
   | { kind: "deleted" }

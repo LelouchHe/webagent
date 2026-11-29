@@ -6,9 +6,9 @@ import type {
   ClearBodyReadResult,
   ClearResult,
   DeleteTaskResult,
-  HttpCancelCommand,
-  HttpCancelResult,
-  HttpTaskCaller,
+  CancelTaskCommand,
+  CancelTaskResult,
+  TaskServiceCaller,
   RestTaskCreateInput,
   RestTaskCreateResult,
   SendCollaborationMessageOptions,
@@ -19,12 +19,12 @@ import type {
   SetTitleResult,
   TaskMutationService,
   UnarchiveResult,
-} from "./api/task-http.ts";
+} from "./api/index.ts";
 import {
   TaskRemoteCancelError,
   type TaskCancelCommand,
   type TaskOps,
-} from "./api/tasks.ts";
+} from "./api/index.ts";
 import { COLLABORATION_MESSAGE_NAMESPACE, opIdentity } from "./op-identity.ts";
 import { validateTaskTitle } from "./shared/task-title.ts";
 import { isEmptyExecutionSlot, type Store } from "./store/index.ts";
@@ -150,7 +150,7 @@ export function createTaskMutationService(
 
   return {
     async createFromRest(
-      caller: HttpTaskCaller,
+      caller: TaskServiceCaller,
       input: RestTaskCreateInput,
     ): Promise<RestTaskCreateResult> {
       if (!tasks || !taskOps) return { kind: "manager_unavailable" };
@@ -577,7 +577,7 @@ export function createTaskMutationService(
       };
     },
 
-    async cancel(command: HttpCancelCommand): Promise<HttpCancelResult> {
+    async cancel(command: CancelTaskCommand): Promise<CancelTaskResult> {
       let resolved: TaskCancelCommand;
       if (command.kind === "host") {
         const task = store.getTask(command.taskId);
@@ -647,7 +647,7 @@ export function createTaskMutationService(
     },
 
     async delete(input: {
-      caller?: HttpTaskCaller;
+      caller?: TaskServiceCaller;
       taskId: string;
       clientOpId: string | null;
     }): Promise<DeleteTaskResult> {

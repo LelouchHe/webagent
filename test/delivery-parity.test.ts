@@ -9,8 +9,8 @@ import {
   LinkSyncHubConsumer,
   LinkSyncHubPusher,
   LinkSyncOwner,
-} from "../src/host/link-sync.ts";
-import { HostRegistry } from "../src/host/remote/registry.ts";
+} from "../src/host/index.ts";
+import { HostRegistry } from "../src/host/index.ts";
 import { ObligationController } from "../src/obligation-controller.ts";
 import type {
   SyncFeedEntry,

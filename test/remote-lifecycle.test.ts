@@ -5,11 +5,11 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
-import { TaskRemoteCancelError } from "../src/api/tasks.ts";
+import { TaskRemoteCancelError } from "../src/api/index.ts";
 import { AuthStore } from "../src/auth-store.ts";
 import { isHostScopeAllowedPath } from "../src/auth-middleware.ts";
-import { HostRegistry } from "../src/host/remote/registry.ts";
-import { resolveCancelTarget } from "../src/host/tasks.ts";
+import { HostRegistry } from "../src/host/index.ts";
+import { resolveCancelTarget } from "../src/host/index.ts";
 import { createLocalTaskOps } from "./fixtures.ts";
 import { createTestRequestHandler as createRequestHandler } from "./fixtures.ts";
 import {

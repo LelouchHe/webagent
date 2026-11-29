@@ -7,19 +7,19 @@ import type {
   PushSubscriptionPort,
   ShareRouteHandler,
   VisibilityCoordinatorPort,
-} from "../api/http-ports.ts";
-import type { InboxService } from "../api/messages.ts";
-import type { SystemService } from "../api/system.ts";
+} from "../api/index.ts";
+import type { InboxService } from "../api/index.ts";
+import type { SystemService } from "../api/index.ts";
 import type {
-  HttpTaskCaller,
+  TaskServiceCaller,
   TaskBashService,
   TaskCompactService,
   TaskMutationService,
   TaskPermissionService,
   TaskPromptService,
   TaskReadService,
-} from "../api/task-http.ts";
-import type { TaskOps } from "../api/tasks.ts";
+} from "../api/index.ts";
+import type { TaskOps } from "../api/index.ts";
 import type { TokenRecord } from "../auth-store.ts";
 import type { Config } from "../config.ts";
 import type { SseManager } from "../sse-manager.ts";
@@ -147,7 +147,7 @@ export function getPrincipal(req: IncomingMessage): TokenRecord | undefined {
 
 export function toHttpCaller(
   principal: TokenRecord | undefined,
-): HttpTaskCaller | undefined {
+): TaskServiceCaller | undefined {
   if (!principal) return undefined;
   return principal.scope === "host"
     ? { kind: "host", name: principal.name }

@@ -6,12 +6,12 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 
-import { CapabilityStore } from "../src/mcp/capability.ts";
+import { CapabilityStore } from "../src/mcp/index.ts";
 import {
   createMcpEndpoint,
   createMcpSessionCapabilities,
-} from "../src/mcp/server.ts";
-import type { AgentCaller, TaskOps } from "../src/api/tasks.ts";
+} from "../src/mcp/index.ts";
+import type { AgentCaller, TaskOps } from "../src/api/index.ts";
 import { createLocalTaskOps } from "./fixtures.ts";
 import { TaskManager, type DeliveryBridge } from "../src/task/index.ts";
 import { TaskStateManager } from "../src/task-state.ts";

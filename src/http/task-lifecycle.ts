@@ -3,11 +3,8 @@ import { z } from "zod";
 import {
   MAX_HOST_CANCEL_SOURCE_LABEL_LENGTH,
   type TaskCancelOutcome,
-} from "../api/tasks.ts";
-import type {
-  DeleteTaskResult,
-  TaskMutationService,
-} from "../api/task-http.ts";
+} from "../api/index.ts";
+import type { DeleteTaskResult, TaskMutationService } from "../api/index.ts";
 import type { TokenRecord } from "../auth-store.ts";
 import { HTTP_STATUS } from "../http-status.ts";
 

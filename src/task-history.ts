@@ -1,5 +1,5 @@
 import { classifyToolContentItem } from "./shared/tool-content.ts";
-import type { TaskHistoryRow } from "./api/tasks.ts";
+import type { TaskHistoryRow } from "./api/index.ts";
 
 const MAX_TEXT_CHARS = 200;
 const MATCH_WINDOW_RADIUS = 100;
@@ -384,7 +384,7 @@ export interface McpTaskQueryWire {
 
 export interface McpTaskReadWire {
   task_id: string;
-  rows: import("./api/tasks.ts").TaskReadRow[];
+  rows: import("./api/index.ts").TaskReadRow[];
 }
 
 export function toTaskHistoryRowWire(
@@ -405,7 +405,7 @@ export function toTaskHistoryRowWire(
 }
 
 export function toTaskQueryWire(
-  result: import("./api/tasks.ts").TaskQueryResult,
+  result: import("./api/index.ts").TaskQueryResult,
 ): McpTaskQueryWire {
   return {
     task_id: result.taskId,
@@ -415,7 +415,7 @@ export function toTaskQueryWire(
 }
 
 export function toTaskReadWire(
-  result: import("./api/tasks.ts").TaskReadResult,
+  result: import("./api/index.ts").TaskReadResult,
 ): McpTaskReadWire {
   return {
     task_id: result.taskId,
@@ -444,9 +444,9 @@ export function buildTaskHistoryQuery(input: {
   maxSeq: number;
   range?: [number, number];
   text?: string;
-}): import("./api/tasks.ts").TaskQueryResult {
+}): import("./api/index.ts").TaskQueryResult {
   const [start, end] = normalizeTaskHistoryRange(input.range, input.maxSeq);
-  const result: import("./api/tasks.ts").TaskQueryResult = {
+  const result: import("./api/index.ts").TaskQueryResult = {
     taskId: input.taskId,
     maxSeq: input.maxSeq,
     rows: input.events
@@ -484,14 +484,14 @@ export function buildTaskHistoryRead(input: {
   taskId: string;
   events: readonly CanonicalTaskHistoryEvent[];
   seqs: readonly number[];
-}): import("./api/tasks.ts").TaskReadResult {
+}): import("./api/index.ts").TaskReadResult {
   const uniqueSeqs = uniqueTaskHistorySeqs(input.seqs);
   const bySeq = new Map(input.events.map((event) => [event.seq, event]));
   const missing = uniqueSeqs.filter((seq) => !bySeq.has(seq));
   if (missing.length > 0) {
     throw new Error(JSON.stringify({ error: "unknown_seq", missing }));
   }
-  const result: import("./api/tasks.ts").TaskReadResult = {
+  const result: import("./api/index.ts").TaskReadResult = {
     taskId: input.taskId,
     rows: uniqueSeqs.map((seq) => {
       const event = bySeq.get(seq)!;

@@ -6,12 +6,12 @@ import type {
   TaskCreateInput,
   TaskCreateResult,
   TaskOps,
-} from "./api/tasks.ts";
+} from "./api/index.ts";
 import {
   MAX_HOST_CANCEL_SOURCE_LABEL_LENGTH,
   TaskCreateInputError,
   TaskRemoteCreatePartialSuccessError,
-} from "./api/tasks.ts";
+} from "./api/index.ts";
 import type {
   LocalTaskRelationFact,
   TaskCreateTarget,

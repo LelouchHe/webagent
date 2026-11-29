@@ -6,10 +6,10 @@ import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import Database from "better-sqlite3";
-import { HostConnection } from "../src/host/remote/connection.ts";
-import { HostRegistry } from "../src/host/remote/registry.ts";
-import { createLocalTaskHost } from "../src/host/local/adapter.ts";
-import { createTaskHost } from "../src/host/tasks.ts";
+import { HostConnection } from "../src/host/index.ts";
+import { HostRegistry } from "../src/host/index.ts";
+import { createLocalTaskHost } from "../src/host/index.ts";
+import { createTaskHost } from "../src/host/index.ts";
 import { Store } from "../src/store/index.ts";
 import {
   SingleAgentEnvironment,
@@ -27,7 +27,7 @@ import {
 } from "../src/task-delete.ts";
 import { isHostScopeAllowedPath } from "../src/auth-middleware.ts";
 import { AgentUnavailableError } from "../src/agent-registry.ts";
-import { handleDeleteTaskRoute } from "../src/http/task-lifecycle.ts";
+import { handleDeleteTaskRoute } from "../src/http/index.ts";
 import { createTaskMutationService } from "../src/task-mutations.ts";
 import { HTTP_STATUS } from "../src/http-status.ts";
 import type { TokenRecord } from "../src/auth-store.ts";

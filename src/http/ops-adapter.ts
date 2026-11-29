@@ -12,7 +12,7 @@ import type {
   OpsPersistencePort,
   StoredOpHeaders,
   StoredOpResponse,
-} from "../api/http-ports.ts";
+} from "../api/index.ts";
 
 const olog = log.scope("ops");
 

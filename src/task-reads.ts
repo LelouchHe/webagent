@@ -4,11 +4,11 @@ import type {
   GetTaskEventsResult,
   GetTaskSnapshotResult,
   GetTaskStatusResult,
-  HttpTaskCaller,
+  TaskServiceCaller,
   RestTaskListInput,
   TaskReadService,
-} from "./api/task-http.ts";
-import type { TaskListItem } from "./api/tasks.ts";
+} from "./api/index.ts";
+import type { TaskListItem } from "./api/index.ts";
 import {
   projectImageReferences,
   projectStoredEvents,
@@ -59,7 +59,7 @@ export function buildActivationFields(
 function canCallerReadTask(
   store: Store,
   taskId: string,
-  caller: HttpTaskCaller | undefined,
+  caller: TaskServiceCaller | undefined,
 ): boolean {
   if (caller?.kind !== "host") return true;
   return store.getExternalParentLink(taskId)?.remote_host === caller.name;
@@ -183,7 +183,7 @@ export function createTaskReadService(
     },
 
     getStatus(input: {
-      caller?: HttpTaskCaller;
+      caller?: TaskServiceCaller;
       taskId: string;
     }): GetTaskStatusResult {
       const task = store.getTask(input.taskId);
@@ -212,7 +212,7 @@ export function createTaskReadService(
     },
 
     getDetail(input: {
-      caller?: HttpTaskCaller;
+      caller?: TaskServiceCaller;
       taskId: string;
       warm: boolean;
     }): GetTaskDetailResult {

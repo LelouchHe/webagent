@@ -7,8 +7,8 @@ import { fileURLToPath } from "node:url";
 import { AgentBridge } from "../src/bridge.ts";
 import { Store } from "../src/store/index.ts";
 import { createTaskManager } from "../src/task/index.ts";
-import { CapabilityStore } from "../src/mcp/capability.ts";
-import { createMcpSessionCapabilities } from "../src/mcp/server.ts";
+import { CapabilityStore } from "../src/mcp/index.ts";
+import { createMcpSessionCapabilities } from "../src/mcp/index.ts";
 import type { AgentEvent, ConfigSelectOption } from "../src/types.ts";
 
 async function startGroupedAgent(t: TestContext, profile = "grouped-model") {

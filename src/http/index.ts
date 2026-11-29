@@ -31,6 +31,10 @@ import { handleTaskRoutes } from "./tasks.ts";
 export { CSP_POLICY, HTML_ENTRYPOINTS };
 export { getPrincipal, type RequestHandler, type RequestHandlerDeps };
 export {
+  handleDeleteTaskRoute,
+  type DeleteTaskRouteContext,
+} from "./task-lifecycle.ts";
+export {
   ATTACHMENT_UPLOAD_ROUTE_RE,
   COLLABORATION_MESSAGE_ROUTE_RE,
   createOpsAdapter,

@@ -1,17 +1,14 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import {
-  resolveHostToken,
-  TokenCommandError,
-} from "../src/host/remote/credentials.ts";
-import { retryDelay } from "../src/host/remote/state.ts";
+import { resolveHostToken, TokenCommandError } from "../src/host/index.ts";
+import { retryDelay } from "../src/host/index.ts";
 import {
   HostConnection,
   HostConnectionFailure,
   HostRequestError,
   decodeOwnerTaskEvents,
-} from "../src/host/remote/connection.ts";
-import { HostRegistry } from "../src/host/remote/registry.ts";
+} from "../src/host/index.ts";
+import { HostRegistry } from "../src/host/index.ts";
 import {
   SyncFeedConsumer,
   type SyncFeedEntry,
