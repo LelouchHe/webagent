@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { Store } from "../src/store/index.ts";
 import type { TaskManager } from "../src/task/index.ts";
 import { createTaskManager } from "../src/task/index.ts";
-import { createRequestHandler } from "../src/http/routes.ts";
+import { createTestRequestHandler as createRequestHandler } from "./fixtures.ts";
 
 function makeRequest(
   port: number,

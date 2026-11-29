@@ -15,7 +15,7 @@ import { SseManager } from "../src/sse-manager.ts";
 import { Store } from "../src/store/index.ts";
 import { TaskStateManager } from "../src/task-state.ts";
 import { TaskManager, type DeliveryBridge } from "../src/task/index.ts";
-import { createRequestHandler } from "../src/http/routes.ts";
+import { createTestRequestHandler as createRequestHandler } from "./fixtures.ts";
 import { signAttachmentUrl } from "../src/auth.ts";
 
 /**

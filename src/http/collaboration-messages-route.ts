@@ -1,21 +1,19 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import type { TaskMutationService } from "../api/task-http.ts";
 import type { TokenRecord } from "../auth-store.ts";
 import { HTTP_STATUS } from "../http-status.ts";
-import { COLLABORATION_MESSAGE_NAMESPACE, opIdentity } from "../op-identity.ts";
 import { parseClientOpIdHeader } from "./ops-adapter.ts";
 import type { CollaborationDeliveryStatus } from "../shared/delivery-status.ts";
-import type { SseManager } from "../sse-manager.ts";
-import type { Store } from "../store/index.ts";
-import type { TaskManager } from "../task/index.ts";
 
 export interface CollaborationMessageRouteContext {
   req: IncomingMessage;
   res: ServerResponse;
   sourceTaskId: string;
   principal?: TokenRecord;
-  store: Store;
-  tasks?: TaskManager;
-  sseManager: SseManager;
+  taskMutations: Pick<
+    TaskMutationService,
+    "isTaskManagerAvailable" | "sendCollaborationMessage"
+  >;
   readBody: (req: IncomingMessage) => Promise<string>;
   json: (
     res: ServerResponse,
@@ -73,77 +71,18 @@ function buildAcceptedResponse(
   };
 }
 
-function respondCollaborationOutcome(
-  ctx: CollaborationMessageRouteContext,
-  tasks: TaskManager,
-  outcome: ReturnType<Store["createOrReplayCollaborationMessage"]>,
-  opId: string | null,
-): void {
-  const { req, res, sourceTaskId, store, json } = ctx;
-  switch (outcome.kind) {
-    case "source_not_found":
-      json(res, HTTP_STATUS.NOT_FOUND, { error: "Source task not found" });
-      return;
-    case "conflict":
-      json(res, HTTP_STATUS.CONFLICT, {
-        error: "Client operation ID conflict",
-      });
-      return;
-    case "target_not_found":
-      json(res, HTTP_STATUS.NOT_FOUND, { error: "Target task not found" });
-      return;
-    case "same_task":
-      json(res, HTTP_STATUS.BAD_REQUEST, {
-        error: "Source and target task must differ",
-      });
-      return;
-    case "replayed":
-      json(
-        res,
-        HTTP_STATUS.ACCEPTED,
-        buildAcceptedResponse(
-          outcome.message.id,
-          outcome.delivery.id,
-          outcome.delivery.status,
-          opId,
-        ),
-        req,
-      );
-      return;
-    case "created": {
-      // A user-originated collaboration action counts as activity on the
-      // Task where the user entered it, not only on the recipient.
-      // Persisted collaboration rows publish automatically via outer-commit feed.
-      store.updateTaskLastActive(sourceTaskId);
-      json(
-        res,
-        HTTP_STATUS.ACCEPTED,
-        buildAcceptedResponse(
-          outcome.message.id,
-          outcome.delivery.id,
-          outcome.delivery.status,
-          opId,
-        ),
-        req,
-      );
-      // Delivery targets the recipient's own execution, resolved there.
-      void tasks.drainCollaborationDeliveries(outcome.targetTask.id);
-      return;
-    }
-  }
-}
-
 export async function handleCollaborationMessageRoute(
   ctx: CollaborationMessageRouteContext,
 ): Promise<void> {
-  const { req, res, sourceTaskId, principal, store, tasks, readBody, json } =
+  const { req, res, sourceTaskId, principal, taskMutations, readBody, json } =
     ctx;
 
   if (principal?.scope === "host") {
     json(res, HTTP_STATUS.FORBIDDEN, { error: "Forbidden" });
     return;
   }
-  if (!tasks) {
+
+  if (!taskMutations.isTaskManagerAvailable()) {
     json(res, HTTP_STATUS.SERVICE_UNAVAILABLE, {
       error: "Task manager not available",
     });
@@ -170,30 +109,68 @@ export async function handleCollaborationMessageRoute(
     return;
   }
 
-  const callerScope = `token:${principal?.name ?? "anonymous"}`;
-  const deterministicMessageId =
-    opId !== null
-      ? opIdentity(COLLABORATION_MESSAGE_NAMESPACE, callerScope, opId)
-      : null;
+  const outcome = taskMutations.sendCollaborationMessage({
+    sourceTaskId,
+    targetTaskId: body.targetTaskId,
+    body: body.body,
+    opId,
+    callerTokenName: principal?.name,
+  });
 
-  let outcome: ReturnType<typeof store.createOrReplayCollaborationMessage>;
-  try {
-    outcome = store.createOrReplayCollaborationMessage({
-      deterministicMessageId,
-      sourceTaskId,
-      directTargetTaskId: body.targetTaskId,
-      sourceActor: "user",
-      body: body.body,
-    });
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    if (msg.startsWith("Live task not found")) {
-      json(res, HTTP_STATUS.NOT_FOUND, { error: msg });
-    } else {
-      json(res, HTTP_STATUS.INTERNAL_SERVER_ERROR, { error: msg });
-    }
-    return;
+  switch (outcome.kind) {
+    case "manager_unavailable":
+      json(res, HTTP_STATUS.SERVICE_UNAVAILABLE, {
+        error: "Task manager not available",
+      });
+      return;
+    case "source_not_found":
+      json(res, HTTP_STATUS.NOT_FOUND, { error: "Source task not found" });
+      return;
+    case "conflict":
+      json(res, HTTP_STATUS.CONFLICT, {
+        error: "Client operation ID conflict",
+      });
+      return;
+    case "target_not_found":
+      json(res, HTTP_STATUS.NOT_FOUND, { error: "Target task not found" });
+      return;
+    case "same_task":
+      json(res, HTTP_STATUS.BAD_REQUEST, {
+        error: "Source and target task must differ",
+      });
+      return;
+    case "live_task_not_found":
+      json(res, HTTP_STATUS.NOT_FOUND, { error: outcome.message });
+      return;
+    case "failed":
+      json(res, HTTP_STATUS.INTERNAL_SERVER_ERROR, { error: outcome.message });
+      return;
+    case "replayed":
+      json(
+        res,
+        HTTP_STATUS.ACCEPTED,
+        buildAcceptedResponse(
+          outcome.messageId,
+          outcome.deliveryId,
+          outcome.status,
+          outcome.opId,
+        ),
+        req,
+      );
+      return;
+    case "created":
+      json(
+        res,
+        HTTP_STATUS.ACCEPTED,
+        buildAcceptedResponse(
+          outcome.messageId,
+          outcome.deliveryId,
+          outcome.status,
+          outcome.opId,
+        ),
+        req,
+      );
+      outcome.afterResponse();
+      return;
   }
-
-  respondCollaborationOutcome(ctx, tasks, outcome, opId);
 }

@@ -24,7 +24,7 @@ import {
 import { ExecutionAuthority } from "../../src/execution-authority.ts";
 import { Store } from "../../src/store/index.ts";
 import { SseManager } from "../../src/sse-manager.ts";
-import { createRequestHandler } from "../../src/http/routes.ts";
+import { createTestRequestHandler as createRequestHandler } from "../fixtures.ts";
 import { handleAgentEvent } from "../../src/event-handler.ts";
 import type { AgentBridge } from "../../src/bridge.ts";
 import type { ConfigOption } from "../../src/types.ts";

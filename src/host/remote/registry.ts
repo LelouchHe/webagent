@@ -1,9 +1,9 @@
 import type { HostConfig } from "../../config.ts";
+import type { RemoteTaskDeleteAttempt } from "../api.ts";
 import type {
   RemoteTaskCreateInput,
   RemoteTaskCreateTransport,
-  RemoteTaskDeleteAttempt,
-} from "../api.ts";
+} from "../tasks.ts";
 import type {
   TaskListItem,
   TaskCreateResult,

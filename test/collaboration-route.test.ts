@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { Store } from "../src/store/index.ts";
-import { createRequestHandler } from "../src/http/routes.ts";
+import { createTestRequestHandler as createRequestHandler } from "./fixtures.ts";
 import { SseManager } from "../src/sse-manager.ts";
 import type { TaskManager } from "../src/task/index.ts";
 import { createTaskManager } from "../src/task/index.ts";
@@ -607,6 +607,154 @@ describe("S3 collaboration write routes", () => {
           resolve();
         }),
       );
+    }
+  });
+
+  it("returns 503 before reading body when tasks manager is absent on collaboration message and bridge/reload", async () => {
+    const bodyReads: string[] = [];
+    const headlessHandler = createRequestHandler({
+      attachmentSecret: Buffer.alloc(32, 7),
+      sseManager: Object.assign(new SseManager(), { broadcast() {} }),
+      store,
+      publicDir: join(tmpDir, "public"),
+      dataDir: tmpDir,
+      limits: { bash_output: 1_048_576, image_upload: 10_485_760 },
+      onRequestBodyReadStart: (url) => bodyReads.push(url),
+    });
+    const headlessServer = http.createServer(headlessHandler);
+    await new Promise<void>((resolve) =>
+      headlessServer.listen(0, "127.0.0.1", resolve),
+    );
+    const headlessPort = (headlessServer.address() as { port: number }).port;
+    const postRaw = (path: string, raw: string) =>
+      new Promise<{ status: number; body: Record<string, unknown> }>(
+        (resolve, reject) => {
+          const req = http.request(
+            {
+              hostname: "127.0.0.1",
+              port: headlessPort,
+              path,
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+            },
+            (res) => {
+              let data = "";
+              res.on("data", (c) => (data += c));
+              res.on("end", () => {
+                resolve({
+                  status: res.statusCode ?? 0,
+                  body: JSON.parse(data) as Record<string, unknown>,
+                });
+              });
+            },
+          );
+          req.on("error", reject);
+          req.write(raw);
+          req.end();
+        },
+      );
+    try {
+      const collabRes = await postRaw(
+        "/api/v1/tasks/parent/messages",
+        "{invalid json",
+      );
+      assert.equal(collabRes.status, 503);
+      const reloadRes = await postRaw("/api/v1/bridge/reload", "{invalid json");
+      assert.equal(reloadRes.status, 503);
+      assert.deepEqual(bodyReads, []);
+    } finally {
+      await new Promise<void>((resolve) =>
+        headlessServer.close(() => {
+          resolve();
+        }),
+      );
+    }
+  });
+
+  it("keeps commit -> 202 -> drain atomic per ready body across concurrent collaboration requests", async () => {
+    const { EventEmitter } = await import("node:events");
+    const order: string[] = [];
+    const origCreate = store.createOrReplayCollaborationMessage.bind(store);
+    const origDrain = tasks.drainCollaborationDeliveries.bind(tasks);
+    let drainSeq = 0;
+    store.createOrReplayCollaborationMessage = (input) => {
+      order.push(`commit:${input.body}`);
+      return origCreate(input);
+    };
+    tasks.drainCollaborationDeliveries = (targetTaskId, providedBridge) => {
+      drainSeq += 1;
+      order.push(`drain:${drainSeq}`);
+      return origDrain(targetTaskId, providedBridge);
+    };
+    let readStartCount = 0;
+    let resolveBothReading!: () => void;
+    const bothReading = new Promise<void>((resolve) => {
+      resolveBothReading = resolve;
+    });
+    try {
+      const handler = createRequestHandler({
+        attachmentSecret: Buffer.alloc(32, 7),
+        sseManager: Object.assign(new SseManager(), { broadcast() {} }),
+        store,
+        tasks,
+        publicDir: join(tmpDir, "public"),
+        dataDir: tmpDir,
+        limits: { bash_output: 1_048_576, image_upload: 10_485_760 },
+        onRequestBodyReadStart: () => {
+          readStartCount += 1;
+          if (readStartCount === 2) resolveBothReading();
+        },
+      });
+      const makeReqRes = (label: string) => {
+        const req = Object.assign(new EventEmitter(), {
+          method: "POST",
+          url: "/api/v1/tasks/parent/messages",
+          headers: {},
+          headersDistinct: {},
+        }) as any;
+        let status = 0;
+        const res = Object.assign(new EventEmitter(), {
+          writableEnded: false,
+          setHeader() {},
+          writeHead(s: number) {
+            status = s;
+          },
+          end() {
+            this.writableEnded = true;
+            order.push(`202:${label}:${status}`);
+          },
+        }) as any;
+        return { req, res };
+      };
+      const a = makeReqRes("A");
+      const b = makeReqRes("B");
+      const pA = handler(a.req, a.res);
+      const pB = handler(b.req, b.res);
+      await bothReading;
+
+      a.req.emit(
+        "data",
+        Buffer.from(JSON.stringify({ targetTaskId: "sibling", body: "A" })),
+      );
+      a.req.emit("end");
+      b.req.emit(
+        "data",
+        Buffer.from(JSON.stringify({ targetTaskId: "sibling", body: "B" })),
+      );
+      b.req.emit("end");
+
+      await Promise.all([pA, pB]);
+      assert.deepEqual(order, [
+        "commit:A",
+        "202:A:202",
+        "drain:1",
+        "commit:B",
+        "202:B:202",
+        "drain:2",
+      ]);
+    } finally {
+      store.createOrReplayCollaborationMessage = origCreate;
+      tasks.drainCollaborationDeliveries = origDrain;
     }
   });
 

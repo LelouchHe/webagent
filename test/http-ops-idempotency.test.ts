@@ -13,7 +13,7 @@ import { ExecutionAuthority } from "../src/execution-authority.ts";
 import { LinkSyncOwner } from "../src/host/link-sync.ts";
 import { createLocalTaskHost } from "../src/host/local/adapter.ts";
 import { createTaskHost } from "../src/host/tasks.ts";
-import { createRequestHandler } from "../src/http/routes.ts";
+import { createTestRequestHandler as createRequestHandler } from "./fixtures.ts";
 import { CapabilityStore } from "../src/mcp/capability.ts";
 import { createMcpSessionCapabilities } from "../src/mcp/server.ts";
 import {

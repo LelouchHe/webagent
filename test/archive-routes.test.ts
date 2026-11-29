@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { Store } from "../src/store/index.ts";
 import type { TaskManager } from "../src/task/index.ts";
-import { createRequestHandler } from "../src/http/routes.ts";
+import { createTestRequestHandler as createRequestHandler } from "./fixtures.ts";
 import { withRequestErrorBoundary } from "../src/request-boundary.ts";
 import { AuthStore } from "../src/auth-store.ts";
 import type { AgentEvent } from "../src/types.ts";

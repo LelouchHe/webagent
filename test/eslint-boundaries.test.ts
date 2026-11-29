@@ -36,15 +36,15 @@ describe("ESLint architecture dependency boundary matrix", () => {
       ],
       [
         "src/task-delete.ts",
-        'import type { RemoteTaskDeleter } from "./host/api.ts";\nexport type X = RemoteTaskDeleter;\n',
+        'import type { TaskHost } from "./host/api.ts";\nexport type X = TaskHost;\n',
       ],
       [
         "src/task/index.ts",
-        'import type { RemoteTaskDeleter } from "../host/api.ts";\nexport type X = RemoteTaskDeleter;\n',
+        'import type { TaskHost } from "../host/api.ts";\nexport type X = TaskHost;\n',
       ],
       [
         "src/task/lifecycle.ts",
-        'import type { RemoteTaskDeleter } from "../host/api.ts";\nexport type X = RemoteTaskDeleter;\n',
+        'import type { TaskHost } from "../host/api.ts";\nexport type X = TaskHost;\n',
       ],
       [
         "src/store/index.ts",

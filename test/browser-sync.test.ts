@@ -8,7 +8,7 @@ import { Store } from "../src/store/index.ts";
 import { createTaskManager } from "../src/task/index.ts";
 import { SseManager } from "../src/sse-manager.ts";
 import { ClientRegistry } from "../src/client-registry.ts";
-import { createRequestHandler } from "../src/http/routes.ts";
+import { createTestRequestHandler as createRequestHandler } from "./fixtures.ts";
 import { handleAgentEvent } from "../src/event-handler.ts";
 import {
   projectStoredEvents,

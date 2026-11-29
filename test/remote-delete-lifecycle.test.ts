@@ -8,6 +8,8 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import Database from "better-sqlite3";
 import { HostConnection } from "../src/host/remote/connection.ts";
 import { HostRegistry } from "../src/host/remote/registry.ts";
+import { createLocalTaskHost } from "../src/host/local/adapter.ts";
+import { createTaskHost } from "../src/host/tasks.ts";
 import { Store } from "../src/store/index.ts";
 import {
   SingleAgentEnvironment,
@@ -26,6 +28,7 @@ import {
 import { isHostScopeAllowedPath } from "../src/auth-middleware.ts";
 import { AgentUnavailableError } from "../src/agent-registry.ts";
 import { handleDeleteTaskRoute } from "../src/http/task-lifecycle.ts";
+import { createTaskMutationService } from "../src/task-mutations.ts";
 import { HTTP_STATUS } from "../src/http-status.ts";
 import type { TokenRecord } from "../src/auth-store.ts";
 
@@ -485,10 +488,11 @@ describe("remote lifecycle: synchronous remote delete orchestrator and host DELE
           taskId: c.childId,
           principal: hostPrincipal("hub-wrong"),
           clientOpId: null,
-          store,
-          tasks,
-          sseManager: { broadcast: () => {} } as never,
-          activationFields: () => ({}),
+          taskMutations: createTaskMutationService({
+            store,
+            tasks,
+            broadcast: () => {},
+          }),
           json: (_res, status, data) => {
             capturedStatus = status;
             capturedBody = data;
@@ -605,10 +609,11 @@ describe("remote lifecycle: synchronous remote delete orchestrator and host DELE
           taskId: mid.childId,
           principal: hostPrincipal("hub-a"),
           clientOpId: null,
-          store,
-          tasks,
-          sseManager: { broadcast: () => {} } as never,
-          activationFields: () => ({}),
+          taskMutations: createTaskMutationService({
+            store,
+            tasks,
+            broadcast: () => {},
+          }),
           json: (_res, s, data) => {
             status = s;
             body = data as Record<string, unknown>;
@@ -637,10 +642,11 @@ describe("remote lifecycle: synchronous remote delete orchestrator and host DELE
           taskId: mid2.childId,
           principal: hostPrincipal("hub-a"),
           clientOpId: null,
-          store,
-          tasks,
-          sseManager: { broadcast: () => {} } as never,
-          activationFields: () => ({}),
+          taskMutations: createTaskMutationService({
+            store,
+            tasks,
+            broadcast: () => {},
+          }),
           json: (_res, s, data) => {
             status = s;
             body = data as Record<string, unknown>;
@@ -748,6 +754,92 @@ describe("remote lifecycle: synchronous remote delete orchestrator and host DELE
         },
       );
       assert.notEqual(store.getTask(p), undefined);
+    });
+  });
+
+  it("omits TaskHost.deleteRemote when no remote connections are configured: skips initial preflight enumeration but still catches residual edge in lock [behavior proof]", async () => {
+    await withTempStoreAsync(async (store, dir) => {
+      const tasks = makeTaskManager(store, dir);
+      try {
+        const emptyRegistry = new HostRegistry({});
+        assert.equal(emptyRegistry.hasConnections(), false);
+        const taskHost = createTaskHost({
+          local: createLocalTaskHost({ store, tasks, cancelTimeoutMs: 1_000 }),
+          remote: emptyRegistry,
+          store,
+        });
+        assert.equal(taskHost.deleteRemote, undefined);
+        tasks.setRemoteTaskDeleter(taskHost.deleteRemote);
+
+        const p = createLocalTask(store, dir, "Residual Parent");
+        const r = randomUUID();
+        store.recordRemoteChild(p, r, "removed-host");
+
+        // Spy on listRemoteChildren to verify initial preflight enumeration is skipped
+        // (only called once inside the tree mutation lock, not before).
+        let listCalls = 0;
+        const origList = store.listRemoteChildren.bind(store);
+        store.listRemoteChildren = () => {
+          listCalls += 1;
+          return origList();
+        };
+
+        await assert.rejects(
+          () => tasks.deleteTask(undefined, p),
+          (err: unknown) => {
+            assert.ok(err instanceof TaskDeleteStateChangedError);
+            assert.equal(err.code, "new_remote_child");
+            assert.equal(err.failedTaskId, r);
+            assert.deepEqual(err.deletedRemoteTasks, []);
+            return true;
+          },
+        );
+        assert.equal(
+          listCalls,
+          1,
+          "without configured connections, remote children are checked only in the final lock guard",
+        );
+        assert.notEqual(store.getTask(p), undefined);
+
+        // Contrast: when at least one host is configured (even if targeting a
+        // missing/unconfigured host), TaskHost.deleteRemote is present and
+        // preserves the remote_delete_unknown outcome.
+        const configuredRegistry = new HostRegistry({
+          "other-host": {
+            url: "http://127.0.0.1:1",
+            token: "tok",
+          },
+        });
+        try {
+          assert.equal(configuredRegistry.hasConnections(), true);
+          const configuredHost = createTaskHost({
+            local: createLocalTaskHost({
+              store,
+              tasks,
+              cancelTimeoutMs: 1_000,
+            }),
+            remote: configuredRegistry,
+            store,
+          });
+          assert.equal(typeof configuredHost.deleteRemote, "function");
+          tasks.setRemoteTaskDeleter(configuredHost.deleteRemote);
+
+          await assert.rejects(
+            () => tasks.deleteTask(undefined, p),
+            (err: unknown) => {
+              assert.ok(err instanceof TaskRemoteDeleteError);
+              assert.equal(err.outcome, "unknown");
+              assert.equal(err.host, "removed-host");
+              assert.equal(err.failedTaskId, r);
+              return true;
+            },
+          );
+        } finally {
+          configuredRegistry.stopAll();
+        }
+      } finally {
+        tasks.dispose();
+      }
     });
   });
 });
@@ -1252,14 +1344,13 @@ describe("remote lifecycle: review hardening (credential fence, missing-lock, de
               taskId: c.childId,
               principal: hostPrincipal("hub-a"),
               clientOpId: null,
-              store,
-              tasks,
-              sseManager: {
+              taskMutations: createTaskMutationService({
+                store,
+                tasks,
                 broadcast: () => {
                   throw new Error("sse_broadcast_boom");
                 },
-              } as never,
-              activationFields: () => ({}),
+              }),
               json: () => {
                 responded = true;
               },
@@ -1293,10 +1384,11 @@ describe("remote lifecycle: review hardening (credential fence, missing-lock, de
               taskId: c2.childId,
               principal: hostPrincipal("hub-a"),
               clientOpId: null,
-              store,
-              tasks,
-              sseManager: { broadcast: () => {} } as never,
-              activationFields: () => ({}),
+              taskMutations: createTaskMutationService({
+                store,
+                tasks,
+                broadcast: () => {},
+              }),
               json: () => {
                 responded = true;
               },

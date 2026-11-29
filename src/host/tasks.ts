@@ -1,12 +1,11 @@
 import type {
-  RemoteTaskCreateTransport,
   TaskCancelHostCommand,
   TaskCancelHostOutcome,
   TaskCreateHostCommand,
   TaskCreateHostOutcome,
   TaskHost,
 } from "./api.ts";
-import type { TaskListItem } from "../api/tasks.ts";
+import type { TaskCreateResult, TaskListItem } from "../api/tasks.ts";
 import {
   TaskCreateInputError,
   TaskHostNotConfiguredError,
@@ -17,6 +16,19 @@ import { TaskNotFoundError } from "../task/index.ts";
 import type { LocalTaskHost } from "./local/adapter.ts";
 import type { HostRegistry, RemoteTaskTarget } from "./remote/registry.ts";
 
+export interface RemoteTaskCreateInput {
+  opId: string | null;
+  agentId: string;
+  parentId: string;
+  title?: string;
+  cwd?: string;
+  source: string;
+}
+
+export interface RemoteTaskCreateTransport {
+  create(host: string, input: RemoteTaskCreateInput): Promise<TaskCreateResult>;
+}
+
 export interface RoutedRemoteHost {
   create?: RemoteTaskCreateTransport["create"];
   hasConnections?: () => boolean;
@@ -24,6 +36,7 @@ export interface RoutedRemoteHost {
   resolveRemoteChild?: HostRegistry["resolveRemoteChild"];
   resolveRemoteChildByTaskId?: HostRegistry["resolveRemoteChildByTaskId"];
   cancelRemote?: HostRegistry["cancelRemote"];
+  deleteRemote?: HostRegistry["deleteRemote"];
   queryRemote?: HostRegistry["queryRemote"];
   readRemote?: HostRegistry["readRemote"];
 }
@@ -73,8 +86,15 @@ export function createTaskHost(deps: {
   store: Store;
 }): TaskHost {
   const { local, remote, store } = deps;
+  const deleteRemote: TaskHost["deleteRemote"] =
+    remote?.deleteRemote &&
+    (remote.hasConnections ? remote.hasConnections() : true)
+      ? (host, taskId, beforeSend) =>
+          remote.deleteRemote!(host, taskId, beforeSend)
+      : undefined;
 
   return {
+    ...(deleteRemote ? { deleteRemote } : {}),
     async list(principal) {
       const [localItems, remoteItems] = await Promise.all([
         local.list(principal),

@@ -9,10 +9,10 @@ import { HTTP_STATUS } from "../http-status.ts";
 import { log } from "../log.ts";
 import { OPS_NAMESPACE, opIdentity } from "../op-identity.ts";
 import type {
-  OpsStore,
+  OpsPersistencePort,
   StoredOpHeaders,
   StoredOpResponse,
-} from "../store/index.ts";
+} from "../api/http-ports.ts";
 
 const olog = log.scope("ops");
 
@@ -305,7 +305,7 @@ function errorResponseFromCatch(
 export type ActiveOpKeySet = Pick<ReadonlySet<string>, "size" | "has">;
 
 export interface OpsAdapterDeps {
-  ops: OpsStore;
+  ops: OpsPersistencePort;
   getPrincipal: (req: IncomingMessage) => TokenRecord | undefined;
   clock?: () => number;
 }
