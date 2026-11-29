@@ -1,0 +1,295 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://webagent.local/contracts/schemas/system.json",
+  "title": "System, files, tokens, and push wire types",
+  "$defs": {
+    "ApiDiscoveryEndpoints": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "tasks",
+        "agents",
+        "paths",
+        "files",
+        "config",
+        "eventsStream",
+        "push",
+        "clients",
+        "hosts"
+      ],
+      "properties": {
+        "tasks": { "type": "string" },
+        "agents": { "type": "string" },
+        "paths": { "type": "string" },
+        "files": { "type": "string" },
+        "config": { "type": "string" },
+        "eventsStream": { "type": "string" },
+        "push": { "type": "string" },
+        "clients": { "type": "string" },
+        "hosts": { "type": "string" }
+      }
+    },
+    "ApiDiscoveryResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "endpoints"],
+      "properties": {
+        "version": { "const": "v1" },
+        "endpoints": { "$ref": "#/$defs/ApiDiscoveryEndpoints" }
+      }
+    },
+    "AgentInfo": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "version"],
+      "properties": {
+        "name": { "type": "string" },
+        "version": { "type": "string" }
+      }
+    },
+    "AgentDirectoryEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "info"],
+      "properties": {
+        "id": { "type": "string" },
+        "info": {
+          "oneOf": [{ "$ref": "#/$defs/AgentInfo" }, { "type": "null" }]
+        }
+      }
+    },
+    "AgentDirectoryResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["defaultAgentId", "agents"],
+      "properties": {
+        "defaultAgentId": { "type": ["string", "null"] },
+        "agents": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/AgentDirectoryEntry" }
+        }
+      }
+    },
+    "SystemConfigResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "rootTaskId",
+        "defaultAgentId",
+        "cancelTimeout",
+        "recentPathsLimit"
+      ],
+      "properties": {
+        "rootTaskId": { "type": "string" },
+        "defaultAgentId": { "type": ["string", "null"] },
+        "cancelTimeout": { "type": "integer", "minimum": 0 },
+        "recentPathsLimit": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "SystemVersionResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["server"],
+      "properties": {
+        "server": { "type": "string" }
+      }
+    },
+    "AuthVerifyResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ok", "name", "scope", "hash"],
+      "properties": {
+        "ok": { "const": true },
+        "name": { "type": "string" },
+        "scope": { "$ref": "./common.json#/$defs/TokenScope" },
+        "hash": { "type": "string" }
+      }
+    },
+    "RecentPathEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["cwd", "lastUsedAt", "cwdDisplay"],
+      "properties": {
+        "cwd": { "type": "string" },
+        "lastUsedAt": { "$ref": "./common.json#/$defs/IsoTimestamp" },
+        "cwdDisplay": { "type": "string" }
+      }
+    },
+    "RecentPathsResponse": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/RecentPathEntry" }
+    },
+    "HostStatusEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "url", "state", "since"],
+      "properties": {
+        "name": { "type": "string" },
+        "url": { "type": "string" },
+        "state": { "type": "string" },
+        "reason": { "type": "string" },
+        "since": { "$ref": "./common.json#/$defs/IsoTimestamp" }
+      }
+    },
+    "HostStatusListResponse": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/HostStatusEntry" }
+    },
+    "ReloadAgentRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "taskId": { "type": "string" }
+      }
+    },
+    "VisibilityRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["taskIds"],
+      "properties": {
+        "taskIds": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "SseTicketResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ticket", "expiresIn"],
+      "properties": {
+        "ticket": { "type": "string" },
+        "expiresIn": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "TokenSummary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "scope", "createdAt", "lastUsedAt", "isSelf"],
+      "properties": {
+        "name": { "type": "string" },
+        "scope": { "$ref": "./common.json#/$defs/TokenScope" },
+        "createdAt": { "$ref": "./common.json#/$defs/IsoTimestamp" },
+        "lastUsedAt": {
+          "oneOf": [
+            { "$ref": "./common.json#/$defs/IsoTimestamp" },
+            { "type": "null" }
+          ]
+        },
+        "isSelf": { "type": "boolean" }
+      }
+    },
+    "TokenListResponse": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/TokenSummary" }
+    },
+    "CreateTokenRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name"],
+      "properties": {
+        "name": { "type": "string" },
+        "scope": {
+          "$ref": "./common.json#/$defs/CreateTokenScope",
+          "default": "api"
+        }
+      }
+    },
+    "CreateTokenResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["token", "name", "scope"],
+      "properties": {
+        "token": { "type": "string" },
+        "name": { "type": "string" },
+        "scope": { "$ref": "./common.json#/$defs/CreateTokenScope" }
+      }
+    },
+    "FileInfoResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "name", "kind", "size", "mtime"],
+      "properties": {
+        "path": { "type": "string" },
+        "pathDisplay": { "type": "string" },
+        "name": { "type": "string" },
+        "kind": { "type": "string", "enum": ["file", "dir"] },
+        "size": { "type": "integer", "minimum": 0 },
+        "mtime": { "type": "number" },
+        "mime": { "type": "string" },
+        "maxBytes": { "type": "integer", "minimum": 0 },
+        "contentUrl": { "type": "string" }
+      }
+    },
+    "FileListEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "kind", "size", "mtime"],
+      "properties": {
+        "name": { "type": "string" },
+        "kind": { "type": "string", "enum": ["file", "dir"] },
+        "size": { "type": ["integer", "null"] },
+        "mtime": { "type": "number" }
+      }
+    },
+    "FileListResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "parent", "truncated", "entries"],
+      "properties": {
+        "path": { "type": "string" },
+        "pathDisplay": { "type": "string" },
+        "parent": { "type": "string" },
+        "parentDisplay": { "type": "string" },
+        "truncated": { "type": "boolean" },
+        "entries": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/FileListEntry" }
+        }
+      }
+    },
+    "PushVapidKeyResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["publicKey"],
+      "properties": {
+        "publicKey": { "type": "string" }
+      }
+    },
+    "PushKeys": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["auth", "p256dh"],
+      "properties": {
+        "auth": { "type": "string", "minLength": 1 },
+        "p256dh": { "type": "string", "minLength": 1 }
+      }
+    },
+    "PushSubscribeRequest": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["endpoint", "keys"],
+      "properties": {
+        "endpoint": { "type": "string", "minLength": 1 },
+        "keys": { "$ref": "#/$defs/PushKeys" },
+        "clientId": { "type": ["string", "null"] }
+      }
+    },
+    "PushRegisterClientRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientId", "endpoint"],
+      "properties": {
+        "clientId": { "type": "string", "minLength": 1 },
+        "endpoint": { "type": "string", "minLength": 1 }
+      }
+    },
+    "PushUnsubscribeRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "endpoint": { "type": "string" }
+      }
+    }
+  }
+}

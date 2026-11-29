@@ -1,0 +1,375 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://webagent.local/contracts/schemas/sync.json",
+  "title": "Sync, feed, link, and SSE wire types",
+  "$defs": {
+    "StoredEvent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "taskId",
+        "seq",
+        "type",
+        "data",
+        "fromRef",
+        "createdAt"
+      ],
+      "properties": {
+        "id": { "type": "integer" },
+        "taskId": { "type": "string" },
+        "seq": { "type": "integer" },
+        "type": { "type": "string" },
+        "data": { "type": "string" },
+        "fromRef": { "type": "string" },
+        "createdAt": { "$ref": "./common.json#/$defs/IsoTimestamp" }
+      }
+    },
+    "EventFeedEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["feed", "pos", "prev", "data"],
+      "properties": {
+        "feed": { "type": "string" },
+        "pos": { "type": "integer", "minimum": 1 },
+        "prev": { "type": "integer", "minimum": 0 },
+        "data": { "$ref": "#/$defs/StoredEvent" }
+      }
+    },
+    "StreamingWatermarkSegment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["segmentId", "endOffset", "text"],
+      "properties": {
+        "segmentId": { "type": "integer", "minimum": 1 },
+        "endOffset": { "type": "integer", "minimum": 0 },
+        "text": { "type": "string" }
+      }
+    },
+    "StreamingWatermark": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["epoch", "lastSegmentId"],
+      "properties": {
+        "epoch": { "type": "string" },
+        "lastSegmentId": { "type": "integer", "minimum": 0 },
+        "thinking": { "$ref": "#/$defs/StreamingWatermarkSegment" },
+        "assistant": { "$ref": "#/$defs/StreamingWatermarkSegment" }
+      }
+    },
+    "LinkMessageData": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sourceTaskId", "targetTaskId", "sourceLabel", "body"],
+      "properties": {
+        "sourceTaskId": { "type": "string" },
+        "targetTaskId": { "type": "string" },
+        "sourceLabel": { "type": "string" },
+        "body": { "type": "string" }
+      }
+    },
+    "LinkReceiptDeliveredData": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["originalEntryId", "status"],
+      "properties": {
+        "originalEntryId": { "$ref": "./common.json#/$defs/Uuid" },
+        "status": { "const": "delivered" }
+      }
+    },
+    "LinkReceiptFailedData": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["originalEntryId", "status", "failureReason"],
+      "properties": {
+        "originalEntryId": { "$ref": "./common.json#/$defs/Uuid" },
+        "status": { "const": "failed" },
+        "failureReason": { "type": "string" }
+      }
+    },
+    "LinkReceiptData": {
+      "discriminator": { "propertyName": "status" },
+      "oneOf": [
+        { "$ref": "#/$defs/LinkReceiptDeliveredData" },
+        { "$ref": "#/$defs/LinkReceiptFailedData" }
+      ]
+    },
+    "LinkNoticeData": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "sourceTaskId",
+        "targetTaskId",
+        "reason",
+        "message",
+        "targetLabel"
+      ],
+      "properties": {
+        "sourceTaskId": { "type": "string" },
+        "targetTaskId": { "type": "string" },
+        "reason": {
+          "type": "string",
+          "enum": ["no_update", "no_activity", "target_removed"]
+        },
+        "message": { "type": "string" },
+        "targetLabel": { "type": "string" }
+      }
+    },
+    "LinkRelationData": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "parentTaskId", "childTaskId", "accountOpen"],
+      "properties": {
+        "kind": { "const": "child_left" },
+        "parentTaskId": { "type": "string" },
+        "childTaskId": { "type": "string" },
+        "accountOpen": { "type": "boolean" }
+      }
+    },
+    "LinkMessageEnvelope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "category", "data"],
+      "properties": {
+        "id": { "$ref": "./common.json#/$defs/Uuid" },
+        "category": { "const": "message" },
+        "data": { "$ref": "#/$defs/LinkMessageData" }
+      }
+    },
+    "LinkReportEnvelope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "category", "data"],
+      "properties": {
+        "id": { "$ref": "./common.json#/$defs/Uuid" },
+        "category": { "const": "report" },
+        "data": { "$ref": "#/$defs/LinkMessageData" }
+      }
+    },
+    "LinkReceiptEnvelope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "category", "data"],
+      "properties": {
+        "id": { "$ref": "./common.json#/$defs/Uuid" },
+        "category": { "const": "receipt" },
+        "data": { "$ref": "#/$defs/LinkReceiptData" }
+      }
+    },
+    "LinkNoticeEnvelope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "category", "data"],
+      "properties": {
+        "id": { "$ref": "./common.json#/$defs/Uuid" },
+        "category": { "const": "notice" },
+        "data": { "$ref": "#/$defs/LinkNoticeData" }
+      }
+    },
+    "LinkRelationEnvelope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "category", "data"],
+      "properties": {
+        "id": { "$ref": "./common.json#/$defs/Uuid" },
+        "category": { "const": "relation" },
+        "data": { "$ref": "#/$defs/LinkRelationData" }
+      }
+    },
+    "LinkEnvelope": {
+      "discriminator": { "propertyName": "category" },
+      "oneOf": [
+        { "$ref": "#/$defs/LinkMessageEnvelope" },
+        { "$ref": "#/$defs/LinkReportEnvelope" },
+        { "$ref": "#/$defs/LinkReceiptEnvelope" },
+        { "$ref": "#/$defs/LinkNoticeEnvelope" },
+        { "$ref": "#/$defs/LinkRelationEnvelope" }
+      ]
+    },
+    "LinkOutboxEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["pos", "prev", "data"],
+      "properties": {
+        "pos": { "type": "integer", "minimum": 1 },
+        "prev": { "type": "integer", "minimum": 0 },
+        "data": { "$ref": "#/$defs/LinkEnvelope" }
+      }
+    },
+    "LinkOutboxResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["entries"],
+      "properties": {
+        "entries": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/LinkOutboxEntry" }
+        }
+      }
+    },
+    "LinkPushResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ok", "applied"],
+      "properties": {
+        "ok": { "const": true },
+        "applied": { "type": "boolean" }
+      }
+    },
+    "SseConnectedFrame": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "clientId", "debugLevel", "pendingCount"],
+      "properties": {
+        "type": { "const": "connected" },
+        "clientId": { "type": "string" },
+        "debugLevel": { "type": "string" },
+        "pendingCount": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "SseHeartbeatFrame": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {}
+    },
+    "SseMessageChunkFrame": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "taskId", "text"],
+      "properties": {
+        "type": { "const": "message_chunk" },
+        "taskId": { "type": "string" },
+        "text": { "type": "string" },
+        "epoch": { "type": "string" },
+        "segmentId": { "type": "integer" },
+        "offset": { "type": "integer" },
+        "endOffset": { "type": "integer" }
+      }
+    },
+    "SseThoughtChunkFrame": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "taskId", "text"],
+      "properties": {
+        "type": { "const": "thought_chunk" },
+        "taskId": { "type": "string" },
+        "text": { "type": "string" },
+        "epoch": { "type": "string" },
+        "segmentId": { "type": "integer" },
+        "offset": { "type": "integer" },
+        "endOffset": { "type": "integer" }
+      }
+    },
+    "SseToolCallRawOutputFrame": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "taskId", "id"],
+      "properties": {
+        "type": { "const": "tool_call_raw_output" },
+        "taskId": { "type": "string" },
+        "id": { "type": "string" },
+        "rawOutput": {
+          "type": ["string", "number", "boolean", "object", "array", "null"]
+        }
+      }
+    },
+    "SseCollaborationDeliveryFrame": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "taskId", "messageId", "status"],
+      "properties": {
+        "type": { "const": "collaboration_delivery" },
+        "taskId": { "type": "string" },
+        "messageId": { "type": "string" },
+        "status": {
+          "$ref": "./common.json#/$defs/CollaborationDeliveryStatus"
+        },
+        "deliveredAt": { "type": "string" },
+        "failureReason": { "type": "string" }
+      }
+    },
+    "SseTaskRuntimeWarmedFrame": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "taskId",
+        "agentId",
+        "configOptions",
+        "agentCommands"
+      ],
+      "properties": {
+        "type": { "const": "task_runtime_warmed" },
+        "taskId": { "type": "string" },
+        "agentId": { "type": "string" },
+        "configOptions": {
+          "type": "array",
+          "items": { "$ref": "./common.json#/$defs/ConfigOption" }
+        },
+        "agentCommands": {
+          "$ref": "./common.json#/$defs/AgentCommandSnapshot"
+        }
+      }
+    },
+    "SseBashOutputFrame": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "taskId", "text", "stream"],
+      "properties": {
+        "type": { "const": "bash_output" },
+        "taskId": { "type": "string" },
+        "text": { "type": "string" },
+        "stream": { "type": "string" }
+      }
+    },
+    "SseBashDoneFrame": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "taskId", "code", "signal"],
+      "properties": {
+        "type": { "const": "bash_done" },
+        "taskId": { "type": "string" },
+        "code": { "type": ["integer", "null"] },
+        "signal": { "type": ["string", "null"] },
+        "error": { "type": "string" }
+      }
+    },
+    "SseAgentReloadingFrame": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "agentId"],
+      "properties": {
+        "type": { "const": "agent_reloading" },
+        "agentId": { "type": "string" }
+      }
+    },
+    "SseAgentReloadingFailedFrame": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "agentId", "error"],
+      "properties": {
+        "type": { "const": "agent_reloading_failed" },
+        "agentId": { "type": "string" },
+        "error": { "type": "string" }
+      }
+    },
+    "SseAgentDisconnectedFrame": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "agentId"],
+      "properties": {
+        "type": { "const": "agent_disconnected" },
+        "agentId": { "type": "string" }
+      }
+    },
+    "SseInboxCountChangedFrame": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "pendingCount"],
+      "properties": {
+        "type": { "const": "inbox_count_changed" },
+        "pendingCount": { "type": "integer", "minimum": 0 }
+      }
+    }
+  }
+}
