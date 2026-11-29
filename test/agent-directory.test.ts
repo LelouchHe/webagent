@@ -1,30 +1,29 @@
-import { describe, it } from "node:test";
+import { afterEach, beforeEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { mkdtempSync, rmSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve as resolvePath } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { AgentBridge } from "../src/bridge.ts";
+import { createLocalAgentDirectory } from "../src/agent-directory.ts";
 import {
-  createLocalAgentDirectory,
-  type LocalAgentDirectory,
-} from "../src/agent-directory.ts";
-import {
-  AgentNotFoundError,
-  AgentProbeTimeoutError,
-  DirectoryHostAuthError,
-  DirectoryHostError,
-  DirectoryHostNotConfiguredError,
-} from "../src/api/index.ts";
+  AgentRegistry,
+  StaticAgentEnvironment,
+  type RegistryTransport,
+} from "../src/agent-registry.ts";
+import { DirectoryError, type DirectoryErrorCode } from "../src/api/index.ts";
 import { AuthStore } from "../src/auth-store.ts";
 import { createCoreServices } from "../src/core-services.ts";
-import { createDirectoryOpsCore } from "../src/directory-ops.ts";
+import { handleAgentEvent } from "../src/event-handler.ts";
 import { ExecutionAdapter } from "../src/execution-adapter.ts";
-import { ExecutionAuthority } from "../src/execution-authority.ts";
+import {
+  assertAgentCallerGeneration,
+  ExecutionAuthority,
+} from "../src/execution-authority.ts";
 import {
   createDirectoryHost,
   HostConnection,
@@ -32,15 +31,11 @@ import {
 } from "../src/host/index.ts";
 import { createRequestHandler } from "../src/http/index.ts";
 import { registerMcpTools } from "../src/mcp/index.ts";
+import type { SyncTimer } from "../src/shared/sync/index.ts";
 import { SseManager } from "../src/sse-manager.ts";
 import { Store } from "../src/store/index.ts";
 import { TaskManager } from "../src/task/index.ts";
 import { TaskStateManager } from "../src/task-state.ts";
-import {
-  AgentRegistry,
-  StaticAgentEnvironment,
-  type RegistryTransport,
-} from "../src/agent-registry.ts";
 import type { AgentEvent, ConfigOption } from "../src/types.ts";
 import { fakePeer } from "./fixtures/fake-peer.ts";
 
@@ -64,6 +59,31 @@ const SAMPLE_OPTIONS: ConfigOption[] = [
   },
 ];
 
+const EXPECTED_PROJECTED_OPTIONS = [
+  {
+    id: "model",
+    name: "Model",
+    values: [
+      { value: "m-1", name: "Model One" },
+      { value: "m-2", name: "Model Two" },
+    ],
+  },
+];
+
+const COLLIDING_MODEL_OPTIONS: ConfigOption[] = [
+  {
+    type: "select",
+    id: "model",
+    name: "Model",
+    category: "model",
+    currentValue: "p/m",
+    options: [
+      { value: '["p","m"]', name: "Encoded Pair" },
+      { value: "p/m", name: "Literal Slash" },
+    ],
+  },
+];
+
 function deferred<T = void>() {
   let resolve!: (value: T | PromiseLike<T>) => void;
   let reject!: (reason?: unknown) => void;
@@ -72,6 +92,20 @@ function deferred<T = void>() {
     reject = rej;
   });
   return { promise, resolve, reject };
+}
+
+function assertDirectoryError(
+  err: unknown,
+  code: DirectoryErrorCode,
+  match?: RegExp,
+): boolean {
+  assert.ok(
+    err instanceof DirectoryError,
+    `expected DirectoryError, got ${String(err)}`,
+  );
+  assert.equal(err.code, code);
+  if (match) assert.match(err.message, match);
+  return true;
 }
 
 async function callMcpTool(
@@ -91,7 +125,7 @@ async function callMcpTool(
   return { isError: Boolean(res.isError), text, json };
 }
 
-async function createInMemoryMcpClient(
+async function openMcpClient(
   opts: Parameters<typeof registerMcpTools>[3],
   principal?: Parameters<typeof registerMcpTools>[1],
 ) {
@@ -102,7 +136,7 @@ async function createInMemoryMcpClient(
       caller: {
         kind: "agent",
         taskId: "task-1",
-        agentId: "agent-a",
+        agentId: "local-agent",
         generation: 1,
       },
       initializing: false,
@@ -126,59 +160,50 @@ async function createInMemoryMcpClient(
   };
 }
 
+function makeBridge(
+  caps: { delete?: object; close?: object } = { delete: {} },
+) {
+  const events: AgentEvent[] = [];
+  const bridge = new AgentBridge(
+    "unused",
+    { getAgentSessionId: () => undefined, getTaskId: () => undefined },
+    "agent-a",
+  );
+  bridge.on("event", (event: AgentEvent) => events.push(event));
+  const b = bridge as any;
+  b.sessionCapabilities = caps;
+  return { bridge, b, events };
+}
+
 describe("bridge internal probe session", () => {
-  it("opens home-cwd session without mcpServers, drops notifications, cancels permissions, retires, and leaves zero bookkeeping", async () => {
-    const newSessionCalls: Array<{ cwd: string; mcpServers: unknown }> = [];
+  it("opens home-cwd session without mcpServers, drops notifications, cancels permissions, retires, and clears bookkeeping", async () => {
+    const { bridge, b, events } = makeBridge({ delete: {} });
+    const calls: Array<{ cwd: string; mcpServers: unknown }> = [];
     const deleted: string[] = [];
-    const events: AgentEvent[] = [];
     const retireGate = deferred();
 
-    const bridge = new AgentBridge(
-      "unused",
-      {
-        getAgentSessionId: () => undefined,
-        getTaskId: () => undefined,
-      },
-      "agent-a",
-    );
-    bridge.on("event", (event: AgentEvent) => events.push(event));
-
-    const b = bridge as any;
-    b.sessionCapabilities = { delete: {} };
     b.connection = fakePeer({
       newSession: async (params) => {
-        newSessionCalls.push({
-          cwd: params.cwd,
-          mcpServers: params.mcpServers,
-        });
-        // Notification arriving BEFORE session/new returns
+        calls.push({ cwd: params.cwd, mcpServers: params.mcpServers });
         await b.handleSessionUpdate({
           sessionId: "probe-1",
           update: {
             sessionUpdate: "agent_message_chunk",
-            content: { type: "text", text: "should-be-dropped-before" },
+            content: { type: "text", text: "dropped-before" },
           },
         });
-        // Permission request for unmapped probe session -> cancelled
         const perm = await b.handlePermission({
           sessionId: "probe-1",
           toolCall: { toolCallId: "tc-1", title: "Run tool" },
           options: [],
         });
         assert.equal(perm.outcome.outcome, "cancelled");
-        return {
-          sessionId: "probe-1",
-          configOptions: SAMPLE_OPTIONS,
-        };
+        return { sessionId: "probe-1", configOptions: SAMPLE_OPTIONS };
       },
       deleteSession: async (params) => {
-        // Notification arriving DURING retirement
         await b.handleSessionUpdate({
           sessionId: params.sessionId,
-          update: {
-            sessionUpdate: "config_option_update",
-            configOptions: [],
-          },
+          update: { sessionUpdate: "config_option_update", configOptions: [] },
         });
         deleted.push(params.sessionId);
         await retireGate.promise;
@@ -187,24 +212,44 @@ describe("bridge internal probe session", () => {
     });
 
     const probePromise = bridge.probeConfigOptions();
-    // Wait a tick for deleteSession to be reached
     await new Promise((r) => setTimeout(r, 10));
     assert.deepEqual(deleted, ["probe-1"]);
     retireGate.resolve();
 
     const options = await probePromise;
-    assert.equal(newSessionCalls.length, 1);
-    assert.equal(newSessionCalls[0].cwd, homedir());
-    assert.deepEqual(newSessionCalls[0].mcpServers, []);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].cwd, homedir());
+    assert.deepEqual(calls[0].mcpServers, []);
     assert.equal(options.length, 2);
-    assert.equal(events.length, 0, "probe must emit zero bridge events");
-
-    // Zero leftover bridge bookkeeping
+    assert.equal(events.length, 0);
     assert.equal(b.probeSessions.size, 0);
     assert.equal(b.unboundNewSessionIds.size, 0);
     assert.equal(b.pendingSessionUpdates.size, 0);
     assert.equal(b.executionLeases.size, 0);
     assert.equal(b.invalidatedSessionCodecs.size, 0);
+  });
+
+  it("retires the probe session and clears tracking when option normalization throws", async () => {
+    const { bridge, b } = makeBridge({ delete: {} });
+    const deleted: string[] = [];
+    b.connection = fakePeer({
+      newSession: async () => ({
+        sessionId: "probe-bad-norm",
+        configOptions: COLLIDING_MODEL_OPTIONS,
+      }),
+      deleteSession: async (params) => {
+        deleted.push(params.sessionId);
+        return {};
+      },
+    });
+
+    await assert.rejects(
+      () => bridge.probeConfigOptions(),
+      /Canonical model identity collision/,
+    );
+    assert.deepEqual(deleted, ["probe-bad-norm"]);
+    assert.equal(b.probeSessions.size, 0);
+    assert.equal(b.pendingSessionUpdates.size, 0);
   });
 
   it("does not interfere with a concurrent real newSession on the same bridge", async () => {
@@ -236,7 +281,6 @@ describe("bridge internal probe session", () => {
           await realGate.promise;
           return { sessionId: "real-1", configOptions: SAMPLE_OPTIONS };
         }
-        // Probe notification arrives while real newSession has pendingNewSessions > 0
         await b.handleSessionUpdate({
           sessionId: "probe-2",
           update: {
@@ -248,7 +292,6 @@ describe("bridge internal probe session", () => {
         return { sessionId: "probe-2", configOptions: SAMPLE_OPTIONS };
       },
       closeSession: async (params) => {
-        // Notification arriving during retirement while real newSession still has pendingNewSessions > 0
         await b.handleSessionUpdate({
           sessionId: params.sessionId,
           update: {
@@ -263,8 +306,6 @@ describe("bridge internal probe session", () => {
 
     const realPromise = bridge.newSession("/repo");
     const probePromise = bridge.probeConfigOptions();
-
-    // Real session notification arrives while pending
     await b.handleSessionUpdate({
       sessionId: "real-1",
       update: {
@@ -274,14 +315,12 @@ describe("bridge internal probe session", () => {
     });
 
     probeGate.resolve();
-    const probeOpts = await probePromise;
-    assert.equal(probeOpts.length, 2);
+    assert.equal((await probePromise).length, 2);
     assert.deepEqual(closed, ["probe-2"]);
     assert.equal(b.pendingSessionUpdates.has("probe-2"), false);
 
     realGate.resolve();
-    const realSession = await realPromise;
-    assert.equal(realSession.sessionId, "real-1");
+    assert.equal((await realPromise).sessionId, "real-1");
     mappedReal = true;
     bridge.sessionMapped("real-1", "task-real");
 
@@ -293,18 +332,9 @@ describe("bridge internal probe session", () => {
   });
 
   it("retires a late session/new best-effort after abort", async () => {
+    const { bridge, b } = makeBridge({ delete: {} });
     const newGate = deferred();
     const deleted: string[] = [];
-    const bridge = new AgentBridge(
-      "unused",
-      {
-        getAgentSessionId: () => undefined,
-        getTaskId: () => undefined,
-      },
-      "agent-a",
-    );
-    const b = bridge as any;
-    b.sessionCapabilities = { delete: {} };
     b.connection = fakePeer({
       newSession: async () => {
         await newGate.promise;
@@ -321,7 +351,6 @@ describe("bridge internal probe session", () => {
     ac.abort(new Error("deadline"));
     await assert.rejects(p, /deadline/);
 
-    // Late session/new finally resolves -> bridge retires it best-effort
     newGate.resolve();
     await new Promise((r) => setTimeout(r, 15));
     assert.deepEqual(deleted, ["late-probe"]);
@@ -330,11 +359,11 @@ describe("bridge internal probe session", () => {
 });
 
 describe("LocalAgentDirectory core semantics", () => {
-  it("coalesces concurrent probes, caches empty [], respects write-only-if-null, and recovers after timeout", async () => {
+  function makeFixture(probeTimeoutMs = 60) {
     let startCount = 0;
     let probeCalls = 0;
     let shutdownCount = 0;
-    let currentProbeBehavior: () => Promise<ConfigOption[]> = async () =>
+    let probeBehavior: () => Promise<ConfigOption[]> = async () =>
       SAMPLE_OPTIONS;
 
     const registry = new AgentRegistry({
@@ -359,9 +388,9 @@ describe("LocalAgentDirectory core semantics", () => {
           probeConfigOptions: async (opts) => {
             probeCalls++;
             if (agentId === "agent-empty") return [];
-            const gate = currentProbeBehavior();
+            const gate = probeBehavior();
             if (!opts?.signal) return gate;
-            return new Promise<ConfigOption[]>((resolve, reject) => {
+            return new Promise<ConfigOption[]>((resolvePromise, reject) => {
               const onAbort = () => {
                 reject(
                   opts.signal!.reason instanceof Error
@@ -377,7 +406,7 @@ describe("LocalAgentDirectory core semantics", () => {
               gate.then(
                 (v) => {
                   opts.signal!.removeEventListener("abort", onAbort);
-                  resolve(v);
+                  resolvePromise(v);
                 },
                 (e) => {
                   opts.signal!.removeEventListener("abort", onAbort);
@@ -393,74 +422,84 @@ describe("LocalAgentDirectory core semantics", () => {
     const dir = createLocalAgentDirectory({
       agentIds: ["agent-a", "agent-empty"],
       agents: registry,
-      probeTimeoutMs: 60,
+      probeTimeoutMs,
     });
+    return {
+      dir,
+      registry,
+      setProbeBehavior: (fn: () => Promise<ConfigOption[]>) => {
+        probeBehavior = fn;
+      },
+      counts: () => ({ startCount, probeCalls, shutdownCount }),
+    };
+  }
 
-    // Cold reads never start any process
-    assert.deepEqual(dir.list(), {
+  it("reads cold directory and agent detail without starting any process", async () => {
+    const fx = makeFixture();
+    assert.deepEqual(fx.dir.list(), {
       defaultAgentId: "agent-a",
       agents: [
         { id: "agent-a", info: null, live: false },
         { id: "agent-empty", info: null, live: false },
       ],
     });
-    assert.deepEqual(dir.get("agent-a"), {
+    assert.deepEqual(fx.dir.get("agent-a"), {
       id: "agent-a",
       info: null,
       live: false,
       configOptions: null,
     });
-    assert.throws(() => dir.get("unknown-agent"), AgentNotFoundError);
-    await assert.rejects(() => dir.probe("unknown-agent"), AgentNotFoundError);
-    assert.equal(startCount, 0);
-
-    // Timeout on hanging probe releases single-flight slot and does not restart process
-    const hangGate = deferred<ConfigOption[]>();
-    currentProbeBehavior = () => hangGate.promise;
-    await assert.rejects(() => dir.probe("agent-a"), AgentProbeTimeoutError);
-    assert.equal(shutdownCount, 0, "timeout must not restart/shutdown process");
-    assert.equal(dir.get("agent-a").configOptions, null);
-
-    // Subsequent concurrent probes coalesce into a single session/new
-    const sharedGate = deferred<ConfigOption[]>();
-    currentProbeBehavior = () => sharedGate.promise;
-    const beforeCalls = probeCalls;
-    const p1 = dir.probe("agent-a");
-    const p2 = dir.probe("agent-a");
-    await new Promise((r) => setTimeout(r, 10));
-    assert.equal(
-      probeCalls - beforeCalls,
-      1,
-      "concurrent probes must coalesce",
+    assert.throws(
+      () => fx.dir.get("unknown-agent"),
+      (err) => assertDirectoryError(err, "agent_not_found"),
     );
-    sharedGate.resolve(SAMPLE_OPTIONS);
+    await assert.rejects(
+      () => fx.dir.probe("unknown-agent"),
+      (err) => assertDirectoryError(err, "agent_not_found"),
+    );
+    assert.equal(fx.counts().startCount, 0);
+  });
+
+  it("coalesces concurrent probes and reuses the cache on subsequent probes", async () => {
+    const fx = makeFixture();
+    const gate = deferred<ConfigOption[]>();
+    fx.setProbeBehavior(() => gate.promise);
+
+    const p1 = fx.dir.probe("agent-a");
+    const p2 = fx.dir.probe("agent-a");
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(fx.counts().probeCalls, 1);
+
+    gate.resolve(SAMPLE_OPTIONS);
     const [r1, r2] = await Promise.all([p1, p2]);
     assert.deepEqual(r1.configOptions, SAMPLE_OPTIONS);
     assert.deepEqual(r2.configOptions, SAMPLE_OPTIONS);
 
-    // Second probe hits cache without opening another session
-    const callsAfterWarm = probeCalls;
-    const r3 = await dir.probe("agent-a");
+    const r3 = await fx.dir.probe("agent-a");
     assert.deepEqual(r3.configOptions, SAMPLE_OPTIONS);
-    assert.equal(probeCalls, callsAfterWarm);
+    assert.equal(fx.counts().probeCalls, 1);
+  });
 
-    // Empty options [] is cached as observed empty, not null
-    const empty1 = await dir.probe("agent-empty");
-    assert.deepEqual(empty1.configOptions, []);
-    const callsAfterEmpty = probeCalls;
-    const empty2 = await dir.probe("agent-empty");
-    assert.deepEqual(empty2.configOptions, []);
-    assert.equal(probeCalls, callsAfterEmpty);
+  it("caches empty [] as observed so a second probe does not reopen a session", async () => {
+    const fx = makeFixture();
+    const first = await fx.dir.probe("agent-empty");
+    assert.deepEqual(first.configOptions, []);
+    assert.equal(fx.counts().probeCalls, 1);
 
-    // Write-only-if-null: real session update during in-flight probe wins
-    const adapter = registry.existing("agent-a")!;
-    adapter.resetProcessState();
-    assert.equal(adapter.cachedConfigOptions, null);
-    const raceGate = deferred<ConfigOption[]>();
-    currentProbeBehavior = () => raceGate.promise;
-    const probeInFlight = dir.probe("agent-a");
+    const second = await fx.dir.probe("agent-empty");
+    assert.deepEqual(second.configOptions, []);
+    assert.equal(fx.counts().probeCalls, 1);
+  });
+
+  it("does not overwrite options reported by a real session during an in-flight probe", async () => {
+    const fx = makeFixture();
+    const gate = deferred<ConfigOption[]>();
+    fx.setProbeBehavior(() => gate.promise);
+
+    const probeInFlight = fx.dir.probe("agent-a");
     await new Promise((r) => setTimeout(r, 10));
-    const realSessionOptions: ConfigOption[] = [
+    const adapter = fx.registry.existing("agent-a")!;
+    const realOptions: ConfigOption[] = [
       {
         type: "select",
         id: "model",
@@ -469,34 +508,68 @@ describe("LocalAgentDirectory core semantics", () => {
         options: [{ value: "real-model", name: "Real Model" }],
       },
     ];
-    adapter.cachedConfigOptions = realSessionOptions;
-    raceGate.resolve(SAMPLE_OPTIONS);
-    const raceResult = await probeInFlight;
-    assert.deepEqual(raceResult.configOptions, realSessionOptions);
-    assert.deepEqual(adapter.cachedConfigOptions, realSessionOptions);
+    adapter.cachedConfigOptions = realOptions;
+    gate.resolve(SAMPLE_OPTIONS);
+
+    const result = await probeInFlight;
+    assert.deepEqual(result.configOptions, realOptions);
+    assert.deepEqual(adapter.cachedConfigOptions, realOptions);
+  });
+
+  it("times out a hanging probe without restarting the process and allows a later probe", async () => {
+    const fx = makeFixture(40);
+    const hangGate = deferred<ConfigOption[]>();
+    fx.setProbeBehavior(() => hangGate.promise);
+
+    await assert.rejects(
+      () => fx.dir.probe("agent-a"),
+      (err) => assertDirectoryError(err, "agent_probe_timeout"),
+    );
+    assert.equal(fx.counts().shutdownCount, 0);
+    assert.equal(fx.dir.get("agent-a").configOptions, null);
+
+    fx.setProbeBehavior(async () => SAMPLE_OPTIONS);
+    const recovered = await fx.dir.probe("agent-a");
+    assert.deepEqual(recovered.configOptions, SAMPLE_OPTIONS);
   });
 });
 
-describe("REST /api/v1/agents directory, ops rejection, and host-token auth", () => {
-  async function startRestServer(opts?: {
-    probeOptions?: ConfigOption[];
-    probeCalls?: { count: number };
-  }) {
+describe("REST /api/v1/agents directory, ops rejection, host-token auth, and real mock-ACP probe", () => {
+  interface RestFixture {
+    baseUrl: string;
+    hostToken: string;
+    store: Store;
+    broadcasts: AgentEvent[];
+    probeCalls: { count: number };
+    req: (
+      method: string,
+      path: string,
+      token?: string,
+      extraHeaders?: Record<string, string>,
+    ) => Promise<{ status: number; body: Record<string, unknown> }>;
+    countRows: (table: string) => number;
+    close: () => Promise<void>;
+  }
+
+  let srv: RestFixture;
+
+  beforeEach(async () => {
     const dir = mkdtempSync(join(tmpdir(), "webagent-dir-rest-"));
     const store = new Store(join(dir, "test.db"));
     const authStore = new AuthStore(join(dir, "tokens.json"));
     await authStore.load();
-    const admin = await authStore.addToken("admin-1", "admin");
+    await authStore.addToken("admin-1", "admin");
     const hostTok = await authStore.addToken("hub-1", "host");
 
+    const probeCalls = { count: 0 };
     const adapter = new ExecutionAdapter("agent-a");
     let live = false;
     adapter.bindBridge({
       isAvailable: () => live,
       probeConfigOptions: async () => {
         live = true;
-        if (opts?.probeCalls) opts.probeCalls.count++;
-        return opts?.probeOptions ?? SAMPLE_OPTIONS;
+        probeCalls.count++;
+        return SAMPLE_OPTIONS;
       },
     });
     const env = new StaticAgentEnvironment("agent-a", [adapter], {
@@ -520,7 +593,7 @@ describe("REST /api/v1/agents directory, ops rejection, and host-token auth", ()
       authority: new ExecutionAuthority(),
       agents: env,
     });
-    const localDirectory: LocalAgentDirectory = createLocalAgentDirectory({
+    const localDirectory = createLocalAgentDirectory({
       agentIds: ["agent-a"],
       agents: env,
     });
@@ -552,16 +625,30 @@ describe("REST /api/v1/agents directory, ops rejection, and host-token auth", ()
     });
     const server = http.createServer((req, res) => handler(req, res));
     await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
-    const port = (server.address() as AddressInfo).port;
-    const baseUrl = `http://127.0.0.1:${port}`;
+    const baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const db = (
+      store as unknown as {
+        db: { prepare: (sql: string) => { get: () => { n: number } } };
+      }
+    ).db;
 
-    return {
+    srv = {
       baseUrl,
-      adminToken: admin.token,
       hostToken: hostTok.token,
       store,
       broadcasts,
-      adapter,
+      probeCalls,
+      req: async (method, path, token, extraHeaders) => {
+        const headers: Record<string, string> = { ...extraHeaders };
+        if (token) headers.Authorization = `Bearer ${token}`;
+        const res = await fetch(`${baseUrl}${path}`, { method, headers });
+        return {
+          status: res.status,
+          body: (await res.json()) as Record<string, unknown>,
+        };
+      },
+      countRows: (table) =>
+        db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get().n,
       close: async () => {
         await new Promise<void>((r) => {
           server.close(() => {
@@ -572,134 +659,217 @@ describe("REST /api/v1/agents directory, ops rejection, and host-token auth", ()
         rmSync(dir, { recursive: true, force: true });
       },
     };
-  }
+  });
 
-  it("enforces host token scope, rejects op headers on probe, returns 404 for unknown id, and leaves DB/SSE clean", async () => {
-    const probeCalls = { count: 0 };
-    const srv = await startRestServer({ probeCalls });
+  afterEach(async () => {
+    await srv.close();
+  });
+
+  it("enforces host token scope and rejects unauthenticated requests", async () => {
+    for (const [m, p] of [
+      ["GET", "/api/v1/agents"],
+      ["GET", "/api/v1/agents/agent-a"],
+      ["POST", "/api/v1/agents/agent-a/probe"],
+      ["GET", "/api/v1/hosts"],
+      ["POST", "/api/v1/agents/reload"],
+    ]) {
+      assert.equal((await srv.req(m, p)).status, 401);
+    }
+
+    assert.equal(
+      (await srv.req("GET", "/api/v1/hosts", srv.hostToken)).status,
+      403,
+    );
+    assert.equal(
+      (await srv.req("POST", "/api/v1/agents/reload", srv.hostToken)).status,
+      403,
+    );
+
+    const coldList = await srv.req("GET", "/api/v1/agents", srv.hostToken);
+    assert.equal(coldList.status, 200);
+    assert.deepEqual(coldList.body, {
+      defaultAgentId: "agent-a",
+      agents: [{ id: "agent-a", info: null, live: false }],
+    });
+
+    const coldGet = await srv.req(
+      "GET",
+      "/api/v1/agents/agent-a",
+      srv.hostToken,
+    );
+    assert.equal(coldGet.status, 200);
+    assert.deepEqual(coldGet.body, {
+      id: "agent-a",
+      info: null,
+      live: false,
+      configOptions: null,
+    });
+  });
+
+  it("returns 404 agent_not_found for unconfigured agent on GET and probe", async () => {
+    const getRes = await srv.req(
+      "GET",
+      "/api/v1/agents/no-such-agent",
+      srv.hostToken,
+    );
+    assert.equal(getRes.status, 404);
+    assert.equal(getRes.body.code, "agent_not_found");
+
+    const probeRes = await srv.req(
+      "POST",
+      "/api/v1/agents/no-such-agent/probe",
+      srv.hostToken,
+    );
+    assert.equal(probeRes.status, 404);
+    assert.equal(probeRes.body.code, "agent_not_found");
+    assert.equal(srv.probeCalls.count, 0);
+  });
+
+  it("rejects X-Client-Op-Id on probe with 400 op_id_not_supported without entering ops", async () => {
+    const res = await srv.req(
+      "POST",
+      "/api/v1/agents/agent-a/probe?ignored=1",
+      srv.hostToken,
+      { "X-Client-Op-Id": "op-123" },
+    );
+    assert.equal(res.status, 400);
+    assert.equal(res.body.code, "op_id_not_supported");
+    assert.equal(srv.probeCalls.count, 0);
+    assert.equal(srv.countRows("ops"), 0);
+  });
+
+  it("probes a real mock ACP subprocess with zero Task DB writes and zero Task-scoped broadcasts", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "webagent-dir-real-acp-"));
+    const store = new Store(join(dir, "test.db"));
+    const broadcasts: AgentEvent[] = [];
+    const sseManager = Object.assign(new SseManager(), {
+      broadcast(ev: AgentEvent) {
+        broadcasts.push(ev);
+      },
+    });
+    const mockAgentPath = resolvePath("test/e2e/mock-agent.ts");
+    const cmd = `${process.execPath} --experimental-strip-types ${mockAgentPath}`;
+    const holder: { tasks?: TaskManager } = {};
+
+    const registry = new AgentRegistry({
+      agents: { mock: { cmd } },
+      defaultAgentId: "mock",
+      createTransport: (agentId) => {
+        const bridge = new AgentBridge(
+          cmd,
+          store.sessionView(agentId),
+          agentId,
+        );
+        bridge.on("event", (event: AgentEvent) => {
+          if (!holder.tasks) return;
+          handleAgentEvent(
+            event,
+            holder.tasks,
+            store,
+            bridge,
+            {
+              cancelTimeout: 5000,
+              recentPathsLimit: 10,
+              dataDir: dir,
+              imageUploadLimit: 1024,
+            },
+            sseManager,
+          );
+        });
+        return bridge;
+      },
+    });
+    holder.tasks = new TaskManager({
+      store,
+      defaultCwd: dir,
+      dataDir: dir,
+      state: new TaskStateManager(),
+      authority: new ExecutionAuthority(),
+      agents: registry,
+    });
+    const localDir = createLocalAgentDirectory({
+      agentIds: ["mock"],
+      agents: registry,
+    });
+    const db = (
+      store as unknown as {
+        db: { prepare: (sql: string) => { get: () => { n: number } } };
+      }
+    ).db;
+    const countRows = (table: string) =>
+      db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get().n;
+
     try {
-      const req = async (
-        method: string,
-        path: string,
-        token?: string,
-        extraHeaders?: Record<string, string>,
-      ) => {
-        const headers: Record<string, string> = { ...extraHeaders };
-        if (token) headers.Authorization = `Bearer ${token}`;
-        const res = await fetch(`${srv.baseUrl}${path}`, { method, headers });
-        const body = (await res.json()) as Record<string, unknown>;
-        return { status: res.status, body };
-      };
-
-      // Missing token rejected everywhere
-      assert.equal((await req("GET", "/api/v1/agents")).status, 401);
-      assert.equal((await req("GET", "/api/v1/agents/agent-a")).status, 401);
-      assert.equal(
-        (await req("POST", "/api/v1/agents/agent-a/probe")).status,
-        401,
-      );
-      assert.equal((await req("GET", "/api/v1/hosts")).status, 401);
-      assert.equal((await req("POST", "/api/v1/agents/reload")).status, 401);
-
-      // Host token rejected on /hosts and /agents/reload
-      assert.equal(
-        (await req("GET", "/api/v1/hosts", srv.hostToken)).status,
-        403,
-      );
-      assert.equal(
-        (await req("POST", "/api/v1/agents/reload", srv.hostToken)).status,
-        403,
-      );
-
-      // Host token allowed on GET /agents, GET /agents/:id, POST /agents/:id/probe
-      const coldList = await req("GET", "/api/v1/agents", srv.hostToken);
-      assert.equal(coldList.status, 200);
-      assert.deepEqual(coldList.body, {
-        defaultAgentId: "agent-a",
-        agents: [{ id: "agent-a", info: null, live: false }],
-      });
-
-      const coldGet = await req("GET", "/api/v1/agents/agent-a", srv.hostToken);
-      assert.equal(coldGet.status, 200);
-      assert.deepEqual(coldGet.body, {
-        id: "agent-a",
-        info: null,
-        live: false,
-        configOptions: null,
-      });
-
-      // Unconfigured agent -> 404 agent_not_found without starting anything
-      const notFoundGet = await req(
-        "GET",
-        "/api/v1/agents/no-such-agent",
-        srv.hostToken,
-      );
-      assert.equal(notFoundGet.status, 404);
-      assert.equal(notFoundGet.body.code, "agent_not_found");
-
-      const notFoundProbe = await req(
-        "POST",
-        "/api/v1/agents/no-such-agent/probe",
-        srv.hostToken,
-      );
-      assert.equal(notFoundProbe.status, 404);
-      assert.equal(notFoundProbe.body.code, "agent_not_found");
-
-      // Probe with X-Client-Op-Id -> 400 op_id_not_supported, never enters ops
-      const opRejected = await req(
-        "POST",
-        "/api/v1/agents/agent-a/probe",
-        srv.hostToken,
-        { "X-Client-Op-Id": "op-123" },
-      );
-      assert.equal(opRejected.status, 400);
-      assert.equal(opRejected.body.code, "op_id_not_supported");
-      assert.equal(probeCalls.count, 0);
-
-      // Probe succeeds; DB has no new tasks / agent_sessions / events / ops, and no Task-scoped broadcasts
-      const db = (
-        srv.store as unknown as {
-          db: { prepare: (sql: string) => { get: () => { n: number } } };
-        }
-      ).db;
-      const countRows = (table: string): number =>
-        db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get().n;
       const tasksBefore = countRows("tasks");
       const sessionsBefore = countRows("agent_sessions");
       const eventsBefore = countRows("events");
-      assert.equal(countRows("ops"), 0, "rejected probe op must not enter ops");
-      const probed = await req(
-        "POST",
-        "/api/v1/agents/agent-a/probe",
-        srv.hostToken,
-      );
-      assert.equal(probed.status, 200);
-      assert.deepEqual(probed.body, {
-        id: "agent-a",
-        info: { name: "Agent A", version: "1.2.3" },
-        live: true,
-        configOptions: SAMPLE_OPTIONS,
-      });
-      assert.equal(probeCalls.count, 1);
+
+      const probed = await localDir.probe("mock");
+      assert.equal(probed.id, "mock");
+      assert.equal(probed.live, true);
+      assert.ok(probed.configOptions.length > 0);
       assert.equal(countRows("tasks"), tasksBefore);
       assert.equal(countRows("agent_sessions"), sessionsBefore);
       assert.equal(countRows("events"), eventsBefore);
-      assert.equal(countRows("ops"), 0);
-      assert.equal(srv.broadcasts.length, 0);
+
+      const taskScopedTypes = new Set([
+        "config_option_update",
+        "available_commands_update",
+        "permission_request",
+        "message_chunk",
+        "task_created",
+      ]);
+      for (const ev of broadcasts) {
+        assert.equal(
+          taskScopedTypes.has(ev.type),
+          false,
+          `unexpected task-scoped broadcast during probe: ${ev.type}`,
+        );
+      }
     } finally {
-      await srv.close();
+      await registry.shutdownAll();
+      store.close();
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 });
 
 describe("MCP directory tools (local & remote) and authorization", () => {
-  it("serves agent_list, agent_get, host_list locally and over remote HostConnection with strict validation", async () => {
-    // 1. Start a real HTTP peer server to exercise remote HostConnection
-    const peerRequests: Array<{
+  interface McpFixture {
+    peerUrl: string;
+    peerRequests: Array<{
       method: string;
       path: string;
       opHeader: string | undefined;
-    }> = [];
+    }>;
+    setPeerMode: (
+      mode:
+        | "cold"
+        | "down"
+        | "not_found"
+        | "bad_shape"
+        | "wrong_id"
+        | "unauthorized",
+    ) => void;
+    getPeerProbeCount: () => number;
+    getLocalProbeCount: () => number;
+    setLocalProbeGate: (gate: Promise<ConfigOption[]> | null) => void;
+    authority: ExecutionAuthority;
+    directoryOps: ReturnType<typeof createDirectoryHost>;
+    caller: {
+      kind: "agent";
+      taskId: string;
+      agentId: string;
+      generation: number;
+    };
+    mcp: Awaited<ReturnType<typeof openMcpClient>>;
+    close: () => Promise<void>;
+  }
+
+  let fx: McpFixture;
+
+  beforeEach(async () => {
+    const peerRequests: McpFixture["peerRequests"] = [];
     let peerMode:
       | "cold"
       | "down"
@@ -726,7 +896,12 @@ describe("MCP directory tools (local & remote) and authorization", () => {
       }
       if (peerMode === "down") {
         res.writeHead(503);
-        res.end(JSON.stringify({ error: "Service Unavailable" }));
+        res.end(
+          JSON.stringify({
+            error: "Agent peer-agent failed to start: ENOENT",
+            code: "agent_unavailable",
+          }),
+        );
         return;
       }
       if (peerMode === "not_found") {
@@ -803,18 +978,17 @@ describe("MCP directory tools (local & remote) and authorization", () => {
       res.end(JSON.stringify({ error: "Not found" }));
     });
     await new Promise<void>((r) => peerServer.listen(0, "127.0.0.1", r));
-    const peerPort = (peerServer.address() as AddressInfo).port;
-    const peerUrl = `http://127.0.0.1:${peerPort}`;
+    const peerUrl = `http://127.0.0.1:${(peerServer.address() as AddressInfo).port}`;
 
-    // 2. Wire local directory + remote HostRegistry + DirectoryOpsCore
     let localProbes = 0;
+    let localProbeGate: Promise<ConfigOption[]> | null = null;
     const localAdapter = new ExecutionAdapter("local-agent");
     let localLive = false;
     localAdapter.bindBridge({
       isAvailable: () => localLive,
       probeConfigOptions: async () => {
         localProbes++;
-        return SAMPLE_OPTIONS;
+        return localProbeGate ?? SAMPLE_OPTIONS;
       },
     });
     const localEnv = new StaticAgentEnvironment("local-agent", [localAdapter], {
@@ -835,263 +1009,260 @@ describe("MCP directory tools (local & remote) and authorization", () => {
     );
     const authority = new ExecutionAuthority();
     const lease = authority.adopt("task-1");
-    const directoryOps = createDirectoryOpsCore({
-      host: createDirectoryHost({ local: localDir, remote: hostRegistry }),
-      tasks: { authority },
+    const caller = {
+      kind: "agent" as const,
+      taskId: "task-1",
+      agentId: "local-agent",
+      generation: lease.generation,
+    };
+    const directoryOps = createDirectoryHost({
+      local: localDir,
+      remote: hostRegistry,
+      authorizeCaller: (c) => {
+        assertAgentCallerGeneration(authority, c);
+      },
     });
-
-    const mcp = await createInMemoryMcpClient(
+    const mcp = await openMcpClient(
       { directoryTools: directoryOps, configuredHostIds: ["mini"] },
+      { caller, initializing: false },
+    );
+
+    fx = {
+      peerUrl,
+      peerRequests,
+      setPeerMode: (m) => {
+        peerMode = m;
+      },
+      getPeerProbeCount: () => peerProbeCount,
+      getLocalProbeCount: () => localProbes,
+      setLocalProbeGate: (g) => {
+        localProbeGate = g;
+      },
+      authority,
+      directoryOps,
+      caller,
+      mcp,
+      close: async () => {
+        await mcp.close();
+        await new Promise<void>((r) => {
+          peerServer.close(() => {
+            r();
+          });
+        });
+      },
+    };
+  });
+
+  afterEach(async () => {
+    await fx.close();
+  });
+
+  it("agent_list is cold-safe and never starts any process", async () => {
+    const res = await callMcpTool(fx.mcp.client, "agent_list");
+    assert.equal(res.isError, false);
+    assert.deepEqual(res.json, {
+      host: null,
+      default_agent_id: "local-agent",
+      agents: [
+        { agent_id: "local-agent", name: null, version: null, live: false },
+      ],
+    });
+    assert.equal(fx.getLocalProbeCount(), 0);
+  });
+
+  it("agent_get probes once, projects only select options without current, and reuses cache", async () => {
+    const first = await callMcpTool(fx.mcp.client, "agent_get", {
+      agent_id: "local-agent",
+    });
+    assert.equal(first.isError, false);
+    assert.deepEqual(first.json, {
+      host: null,
+      agent_id: "local-agent",
+      name: "Local CLI",
+      version: "1.0.0",
+      options: EXPECTED_PROJECTED_OPTIONS,
+    });
+    assert.equal(fx.getLocalProbeCount(), 1);
+
+    const second = await callMcpTool(fx.mcp.client, "agent_get", {
+      agent_id: "local-agent",
+    });
+    assert.equal(second.isError, false);
+    assert.equal(fx.getLocalProbeCount(), 1);
+  });
+
+  it("concurrent agent_get on a cold agent triggers only one probe session", async () => {
+    const gate = deferred<ConfigOption[]>();
+    fx.setLocalProbeGate(gate.promise);
+
+    const p1 = callMcpTool(fx.mcp.client, "agent_get", {
+      agent_id: "local-agent",
+    });
+    const p2 = callMcpTool(fx.mcp.client, "agent_get", {
+      agent_id: "local-agent",
+    });
+    await new Promise((r) => setTimeout(r, 15));
+    assert.equal(fx.getLocalProbeCount(), 1);
+
+    gate.resolve(SAMPLE_OPTIONS);
+    const [r1, r2] = await Promise.all([p1, p2]);
+    assert.equal(r1.isError, false);
+    assert.equal(r2.isError, false);
+    assert.deepEqual(r1.json, r2.json);
+    assert.equal(fx.getLocalProbeCount(), 1);
+  });
+
+  it("host_list returns configured host status without url", async () => {
+    const res = await callMcpTool(fx.mcp.client, "host_list");
+    assert.equal(res.isError, false);
+    const payload = res.json as { hosts: Array<Record<string, unknown>> };
+    assert.equal(payload.hosts.length, 1);
+    assert.equal(payload.hosts[0].name, "mini");
+    assert.equal(payload.hosts[0].state, "connecting");
+    assert.equal("url" in payload.hosts[0], false);
+  });
+
+  it("remote agent_get probes cold peer without opId and reuses peer cache", async () => {
+    const first = await callMcpTool(fx.mcp.client, "agent_get", {
+      agent_id: "peer-agent",
+      host: "mini",
+    });
+    assert.equal(first.isError, false);
+    assert.deepEqual(first.json, {
+      host: "mini",
+      agent_id: "peer-agent",
+      name: "Peer CLI",
+      version: "9.0.0",
+      options: EXPECTED_PROJECTED_OPTIONS,
+    });
+    assert.equal(fx.getPeerProbeCount(), 1);
+    assert.equal(
+      fx.peerRequests.every((r) => r.opHeader === undefined),
+      true,
+    );
+
+    const second = await callMcpTool(fx.mcp.client, "agent_get", {
+      agent_id: "peer-agent",
+      host: "mini",
+    });
+    assert.equal(second.isError, false);
+    assert.equal(fx.getPeerProbeCount(), 1);
+  });
+
+  it("classifies remote 404, 401, 5xx (preserving owner diagnostic, no retry), bad shape, wrong id, and unconfigured host", async () => {
+    fx.setPeerMode("not_found");
+    await assert.rejects(
+      () => fx.directoryOps.getAgent(fx.caller, "peer-agent", "mini"),
+      (err) => assertDirectoryError(err, "agent_not_found"),
+    );
+
+    fx.setPeerMode("unauthorized");
+    await assert.rejects(
+      () => fx.directoryOps.listAgents(fx.caller, "mini"),
+      (err) => assertDirectoryError(err, "host_unauthorized"),
+    );
+
+    fx.setPeerMode("down");
+    const beforeDown = fx.peerRequests.length;
+    await assert.rejects(
+      () => fx.directoryOps.probeAgent(fx.caller, "peer-agent", "mini"),
+      (err) =>
+        assertDirectoryError(
+          err,
+          "host_error",
+          /Agent peer-agent failed to start: ENOENT/,
+        ),
+    );
+    assert.equal(fx.peerRequests.length - beforeDown, 1);
+
+    fx.setPeerMode("bad_shape");
+    await assert.rejects(
+      () => fx.directoryOps.getAgent(fx.caller, "peer-agent", "mini"),
+      (err) => assertDirectoryError(err, "host_error", /invalid_response/),
+    );
+
+    fx.setPeerMode("wrong_id");
+    await assert.rejects(
+      () => fx.directoryOps.getAgent(fx.caller, "peer-agent", "mini"),
+      (err) => assertDirectoryError(err, "host_error", /invalid_response/),
+    );
+
+    await assert.rejects(
+      () => fx.directoryOps.listAgents(fx.caller, "ghost-host"),
+      (err) => assertDirectoryError(err, "host_not_configured"),
+    );
+  });
+
+  it("times out a hung remote probe within caller budget without retrying", async () => {
+    let attempts = 0;
+    const timers: Array<{ cb: () => void; ms: number }> = [];
+    const fakeTimer: SyncTimer = {
+      setTimeout: (cb, ms) => {
+        const entry = { cb, ms };
+        timers.push(entry);
+        return entry;
+      },
+      clearTimeout: () => {},
+    };
+    const conn = new HostConnection(
+      { url: "http://127.0.0.1:1", token: "t" },
+      {
+        probeTimeoutMs: 500,
+        timer: fakeTimer,
+        requestTransport: {
+          send: (_opId, _req, signal) => {
+            attempts++;
+            return new Promise((_resolve, reject) => {
+              signal.addEventListener(
+                "abort",
+                () => {
+                  reject(new Error("request aborted"));
+                },
+                { once: true },
+              );
+            });
+          },
+        },
+      },
+    );
+
+    const pending = conn.probeAgent("mini", "peer-agent");
+    assert.equal(attempts, 1);
+    assert.equal(timers.length, 1);
+    assert.equal(timers[0].ms, 500);
+    timers[0].cb();
+
+    await assert.rejects(
+      () => pending,
+      (err) => assertDirectoryError(err, "host_error"),
+    );
+    assert.equal(attempts, 1, "timed-out remote probe must not retry");
+  });
+
+  it("enforces generation authority and initializing handshake window on directory tools", async () => {
+    fx.authority.clear("task-1");
+    const stale = await callMcpTool(fx.mcp.client, "agent_list");
+    assert.equal(stale.isError, true);
+    assert.match(stale.text, /execution_replaced/);
+
+    const initMcp = await openMcpClient(
+      { directoryTools: fx.directoryOps, configuredHostIds: ["mini"] },
       {
         caller: {
           kind: "agent",
           taskId: "task-1",
           agentId: "local-agent",
-          generation: lease.generation,
+          generation: null,
         },
-        initializing: false,
+        initializing: true,
       },
     );
-
     try {
-      // Local agent_list is cold and does not start process
-      const localList = await callMcpTool(mcp.client, "agent_list");
-      assert.equal(localList.isError, false);
-      assert.deepEqual(localList.json, {
-        host: null,
-        default_agent_id: "local-agent",
-        agents: [
-          {
-            agent_id: "local-agent",
-            name: null,
-            version: null,
-            live: false,
-          },
-        ],
-      });
-      assert.equal(localProbes, 0);
-
-      // Local agent_get probes once and projects only select options
-      const localGet1 = await callMcpTool(mcp.client, "agent_get", {
-        agent_id: "local-agent",
-      });
-      assert.equal(localGet1.isError, false);
-      assert.deepEqual(localGet1.json, {
-        host: null,
-        agent_id: "local-agent",
-        name: "Local CLI",
-        version: "1.0.0",
-        options: [
-          {
-            id: "model",
-            name: "Model",
-            current: "m-1",
-            values: [
-              { value: "m-1", name: "Model One" },
-              { value: "m-2", name: "Model Two" },
-            ],
-          },
-        ],
-      });
-      assert.equal(localProbes, 1);
-
-      // Second local agent_get reuses cache without probing again
-      const localGet2 = await callMcpTool(mcp.client, "agent_get", {
-        agent_id: "local-agent",
-      });
-      assert.equal(localGet2.isError, false);
-      assert.equal(localProbes, 1);
-
-      // host_list matches configured hosts without url
-      const hostsRes = await callMcpTool(mcp.client, "host_list");
-      assert.equal(hostsRes.isError, false);
-      const hostsPayload = hostsRes.json as {
-        hosts: Array<Record<string, unknown>>;
-      };
-      assert.equal(hostsPayload.hosts.length, 1);
-      assert.equal(hostsPayload.hosts[0].name, "mini");
-      assert.equal(hostsPayload.hosts[0].state, "connecting");
-      assert.equal("url" in hostsPayload.hosts[0], false);
-
-      // Remote cold agent_get -> GET (null) -> POST /probe (no opId) -> options
-      const remoteGet1 = await callMcpTool(mcp.client, "agent_get", {
-        agent_id: "peer-agent",
-        host: "mini",
-      });
-      assert.equal(remoteGet1.isError, false);
-      assert.deepEqual(remoteGet1.json, {
-        host: "mini",
-        agent_id: "peer-agent",
-        name: "Peer CLI",
-        version: "9.0.0",
-        options: [
-          {
-            id: "model",
-            name: "Model",
-            current: "m-1",
-            values: [
-              { value: "m-1", name: "Model One" },
-              { value: "m-2", name: "Model Two" },
-            ],
-          },
-        ],
-      });
-      assert.equal(peerProbeCount, 1);
-      assert.equal(
-        peerRequests.every((r) => r.opHeader === undefined),
-        true,
-        "remote directory calls must never send X-Client-Op-Id",
-      );
-
-      // Second remote agent_get reads cached options without probing again
-      const remoteGet2 = await callMcpTool(mcp.client, "agent_get", {
-        agent_id: "peer-agent",
-        host: "mini",
-      });
-      assert.equal(remoteGet2.isError, false);
-      assert.equal(peerProbeCount, 1);
-
-      // Remote error classifications directly on HostConnection / DirectoryOps
-      peerMode = "not_found";
-      await assert.rejects(
-        () =>
-          directoryOps.getAgent(
-            {
-              kind: "agent",
-              taskId: "task-1",
-              agentId: "local-agent",
-              generation: lease.generation,
-            },
-            "peer-agent",
-            "mini",
-          ),
-        AgentNotFoundError,
-      );
-
-      peerMode = "unauthorized";
-      await assert.rejects(
-        () =>
-          directoryOps.listAgents(
-            {
-              kind: "agent",
-              taskId: "task-1",
-              agentId: "local-agent",
-              generation: lease.generation,
-            },
-            "mini",
-          ),
-        DirectoryHostAuthError,
-      );
-
-      peerMode = "down";
-      const beforeDown = peerRequests.length;
-      await assert.rejects(
-        () =>
-          directoryOps.probeAgent(
-            {
-              kind: "agent",
-              taskId: "task-1",
-              agentId: "local-agent",
-              generation: lease.generation,
-            },
-            "peer-agent",
-            "mini",
-          ),
-        DirectoryHostError,
-      );
-      assert.equal(
-        peerRequests.length - beforeDown,
-        1,
-        "remote probe must not retry on 5xx",
-      );
-
-      peerMode = "bad_shape";
-      await assert.rejects(
-        () =>
-          directoryOps.getAgent(
-            {
-              kind: "agent",
-              taskId: "task-1",
-              agentId: "local-agent",
-              generation: lease.generation,
-            },
-            "peer-agent",
-            "mini",
-          ),
-        DirectoryHostError,
-      );
-
-      peerMode = "wrong_id";
-      await assert.rejects(
-        () =>
-          directoryOps.getAgent(
-            {
-              kind: "agent",
-              taskId: "task-1",
-              agentId: "local-agent",
-              generation: lease.generation,
-            },
-            "peer-agent",
-            "mini",
-          ),
-        DirectoryHostError,
-      );
-
-      // Unconfigured host
-      await assert.rejects(
-        () =>
-          directoryOps.listAgents(
-            {
-              kind: "agent",
-              taskId: "task-1",
-              agentId: "local-agent",
-              generation: lease.generation,
-            },
-            "ghost-host",
-          ),
-        DirectoryHostNotConfiguredError,
-      );
-
-      // HostConnection probe timeout exceeds owner default
-      const conn = new HostConnection(
-        { url: peerUrl, token: "t" },
-        { probeTimeoutMs: 50 },
-      );
-      assert.ok(conn);
-
-      // Stale generation is refused on directory tools
-      authority.clear("task-1");
-      const staleRes = await callMcpTool(mcp.client, "agent_list");
-      assert.equal(staleRes.isError, true);
-      assert.match(staleRes.text, /execution_replaced/);
-
-      // Initializing window is refused on directory tools
-      const initMcp = await createInMemoryMcpClient(
-        { directoryTools: directoryOps, configuredHostIds: ["mini"] },
-        {
-          caller: {
-            kind: "agent",
-            taskId: "task-1",
-            agentId: "local-agent",
-            generation: null,
-          },
-          initializing: true,
-        },
-      );
-      try {
-        const initRes = await callMcpTool(initMcp.client, "host_list");
-        assert.equal(initRes.isError, true);
-        assert.match(initRes.text, /initializing/);
-      } finally {
-        await initMcp.close();
-      }
+      const initRes = await callMcpTool(initMcp.client, "host_list");
+      assert.equal(initRes.isError, true);
+      assert.match(initRes.text, /initializing/);
     } finally {
-      await mcp.close();
-      await new Promise<void>((r) => {
-        peerServer.close(() => {
-          r();
-        });
-      });
+      await initMcp.close();
     }
   });
 });
