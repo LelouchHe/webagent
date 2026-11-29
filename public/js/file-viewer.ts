@@ -6,7 +6,7 @@ import * as api from "./api.ts";
 import { dom } from "./state.ts";
 import { updateMarkdownStream } from "./markdown-stream.ts";
 import { enhanceCodeBlocks, highlightCodeElement } from "./highlight.ts";
-import { MAX_TEXT_PREVIEW_BYTES } from "../../src/files/limits.ts";
+import { MAX_TEXT_PREVIEW_BYTES } from "../../src/shared/file-viewer-limits.ts";
 
 let openGeneration = 0;
 

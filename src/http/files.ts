@@ -26,7 +26,10 @@ import { buildContentDisposition, sniffMime } from "../attachments.ts";
 import { HTTP_STATUS } from "../http-status.ts";
 import { abbreviateHomePath } from "../home-path.ts";
 import { log } from "../log.ts";
-import { MAX_IMAGE_BYTES, MAX_TEXT_PREVIEW_BYTES } from "./limits.ts";
+import {
+  MAX_IMAGE_BYTES,
+  MAX_TEXT_PREVIEW_BYTES,
+} from "../shared/file-viewer-limits.ts";
 import {
   canonicalize,
   expandPath,
@@ -36,7 +39,7 @@ import {
   readHandleHead,
   readHead,
   statMeta,
-} from "./paths.ts";
+} from "./file-paths.ts";
 
 const flog = log.scope("files");
 

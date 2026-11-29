@@ -46,7 +46,7 @@ import {
   sniffMime,
 } from "../attachments.ts";
 import type { Config } from "../config.ts";
-import { handleFileRoutes } from "../files/routes.ts";
+import { handleFileRoutes } from "./files.ts";
 import { HTTP_STATUS } from "../http-status.ts";
 import { readImageInfo } from "../image-info.ts";
 import { isoFromMillis, isoFromMillisOrNull } from "../shared/time.ts";
