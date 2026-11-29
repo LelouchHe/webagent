@@ -21,7 +21,7 @@ export interface SystemVersionResult {
 
 export interface RecentPathView {
   cwd: string;
-  last_used_at: string;
+  lastUsedAt: string;
   cwdDisplay: string;
 }
 

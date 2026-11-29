@@ -518,12 +518,12 @@ describe("contract-08 browser sync mechanisms", () => {
           prev: 0,
           data: {
             id: 1,
-            task_id: "task-A",
+            taskId: "task-A",
             seq: 1,
             type: "user_message",
             data: '{"text":"after bfcache"}',
-            from_ref: "user",
-            created_at: new Date().toISOString(),
+            fromRef: "user",
+            createdAt: new Date().toISOString(),
           },
         }),
       } as MessageEvent);
@@ -1001,12 +1001,12 @@ describe("contract-08 browser sync mechanisms", () => {
         prev: 4,
         data: {
           id: 5,
-          task_id: "t1",
+          taskId: "t1",
           seq: 5,
           type: "bash_result",
           data: JSON.stringify({ output: "ok", code: 0, signal: null }),
-          from_ref: "system",
-          created_at: new Date().toISOString(),
+          fromRef: "system",
+          createdAt: new Date().toISOString(),
         },
       });
       assert.equal(globalFrames.length, 1);

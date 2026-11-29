@@ -27,9 +27,9 @@ function task(
     id,
     cwd: `/work/${id}`,
     title,
-    parent_id: parentId,
-    workflow_status: "idle",
-    last_active_at: "2026-01-01T00:00:00.000Z",
+    parentId: parentId,
+    workflowStatus: "idle",
+    lastActiveAt: "2026-01-01T00:00:00.000Z",
   };
 }
 
@@ -53,9 +53,9 @@ function twin(
     id,
     cwd: "/work/same",
     title: "Twin",
-    parent_id: null,
-    workflow_status: "idle",
-    last_active_at: lastActive,
+    parentId: null,
+    workflowStatus: "idle",
+    lastActiveAt: lastActive,
   };
 }
 
@@ -111,7 +111,7 @@ describe("task pickers paint from the last list, then revalidate", () => {
       if (url.startsWith("/api/v1/recent-paths"))
         return Promise.resolve(
           okJson([
-            { cwd: "/work/one", last_used_at: "2026-01-01T00:00:00.000Z" },
+            { cwd: "/work/one", lastUsedAt: "2026-01-01T00:00:00.000Z" },
           ]),
         );
       return Promise.resolve(okJson({}));

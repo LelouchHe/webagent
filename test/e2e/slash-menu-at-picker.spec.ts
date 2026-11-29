@@ -128,9 +128,9 @@ test("@ paints the cached task list before its own read returns", async ({
       id: "e2e-fresh-row",
       cwd: "/tmp/e2e-fresh-row",
       title: "e2e-fresh-row",
-      parent_id: current?.parent_id ?? null,
-      workflow_status: "idle",
-      last_active_at: "2026-01-01T00:00:00.000Z",
+      parentId: current?.parentId ?? null,
+      workflowStatus: "idle",
+      lastActiveAt: "2026-01-01T00:00:00.000Z",
     };
   });
   try {

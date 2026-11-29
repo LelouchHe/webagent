@@ -18,9 +18,9 @@ function task(
     id,
     cwd: `/work/${id}`,
     title,
-    parent_id: parentId,
-    workflow_status: "idle",
-    last_active_at: "2026-01-01T00:00:00.000Z",
+    parentId: parentId,
+    workflowStatus: "idle",
+    lastActiveAt: "2026-01-01T00:00:00.000Z",
   };
 }
 

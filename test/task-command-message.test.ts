@@ -50,14 +50,14 @@ describe("@ collaboration send op-id and retry behavior", () => {
           JSON.stringify([
             {
               id: "parent-1",
-              parent_id: null,
+              parentId: null,
               title: "root",
               isRoot: true,
               cwd: "/work",
             },
             {
               id: "child-1",
-              parent_id: "parent-1",
+              parentId: "parent-1",
               title: "worker",
               isRoot: false,
               cwd: "/work",

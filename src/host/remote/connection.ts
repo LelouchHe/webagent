@@ -80,11 +80,11 @@ const TaskCreateResponseSchema = z.object({
 
 const TaskEventSchema = z
   .object({
-    task_id: z.string().min(1),
+    taskId: z.string().min(1),
     seq: z.number().int().positive(),
     type: z.string(),
-    created_at: z.string(),
-    from_ref: z.string(),
+    createdAt: z.string(),
+    fromRef: z.string(),
     data: z.string(),
   })
   .passthrough();
@@ -151,7 +151,7 @@ export function decodeOwnerTaskEvents(
     if (
       !entry.success ||
       entry.data.feed !== taskId ||
-      entry.data.data.task_id !== taskId ||
+      entry.data.data.taskId !== taskId ||
       entry.data.pos !== entry.data.data.seq
     ) {
       throw new HostConnectionFailure("invalid_response");
@@ -171,7 +171,12 @@ export function decodeOwnerTaskEvents(
       throw new HostConnectionFailure("invalid_response");
     }
     return {
-      ...row,
+      task_id: row.taskId,
+      seq: row.seq,
+      type: row.type,
+      created_at: row.createdAt,
+      from_ref: row.fromRef,
+      data: row.data,
       parsedData: parsedData as Record<string, unknown>,
     };
   });

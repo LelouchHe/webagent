@@ -1,7 +1,14 @@
 // REST API client for all server communication.
 // Replaces WebSocket message sends with typed fetch calls.
 
-import type { TaskDetail, TaskSummary } from "../../src/types.ts";
+import type {
+  ExternalParentTaskSummary,
+  RemoteChildTaskSummary,
+  StoredEvent,
+  TaskDetail,
+  TaskListEntry,
+  TaskSummary,
+} from "../../src/types.ts";
 import type { CollaborationDeliveryStatus } from "../../src/shared/delivery-status.ts";
 import { SYNC_REQUEST_DEFAULTS } from "../../src/shared/sync/index.ts";
 import {
@@ -273,7 +280,7 @@ export function unarchiveTask(id: string): Promise<UnarchiveTaskResult> {
  *  the server calls an archived tree. */
 export async function listArchivedTaskTops(): Promise<TaskSummary[]> {
   const tasks = await listTasks(true);
-  return tasks.filter((task) => task.parent_id === null && !task.isRoot);
+  return tasks.filter((task) => task.parentId === null && !task.isRoot);
 }
 
 export interface CollaborationMessageAccepted {
@@ -322,22 +329,16 @@ export async function sendCollaborationMessage(
   return { kind: "unknown", message };
 }
 
-/** A remote child in a list read; it follows its local parent. */
-export interface RemoteTaskSummary {
-  id: string;
-  host: string | null;
-  parent_id: string | null;
-  title: string | null;
-  workflow_status?: string;
-  unreachable?: true;
-}
+/** A remote child or external parent placeholder in a list read. */
+export type RemoteTaskSummary =
+  RemoteChildTaskSummary | ExternalParentTaskSummary;
 
 /** Local tasks plus the remote children of the listed parents. */
 export async function listTaskTree(archived = false): Promise<{
   tasks: TaskSummary[];
   remote: RemoteTaskSummary[];
 }> {
-  const entries = await request<Array<TaskSummary | RemoteTaskSummary>>(
+  const entries = await request<TaskListEntry[]>(
     archived ? "/api/v1/tasks?archived=true" : "/api/v1/tasks",
   );
   const tasks: TaskSummary[] = [];
@@ -444,21 +445,13 @@ export function getSnapshot(
   });
 }
 
-export interface StoredEventRow {
-  id: number;
-  task_id: string;
-  seq: number;
-  type: string;
-  data: string;
-  from_ref: string;
-  created_at: string;
-}
+export type StoredEventRow = StoredEvent;
 
 export interface TaskEventFeedEntry {
   feed: string;
   pos: number;
   prev: number;
-  data: StoredEventRow;
+  data: StoredEvent;
 }
 
 export interface TaskEventsResponse {
@@ -628,7 +621,7 @@ export function getVersion(): Promise<{ server: string }> {
 
 export function getRecentPaths(
   limit?: number,
-): Promise<Array<{ cwd: string; cwdDisplay?: string; last_used_at: string }>> {
+): Promise<Array<{ cwd: string; cwdDisplay?: string; lastUsedAt: string }>> {
   const url =
     limit && limit > 0
       ? `/api/v1/recent-paths?limit=${limit}`
@@ -768,16 +761,16 @@ export function patchSharePreview(
 
 export interface InboxMessage {
   id: string;
-  from_ref: string;
-  from_label: string | null;
-  to_ref: string;
+  fromRef: string;
+  fromLabel: string | null;
+  toRef: string;
   deliver: string;
-  dedup_key: string | null;
+  dedupKey: string | null;
   title: string;
   body: string;
   cwd: string | null;
   /** ISO-8601 UTC with an explicit `Z`. */
-  created_at: string;
+  createdAt: string;
 }
 
 export function listMessages(): Promise<{ messages: InboxMessage[] }> {

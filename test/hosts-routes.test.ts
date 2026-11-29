@@ -198,9 +198,9 @@ describe("task list egress with remote children", () => {
       {
         id: "remote-child",
         host: "owner",
-        parent_id: store.rootTaskId,
+        parentId: store.rootTaskId,
         title: "Remote child",
-        workflow_status: "done",
+        workflowStatus: "done",
       },
     );
 
@@ -219,7 +219,7 @@ describe("task list egress with remote children", () => {
       {
         id: "external-parent",
         host: null,
-        parent_id: null,
+        parentId: null,
         title: null,
       },
     );

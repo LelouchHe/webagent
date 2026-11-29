@@ -46,6 +46,23 @@ export function createInboxService(deps: InboxServiceDeps): InboxService {
     return { kind: "ok" };
   }
 
+  function toInboxMessageView(
+    message: NonNullable<ReturnType<Store["getMessage"]>>,
+  ): InboxMessageView {
+    return {
+      id: message.id,
+      fromRef: message.from_ref,
+      fromLabel: message.from_label,
+      toRef: message.to_ref,
+      deliver: message.deliver,
+      dedupKey: message.dedup_key,
+      title: message.title,
+      body: message.body,
+      cwd: message.cwd,
+      createdAt: isoFromMillis(message.created_at),
+    };
+  }
+
   return {
     create(input: MessageIngressInput): InboxCreateResult {
       const id = `msg-${randomUUID().replace(/-/g, "").slice(0, 16)}`;
@@ -135,19 +152,13 @@ export function createInboxService(deps: InboxServiceDeps): InboxService {
     },
 
     list(): InboxMessageView[] {
-      return store.listUnprocessed().map((message) => ({
-        ...message,
-        created_at: isoFromMillis(message.created_at),
-      }));
+      return store.listUnprocessed().map(toInboxMessageView);
     },
 
     getById(id: string): InboxMessageView | undefined {
       const row = store.getMessage(id);
       if (!row) return undefined;
-      return {
-        ...row,
-        created_at: isoFromMillis(row.created_at),
-      };
+      return toInboxMessageView(row);
     },
 
     async consume(

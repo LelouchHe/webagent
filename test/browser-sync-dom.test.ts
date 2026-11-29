@@ -56,7 +56,7 @@ describe("contract-08 browser DOM reconciliation (F6, F7, F9, F10)", () => {
       prev: 0,
       data: {
         id: 1,
-        task_id: "t1",
+        taskId: "t1",
         seq: 1,
         type: "assistant_message",
         data: JSON.stringify({
@@ -64,8 +64,8 @@ describe("contract-08 browser DOM reconciliation (F6, F7, F9, F10)", () => {
           epoch: "ep-1",
           segmentId: 1,
         }),
-        from_ref: "agent",
-        created_at: new Date().toISOString(),
+        fromRef: "agent",
+        createdAt: new Date().toISOString(),
       },
     });
 
@@ -85,12 +85,12 @@ describe("contract-08 browser DOM reconciliation (F6, F7, F9, F10)", () => {
       prev: 0,
       data: {
         id: 1,
-        task_id: "t1",
+        taskId: "t1",
         seq: 1,
         type: "bash_command",
         data: JSON.stringify({ command: "echo hi" }),
-        from_ref: "user",
-        created_at: new Date().toISOString(),
+        fromRef: "user",
+        createdAt: new Date().toISOString(),
       },
     });
     assert.ok(state.currentBashEl, "bash block mounted");
@@ -105,12 +105,12 @@ describe("contract-08 browser DOM reconciliation (F6, F7, F9, F10)", () => {
       prev: 1,
       data: {
         id: 2,
-        task_id: "t1",
+        taskId: "t1",
         seq: 2,
         type: "bash_result",
         data: JSON.stringify({ output: "hi\n", code: 0, signal: null }),
-        from_ref: "system",
-        created_at: new Date().toISOString(),
+        fromRef: "system",
+        createdAt: new Date().toISOString(),
       },
     });
 
@@ -283,12 +283,12 @@ describe("contract-08 browser DOM reconciliation (F6, F7, F9, F10)", () => {
         prev: 0,
         data: {
           id: 1,
-          task_id: "t1",
+          taskId: "t1",
           seq: 1,
           type: "user_message",
           data: JSON.stringify({ text: "positioned during replay" }),
-          from_ref: "user",
-          created_at: new Date().toISOString(),
+          fromRef: "user",
+          createdAt: new Date().toISOString(),
         },
       });
       assert.equal(state.replayQueue.length, 0);
@@ -317,12 +317,12 @@ describe("contract-08 browser DOM reconciliation (F6, F7, F9, F10)", () => {
       prev: 0,
       data: {
         id: 1,
-        task_id: "t1",
+        taskId: "t1",
         seq: 1,
         type: "assistant_message",
         data: JSON.stringify({ text: "prior tail without preview" }),
-        from_ref: "agent",
-        created_at: new Date().toISOString(),
+        fromRef: "agent",
+        createdAt: new Date().toISOString(),
       },
     });
     // Re-ensure #waiting is at bottom (assistant_message hides it; re-attach to verify user adoption placement).
@@ -334,15 +334,15 @@ describe("contract-08 browser DOM reconciliation (F6, F7, F9, F10)", () => {
       prev: 1,
       data: {
         id: 2,
-        task_id: "t1",
+        taskId: "t1",
         seq: 2,
         type: "user_message",
         data: JSON.stringify({
           text: "follow-up prompt",
           clientOpId: "op-order-1",
         }),
-        from_ref: "user",
-        created_at: new Date().toISOString(),
+        fromRef: "user",
+        createdAt: new Date().toISOString(),
       },
     });
 
@@ -478,12 +478,12 @@ describe("contract-08 browser DOM reconciliation (F6, F7, F9, F10)", () => {
         prev: 0,
         data: {
           id: 1,
-          task_id: "t1",
+          taskId: "t1",
           seq: 1,
           type: "user_message",
           data: "{not-valid-json",
-          from_ref: "user",
-          created_at: new Date().toISOString(),
+          fromRef: "user",
+          createdAt: new Date().toISOString(),
         },
       });
     });
@@ -497,12 +497,12 @@ describe("contract-08 browser DOM reconciliation (F6, F7, F9, F10)", () => {
           prev: 0,
           data: {
             id: 1,
-            task_id: "t1",
+            taskId: "t1",
             seq: 1,
             type: "tool_call",
             data: JSON.stringify({ id: "tc-1", title: "boom" }),
-            from_ref: "agent",
-            created_at: new Date().toISOString(),
+            fromRef: "agent",
+            createdAt: new Date().toISOString(),
           },
         },
         {
@@ -568,12 +568,12 @@ describe("contract-08 browser DOM reconciliation (F6, F7, F9, F10)", () => {
       prev: 1,
       data: {
         id: 2,
-        task_id: "t1",
+        taskId: "t1",
         seq: 2,
         type: "bash_result",
         data: JSON.stringify({ output: "hi\n", code: 0, signal: null }),
-        from_ref: "system",
-        created_at: new Date().toISOString(),
+        fromRef: "system",
+        createdAt: new Date().toISOString(),
       },
     });
 

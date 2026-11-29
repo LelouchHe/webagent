@@ -141,7 +141,7 @@ export async function listRecentPaths(): Promise<PathItem[]> {
   return data.map((p) => ({
     cwd: p.cwd,
     cwdDisplay: p.cwdDisplay ?? p.cwd,
-    time: formatLocalTime(p.last_used_at),
+    time: formatLocalTime(p.lastUsedAt),
   }));
 }
 
@@ -533,7 +533,7 @@ export const ROOT: CmdNode = {
       toSpec: (item: unknown) => {
         const s = item as TaskSummary;
         const label = s.title ?? s.id;
-        const time = formatLocalTime(s.last_active_at);
+        const time = formatLocalTime(s.lastActiveAt);
         const agentLabel = entryAgentLabel(
           s.agentId ?? null,
           state.taskId,
@@ -569,7 +569,7 @@ export const ROOT: CmdNode = {
           toSpec: (item: unknown) => {
             const s = item as TaskSummary;
             const label = s.title ?? s.id;
-            const time = formatLocalTime(s.last_active_at);
+            const time = formatLocalTime(s.lastActiveAt);
             const agentLabel = entryAgentLabel(
               s.agentId ?? null,
               state.taskId,
@@ -730,8 +730,8 @@ export const ROOT: CmdNode = {
       fetch: listInbox,
       toSpec: (item: unknown) => {
         const m = item as api.InboxMessage;
-        const from = m.from_label ?? m.from_ref;
-        const time = formatLocalTime(m.created_at);
+        const from = m.fromLabel ?? m.fromRef;
+        const time = formatLocalTime(m.createdAt);
         return {
           primary: m.title,
           secondary: time,
@@ -747,8 +747,8 @@ export const ROOT: CmdNode = {
           fetch: listInbox,
           toSpec: (item: unknown) => {
             const m = item as api.InboxMessage;
-            const from = m.from_label ?? m.from_ref;
-            const time = formatLocalTime(m.created_at);
+            const from = m.fromLabel ?? m.fromRef;
+            const time = formatLocalTime(m.createdAt);
             return {
               primary: m.title,
               secondary: time,
@@ -960,7 +960,7 @@ export const ROOT: CmdNode = {
       toSpec: (item: unknown) => {
         const s = item as TaskSummary;
         const label = s.title ?? s.id;
-        const time = formatLocalTime(s.last_active_at);
+        const time = formatLocalTime(s.lastActiveAt);
         // List rows use the current task's binding as their baseline: only a
         // row carried by another agent states that agent. A row with no
         // confirmed binding states none, and a collection that is not loaded

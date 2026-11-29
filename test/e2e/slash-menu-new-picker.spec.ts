@@ -32,18 +32,18 @@ async function readTaskCwd(
 async function findTaskByTitle(
   page: import("playwright/test").Page,
   title: string,
-): Promise<{ id: string; cwd: string; parent_id: string | null } | null> {
+): Promise<{ id: string; cwd: string; parentId: string | null } | null> {
   return page.evaluate(async (needle) => {
     const res = await fetch("/api/v1/tasks");
     const tasks = (await res.json()) as Array<{
       id: string;
       title: string | null;
       cwd: string;
-      parent_id: string | null;
+      parentId: string | null;
     }>;
     const found = tasks.find((t) => t.title === needle);
     return found
-      ? { id: found.id, cwd: found.cwd, parent_id: found.parent_id }
+      ? { id: found.id, cwd: found.cwd, parentId: found.parentId }
       : null;
   }, title);
 }
@@ -319,7 +319,7 @@ test("+ creates a titled child in the current cwd without switching", async ({
   const child = await findTaskByTitle(page, title);
   expect(child).not.toBeNull();
   expect(child!.cwd).toBe(parentCwd);
-  expect(child!.parent_id).toBe(parentId);
+  expect(child!.parentId).toBe(parentId);
 });
 
 test("+ then @<title> delivers the first instruction without switching", async ({

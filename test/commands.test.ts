@@ -1184,8 +1184,8 @@ describe("commands", () => {
       setFetch(async (url: string, init?: any) => {
         if (url === "/api/v1/tasks?archived=true") {
           const tasks = [
-            { id: "old-area", title: "Old Area", parent_id: null },
-            { id: "old-two", title: "Old Two", parent_id: null },
+            { id: "old-area", title: "Old Area", parentId: null },
+            { id: "old-two", title: "Old Two", parentId: null },
           ];
           return { ok: true, text: async () => JSON.stringify(tasks) };
         }
@@ -1227,8 +1227,8 @@ describe("commands", () => {
       setFetch(async (url: string) => {
         if (url === "/api/v1/tasks?archived=true") {
           const tasks = [
-            { id: "old-area", title: "Old Area", parent_id: null },
-            { id: "old-other", title: "Other Area", parent_id: null },
+            { id: "old-area", title: "Old Area", parentId: null },
+            { id: "old-other", title: "Other Area", parentId: null },
           ];
           return { ok: true, text: async () => JSON.stringify(tasks) };
         }

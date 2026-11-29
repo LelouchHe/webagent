@@ -1,10 +1,12 @@
 import type { ServerResponse } from "node:http";
 import { randomBytes } from "node:crypto";
 import type { AgentEvent } from "./types.ts";
-import { reSignAttachmentUrlsInJson } from "./auth.ts";
 import { enrichEventForDisplay, type LabelMap } from "./attachment-labels.ts";
 import { log } from "./log.ts";
-import type { EventFeedEntry } from "./event-egress.ts";
+import {
+  reSignEventPayloadAttachments,
+  type EventFeedEntry,
+} from "./event-egress.ts";
 import { SSE_HEARTBEAT_INTERVAL_MS } from "./shared/stream-supervisor.ts";
 
 const slog = log.scope("sse");
@@ -173,7 +175,11 @@ export class SseManager {
     }
     let data = JSON.stringify(outEvent);
     if (this.attachmentSecret && data.includes("/attachments/")) {
-      data = reSignAttachmentUrlsInJson(data, this.attachmentSecret);
+      data = reSignEventPayloadAttachments(
+        outEvent.type,
+        data,
+        this.attachmentSecret,
+      );
     }
     const msg = `data: ${data}\n\n`;
     try {

@@ -484,8 +484,8 @@ export async function handleSlashCommand(text: string): Promise<boolean> {
             return true;
           }
           for (const m of messages) {
-            const from = m.from_label ?? m.from_ref;
-            const time = formatLocalTime(m.created_at);
+            const from = m.fromLabel ?? m.fromRef;
+            const time = formatLocalTime(m.createdAt);
             addSystem(`${m.id} · ${m.title} · ${from} · ${time}`);
           }
           addSystem(

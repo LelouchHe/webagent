@@ -84,8 +84,8 @@ export function createSystemService(deps: SystemServiceDeps): SystemService {
         ttlDays: recentPathsTtlDays,
       });
       return paths.map((entry) => ({
-        ...entry,
-        last_used_at: isoFromMillis(entry.last_used_at),
+        cwd: entry.cwd,
+        lastUsedAt: isoFromMillis(entry.last_used_at),
         cwdDisplay: abbreviateHomePath(entry.cwd),
       }));
     },

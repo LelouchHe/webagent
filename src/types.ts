@@ -1,7 +1,10 @@
 import type * as acp from "@agentclientprotocol/sdk";
 import { z } from "zod";
 import type { CollaborationDeliveryStatus } from "./shared/delivery-status.ts";
-import type { TaskUpdateStatus } from "./shared/workflow-status.ts";
+import type {
+  TaskUpdateStatus,
+  WorkflowStatus,
+} from "./shared/workflow-status.ts";
 
 // --- Config option (subset of ACP TaskConfigOption we care about) ---
 
@@ -115,6 +118,7 @@ export type RawInput =
     };
 
 /** Task summary returned by GET /api/v1/tasks. */
+/** Local task summary returned by GET /api/v1/tasks. */
 export interface TaskSummary {
   id: string;
   cwd: string;
@@ -123,15 +127,17 @@ export interface TaskSummary {
   title: string | null;
   model: string | null;
   mode: string | null;
-  reasoning_effort: string | null;
+  reasoningEffort: string | null;
   source: string;
   /** ISO-8601 UTC with an explicit `Z`. */
-  created_at: string;
+  createdAt: string;
   /** ISO-8601 UTC with an explicit `Z`. */
-  last_active_at: string;
-  parent_id: string | null;
+  lastActiveAt: string;
+  /** ISO-8601 UTC with an explicit `Z`, or null when live. */
+  deletedAt: string | null;
+  parentId: string | null;
   /** Current workflow status for task navigation menus. */
-  workflow_status?: "running" | "idle" | "blocked" | "done";
+  workflowStatus?: WorkflowStatus;
   /** True when a user-originated prompt or collaboration input exists. */
   hasUserInput?: boolean;
   /** Agent that carries this task's current execution; null when unbound. */
@@ -149,6 +155,28 @@ export interface TaskSummary {
    */
   archived?: boolean;
 }
+
+/** Thin remote child summary returned by GET /api/v1/tasks. */
+export interface RemoteChildTaskSummary {
+  id: string;
+  host: string;
+  parentId: string;
+  title: string | null;
+  workflowStatus?: WorkflowStatus;
+  unreachable?: true;
+}
+
+/** External parent placeholder returned by GET /api/v1/tasks. */
+export interface ExternalParentTaskSummary {
+  id: string;
+  host: null;
+  parentId: null;
+  title: null;
+}
+
+/** Discriminated union of entries returned by GET /api/v1/tasks. */
+export type TaskListEntry =
+  TaskSummary | RemoteChildTaskSummary | ExternalParentTaskSummary;
 
 /** Detailed task record returned by GET /api/v1/tasks/:id. */
 export interface TaskDetail {
@@ -176,12 +204,13 @@ export interface TaskDetail {
 /** Stored event row returned by GET /api/v1/tasks/:id/events. */
 export interface StoredEvent {
   id: number;
-  task_id: string;
+  taskId: string;
   seq: number;
   type: string;
   data: string;
+  fromRef: string;
   /** ISO-8601 UTC with an explicit `Z`. */
-  created_at: string;
+  createdAt: string;
 }
 
 /**
