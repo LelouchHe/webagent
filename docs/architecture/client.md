@@ -287,7 +287,7 @@ SSE liveness is the single authoritative "this client is reachable" signal: conn
 
 **When the client reports:** each SSE client registers its push endpoint with
 `POST /api/beta/push/register-client` on connect. The hub reports
-`{ taskIds: [...] }` to `POST /api/beta/clients/:clientId/visibility`, with a
+`{ taskIds: [...] }` to `POST /api/v1/clients/:clientId/visibility`, with a
 monotonic `X-Visibility-Rev`, whenever the union of visible tab task ids
 changes. The empty set suppresses nothing.
 
@@ -700,7 +700,7 @@ Uses `res.text()` + `JSON.parse()` instead of `res.json()` to handle empty bodie
 | `setTitle(taskId, title)`                        | PUT    | `/api/v1/tasks/:id/title`                         |
 | `execBash(taskId, command)`                      | POST   | `/api/v1/tasks/:id/bash`                          |
 | `cancelBash(taskId)`                             | POST   | `/api/v1/tasks/:id/bash/cancel`                   |
-| `postVisibility(clientId, taskIds, rev)`            | POST   | `/api/beta/clients/:clientId/visibility`             |
+| `postVisibility(clientId, taskIds, rev)`            | POST   | `/api/v1/clients/:clientId/visibility`               |
 | `getStatus(taskId)`                              | GET    | `/api/v1/tasks/:id/status`                        |
 
 ---

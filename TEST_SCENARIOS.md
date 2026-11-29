@@ -966,14 +966,15 @@ spot gaps, and decide what still needs to be added without reading every spec.
   - repeated bash cancel escalation (`SIGINT` → `SIGKILL`)
   - local bash cancellation still runs when the agent bridge is unavailable
   - status: idle / busy-agent / busy-bash
-  - `GET /api/v1/config` includes the backend's canonical `rootTaskId`
+  - `GET /api/v1/config` includes the backend's canonical `rootTaskId` (narrowed to `{ rootTaskId, defaultAgentId, cancelTimeout, recentPathsLimit }`); `GET /api/v1/agents` serves the cold-safe agent directory (`api`/`admin`/`host` scopes); retired routes (`/api/v1/bridge/reload`, `/api/beta/clients/:id/visibility`, `/api/v1/messages/:id/ack`) return 404 with valid Bearer
+  - `test/permission-raw-input-egress.test.ts`: verifies `permission_request.rawInput` (including attachment-shaped URLs and snake_case keys) is preserved verbatim across DB, `GET /api/v1/tasks/:id/events`, and live SSE while display attachment URLs are still re-signed
   - bridge-not-ready error handling
 
 - `test/sse.test.ts`
   - SSE client ID generation and tracking
   - the global SSE stream's `connected` event carries connection state without a task Root id
   - global SSE stream (broadcast from all tasks)
-  - `POST /api/beta/clients/:clientId/visibility` (update, taskId, validation)
+  - `POST /api/v1/clients/:clientId/visibility` (update, taskId, validation)
   - heartbeat delivery
 
 - `test/messages-route-actions.test.ts`, `test/messages-schema.test.ts`

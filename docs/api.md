@@ -171,39 +171,44 @@ so a client never has to recognise Root by its id; and `archived`: `true` when
 the task belongs to an archived tree. `archived` is an egress fact derived from
 the structure, not a column. The frontend reads the active list for `/switch`
 and startup, and `archived=true` for `/archive`; inside an archived task it uses
-that archived list for `@` path resolution. `created_at` and
-`last_active_at` are rendered ISO-8601 UTC with `Z` (see
+that archived list for `@` path resolution. `createdAt` and
+`lastActiveAt` are rendered ISO-8601 UTC with `Z` (see
 [Timestamps](#timestamps)). The Root id itself is reported only by
 `GET /api/v1/config`.
 
 When hosts are configured, each listed task's linked remote children follow it
 into the same response, after the local entries, so a client sees the tree that
 MCP `task_list` sees. A remote entry is
-`{id, host, parent_id, title, workflow_status?, unreachable?}`:
-`parent_id` is the local parent, and the remaining fields are read in parallel
+`{id, host, parentId, title, workflowStatus?, unreachable?}`:
+`parentId` is the local parent, and the remaining fields are read in parallel
 from each owner's `GET /api/v1/tasks/:id/status` within a short (~2 s) deadline
 covering credential resolution and response parsing. A failed/timed-out status
-read returns `{id, host, parent_id, title: null, unreachable: true}`. When the
+read returns `{id, host, parentId, title: null, unreachable: true}`. When the
 status read succeeds while the link watch is offline, the returned status fields
-are preserved alongside `unreachable: true`. The browser uses remote entries
+are preserved alongside `unreachable: true`. External parent placeholders have
+the shape `{id, host: null, parentId: null, title: null}`. The browser uses remote entries
 only to know that a referenced task exists; it does not open them yet.
 
 ```json
 [
   {
-      "id": "abc-123",
-      "cwd": "/home/user/project",
-      "cwdDisplay": "~/project",
-      "title": "Fix login bug",
-      "model": "claude-sonnet-4-20250514",
-      "mode": "agent",
-      "reasoning_effort": null,
-      "source": "auto",
-      "created_at": "2025-01-15T10:30:00.123Z",
-      "last_active_at": "2025-01-15T11:45:22.456Z",
-      "workflow_status": "idle",
+    "id": "abc-123",
+    "cwd": "/home/user/project",
+    "cwdDisplay": "~/project",
+    "title": "Fix login bug",
+    "model": "claude-sonnet-4-20250514",
+    "mode": "agent",
+    "reasoningEffort": null,
+    "source": "auto",
+    "createdAt": "2025-01-15T10:30:00.123Z",
+    "lastActiveAt": "2025-01-15T11:45:22.456Z",
+    "deletedAt": null,
+    "parentId": null,
+    "workflowStatus": "idle",
     "hasUserInput": true,
-    "isRoot": false
+    "agentId": "pi",
+    "isRoot": false,
+    "archived": false
   }
 ]
 ```
@@ -1023,12 +1028,12 @@ thinking/assistant buffer is flushed and `seq` does not advance.
       "prev": 11,
       "data": {
         "id": 90,
-        "task_id": "abc-123",
+        "taskId": "abc-123",
         "seq": 12,
         "type": "user_message",
         "data": "{\"text\":\"Hello\"}",
-        "from_ref": "user",
-        "created_at": "2025-01-15T10:31:00.000Z"
+        "fromRef": "user",
+        "createdAt": "2025-01-15T10:31:00.000Z"
       }
     }
   ],
@@ -1276,8 +1281,8 @@ when the store opens.
 
 ```json
 [
-  { "cwd": "/projects/webagent", "last_used_at": "2025-04-15T10:30:00.000Z" },
-  { "cwd": "/projects/other", "last_used_at": "2025-04-14T08:00:00.000Z" }
+  { "cwd": "/projects/webagent", "lastUsedAt": "2025-04-15T10:30:00.000Z", "cwdDisplay": "/projects/webagent" },
+  { "cwd": "/projects/other", "lastUsedAt": "2025-04-14T08:00:00.000Z", "cwdDisplay": "/projects/other" }
 ]
 ```
 
@@ -1718,7 +1723,7 @@ List all unprocessed inbox messages (ordered by `created_at` DESC).
 **Response** `200`:
 
 ```json
-{ "messages": [ { "id": "msg-...", "from_ref": "...", "title": "...", ... } ] }
+{ "messages": [ { "id": "msg-...", "fromRef": "...", "fromLabel": null, "toRef": "user", "dedupKey": null, "title": "...", "createdAt": "..." } ] }
 ```
 
 ---
@@ -1960,7 +1965,7 @@ data: {"type":"connected","clientId":"cl-a1b2c3d4e5f6"}
 Committed rows use the feed envelope:
 
 ```
-data: {"feed":"abc-123","pos":42,"prev":41,"data":{"id":12,"task_id":"abc-123","seq":42,"type":"assistant_message","data":"...","from_ref":"agent","created_at":"..."}}
+data: {"feed":"abc-123","pos":42,"prev":41,"data":{"id":12,"taskId":"abc-123","seq":42,"type":"assistant_message","data":"...","fromRef":"agent","createdAt":"..."}}
 ```
 
 Ephemeral events, such as `task_runtime_warmed` or `bash_done`, remain ordinary
@@ -2006,37 +2011,46 @@ Concurrent calls for the same task dedup to a single in-flight build.
 ```json
 {
   "token": "a1b2…24url",
-  "task_id": "abc-123",
-  "snapshot_seq": 42,
-  "ttl_hours": 24,
-  "display_name": "demo run",
-  "owner_label": null,
-  "shared_at": null,
+  "taskId": "abc-123",
+  "shareSnapshotSeq": 42,
+  "ttlHours": 24,
+  "displayName": "demo run",
+  "ownerLabel": null,
+  "sharedAt": null,
   "reused": false
 }
 ```
 
-**Errors:** `400` (sanitizer rejected — body includes `event_id` + `rule`; or label validation: bidi override / control char / size cap), `404` (task), `503` (share disabled).
+**Errors:** `400` (sanitizer rejected — body includes `eventId` + `rule`; or label validation: bidi override / control char / size cap), `404` (task), `503` (share disabled).
 
 #### `GET /api/v1/tasks/:id/share/preview`
 
 Read the active preview row (if any) and re-run the sanitizer to expose
-a `stale: true` flag when underlying events have changed since the
-snapshot was frozen.
+staleness counters (`currentLastSeq`, `eventsSinceSnapshot`) when underlying
+events have changed since the snapshot was frozen.
 
 **Response** `200`:
 
 ```json
 {
-  "token": "…",
-  "snapshot_seq": 42,
-  "current_seq": 47,
-  "stale": true,
-  "ttl_hours": 24,
-  "display_name": "demo",
-  "owner_label": null,
-  "shared_at": null,
-  "created_at": "2026-04-28T20:55:00.000Z"
+  "schemaVersion": "2.0",
+  "share": {
+    "token": "…",
+    "taskId": "abc-123",
+    "taskTitle": "Demo",
+    "sharedAt": null,
+    "shareSnapshotSeq": 42,
+    "currentLastSeq": 47,
+    "eventsSinceSnapshot": 5,
+    "createdAt": "2026-04-28T20:55:00.000Z",
+    "displayName": "demo",
+    "ownerLabel": null,
+    "ttlHours": 24
+  },
+  "events": [
+    { "seq": 1, "type": "user_message", "data": { "text": "…" }, "createdAt": 1777409700000 }
+  ],
+  "imageReferences": []
 }
 ```
 
@@ -2044,22 +2058,23 @@ snapshot was frozen.
 
 #### `POST /api/v1/tasks/:id/share/publish`
 
-Promote the preview to a public share — sets `shared_at`, refreshes
-`snapshot_seq` to current head. After this call the URL `/s/<token>`
-serves the viewer.
+Promote the preview to a public share — sets `sharedAt` and returns `publicUrl`.
+After this call the URL `/s/<token>` serves the viewer.
 
 **Response** `200`:
 
 ```json
 {
   "token": "…",
-  "snapshot_seq": 47,
-  "shared_at": "2026-04-28T21:00:00.000Z",
-  "ttl_hours": 24
+  "taskId": "abc-123",
+  "sharedAt": "2026-04-28T21:00:00.000Z",
+  "displayName": "demo",
+  "ownerLabel": null,
+  "publicUrl": "/s/…"
 }
 ```
 
-**Errors:** `400` (sanitizer rejected at publish time; preview row is left intact), `404` (no preview to publish).
+**Errors:** `400` (validation error), `404` (no preview to publish), `409` (already active — includes `token` and `sharedAt`).
 
 #### `DELETE /api/v1/tasks/:id/share`
 
@@ -2074,7 +2089,7 @@ last one reaps the tombstone — task row, events, attachment rows, and
 `<data_dir>/tasks/<id>/` — and a hard-deleted task (no row) still answers
 `404`. See [Share Links](share.md#security-model).
 
-**Response** `200`: `{ "ok": true, "revoked": … }`. A replay after the
+**Response** `200`: `{ "ok": true, "token": "…", "revoked": …, "purgeStatus": "skipped" }`. A replay after the
 call reaped the tombstone answers `404`, because the task row the gate needs
 is gone.
 
@@ -2092,7 +2107,7 @@ Update `display_name` or `owner_label` on an existing share.
 Both fields go through the same validator as create — bidi override,
 control characters, and size caps reject with `400`.
 
-**Response** `200`: updated row (same shape as `POST` response).
+**Response** `200`: `{ "token": "…", "taskId": "…", "ownerLabel": …, "displayName": … }`.
 
 **Errors:** `400` (validation), `404` (no share).
 
@@ -2107,13 +2122,15 @@ List the caller's active shares (both previews and published).
   "shares": [
     {
       "token": "…",
-      "task_id": "…",
-      "snapshot_seq": 42,
-      "ttl_hours": 24,
-      "display_name": "demo",
-      "owner_label": null,
-      "shared_at": "2026-04-28T21:00:00.000Z",
-      "created_at": "2026-04-28T20:55:00.000Z"
+      "taskId": "…",
+      "taskTitle": "Demo",
+      "sharedAt": "2026-04-28T21:00:00.000Z",
+      "createdAt": "2026-04-28T20:55:00.000Z",
+      "displayName": "demo",
+      "ownerLabel": null,
+      "shareSnapshotSeq": 42,
+      "ttlHours": 24,
+      "lastAccessedAt": null
     }
   ]
 }
@@ -2124,33 +2141,43 @@ List the caller's active shares (both previews and published).
 Read the owner's saved default `display_name` (used as the fallback for
 new shares when no per-share `display_name` is provided).
 
-**Response** `200`: `{ "display_name": "alice" }` or `{ "display_name": null }`.
+**Response** `200`: `{ "value": "alice" }` or `{ "value": null }`.
 
 #### `PUT /api/v1/share/by`
 
 Set or clear the owner's default `display_name`.
 
-**Request body:** `{ "display_name": string | null }` — `null` clears.
+**Request body:** `{ "value": string | null }` — `null` clears.
 
-**Response** `200`: `{ "display_name": "alice" }` (or `null`).
+**Response** `200`: `{ "value": "alice" }` (or `null`).
 
 **Errors:** `400` (validation: bidi / control / size cap).
 
 #### `GET /api/v1/shared/:token/events`
 
 **Public viewer JSON** — no Bearer auth. The sanitizer re-runs on every
-fetch (no projection cache); `task_id` is stripped from the response.
+fetch (no projection cache); `taskId`, `fromRef`, and `ownerLabel` are never
+exposed. Events use the dedicated `SharedEvent` shape (`data` as sanitized
+object, `createdAt` as epoch milliseconds).
 
 **Response** `200`:
 
 ```json
 {
-  "display_name": "demo",
-  "shared_at": "2026-04-28T21:00:00.000Z",
-  "created_at": "2026-04-28T20:55:00.000Z",
+  "schemaVersion": "2.0",
+  "share": {
+    "token": "…",
+    "taskTitle": "Demo",
+    "sharedAt": "2026-04-28T21:00:00.000Z",
+    "shareSnapshotSeq": 42,
+    "displayName": "demo",
+    "createdAt": "2026-04-28T20:55:00.000Z",
+    "ttlHours": 24
+  },
   "events": [
-    { "seq": 1, "type": "user_message", "data": { "text": "…" } }
-  ]
+    { "seq": 1, "type": "user_message", "data": { "text": "…" }, "createdAt": 1777409700000 }
+  ],
+  "imageReferences": []
 }
 ```
 
