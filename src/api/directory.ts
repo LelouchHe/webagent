@@ -24,39 +24,17 @@ export type DirectoryErrorCode =
   | "host_unauthorized"
   | "host_error";
 
-export interface DirectoryErrorDetails {
-  agentId?: string;
-  host?: string;
-  status?: number;
-  reason?: string;
-  timeoutMs?: number;
-  cause?: unknown;
-}
-
 export class DirectoryError extends Error {
   readonly code: DirectoryErrorCode;
-  readonly agentId?: string;
-  readonly host?: string;
-  readonly status?: number;
-  readonly reason?: string;
-  readonly timeoutMs?: number;
 
   constructor(
     code: DirectoryErrorCode,
     message: string,
-    details: DirectoryErrorDetails = {},
+    options?: ErrorOptions,
   ) {
-    super(
-      message,
-      details.cause !== undefined ? { cause: details.cause } : undefined,
-    );
+    super(message, options);
     this.name = "DirectoryError";
     this.code = code;
-    this.agentId = details.agentId;
-    this.host = details.host;
-    this.status = details.status;
-    this.reason = details.reason;
-    this.timeoutMs = details.timeoutMs;
   }
 }
 

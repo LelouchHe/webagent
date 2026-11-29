@@ -26,7 +26,7 @@ function hostError(host: string, reason: string, cause?: unknown): never {
   throw new DirectoryError(
     "host_error",
     `Host ${host} directory request failed: ${reason}`,
-    { host, reason, cause },
+    cause !== undefined ? { cause } : undefined,
   );
 }
 
@@ -43,14 +43,12 @@ function unwrapDirectoryOutcome(
       throw new DirectoryError(
         "host_unauthorized",
         `Host ${host} rejected directory request (HTTP ${outcome.status})`,
-        { host, status: outcome.status },
       );
     }
     if (agentId !== undefined && outcome.status === HTTP_STATUS.NOT_FOUND) {
       throw new DirectoryError(
         "agent_not_found",
         `Agent ${agentId} is not configured on host ${host}`,
-        { agentId, host },
       );
     }
     hostError(host, responseError(outcome.body, outcome.status));

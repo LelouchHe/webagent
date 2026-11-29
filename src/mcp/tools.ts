@@ -468,7 +468,7 @@ export function registerMcpTools(
     {
       description:
         "Get details and selectable configuration options (such as model and thinking) for one configured agent on the local instance or a configured remote Host. " +
-        "The first call for a cold agent may start the agent process and take several seconds to probe its capabilities; subsequent calls reuse the first option schema observed by that process.",
+        "When the process has not yet observed options, this triggers a probe that may start the agent process and take several seconds; reads return the process's in-memory snapshot, which real sessions may update.",
       inputSchema: {
         agent_id: z.string().trim().min(1).describe("Configured bare agent id"),
         host: hostParam,

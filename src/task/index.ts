@@ -527,10 +527,6 @@ export class TaskManager implements ObligationHost {
     return this.configWarm.configOptionsForTask(taskId);
   }
 
-  agentInfoFor(agentId: string): { name: string; version: string } | null {
-    return this.configWarm.agentInfoFor(agentId);
-  }
-
   setAgentInfo(
     agentId: string,
     info: { name: string; version: string } | null,

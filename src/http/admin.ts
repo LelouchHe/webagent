@@ -234,23 +234,22 @@ async function handleTokensDelete(
   }
 }
 
-const DIRECTORY_ERROR_STATUS: Record<DirectoryErrorCode, number> = {
+const LOCAL_DIRECTORY_ERROR_STATUS: Partial<
+  Record<DirectoryErrorCode, number>
+> = {
   agent_not_found: HTTP_STATUS.NOT_FOUND,
   agent_unavailable: HTTP_STATUS.SERVICE_UNAVAILABLE,
   agent_probe_timeout: HTTP_STATUS.GATEWAY_TIMEOUT,
   agent_probe_failed: HTTP_STATUS.BAD_GATEWAY,
-  host_not_configured: HTTP_STATUS.NOT_FOUND,
-  host_unauthorized: HTTP_STATUS.UNAUTHORIZED,
-  host_error: HTTP_STATUS.BAD_GATEWAY,
 };
 
 function sendDirectoryError(ctx: RouteContext, err: unknown): void {
   if (err instanceof DirectoryError) {
-    json(ctx.res, DIRECTORY_ERROR_STATUS[err.code], {
-      error: err.message,
-      code: err.code,
-    });
-    return;
+    const status = LOCAL_DIRECTORY_ERROR_STATUS[err.code];
+    if (status !== undefined) {
+      json(ctx.res, status, { error: err.message, code: err.code });
+      return;
+    }
   }
   json(ctx.res, HTTP_STATUS.INTERNAL_SERVER_ERROR, {
     error: errorMessage(err),
@@ -258,12 +257,9 @@ function sendDirectoryError(ctx: RouteContext, err: unknown): void {
 }
 
 function handleAgentGet(ctx: RouteContext, rawAgentId: string): void {
+  const agentId = decodeURIComponent(rawAgentId);
   try {
-    json(
-      ctx.res,
-      HTTP_STATUS.OK,
-      ctx.deps.system.getAgent(decodeURIComponent(rawAgentId)),
-    );
+    json(ctx.res, HTTP_STATUS.OK, ctx.deps.system.getAgent(agentId));
   } catch (err: unknown) {
     sendDirectoryError(ctx, err);
   }
@@ -273,10 +269,9 @@ async function handleAgentProbe(
   ctx: RouteContext,
   rawAgentId: string,
 ): Promise<void> {
+  const agentId = decodeURIComponent(rawAgentId);
   try {
-    const result = await ctx.deps.system.probeAgent(
-      decodeURIComponent(rawAgentId),
-    );
+    const result = await ctx.deps.system.probeAgent(agentId);
     json(ctx.res, HTTP_STATUS.OK, result);
   } catch (err: unknown) {
     sendDirectoryError(ctx, err);

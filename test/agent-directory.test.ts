@@ -9,7 +9,10 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { AgentBridge } from "../src/bridge.ts";
-import { createLocalAgentDirectory } from "../src/agent-directory.ts";
+import {
+  createLocalAgentDirectory,
+  DEFAULT_AGENT_PROBE_TIMEOUT_MS,
+} from "../src/agent-directory.ts";
 import {
   AgentRegistry,
   StaticAgentEnvironment,
@@ -28,9 +31,11 @@ import {
   createDirectoryHost,
   HostConnection,
   HostRegistry,
+  REMOTE_PROBE_TIMEOUT_MS,
 } from "../src/host/index.ts";
 import { createRequestHandler } from "../src/http/index.ts";
 import { registerMcpTools } from "../src/mcp/index.ts";
+import { withRequestErrorBoundary } from "../src/request-boundary.ts";
 import type { SyncTimer } from "../src/shared/sync/index.ts";
 import { SseManager } from "../src/sse-manager.ts";
 import { Store } from "../src/store/index.ts";
@@ -537,6 +542,7 @@ describe("LocalAgentDirectory core semantics", () => {
 describe("REST /api/v1/agents directory, ops rejection, host-token auth, and real mock-ACP probe", () => {
   interface RestFixture {
     baseUrl: string;
+    adminToken: string;
     hostToken: string;
     store: Store;
     broadcasts: AgentEvent[];
@@ -558,7 +564,7 @@ describe("REST /api/v1/agents directory, ops rejection, host-token auth, and rea
     const store = new Store(join(dir, "test.db"));
     const authStore = new AuthStore(join(dir, "tokens.json"));
     await authStore.load();
-    await authStore.addToken("admin-1", "admin");
+    const adminTok = await authStore.addToken("admin-1", "admin");
     const hostTok = await authStore.addToken("hub-1", "host");
 
     const probeCalls = { count: 0 };
@@ -623,7 +629,7 @@ describe("REST /api/v1/agents directory, ops rejection, host-token auth, and rea
       authStore,
       attachmentSecret: Buffer.alloc(32, 3),
     });
-    const server = http.createServer((req, res) => handler(req, res));
+    const server = http.createServer(withRequestErrorBoundary(handler));
     await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
     const baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
     const db = (
@@ -634,6 +640,7 @@ describe("REST /api/v1/agents directory, ops rejection, host-token auth, and rea
 
     srv = {
       baseUrl,
+      adminToken: adminTok.token,
       hostToken: hostTok.token,
       store,
       broadcasts,
@@ -736,6 +743,17 @@ describe("REST /api/v1/agents directory, ops rejection, host-token auth, and rea
     assert.equal(res.body.code, "op_id_not_supported");
     assert.equal(srv.probeCalls.count, 0);
     assert.equal(srv.countRows("ops"), 0);
+  });
+
+  it("returns 400 Invalid URL encoding for malformed percent-encoded agentId on GET and probe", async () => {
+    for (const [method, path] of [
+      ["GET", "/api/v1/agents/%ZZ"],
+      ["POST", "/api/v1/agents/%ZZ/probe"],
+    ]) {
+      const res = await srv.req(method, path, srv.adminToken);
+      assert.equal(res.status, 400, `${method} ${path} should return 400`);
+      assert.equal(res.body.error, "Invalid URL encoding");
+    }
   });
 
   it("probes a real mock ACP subprocess with zero Task DB writes and zero Task-scoped broadcasts", async () => {
@@ -1092,24 +1110,53 @@ describe("MCP directory tools (local & remote) and authorization", () => {
   });
 
   it("concurrent agent_get on a cold agent triggers only one probe session", async () => {
-    const gate = deferred<ConfigOption[]>();
-    fx.setLocalProbeGate(gate.promise);
+    const transportGate = deferred<ConfigOption[]>();
+    const transportEntered = deferred();
+    const bothEnteredDirectory = deferred();
+    let probeEntries = 0;
 
-    const p1 = callMcpTool(fx.mcp.client, "agent_get", {
-      agent_id: "local-agent",
-    });
-    const p2 = callMcpTool(fx.mcp.client, "agent_get", {
-      agent_id: "local-agent",
-    });
-    await new Promise((r) => setTimeout(r, 15));
-    assert.equal(fx.getLocalProbeCount(), 1);
+    const trackedOps: ReturnType<typeof createDirectoryHost> = {
+      ...fx.directoryOps,
+      probeAgent: (caller, agentId, host) => {
+        const result = fx.directoryOps.probeAgent(caller, agentId, host);
+        probeEntries++;
+        if (probeEntries === 2) bothEnteredDirectory.resolve();
+        return result;
+      },
+    };
+    const trackedMcp = await openMcpClient(
+      { directoryTools: trackedOps, configuredHostIds: ["mini"] },
+      { caller: fx.caller, initializing: false },
+    );
+    fx.setLocalProbeGate(
+      new Promise<ConfigOption[]>((res) => {
+        transportEntered.resolve();
+        void transportGate.promise.then(res);
+      }),
+    );
 
-    gate.resolve(SAMPLE_OPTIONS);
-    const [r1, r2] = await Promise.all([p1, p2]);
-    assert.equal(r1.isError, false);
-    assert.equal(r2.isError, false);
-    assert.deepEqual(r1.json, r2.json);
-    assert.equal(fx.getLocalProbeCount(), 1);
+    try {
+      const p1 = callMcpTool(trackedMcp.client, "agent_get", {
+        agent_id: "local-agent",
+      });
+      const p2 = callMcpTool(trackedMcp.client, "agent_get", {
+        agent_id: "local-agent",
+      });
+      await Promise.all([
+        transportEntered.promise,
+        bothEnteredDirectory.promise,
+      ]);
+      assert.equal(fx.getLocalProbeCount(), 1);
+
+      transportGate.resolve(SAMPLE_OPTIONS);
+      const [r1, r2] = await Promise.all([p1, p2]);
+      assert.equal(r1.isError, false);
+      assert.equal(r2.isError, false);
+      assert.deepEqual(r1.json, r2.json);
+      assert.equal(fx.getLocalProbeCount(), 1);
+    } finally {
+      await trackedMcp.close();
+    }
   });
 
   it("host_list returns configured host status without url", async () => {
@@ -1237,14 +1284,20 @@ describe("MCP directory tools (local & remote) and authorization", () => {
       (err) => assertDirectoryError(err, "host_error"),
     );
     assert.equal(attempts, 1, "timed-out remote probe must not retry");
+    assert.ok(
+      Number(REMOTE_PROBE_TIMEOUT_MS) > Number(DEFAULT_AGENT_PROBE_TIMEOUT_MS),
+      `remote probe timeout (${REMOTE_PROBE_TIMEOUT_MS}ms) must exceed owner deadline (${DEFAULT_AGENT_PROBE_TIMEOUT_MS}ms)`,
+    );
   });
 
-  it("enforces generation authority and initializing handshake window on directory tools", async () => {
-    fx.authority.clear("task-1");
-    const stale = await callMcpTool(fx.mcp.client, "agent_list");
-    assert.equal(stale.isError, true);
-    assert.match(stale.text, /execution_replaced/);
+  it("enforces generation authority and initializing handshake window on all directory tools and probe path", async () => {
+    const toolCalls: Array<{ name: string; args: Record<string, unknown> }> = [
+      { name: "agent_list", args: {} },
+      { name: "agent_get", args: { agent_id: "local-agent" } },
+      { name: "host_list", args: {} },
+    ];
 
+    // 1. Initializing window rejects all three tools
     const initMcp = await openMcpClient(
       { directoryTools: fx.directoryOps, configuredHostIds: ["mini"] },
       {
@@ -1258,11 +1311,71 @@ describe("MCP directory tools (local & remote) and authorization", () => {
       },
     );
     try {
-      const initRes = await callMcpTool(initMcp.client, "host_list");
-      assert.equal(initRes.isError, true);
-      assert.match(initRes.text, /initializing/);
+      for (const tc of toolCalls) {
+        const res = await callMcpTool(initMcp.client, tc.name, tc.args);
+        assert.equal(
+          res.isError,
+          true,
+          `${tc.name} must fail while initializing`,
+        );
+        assert.match(res.text, /initializing/);
+      }
     } finally {
       await initMcp.close();
+    }
+
+    // 2. Stale lease between GET and probe rejects inside probeAgent without probing
+    const midRevokeOps: ReturnType<typeof createDirectoryHost> = {
+      ...fx.directoryOps,
+      getAgent: async (caller, agentId, host) => {
+        const detail = await fx.directoryOps.getAgent(caller, agentId, host);
+        fx.authority.clear("task-1");
+        return detail;
+      },
+    };
+    const midRevokeMcp = await openMcpClient(
+      { directoryTools: midRevokeOps, configuredHostIds: ["mini"] },
+      { caller: fx.caller, initializing: false },
+    );
+    try {
+      const res = await callMcpTool(midRevokeMcp.client, "agent_get", {
+        agent_id: "local-agent",
+      });
+      assert.equal(res.isError, true);
+      assert.match(res.text, /execution_replaced/);
+      assert.equal(fx.getLocalProbeCount(), 0);
+    } finally {
+      await midRevokeMcp.close();
+    }
+
+    // 3. Warm local-agent so step 4 exercises getAgent's own authority check without hitting probeAgent
+    const warmLease = fx.authority.adopt("task-1");
+    const warmMcp = await openMcpClient(
+      { directoryTools: fx.directoryOps, configuredHostIds: ["mini"] },
+      {
+        caller: { ...fx.caller, generation: warmLease.generation },
+        initializing: false,
+      },
+    );
+    try {
+      const warmed = await callMcpTool(warmMcp.client, "agent_get", {
+        agent_id: "local-agent",
+      });
+      assert.equal(warmed.isError, false);
+    } finally {
+      await warmMcp.close();
+    }
+
+    // 4. Stale lease rejects all three tools past the initializing guard (getAgent cache-hit path)
+    fx.authority.clear("task-1");
+    for (const tc of toolCalls) {
+      const res = await callMcpTool(fx.mcp.client, tc.name, tc.args);
+      assert.equal(
+        res.isError,
+        true,
+        `${tc.name} must reject stale generation`,
+      );
+      assert.match(res.text, /execution_replaced/);
     }
   });
 });

@@ -25,14 +25,28 @@ import {
 } from "./task/index.ts";
 import { errorMessage } from "./types.ts";
 
+export interface HostStatusSnapshot {
+  name: string;
+  url: string;
+  state: string;
+  reason?: string | null;
+  since: number;
+}
+
 export interface HostStatusLister {
-  list(): Array<{
-    name: string;
-    url: string;
-    state: string;
-    reason?: string | null;
-    since: number;
-  }>;
+  list(): HostStatusSnapshot[];
+}
+
+export function projectHostStatusViews(
+  hosts: readonly HostStatusSnapshot[],
+): HostStatusView[] {
+  return hosts.map((host) => ({
+    name: host.name,
+    url: host.url,
+    state: host.state,
+    ...(host.reason ? { reason: host.reason } : {}),
+    since: isoFromMillis(host.since),
+  }));
 }
 
 export interface SystemServiceDeps {
@@ -142,13 +156,7 @@ export function createSystemService(deps: SystemServiceDeps): SystemService {
     },
 
     listHosts(): HostStatusView[] {
-      return (hostStatusLister?.list() ?? []).map((host) => ({
-        name: host.name,
-        url: host.url,
-        state: host.state,
-        ...(host.reason ? { reason: host.reason } : {}),
-        since: isoFromMillis(host.since),
-      }));
+      return projectHostStatusViews(hostStatusLister?.list() ?? []);
     },
   };
 }

@@ -7,7 +7,10 @@ import {
   type DirectoryOps,
   type HostStatusEntry,
 } from "../api/index.ts";
-import { isoFromMillis } from "../shared/time.ts";
+import {
+  projectHostStatusViews,
+  type HostStatusSnapshot,
+} from "../system-ops.ts";
 
 export interface LocalDirectoryAdapter {
   list(): AgentDirectoryResponse;
@@ -16,13 +19,7 @@ export interface LocalDirectoryAdapter {
 }
 
 export interface RemoteDirectoryRegistry {
-  list(): Array<{
-    name: string;
-    url: string;
-    state: string;
-    reason?: string | null;
-    since: number;
-  }>;
+  list(): HostStatusSnapshot[];
   listAgents(host: string): Promise<AgentDirectoryResponse>;
   getAgent(host: string, agentId: string): Promise<AgentDetailResponse>;
   probeAgent(host: string, agentId: string): Promise<AgentProbeResponse>;
@@ -38,7 +35,6 @@ function unconfiguredHost(host: string): never {
   throw new DirectoryError(
     "host_not_configured",
     `Host ${host} is not configured`,
-    { host },
   );
 }
 
@@ -84,13 +80,7 @@ export function createDirectoryHost(deps: DirectoryHostDeps): DirectoryOps {
 
     async listHosts(caller: AgentCaller): Promise<HostStatusEntry[]> {
       authorizeCaller(caller);
-      return (remote?.list() ?? []).map((host) => ({
-        name: host.name,
-        url: host.url,
-        state: host.state,
-        ...(host.reason ? { reason: host.reason } : {}),
-        since: isoFromMillis(host.since),
-      }));
+      return projectHostStatusViews(remote?.list() ?? []);
     },
   };
 }

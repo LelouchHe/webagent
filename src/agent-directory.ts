@@ -58,7 +58,6 @@ export function createLocalAgentDirectory(
       throw new DirectoryError(
         "agent_not_found",
         `Agent ${agentId} is not configured`,
-        { agentId },
       );
     }
   }
@@ -68,7 +67,6 @@ export function createLocalAgentDirectory(
       throw new DirectoryError(
         "agent_unavailable",
         `Agent ${agentId} failed to start: Agent runtime not available`,
-        { agentId },
       );
     }
 
@@ -76,7 +74,6 @@ export function createLocalAgentDirectory(
     const timeoutError = new DirectoryError(
       "agent_probe_timeout",
       `Timed out probing agent ${agentId} after ${probeTimeoutMs}ms`,
-      { agentId, timeoutMs: probeTimeoutMs },
     );
     const isAborted = (): boolean => controller.signal.aborted;
     const timer = setTimeout(() => {
@@ -96,7 +93,7 @@ export function createLocalAgentDirectory(
         throw new DirectoryError(
           "agent_unavailable",
           `Agent ${agentId} failed to start: ${errorMessage(err)}`,
-          { agentId, cause: err },
+          { cause: err },
         );
       }
 
@@ -115,7 +112,7 @@ export function createLocalAgentDirectory(
         throw new DirectoryError(
           "agent_probe_failed",
           `Failed to probe agent ${agentId}: ${errorMessage(err)}`,
-          { agentId, cause: err },
+          { cause: err },
         );
       }
 

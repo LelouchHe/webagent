@@ -460,8 +460,9 @@ agent_get({ agent_id: string, host?: string | null })
 Inspect one configured agent and its selectable configuration options (such as
 `model` and thinking) on the local instance or a configured remote Host. Only
 `select`-type options are projected, with flattened `{ value, name }` choices.
-The cached option schema is the first one observed by the running process (via
-a real session or probe) and is not actively refreshed.
+A probe seeds the in-memory cache only when unobserved; reads return that
+process's in-memory snapshot, which real sessions may update, without any
+freshness guarantee.
 
 Side effects: `agent_get` is the only directory tool that may start an agent
 process. When the target process has not yet observed config options

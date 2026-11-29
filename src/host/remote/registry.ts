@@ -52,7 +52,6 @@ export interface HostLinkWorker {
 export interface HostRegistryOptions {
   fetch?: typeof globalThis.fetch;
   statusTimeoutMs?: number;
-  probeTimeoutMs?: number;
   listLinks: () => RemoteTask[];
   createLinkWorker?: (input: {
     host: string;
@@ -88,7 +87,6 @@ export class HostRegistry implements RemoteTaskCreateTransport {
       });
       const connection = new HostConnection(config, {
         fetch: options?.fetch,
-        probeTimeoutMs: options?.probeTimeoutMs,
       });
       this.connections.set(name, connection);
       if (options?.createLinkWorker) {
@@ -130,7 +128,6 @@ export class HostRegistry implements RemoteTaskCreateTransport {
       throw new DirectoryError(
         "host_not_configured",
         `Host ${host} is not configured`,
-        { host },
       );
     }
     return connection;
