@@ -7,8 +7,7 @@ import {
   type DirectoryOps,
   type TaskOps,
 } from "../api/index.ts";
-import { flattenConfigOptions } from "../config-options.ts";
-import type { ConfigOption } from "../contracts/index.ts";
+import type { AgentConfigOption } from "../contracts/index.ts";
 import { toTaskQueryWire, toTaskReadWire } from "../task-history.ts";
 import { TASK_UPDATE_STATUSES } from "../shared/workflow-status.ts";
 import {
@@ -26,11 +25,11 @@ const TASK_CREATE_HOST_DESCRIPTION =
   "Configured Host; use `host_list` to discover available hosts. " +
   "Omit or use null for local. A remote host requires an explicit bare agent id.";
 
-function projectSelectOptions(configOptions: readonly ConfigOption[]) {
-  return flattenConfigOptions([...configOptions])
+function projectSelectOptions(configOptions: readonly AgentConfigOption[]) {
+  return configOptions
     .filter(
-      (option): option is Extract<ConfigOption, { options: unknown }> =>
-        option.type !== "boolean" && "options" in option,
+      (option): option is Extract<AgentConfigOption, { type: "select" }> =>
+        option.type === "select",
     )
     .map((option) => ({
       id: option.id,
@@ -457,7 +456,6 @@ export function registerMcpTools(
           agent_id: entry.id,
           name: entry.info?.name ?? null,
           version: entry.info?.version ?? null,
-          live: entry.live,
         })),
       });
     },

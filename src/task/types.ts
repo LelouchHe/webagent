@@ -16,7 +16,7 @@ import type { ConfigOption } from "../types.ts";
 
 export type SessionBridge = Pick<
   AgentBridge,
-  "newSession" | "setConfigOption" | "loadSession"
+  "newSession" | "setConfigOption" | "loadSession" | "probeConfigOptions"
 > &
   Partial<
     Pick<

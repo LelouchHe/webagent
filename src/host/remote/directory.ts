@@ -3,6 +3,7 @@ import {
   type AgentDetailResponse,
   type AgentDirectoryResponse,
   type AgentProbeResponse,
+  type DirectoryErrorCode,
 } from "../../api/index.ts";
 import {
   AgentDetailResponseSchema,
@@ -13,6 +14,13 @@ import { HTTP_STATUS } from "../../http-status.ts";
 import type { SyncRequestResult } from "../../shared/sync/index.ts";
 import { errorMessage } from "../../types.ts";
 
+const OWNER_DIRECTORY_CODES: ReadonlySet<DirectoryErrorCode> = new Set([
+  "agent_not_found",
+  "agent_unavailable",
+  "agent_probe_timeout",
+  "agent_probe_failed",
+]);
+
 /** Format an HTTP error body or fallback status into a diagnostic string. */
 export function responseError(body: unknown, status: number): string {
   return body &&
@@ -20,6 +28,15 @@ export function responseError(body: unknown, status: number): string {
     typeof (body as { error?: unknown }).error === "string"
     ? (body as { error: string }).error
     : `HTTP ${status}`;
+}
+
+function ownerDirectoryCode(body: unknown): DirectoryErrorCode | null {
+  if (!body || typeof body !== "object") return null;
+  const code = (body as { code?: unknown }).code;
+  return typeof code === "string" &&
+    OWNER_DIRECTORY_CODES.has(code as DirectoryErrorCode)
+    ? (code as DirectoryErrorCode)
+    : null;
 }
 
 function hostError(host: string, reason: string, cause?: unknown): never {
@@ -45,6 +62,13 @@ function unwrapDirectoryOutcome(
         `Host ${host} rejected directory request (HTTP ${outcome.status})`,
       );
     }
+    const ownerCode = ownerDirectoryCode(outcome.body);
+    if (ownerCode !== null) {
+      throw new DirectoryError(
+        ownerCode,
+        `Host ${host}: ${responseError(outcome.body, outcome.status)}`,
+      );
+    }
     if (agentId !== undefined && outcome.status === HTTP_STATUS.NOT_FOUND) {
       throw new DirectoryError(
         "agent_not_found",
@@ -54,11 +78,19 @@ function unwrapDirectoryOutcome(
     hostError(host, responseError(outcome.body, outcome.status));
   }
   if (outcome.kind !== "success") {
+    if (outcome.kind === "unknown" && outcome.status !== undefined) {
+      const ownerCode = ownerDirectoryCode(outcome.body);
+      if (ownerCode !== null) {
+        throw new DirectoryError(
+          ownerCode,
+          `Host ${host}: ${responseError(outcome.body, outcome.status)}`,
+        );
+      }
+      hostError(host, responseError(outcome.body, outcome.status));
+    }
     const reason =
       outcome.kind === "unknown"
-        ? outcome.status !== undefined
-          ? responseError(outcome.body, outcome.status)
-          : errorMessage(outcome.error)
+        ? errorMessage(outcome.error)
         : "request_not_sent";
     hostError(
       host,

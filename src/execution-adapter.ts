@@ -8,7 +8,7 @@ const exlog = log.scope("execution");
 export interface ExecutionRetirer {
   retireExecution?(agentSessionId: string): Promise<void>;
   /** Probe capability options via an internal, short-lived ACP session. */
-  probeConfigOptions?(opts?: { signal?: AbortSignal }): Promise<ConfigOption[]>;
+  probeConfigOptions(opts?: { signal?: AbortSignal }): Promise<ConfigOption[]>;
   /** False while this transport has no live agent process. */
   isAvailable?(): boolean;
   /** Release the agent process this transport owns, if any. */
@@ -88,11 +88,10 @@ export class ExecutionAdapter {
   async probeConfigOptions(opts?: {
     signal?: AbortSignal;
   }): Promise<ConfigOption[]> {
-    const bridge = this.bridge;
-    if (typeof bridge?.probeConfigOptions !== "function") {
-      throw new Error(`Agent ${this.agentId} does not support probing`);
+    if (!this.bridge) {
+      throw new Error(`Agent ${this.agentId} is not connected`);
     }
-    return bridge.probeConfigOptions(opts);
+    return this.bridge.probeConfigOptions(opts);
   }
 
   /**

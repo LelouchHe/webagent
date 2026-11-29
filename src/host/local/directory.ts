@@ -6,8 +6,10 @@ import {
   type AgentProbeResponse,
 } from "../../api/index.ts";
 import { raceWithSignal } from "../../bridge-probe.ts";
+import { flattenConfigOptions } from "../../config-options.ts";
+import type { AgentConfigOption } from "../../contracts/index.ts";
 import type { ExecutionAdapter } from "../../execution-adapter.ts";
-import { errorMessage } from "../../types.ts";
+import { errorMessage, type ConfigOption } from "../../types.ts";
 import type { LocalAgentDirectory } from "../api.ts";
 
 /** Default owner-side deadline for one agent probe (spawn + session/new + retire). */
@@ -19,16 +21,37 @@ export interface LocalAgentDirectoryDeps {
   probeTimeoutMs?: number;
 }
 
+function projectAgentConfigOptions(
+  configOptions: readonly ConfigOption[],
+): AgentConfigOption[] {
+  return flattenConfigOptions([...configOptions]).map((option) => {
+    if (option.type === "boolean" || !("options" in option)) {
+      return { type: "boolean", id: option.id, name: option.name };
+    }
+    return {
+      type: "select",
+      id: option.id,
+      name: option.name,
+      options: option.options.map((choice) => ({
+        value: choice.value,
+        name: choice.name,
+        ...(choice.description !== undefined
+          ? { description: choice.description }
+          : {}),
+      })),
+    };
+  });
+}
+
 function probeView(
   agentId: string,
   adapter: ExecutionAdapter,
-  configOptions: NonNullable<ExecutionAdapter["cachedConfigOptions"]>,
+  configOptions: readonly ConfigOption[],
 ): AgentProbeResponse {
   return {
     id: agentId,
     info: adapter.agentInfo,
-    live: adapter.isAvailable(),
-    configOptions,
+    configOptions: projectAgentConfigOptions(configOptions),
   };
 }
 
@@ -130,7 +153,6 @@ export function createLocalAgentDirectory(
           return {
             id,
             info: existing?.agentInfo ?? null,
-            live: existing ? existing.isAvailable() : false,
           };
         }),
       };
@@ -142,8 +164,10 @@ export function createLocalAgentDirectory(
       return {
         id: agentId,
         info: existing?.agentInfo ?? null,
-        live: existing ? existing.isAvailable() : false,
-        configOptions: existing ? existing.cachedConfigOptions : null,
+        configOptions:
+          existing && existing.cachedConfigOptions !== null
+            ? projectAgentConfigOptions(existing.cachedConfigOptions)
+            : null,
       };
     },
 
