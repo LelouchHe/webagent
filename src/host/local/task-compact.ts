@@ -1,13 +1,13 @@
-import { AgentUnavailableError } from "./agent-registry.ts";
+import { AgentUnavailableError } from "../../agent-registry.ts";
 import type {
   CompactBodyReadResult,
   CompactResult,
   TaskCompactService,
-} from "./api/index.ts";
-import { isEmptyExecutionSlot, type Store } from "./store/index.ts";
-import type { TaskManager } from "./task/index.ts";
+} from "../../api/index.ts";
+import { isEmptyExecutionSlot, type Store } from "../../store/index.ts";
+import type { TaskManager } from "../../task/index.ts";
 import { buildActivationFields } from "./task-reads.ts";
-import { errorMessage, type AgentEvent } from "./types.ts";
+import { errorMessage, type AgentEvent } from "../../types.ts";
 
 const COMPACT_SUMMARY_PROMPT = [
   "Prepare a concise context handoff for a fresh execution of this WebAgent task.",

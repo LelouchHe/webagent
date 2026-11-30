@@ -27,12 +27,7 @@ import { handleShareRoutes } from "./share/routes.ts";
 import type { SseManager } from "./sse-manager.ts";
 import type { Store } from "./store/index.ts";
 import { createSystemService } from "./system-ops.ts";
-import { createTaskBashService, type TaskManager } from "./task/index.ts";
-import { createTaskCompactService } from "./task-compact.ts";
-import { createTaskMutationService } from "./task-mutations.ts";
-import { createTaskPermissionService } from "./task-permissions.ts";
-import { createTaskPromptService } from "./task-prompt.ts";
-import { createTaskReadService } from "./task-reads.ts";
+import type { TaskManager } from "./task/index.ts";
 import type { AgentEvent } from "./types.ts";
 
 export interface HostStatusRegistryLike extends HostStatusReader {
@@ -45,6 +40,12 @@ export interface CoreServicesDeps {
   store: Store;
   tasks?: TaskManager;
   taskOps?: TaskOps;
+  taskPrompt: TaskPromptService;
+  taskBash: TaskBashService;
+  taskCompact: TaskCompactService;
+  taskPermissions: TaskPermissionService;
+  taskMutations: TaskMutationService;
+  taskReads: TaskReadService;
   linkSyncOwner?: LinkSyncOwnerPort;
   sseManager: SseManager;
   clientRegistry?: ClientRegistry;
@@ -110,35 +111,14 @@ export function createCoreServices(deps: CoreServicesDeps): CoreServices {
     sseManager.broadcast(event);
   };
 
-  const taskPrompt = createTaskPromptService({ store, tasks });
-  const taskBash = createTaskBashService({
-    store,
-    tasks,
-    bashOutputLimit: deps.limits.bash_output,
-    broadcast,
-  });
-  const taskCompact = createTaskCompactService({ store, tasks, broadcast });
-  const taskPermissions = createTaskPermissionService({
-    store,
-    tasks,
-    pushService,
-  });
-  const taskMutations = createTaskMutationService({
-    store,
-    tasks,
-    taskOps: deps.taskOps,
-    agentIds: deps.agentDirectory.list().agents.map((entry) => entry.id),
-    hasConfiguredHosts: deps.hostRegistry
-      ? () => deps.hostRegistry!.listHostStatus().length > 0
-      : undefined,
-    broadcast,
-  });
-  const taskReads = createTaskReadService({
-    store,
-    tasks,
-    attachmentSecret: deps.attachmentSecret,
-    hostChildrenReader: deps.hostRegistry,
-  });
+  const {
+    taskPrompt,
+    taskBash,
+    taskCompact,
+    taskPermissions,
+    taskMutations,
+    taskReads,
+  } = deps;
   const inbox = createInboxService({
     store,
     tasks,

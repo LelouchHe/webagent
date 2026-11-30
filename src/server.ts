@@ -22,6 +22,7 @@ import {
   createDirectoryOps,
   createLocalAgentDirectory,
   createLocalTaskHost,
+  createLocalTaskServices,
 } from "./host/index.ts";
 import { createTaskHost } from "./host/index.ts";
 import {
@@ -357,7 +358,22 @@ let sharePreviewCleanup: SharePreviewCleanupHandle | null = null;
 
 // --- HTTP server ---
 
+const localTaskServices = createLocalTaskServices({
+  store,
+  tasks,
+  taskOps,
+  agentDirectory: localAgentDirectory,
+  limits: config.limits,
+  pushService,
+  hostRegistry,
+  attachmentSecret,
+  broadcast: (event) => {
+    sseManager.broadcast(event);
+  },
+});
+
 const coreServices = createCoreServices({
+  ...localTaskServices,
   store,
   tasks,
   taskOps,

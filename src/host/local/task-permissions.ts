@@ -3,10 +3,10 @@ import type {
   PublicPendingPermission,
   RespondPermissionResult,
   TaskPermissionService,
-} from "./api/index.ts";
-import type { PushService } from "./push-service.ts";
-import type { Store } from "./store/index.ts";
-import type { TaskManager } from "./task/index.ts";
+} from "../../api/index.ts";
+import type { PushService } from "../../push-service.ts";
+import type { Store } from "../../store/index.ts";
+import type { TaskManager } from "../../task/index.ts";
 
 export interface TaskPermissionServiceDeps {
   store: Store;

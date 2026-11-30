@@ -1,17 +1,20 @@
 import { randomUUID } from "node:crypto";
 import { basename } from "node:path";
-import { agentCommandToken, resolveAgentCommand } from "./agent-commands.ts";
-import { AgentUnavailableError } from "./agent-registry.ts";
+import {
+  agentCommandToken,
+  resolveAgentCommand,
+} from "../../agent-commands.ts";
+import { AgentUnavailableError } from "../../agent-registry.ts";
 import type {
   PromptAttachmentRef,
   SubmitPromptOptions,
   TaskPromptService,
-} from "./api/index.ts";
-import { HTTP_STATUS } from "./http-status.ts";
-import { log } from "./log.ts";
-import type { PendingCompactSummary, Store } from "./store/index.ts";
-import type { TaskManager } from "./task/index.ts";
-import { errorMessage } from "./types.ts";
+} from "../../api/index.ts";
+import { HTTP_STATUS } from "../../http-status.ts";
+import { log } from "../../log.ts";
+import type { PendingCompactSummary, Store } from "../../store/index.ts";
+import type { TaskManager } from "../../task/index.ts";
+import { errorMessage } from "../../types.ts";
 
 const plog = log.scope("routes").scope("prompt");
 

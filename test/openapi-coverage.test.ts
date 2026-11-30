@@ -21,7 +21,11 @@ import {
   SystemVersionResponseSchema,
 } from "../src/contracts/index.ts";
 import { createCoreServices } from "../src/core-services.ts";
-import { createLocalAgentDirectory, LinkSyncOwner } from "../src/host/index.ts";
+import {
+  createLocalAgentDirectory,
+  createLocalTaskServices,
+  LinkSyncOwner,
+} from "../src/host/index.ts";
 import {
   AGENT_PROBE_PATH_RE,
   ATTACHMENT_UPLOAD_ROUTE_RE,
@@ -467,13 +471,23 @@ describe("OpenAPI bidirectional route coverage", () => {
     const ticketStore = new TicketStore();
     const linkSyncOwner = new LinkSyncOwner(store);
     const attachmentSecret = Buffer.alloc(32, 9);
+    const agentDirectory = createLocalAgentDirectory({ agentIds: ["copilot"] });
     const core = createCoreServices({
+      ...createLocalTaskServices({
+        store,
+        agentDirectory,
+        limits: { bash_output: 1024 },
+        attachmentSecret,
+        broadcast: (event) => {
+          sseManager.broadcast(event);
+        },
+      }),
       store,
       sseManager,
       linkSyncOwner,
       publicDir: tmp,
       dataDir: tmp,
-      agentDirectory: createLocalAgentDirectory({ agentIds: ["copilot"] }),
+      agentDirectory,
       serverVersion: "0.13.1-probe",
       limits: {
         bash_output: 1024,

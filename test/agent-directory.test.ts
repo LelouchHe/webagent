@@ -26,6 +26,7 @@ import {
 import {
   createDirectoryOps,
   createLocalAgentDirectory,
+  createLocalTaskServices,
   DEFAULT_AGENT_PROBE_TIMEOUT_MS,
   HostConnection,
   HostRegistry,
@@ -633,6 +634,16 @@ describe("REST /api/v1/agents directory, ops rejection, host-token auth, and rea
       },
     });
     const core = createCoreServices({
+      ...createLocalTaskServices({
+        store,
+        tasks,
+        agentDirectory: localDirectory,
+        limits: { bash_output: 1024 },
+        attachmentSecret: Buffer.alloc(32, 3),
+        broadcast: (event) => {
+          sseManager.broadcast(event);
+        },
+      }),
       store,
       tasks,
       sseManager,

@@ -1,4 +1,4 @@
-import { AgentUnavailableError } from "./agent-registry.ts";
+import { AgentUnavailableError } from "../../agent-registry.ts";
 import type {
   ArchiveResult,
   BootstrapResult,
@@ -19,27 +19,30 @@ import type {
   SetTitleResult,
   TaskMutationService,
   UnarchiveResult,
-} from "./api/index.ts";
+} from "../../api/index.ts";
 import {
   TaskRemoteCancelError,
   type TaskCancelCommand,
   type TaskOps,
-} from "./api/index.ts";
-import { COLLABORATION_MESSAGE_NAMESPACE, opIdentity } from "./op-identity.ts";
-import { validateTaskTitle } from "./shared/task-title.ts";
-import { isEmptyExecutionSlot, type Store } from "./store/index.ts";
+} from "../../api/index.ts";
+import {
+  COLLABORATION_MESSAGE_NAMESPACE,
+  opIdentity,
+} from "../../op-identity.ts";
+import { validateTaskTitle } from "../../shared/task-title.ts";
+import { isEmptyExecutionSlot, type Store } from "../../store/index.ts";
 import {
   AgentNotReadyError,
   TaskBusyError,
   TaskNotFoundError,
   type TaskManager,
-} from "./task/index.ts";
+} from "../../task/index.ts";
 import {
   TaskDeleteStateChangedError,
   TaskRemoteDeleteError,
-} from "./task-delete.ts";
+} from "../../task-delete.ts";
 import { buildActivationFields } from "./task-reads.ts";
-import { errorMessage, type AgentEvent } from "./types.ts";
+import { errorMessage, type AgentEvent } from "../../types.ts";
 
 export interface TaskMutationServiceDeps {
   store: Store;

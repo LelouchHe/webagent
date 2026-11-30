@@ -14,8 +14,10 @@ import type { AgentEvent } from "../src/types.ts";
 import {
   createLocalAgentDirectory,
   createLocalTaskHost,
+  createLocalTaskServices,
   createTaskHost,
   type LocalAgentDirectory,
+  type LocalTaskServices,
   type RoutedRemoteHost,
 } from "../src/host/index.ts";
 import { createTaskOpsCore } from "../src/task-ops.ts";
@@ -141,11 +143,12 @@ export function createLocalTaskOps(deps: {
 
 export type TestRequestHandlerDeps = Omit<
   CoreServicesDeps,
-  "agentDirectory"
-> & {
-  agentIds?: string[];
-  agentDirectory?: LocalAgentDirectory;
-} & Pick<
+  "agentDirectory" | keyof LocalTaskServices
+> &
+  Partial<LocalTaskServices> & {
+    agentIds?: string[];
+    agentDirectory?: LocalAgentDirectory;
+  } & Pick<
     RequestHandlerDeps,
     | "debugLevel"
     | "authStore"
@@ -169,7 +172,24 @@ export function createTestRequestHandler(
       agentIds: agentIds ?? [],
       agents: deps.tasks?.agents,
     });
-  const coreServices = createCoreServices({ ...coreDeps, agentDirectory });
+  const localTaskServices = createLocalTaskServices({
+    store: deps.store,
+    tasks: deps.tasks,
+    taskOps: deps.taskOps,
+    agentDirectory,
+    limits: deps.limits,
+    pushService: deps.pushService,
+    hostRegistry: deps.hostRegistry,
+    attachmentSecret: deps.attachmentSecret,
+    broadcast: (event) => {
+      deps.sseManager.broadcast(event);
+    },
+  });
+  const coreServices = createCoreServices({
+    ...localTaskServices,
+    ...coreDeps,
+    agentDirectory,
+  });
   return createRequestHandler({
     ...coreServices,
     sseManager: deps.sseManager,

@@ -7,23 +7,23 @@ import type {
   TaskServiceCaller,
   RestTaskListInput,
   TaskReadService,
-} from "./api/index.ts";
-import type { TaskListItem } from "./api/index.ts";
+} from "../../api/index.ts";
+import type { TaskListItem } from "../../api/index.ts";
 import {
   projectImageReferences,
   projectStoredEvents,
   toEventFeedEntries,
-} from "./event-egress.ts";
-import { abbreviateHomePath } from "./home-path.ts";
-import { isoFromMillis, isoFromMillisOrNull } from "./shared/time.ts";
-import type { Store } from "./store/index.ts";
-import type { TaskManager } from "./task/index.ts";
+} from "../../event-egress.ts";
+import { abbreviateHomePath } from "../../home-path.ts";
+import { isoFromMillis, isoFromMillisOrNull } from "../../shared/time.ts";
+import type { Store } from "../../store/index.ts";
+import type { TaskManager } from "../../task/index.ts";
 import type {
   ExternalParentTaskSummary,
   RemoteChildTaskSummary,
   TaskListEntry,
   TaskSummary,
-} from "./types.ts";
+} from "../../types.ts";
 
 export interface HostChildrenReader {
   listRemoteChildrenOf(
@@ -103,7 +103,7 @@ export function createTaskReadService(
       tasks,
       attachmentSecret,
     });
-    const envelope: import("./contracts/index.ts").TaskEventsResponse = {
+    const envelope: import("../../contracts/index.ts").TaskEventsResponse = {
       events: toEventFeedEntries(projectedEvents),
     };
     if (!isForwardCatchUp) {
