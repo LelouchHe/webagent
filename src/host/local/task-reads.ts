@@ -4,7 +4,6 @@ import type {
   GetTaskEventsResult,
   GetTaskSnapshotResult,
   GetTaskStatusResult,
-  HostCaller,
   RestTaskListInput,
   UserCaller,
 } from "../../api/index.ts";
@@ -48,15 +47,6 @@ export function buildActivationFields(
         ? options.agentId
         : (store.getBindingAgent(options.taskId) ?? null),
   };
-}
-
-function canCallerReadTask(
-  store: Store,
-  taskId: string,
-  caller: UserCaller | HostCaller,
-): boolean {
-  if (caller.kind !== "host") return true;
-  return store.getExternalParentLink(taskId)?.remote_host === caller.name;
 }
 
 export interface LocalTaskReadsDeps {
@@ -165,11 +155,11 @@ export function createLocalTaskReads(deps: LocalTaskReadsDeps) {
     },
 
     getStatus(
-      caller: UserCaller | HostCaller,
+      _caller: UserCaller,
       input: { taskId: string },
     ): GetTaskStatusResult {
       const task = store.getTask(input.taskId);
-      if (!task || !canCallerReadTask(store, input.taskId, caller)) {
+      if (!task) {
         return { kind: "not_found" };
       }
       const busyKind = tasks?.getBusyKind(input.taskId) ?? null;
@@ -194,11 +184,11 @@ export function createLocalTaskReads(deps: LocalTaskReadsDeps) {
     },
 
     getDetail(
-      caller: UserCaller | HostCaller,
+      _caller: UserCaller,
       input: { taskId: string; warm: boolean },
     ): GetTaskDetailResult {
       const task = store.getTask(input.taskId);
-      if (!task || !canCallerReadTask(store, input.taskId, caller)) {
+      if (!task) {
         return { kind: "not_found" };
       }
       const wasLive = tasks?.liveTasks.has(input.taskId) ?? true;
@@ -275,11 +265,11 @@ export function createLocalTaskReads(deps: LocalTaskReadsDeps) {
     },
 
     getEvents(
-      caller: UserCaller | HostCaller,
+      _caller: UserCaller,
       input: GetTaskEventsInput,
     ): GetTaskEventsResult {
       const task = store.getTask(input.taskId);
-      if (!task || !canCallerReadTask(store, input.taskId, caller)) {
+      if (!task) {
         return { kind: "not_found" };
       }
       return {

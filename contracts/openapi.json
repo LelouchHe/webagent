@@ -57,7 +57,7 @@
         }
       },
       "Forbidden": {
-        "description": "Forbidden (scope or host_scope restriction)",
+        "description": "Forbidden (insufficient scope)",
         "content": {
           "application/json": {
             "schema": {

@@ -39,6 +39,9 @@ export class RemoteRelationsStore {
       throw new Error("invalid_external_parent");
     }
     const created = this.store.writeBindings(() => {
+      if (this.store.getTaskIncludingDeleted(input.externalParentId)) {
+        throw new Error("external_parent_is_local");
+      }
       if (!this.store.getTaskIncludingDeleted(this.store.getRootTaskId())) {
         this.store.insertRootRow(input.cwd);
       }

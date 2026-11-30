@@ -265,9 +265,6 @@ class ResponseCapture {
 }
 
 function opCallerScope(principal: TokenRecord | undefined): string {
-  if (principal?.scope === "host") {
-    return `host:${principal.name}`;
-  }
   return `token:${principal?.name ?? "anonymous"}`;
 }
 

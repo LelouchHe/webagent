@@ -29,7 +29,6 @@ import type {
   GetTaskEventsResult,
   GetTaskSnapshotResult,
   GetTaskStatusResult,
-  HostCaller,
   PermissionResponseBodyReadResult,
   PublicPendingPermission,
   RespondPermissionResult,
@@ -96,19 +95,13 @@ export interface LocalTaskHost {
   ): Promise<TaskQueryResult>;
   read(command: TaskHistoryHostCommand<TaskReadInput>): Promise<TaskReadResult>;
   listRestTasksLocal(input: RestTaskListInput): LocalRestTaskList;
-  getStatus(
-    caller: UserCaller | HostCaller,
-    input: { taskId: string },
-  ): GetTaskStatusResult;
+  getStatus(caller: UserCaller, input: { taskId: string }): GetTaskStatusResult;
   getDetail(
-    caller: UserCaller | HostCaller,
+    caller: UserCaller,
     input: { taskId: string; warm: boolean },
   ): GetTaskDetailResult;
   getSnapshot(input: { taskId: string; warm: boolean }): GetTaskSnapshotResult;
-  getEvents(
-    caller: UserCaller | HostCaller,
-    input: GetTaskEventsInput,
-  ): GetTaskEventsResult;
+  getEvents(caller: UserCaller, input: GetTaskEventsInput): GetTaskEventsResult;
   listPermissions(taskId: string): PublicPendingPermission[];
   setTitle(
     taskId: string,
@@ -143,7 +136,7 @@ export interface LocalTaskHost {
   archive(taskId: string): ArchiveResult;
   unarchive(taskId: string): UnarchiveResult;
   delete(
-    caller: UserCaller | HostCaller,
+    caller: UserCaller,
     input: { taskId: string; clientOpId: string | null },
   ): Promise<DeleteTaskResult>;
   sendCollaborationMessage(
@@ -437,96 +430,112 @@ export function createLocalTaskHost(deps: {
       assertCaller?: () => void,
     ): Promise<{ replayed: boolean; result: TaskCreateResult }> {
       const taskManager = requireTasks();
-      if (caller.kind === "host") {
-        const requestedAgent = input.agentId;
-        if (requestedAgent === undefined) {
-          throw new TaskAgentNotConfiguredError("");
-        }
-        if (!taskManager.isAgentConfigured(requestedAgent)) {
-          throw new TaskAgentNotConfiguredError(requestedAgent);
-        }
-        if (
-          typeof input.parentId !== "string" ||
-          input.parentId.trim() === ""
-        ) {
+      const agentCaller = caller.kind === "agent" ? caller : null;
+      if (caller.kind === "user" && input.parentId !== undefined) {
+        if (input.parentId.trim() === "") {
           throw new TaskCreateInputError(
             "external_parent_required",
-            "Host task creation requires a non-empty parentId",
+            "parentId must be a non-empty string",
           );
         }
-        const effectiveSource = input.source ?? "host";
-        const buildHostResult = (task: TaskRow): TaskCreateResult => ({
-          task: {
-            id: task.id,
-            title: task.title,
-            agentId: requestedAgent,
-            cwd: task.cwd,
-            model: task.model,
-            thinking: task.reasoning_effort,
-            parentId: task.parent_id,
-            workflowStatus: task.workflow_status,
-            source: task.source,
-          },
-          session: {
-            cwdDisplay: abbreviateHomePath(task.cwd),
-            parentAgentId: null,
-            configOptions: [],
-            agentCommands: taskManager.getAgentCommands(task.id),
-          },
-        });
-        const verifyReplay = (existing: TaskRow): TaskCreateResult => {
-          if (existing.deleted_at !== null) {
-            throw new TaskCreateDeletedError();
-          }
-          const link = store.getExternalParentLink(existing.id);
-          const existingAgent = store.getBindingAgent(existing.id);
-          if (
-            link?.remote_host !== caller.name ||
-            link.remote_task_id !== input.parentId ||
-            existingAgent !== requestedAgent
-          ) {
-            throw new TaskCreateConflictError();
-          }
-          return buildHostResult(existing);
-        };
-        const deterministicId =
-          input.opId !== null
-            ? opIdentity(
-                TASK_CREATE_NAMESPACE,
-                `host:${caller.name}`,
-                input.opId,
-              )
-            : undefined;
-        if (deterministicId) {
-          const existing = store.getTaskIncludingDeleted(deterministicId);
-          if (existing) {
-            return { replayed: true, result: verifyReplay(existing) };
-          }
+        const parentRow = store.getTaskIncludingDeleted(input.parentId);
+        if (parentRow && parentRow.deleted_at !== null) {
+          throw new Error("parent_deleted");
         }
-        try {
-          const created = await taskManager.createDeferredRemoteTask({
-            id: deterministicId,
-            agentId: requestedAgent,
-            cwd: input.cwd,
-            source: effectiveSource,
-            externalParentId: input.parentId,
-            remoteHost: caller.name,
-            title: input.title,
-            workflowStatus: input.workflowStatus,
-          });
-          return {
-            replayed: false,
-            result: buildHostResult(requireTask(created.taskId)),
-          };
-        } catch (error) {
-          if (deterministicId) {
-            const raced = store.getTaskIncludingDeleted(deterministicId);
-            if (raced) return { replayed: true, result: verifyReplay(raced) };
+        if (!parentRow) {
+          if (caller.tokenName === undefined) {
+            throw new Error("parent_not_found");
           }
-          throw error;
+          const remoteHost = caller.tokenName;
+          const requestedAgent = input.agentId;
+          if (requestedAgent === undefined) {
+            throw new TaskAgentNotConfiguredError("");
+          }
+          if (!taskManager.isAgentConfigured(requestedAgent)) {
+            throw new TaskAgentNotConfiguredError(requestedAgent);
+          }
+          const effectiveSource = input.source ?? "host";
+          const buildExternalParentResult = (
+            task: TaskRow,
+          ): TaskCreateResult => ({
+            task: {
+              id: task.id,
+              title: task.title,
+              agentId: requestedAgent,
+              cwd: task.cwd,
+              model: task.model,
+              thinking: task.reasoning_effort,
+              parentId: task.parent_id,
+              workflowStatus: task.workflow_status,
+              source: task.source,
+            },
+            externalParent: true,
+            session: {
+              cwdDisplay: abbreviateHomePath(task.cwd),
+              parentAgentId: null,
+              configOptions: [],
+              agentCommands: taskManager.getAgentCommands(task.id),
+            },
+          });
+          const verifyReplay = (existing: TaskRow): TaskCreateResult => {
+            if (existing.deleted_at !== null) {
+              throw new TaskCreateDeletedError();
+            }
+            const link = store.getExternalParentLink(existing.id);
+            const existingAgent = store.getBindingAgent(existing.id);
+            if (
+              link?.remote_host !== remoteHost ||
+              link.remote_task_id !== input.parentId ||
+              existingAgent !== requestedAgent
+            ) {
+              throw new TaskCreateConflictError();
+            }
+            return buildExternalParentResult(existing);
+          };
+          const deterministicId =
+            input.opId !== null
+              ? opIdentity(
+                  TASK_CREATE_NAMESPACE,
+                  `token:${remoteHost}`,
+                  input.opId,
+                )
+              : undefined;
+          if (deterministicId) {
+            const existing = store.getTaskIncludingDeleted(deterministicId);
+            if (existing) {
+              return { replayed: true, result: verifyReplay(existing) };
+            }
+          }
+          try {
+            const created = await taskManager.createDeferredRemoteTask({
+              id: deterministicId,
+              agentId: requestedAgent,
+              cwd: input.cwd,
+              source: effectiveSource,
+              externalParentId: input.parentId,
+              remoteHost,
+              title: input.title,
+              workflowStatus: input.workflowStatus,
+            });
+            return {
+              replayed: false,
+              result: buildExternalParentResult(requireTask(created.taskId)),
+            };
+          } catch (error) {
+            if (deterministicId) {
+              const raced = store.getTaskIncludingDeleted(deterministicId);
+              if (raced) return { replayed: true, result: verifyReplay(raced) };
+            }
+            if (
+              error instanceof Error &&
+              error.message === "external_parent_is_local"
+            ) {
+              throw new TaskCreateConflictError();
+            }
+            throw error;
+          }
         }
       }
-      const agentCaller = caller.kind === "agent" ? caller : null;
       const source =
         agentCaller?.taskId !== undefined
           ? requireTask(agentCaller.taskId)

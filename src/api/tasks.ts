@@ -202,12 +202,7 @@ export interface UserCaller {
   readonly tokenName?: string;
 }
 
-export interface HostCaller {
-  readonly kind: "host";
-  readonly name: string;
-}
-
-export type Caller = AgentCaller | UserCaller | HostCaller;
+export type Caller = AgentCaller | UserCaller;
 export type TaskCreateCaller = Caller;
 
 abstract class CreateError extends Error {}
@@ -286,6 +281,7 @@ export interface TaskCreateResult {
     workflowStatus: TaskWorkflowStatus;
     source: string;
   };
+  externalParent?: true;
   session?: {
     cwdDisplay: string;
     parentAgentId: string | null;
@@ -520,6 +516,7 @@ export type TaskCreateFailure =
   | { kind: "unknown"; host: string; reason: string }
   | { kind: "partial_success"; host: string; remoteTaskId: string }
   | { kind: "parent_not_found" }
+  | { kind: "parent_deleted" }
   | { kind: "execution_replaced" }
   | { kind: "target_not_allowed" }
   | { kind: "task_not_found" };
@@ -550,22 +547,16 @@ export interface TaskOps {
     caller: UserCaller,
     input: RestTaskListInput,
   ): Promise<TaskListEntry[]>;
-  getStatus(
-    caller: UserCaller | HostCaller,
-    input: { taskId: string },
-  ): GetTaskStatusResult;
+  getStatus(caller: UserCaller, input: { taskId: string }): GetTaskStatusResult;
   getDetail(
-    caller: UserCaller | HostCaller,
+    caller: UserCaller,
     input: { taskId: string; warm: boolean },
   ): GetTaskDetailResult;
   getSnapshot(
     caller: UserCaller,
     input: { taskId: string; warm: boolean },
   ): GetTaskSnapshotResult;
-  getEvents(
-    caller: UserCaller | HostCaller,
-    input: GetTaskEventsInput,
-  ): GetTaskEventsResult;
+  getEvents(caller: UserCaller, input: GetTaskEventsInput): GetTaskEventsResult;
   listPermissions(
     caller: UserCaller,
     taskId: string,
@@ -609,11 +600,11 @@ export interface TaskOps {
   archive(caller: UserCaller, taskId: string): ArchiveResult;
   unarchive(caller: UserCaller, taskId: string): UnarchiveResult;
   delete(
-    caller: UserCaller | HostCaller,
+    caller: UserCaller,
     input: { taskId: string; clientOpId: string | null },
   ): Promise<DeleteTaskResult>;
   createFromRest(
-    caller: UserCaller | HostCaller,
+    caller: UserCaller,
     input: RestTaskCreateInput,
   ): Promise<RestTaskCreateResult>;
   sendCollaborationMessage(

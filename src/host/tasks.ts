@@ -242,9 +242,7 @@ export function createTaskHost(deps: {
       const localParentId =
         caller.kind === "agent"
           ? caller.taskId
-          : caller.kind === "user"
-            ? (input.parentId ?? store.rootTaskId)
-            : input.parentId;
+          : (input.parentId ?? store.rootTaskId);
       const assertCaller = () => {
         if (caller.kind !== "agent") return;
         local.assertAgentCaller(caller);
@@ -261,7 +259,7 @@ export function createTaskHost(deps: {
         result: TaskCreateResult,
         remoteHost?: string,
       ) => {
-        if (caller.kind === "host" || !localParentId || !input.title) {
+        if (result.externalParent || !localParentId || !input.title) {
           return undefined;
         }
         if (result.task.title === null) {
@@ -322,11 +320,21 @@ export function createTaskHost(deps: {
         );
       }
       if (!localParentId) throw new Error("parent_not_found");
-      if (
-        caller.kind === "user" &&
-        (!localParentId.trim() || !store.getParentTask(localParentId))
-      ) {
-        throw new Error("parent_not_found");
+      if (caller.kind === "user") {
+        if (!localParentId.trim()) throw new Error("parent_not_found");
+        const localParent = store.getTaskIncludingDeleted(localParentId);
+        if (!localParent) {
+          if (caller.tokenName !== undefined) {
+            throw new TaskCreateInputError(
+              "invalid_remote_host",
+              "Cannot relay a remote target for an external parent",
+            );
+          }
+          throw new Error("parent_not_found");
+        }
+        if (localParent.deleted_at !== null) {
+          throw new Error("parent_deleted");
+        }
       }
       if (!remote?.create) {
         throw new TaskHostNotConfiguredError(remoteHost);

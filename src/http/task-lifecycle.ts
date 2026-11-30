@@ -17,14 +17,19 @@ export function cancelHttpStatus(status: TaskCancelOutcome["status"]): number {
     : HTTP_STATUS.OK;
 }
 
-function parseHostCancelBody(raw: string): HostCancelBody | null {
+type ParsedCancelBody =
+  | { kind: "normal" }
+  | { kind: "external"; actor: HostCancelBody }
+  | { kind: "invalid" };
+
+function parseCancelBody(raw: string): ParsedCancelBody {
   const trimmed = raw.trim();
-  if (!trimmed) return { kind: "user" };
+  if (!trimmed) return { kind: "normal" };
   let parsed: unknown;
   try {
     parsed = JSON.parse(trimmed) as unknown;
   } catch {
-    return null;
+    return { kind: "invalid" };
   }
   if (
     parsed !== null &&
@@ -32,10 +37,12 @@ function parseHostCancelBody(raw: string): HostCancelBody | null {
     !Array.isArray(parsed) &&
     Object.keys(parsed).length === 0
   ) {
-    return { kind: "user" };
+    return { kind: "normal" };
   }
   const result = HostCancelBodySchema.safeParse(parsed);
-  return result.success ? result.data : null;
+  return result.success
+    ? { kind: "external", actor: result.data }
+    : { kind: "invalid" };
 }
 
 export interface CancelTaskRouteContext {
@@ -57,21 +64,24 @@ export async function handleCancelTaskRoute(
   ctx: CancelTaskRouteContext,
 ): Promise<void> {
   const { req, res, taskId, principal, taskOps, readBody, json } = ctx;
+  const parsedBody = parseCancelBody(await readBody(req));
+  if (parsedBody.kind === "invalid") {
+    json(res, HTTP_STATUS.BAD_REQUEST, {
+      error: "Invalid cancel request body",
+    });
+    return;
+  }
   let result;
-  if (principal?.scope === "host") {
-    const rawBody = await readBody(req);
-    const body = parseHostCancelBody(rawBody);
-    if (!body) {
-      json(res, HTTP_STATUS.BAD_REQUEST, {
-        error: "Invalid cancel request body",
-      });
+  if (parsedBody.kind === "external") {
+    if (!principal) {
+      json(res, HTTP_STATUS.UNAUTHORIZED, { error: "Unauthorized" });
       return;
     }
     result = await taskOps.cancel({
       kind: "host",
       hostName: principal.name,
       taskId,
-      actor: body,
+      actor: parsedBody.actor,
     });
   } else {
     result = await taskOps.cancel({
@@ -143,10 +153,9 @@ function respondDeleteError(
     DeleteTaskResult,
     { kind: "deleted" } | { kind: "root_replaced" }
   >,
-  isHostScope: boolean,
 ): void {
   const { res, json } = ctx;
-  if (isHostScope) {
+  if ("peerDelete" in result && result.peerDelete === true) {
     switch (result.kind) {
       case "not_found":
         json(res, HTTP_STATUS.NOT_FOUND, {
@@ -168,13 +177,6 @@ function respondDeleteError(
           error: result.message,
           code: result.code,
           failedTaskId: result.failedTaskId,
-        });
-        return;
-      case "manager_unavailable":
-      case "agent_unavailable":
-      case "invalid":
-        json(res, HTTP_STATUS.INTERNAL_SERVER_ERROR, {
-          error: "Delete failed",
         });
         return;
     }
@@ -231,11 +233,8 @@ export async function handleDeleteTaskRoute(
   ctx: DeleteTaskRouteContext,
 ): Promise<void> {
   const { res, taskId, principal, clientOpId, taskOps, json } = ctx;
-  const isHostScope = principal?.scope === "host";
   const result = await taskOps.delete(
-    isHostScope
-      ? { kind: "host", name: principal.name }
-      : { kind: "user", tokenName: principal?.name },
+    { kind: "user", tokenName: principal?.name },
     {
       taskId,
       clientOpId,
@@ -259,5 +258,5 @@ export async function handleDeleteTaskRoute(
     });
     return;
   }
-  respondDeleteError(ctx, result, isHostScope);
+  respondDeleteError(ctx, result);
 }

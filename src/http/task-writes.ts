@@ -53,10 +53,6 @@ async function handlePrompt(
 ): Promise<void> {
   const { req, res, deps, readBody } = ctx;
   const caller = toUserCaller(principalByRequest.get(req));
-  if (!caller) {
-    json(res, HTTP_STATUS.FORBIDDEN, { error: "Forbidden" });
-    return;
-  }
   const taskId = decodeURIComponent(rawTaskId);
   const opId = getValidatedClientOpId(req);
   const requestState = { aborted: false };
@@ -154,10 +150,6 @@ async function handlePrompt(
 async function handleBash(ctx: RouteContext, rawTaskId: string): Promise<void> {
   const { req, res, deps, readBody } = ctx;
   const caller = toUserCaller(principalByRequest.get(req));
-  if (!caller) {
-    json(res, HTTP_STATUS.FORBIDDEN, { error: "Forbidden" });
-    return;
-  }
   const taskId = decodeURIComponent(rawTaskId);
   const result = await deps.taskOps.startBash(caller, taskId, async () => {
     const parsed = await parseJsonBody<unknown>(req, readBody);
@@ -198,10 +190,6 @@ async function handleSetConfig(
 ): Promise<void> {
   const { req, res, deps, readBody } = ctx;
   const caller = toUserCaller(principalByRequest.get(req));
-  if (!caller) {
-    json(res, HTTP_STATUS.FORBIDDEN, { error: "Forbidden" });
-    return;
-  }
   const taskId = decodeURIComponent(rawTaskId);
   const configId = decodeURIComponent(rawConfigId).replace(/-/g, "_");
   const result = await deps.taskOps.setConfig(
@@ -263,10 +251,6 @@ async function handleSetTitle(
 ): Promise<void> {
   const { req, res, deps, readBody } = ctx;
   const caller = toUserCaller(principalByRequest.get(req));
-  if (!caller) {
-    json(res, HTTP_STATUS.FORBIDDEN, { error: "Forbidden" });
-    return;
-  }
   const taskId = decodeURIComponent(rawTaskId);
   const result = await deps.taskOps.setTitle(caller, taskId, async () => {
     const parsed = await parseJsonBody<unknown>(req, readBody);
@@ -296,10 +280,6 @@ async function handleCompact(
 ): Promise<void> {
   const { req, res, deps, readBody } = ctx;
   const caller = toUserCaller(principalByRequest.get(req));
-  if (!caller) {
-    json(res, HTTP_STATUS.FORBIDDEN, { error: "Forbidden" });
-    return;
-  }
   const taskId = decodeURIComponent(rawTaskId);
   const result = await deps.taskOps.compact(
     caller,
@@ -378,10 +358,6 @@ async function handleClear(
 ): Promise<void> {
   const { req, res, deps, readBody } = ctx;
   const caller = toUserCaller(principalByRequest.get(req));
-  if (!caller) {
-    json(res, HTTP_STATUS.FORBIDDEN, { error: "Forbidden" });
-    return;
-  }
   const taskId = decodeURIComponent(rawTaskId);
   const result = await deps.taskOps.clear(caller, taskId, async () => {
     let raw: string;
@@ -466,10 +442,6 @@ export function handleTaskWriteRoutes(ctx: RouteContext): RouteDispatchResult {
   );
   if (bashCancelMatch && req.method === "POST") {
     const caller = toUserCaller(principalByRequest.get(req));
-    if (!caller) {
-      json(res, HTTP_STATUS.FORBIDDEN, { error: "Forbidden" });
-      return true;
-    }
     const taskId = decodeURIComponent(bashCancelMatch[1]);
     const result = deps.taskOps.cancelBash(caller, taskId);
     if (result.kind === "not_found") {

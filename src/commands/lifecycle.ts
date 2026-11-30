@@ -5,7 +5,6 @@ import {
   type ArchiveResult,
   type Caller,
   type DeleteTaskResult,
-  type HostCaller,
   type RestTaskCreateInput,
   type RestTaskCreateResult,
   type TaskCancelCommand,
@@ -39,43 +38,24 @@ function formatRemoteCancelSourceLabel(
   );
 }
 
-function buildCreateTarget(
-  caller: Caller,
-  input: TaskCreateInput,
-): TaskCreateTarget {
+function buildCreateTarget(input: TaskCreateInput): TaskCreateTarget {
   if (input.agentId?.includes("@")) {
     throw new TaskCreateInputError(
       "invalid_agent",
       "agentId must be a bare agent id",
     );
   }
-  const target: TaskCreateTarget = {
+  return {
     agentId: input.agentId,
     ...(input.host === undefined ? {} : { host: input.host }),
   };
-  if (target.host !== undefined && caller.kind === "host") {
-    throw new TaskCreateInputError(
-      "invalid_remote_host",
-      "Host credentials cannot relay a remote target",
-    );
-  }
-  return target;
 }
 
 function prepareCreateCommand(caller: Caller, input: TaskCreateInput) {
-  if (
-    caller.kind === "host" &&
-    (typeof input.parentId !== "string" || input.parentId.trim() === "")
-  ) {
-    throw new TaskCreateInputError(
-      "external_parent_required",
-      "Host task creation requires a non-empty parentId",
-    );
-  }
   return {
     caller,
     input,
-    target: buildCreateTarget(caller, input),
+    target: buildCreateTarget(input),
   };
 }
 
@@ -138,6 +118,9 @@ function normalizeCreateFailure(error: unknown): TaskCreateFailure | null {
     if (error.message === "parent_not_found") {
       return { kind: "parent_not_found" };
     }
+    if (error.message === "parent_deleted") {
+      return { kind: "parent_deleted" };
+    }
     if (error.message === "execution_replaced") {
       return { kind: "execution_replaced" };
     }
@@ -155,11 +138,11 @@ export interface TaskLifecycleCommands {
   archive(caller: UserCaller, taskId: string): ArchiveResult;
   unarchive(caller: UserCaller, taskId: string): UnarchiveResult;
   delete(
-    caller: UserCaller | HostCaller,
+    caller: UserCaller,
     input: { taskId: string; clientOpId: string | null },
   ): Promise<DeleteTaskResult>;
   createFromRest(
-    caller: UserCaller | HostCaller,
+    caller: UserCaller,
     input: RestTaskCreateInput,
   ): Promise<RestTaskCreateResult>;
   create(
@@ -190,13 +173,10 @@ export function createTaskLifecycleCommands(
       const source = input.source ?? "auto";
       const title =
         input.title !== undefined ? validateTaskTitle(input.title) : undefined;
-      if (
-        title !== undefined &&
-        (title === null || (!input.parentId && caller.kind !== "host"))
-      ) {
+      if (title === null) {
         return {
           kind: "invalid_input",
-          message: "a named child needs a non-empty title and a parent",
+          message: "a named child needs a non-empty title",
         };
       }
       const createInput: TaskCreateInput = {

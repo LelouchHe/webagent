@@ -4,7 +4,6 @@ import type {
   AgentCaller,
   ArchiveResult,
   DeleteTaskResult,
-  HostCaller,
   SendCollaborationMessageInput,
   SendCollaborationMessageResult,
   TaskUpdateStatus,
@@ -41,8 +40,9 @@ function classifyDeleteError(
   store: Store,
   taskId: string,
   err: unknown,
-  isHostScope: boolean,
+  isPeerDelete: boolean,
 ): DeleteTaskResult {
+  const peerFlag = isPeerDelete ? ({ peerDelete: true } as const) : {};
   const message =
     err instanceof TaskBusyError
       ? `Cancel active work in ${store.getTaskPath(err.taskId) ?? err.taskId} before deleting this task`
@@ -51,10 +51,10 @@ function classifyDeleteError(
         : String(err);
 
   if (err instanceof TaskNotFoundError) {
-    return { kind: "not_found", taskId };
+    return { kind: "not_found", taskId, ...peerFlag };
   }
   if (err instanceof TaskBusyError) {
-    return { kind: "busy", failedTaskId: err.taskId, message };
+    return { kind: "busy", failedTaskId: err.taskId, message, ...peerFlag };
   }
   if (err instanceof TaskRemoteDeleteError) {
     return {
@@ -66,6 +66,7 @@ function classifyDeleteError(
       remoteStatus: err.remoteStatus,
       deletedRemoteTasks: err.deletedRemoteTasks,
       message,
+      ...peerFlag,
     };
   }
   if (err instanceof TaskDeleteStateChangedError) {
@@ -75,9 +76,10 @@ function classifyDeleteError(
       failedTaskId: err.failedTaskId,
       deletedRemoteTasks: err.deletedRemoteTasks,
       message,
+      ...peerFlag,
     };
   }
-  if (isHostScope) {
+  if (isPeerDelete) {
     throw err;
   }
   if (err instanceof AgentUnavailableError) {
@@ -249,22 +251,24 @@ export function createLocalTaskLifecycle(deps: LocalTaskLifecycleDeps) {
     },
 
     async delete(
-      caller: UserCaller | HostCaller,
+      caller: UserCaller,
       input: { taskId: string; clientOpId: string | null },
     ): Promise<DeleteTaskResult> {
       const { taskId, clientOpId } = input;
-      const isHostScope = caller.kind === "host";
       const task = store.getTask(taskId);
-      if (isHostScope) {
-        const externalParent = store.getExternalParentLink(taskId);
-        if (!task || externalParent?.remote_host !== caller.name) {
-          return { kind: "not_found", taskId };
-        }
-      } else if (!task) {
+      if (!task) {
         return { kind: "not_found", taskId };
       }
 
-      if (!isHostScope && taskId === store.rootTaskId) {
+      const externalParent = store.getExternalParentLink(taskId);
+      const peerHostName =
+        caller.tokenName !== undefined &&
+        externalParent?.remote_host === caller.tokenName
+          ? caller.tokenName
+          : undefined;
+      const isPeerDelete = peerHostName !== undefined;
+
+      if (!isPeerDelete && taskId === store.rootTaskId) {
         return handleExitRootDelete(taskId, clientOpId);
       }
 
@@ -274,13 +278,13 @@ export function createLocalTaskLifecycle(deps: LocalTaskLifecycleDeps) {
       try {
         affectedStore = tasks
           ? await tasks.deleteTask(undefined, taskId, {
-              ...(isHostScope
-                ? { requiredExternalParentHost: caller.name }
+              ...(peerHostName !== undefined
+                ? { requiredExternalParentHost: peerHostName }
                 : {}),
             })
           : store.deleteTask(taskId);
       } catch (err) {
-        return classifyDeleteError(store, taskId, err, isHostScope);
+        return classifyDeleteError(store, taskId, err, isPeerDelete);
       }
 
       for (const entry of affectedStore.affected) {

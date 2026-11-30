@@ -43,6 +43,7 @@ function formatMcpCreateFailure(result: TaskCreateFailure): string {
     case "partial_success":
       return `Remote task ${result.remoteTaskId} was created on ${result.host}, but the local link could not be registered`;
     case "parent_not_found":
+    case "parent_deleted":
     case "execution_replaced":
     case "target_not_allowed":
     case "task_not_found":

@@ -4,7 +4,6 @@ import type { AgentEvent } from "../types.ts";
 import {
   json,
   principalByRequest,
-  toHttpCaller,
   toUserCaller,
   type RouteContext,
 } from "./shared.ts";
@@ -14,10 +13,6 @@ function handleSseTicket(ctx: RouteContext): void {
   const principal = principalByRequest.get(req);
   if (!principal) {
     json(res, HTTP_STATUS.UNAUTHORIZED, { error: "Unauthorized" });
-    return;
-  }
-  if (principal.scope === "host") {
-    json(res, HTTP_STATUS.FORBIDDEN, { error: "Forbidden" });
     return;
   }
   if (!deps.ticketStore) {
@@ -46,10 +41,6 @@ function handleEventsStream(ctx: RouteContext): void {
       json(res, HTTP_STATUS.UNAUTHORIZED, {
         error: "Invalid or expired ticket",
       });
-      return;
-    }
-    if (principal.scope === "host") {
-      json(res, HTTP_STATUS.FORBIDDEN, { error: "Forbidden" });
       return;
     }
     tokenName = principal.tokenName;
@@ -98,7 +89,7 @@ function handleTaskEvents(ctx: RouteContext, rawTaskId: string): void {
       ? Math.max(1, Math.min(10000, Number(limitRaw)))
       : undefined;
   const result = deps.taskOps.getEvents(
-    toHttpCaller(principalByRequest.get(req)),
+    toUserCaller(principalByRequest.get(req)),
     {
       taskId,
       excludeThinking,
@@ -130,7 +121,7 @@ export function handleEventRoutes(ctx: RouteContext): boolean {
   if (statusMatch && req.method === "GET") {
     const taskId = decodeURIComponent(statusMatch[1]);
     const result = deps.taskOps.getStatus(
-      toHttpCaller(principalByRequest.get(req)),
+      toUserCaller(principalByRequest.get(req)),
       { taskId },
     );
     if (result.kind === "not_found") {
@@ -145,10 +136,6 @@ export function handleEventRoutes(ctx: RouteContext): boolean {
   const snapshotMatch = path.match(/^\/api\/v1\/tasks\/([^/]+)\/snapshot\/?$/);
   if (snapshotMatch && req.method === "GET") {
     const caller = toUserCaller(principalByRequest.get(req));
-    if (!caller) {
-      json(res, HTTP_STATUS.FORBIDDEN, { error: "Forbidden" });
-      return true;
-    }
     const taskId = decodeURIComponent(snapshotMatch[1]);
     const warm = requestParams.get("warm") === "1";
     const result = deps.taskOps.getSnapshot(caller, { taskId, warm });
