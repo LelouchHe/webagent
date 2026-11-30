@@ -72,7 +72,7 @@ async function createNode(prefix: string): Promise<HostNode> {
   const authStore = new AuthStore(join(dir, "auth.json"));
   await authStore.load();
   const userToken = (await authStore.addToken("user", "api")).token;
-  const hostToken = (await authStore.addToken("hub-a", "host")).token;
+  const hostToken = (await authStore.addToken("hub-a", "api")).token;
   return {
     dir,
     store,

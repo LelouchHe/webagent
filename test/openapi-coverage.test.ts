@@ -463,7 +463,7 @@ describe("OpenAPI bidirectional route coverage", () => {
     const authStore = new AuthStore(join(tmp, "tokens.json"));
     await authStore.load();
     const adminCreated = await authStore.addToken("admin-probe", "admin");
-    const hostCreated = await authStore.addToken("peer-probe", "host");
+    const hostCreated = await authStore.addToken("peer-probe", "api");
     const sseManager = new SseManager();
     const ticketStore = new TicketStore();
     const linkSyncOwner = new LinkSyncOwner(store);

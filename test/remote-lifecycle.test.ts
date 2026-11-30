@@ -6,10 +6,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import { AuthStore } from "../src/auth-store.ts";
-import { isHostScopeAllowedPath } from "../src/auth-middleware.ts";
 import { HostRegistry } from "../src/host/index.ts";
 import { resolveCancelTarget } from "../src/host/index.ts";
-import { createLocalTaskOps } from "./fixtures.ts";
+import { createLocalTaskOps, mockBridgeStubs } from "./fixtures.ts";
 import { createTestRequestHandler as createRequestHandler } from "./fixtures.ts";
 import {
   isDeliveryLinkCategory,
@@ -155,11 +154,19 @@ async function createTestHost(dir: string) {
     authority,
     agents: new SingleAgentEnvironment("pi"),
   });
+  let sessionStarts = 0;
+  tasks.attachExecutionBridge({
+    ...mockBridgeStubs(),
+    newSession: async () => ({
+      sessionId: `session-${++sessionStarts}`,
+      configOptions: [],
+    }),
+  });
   const authStore = new AuthStore(join(dir, "tokens.json"));
   await authStore.load();
   const userToken = (await authStore.addToken("user-token", "admin")).token;
-  const hostToken = (await authStore.addToken("hub-a", "host")).token;
-  const wrongHostToken = (await authStore.addToken("hub-other", "host")).token;
+  const hostToken = (await authStore.addToken("hub-a", "api")).token;
+  const wrongHostToken = (await authStore.addToken("hub-other", "api")).token;
   const cancelNotices: Array<Extract<AgentEvent, { type: "system_message" }>> =
     [];
   store.onEventsCommitted((rows) => {
@@ -184,6 +191,9 @@ async function createTestHost(dir: string) {
     hostToken,
     wrongHostToken,
     cancelNotices,
+    get sessionStarts() {
+      return sessionStarts;
+    },
   };
 }
 
@@ -212,15 +222,254 @@ async function startTestServer(
 }
 
 describe("remote lifecycle: cancel resolver, auth, and routing", () => {
-  it("allows POST /api/v1/tasks/:id/cancel in host scope", () => {
-    assert.equal(
-      isHostScopeAllowedPath("POST", "/api/v1/tasks/task-1/cancel"),
-      true,
+  it("classifies REST create as live local, local tombstone, or external parent with transaction facts, deferred ACP, audit, and replay [behavior proof]", async () => {
+    const ownerDir = mkdtempSync(join(tmpdir(), "webagent-create-owner-"));
+    const hubDir = mkdtempSync(join(tmpdir(), "webagent-create-hub-"));
+    const owner = await createTestHost(ownerDir);
+    const hub = await createTestHost(hubDir);
+    let ownerServer: Awaited<ReturnType<typeof startTestServer>> | undefined;
+    try {
+      owner.store.createTask(
+        "local-parent",
+        ownerDir,
+        "auto",
+        "pi",
+        "s-local-parent",
+        owner.root.id,
+      );
+      const ownerOps = createLocalTaskOps({
+        store: owner.store,
+        tasks: owner.tasks,
+      });
+
+      const localBefore = owner.sessionStarts;
+      const local = await ownerOps.createFromRest(
+        { kind: "user", tokenName: "hub-a" },
+        {
+          agentId: "pi",
+          parentId: "local-parent",
+          title: "Local classification",
+          opId: "local-create",
+        },
+      );
+      assert.equal(local.kind, "created");
+      assert.equal(
+        owner.store.getTask(local.result.task.id)?.parent_id,
+        "local-parent",
+      );
+      assert.equal(
+        owner.store.getExternalParentLink(local.result.task.id),
+        undefined,
+      );
+      assert.equal(owner.sessionStarts, localBefore + 1);
+
+      owner.store.createTask(
+        "dead-parent",
+        ownerDir,
+        "auto",
+        "pi",
+        "s-dead-parent",
+        owner.root.id,
+      );
+      owner.store.insertSharePreview({
+        token: "dead-parent-share",
+        taskId: "dead-parent",
+        snapshotSeq: 0,
+      });
+      owner.store.activateShare("dead-parent-share", {});
+      owner.store.deleteTask("dead-parent");
+      const tombstoneBefore = owner.sessionStarts;
+      const tombstone = await ownerOps.createFromRest(
+        { kind: "user", tokenName: "hub-a" },
+        {
+          agentId: "pi",
+          parentId: "dead-parent",
+          title: "Tombstone classification",
+          opId: "tombstone-create",
+        },
+      );
+      assert.deepEqual(tombstone, { kind: "parent_deleted" });
+      assert.equal(owner.sessionStarts, tombstoneBefore);
+
+      hub.store.createTask(
+        "hub-parent",
+        hubDir,
+        "auto",
+        "pi",
+        "s-hub-parent",
+        hub.root.id,
+      );
+      ownerServer = await startTestServer(
+        createRequestHandler({
+          attachmentSecret: Buffer.alloc(32, 7),
+          store: owner.store,
+          tasks: owner.tasks,
+          taskOps: ownerOps,
+          sseManager: Object.assign(new SseManager(), { broadcast() {} }),
+          publicDir: ownerDir,
+          dataDir: ownerDir,
+          limits: { bash_output: 1024, image_upload: 1024 },
+          authStore: owner.authStore,
+        }),
+      );
+      const registry = new HostRegistry(
+        {
+          owner: {
+            url: ownerServer.origin,
+            token: owner.hostToken,
+          },
+        },
+        { listLinks: () => [] },
+      );
+      const hubOps = createLocalTaskOps({
+        store: hub.store,
+        tasks: hub.tasks,
+        remote: registry,
+      });
+      const externalBefore = owner.sessionStarts;
+      const external = await hubOps.create(
+        { kind: "user", tokenName: "browser" },
+        {
+          agentId: "pi",
+          host: "owner",
+          parentId: "hub-parent",
+          title: "External classification",
+          opId: "external-create",
+        },
+      );
+      assert.equal(external.kind, "ok");
+      const remoteId = external.result.task.id;
+      assert.equal(
+        external.result.externalParent,
+        undefined,
+        "sender strips owner activation metadata from its host result",
+      );
+      const remoteRow = owner.store.getTask(remoteId);
+      assert.equal(remoteRow?.parent_id, null);
+      assert.deepEqual(owner.store.getExternalParentLink(remoteId), {
+        remote_task_id: "hub-parent",
+        remote_host: "hub-a",
+      });
+      assert.deepEqual(hub.store.listRemoteChildren(), [
+        {
+          local_task_id: "hub-parent",
+          remote_task_id: remoteId,
+          remote_host: "owner",
+        },
+      ]);
+      assert.equal(
+        owner.sessionStarts,
+        externalBefore,
+        "external create must not start ACP",
+      );
+      const audit = hub.store
+        .getEvents("hub-parent")
+        .filter(
+          (event) =>
+            event.type === "system_message" &&
+            (JSON.parse(event.data) as { kind?: string; taskId?: string })
+              .kind === "task_created" &&
+            (JSON.parse(event.data) as { taskId?: string }).taskId === remoteId,
+        );
+      assert.equal(audit.length, 1);
+
+      const replay = await hubOps.create(
+        { kind: "user", tokenName: "browser" },
+        {
+          agentId: "pi",
+          host: "owner",
+          parentId: "hub-parent",
+          title: "External classification changed on retry",
+          opId: "external-create",
+        },
+      );
+      assert.equal(replay.kind, "ok");
+      assert.equal(replay.result.task.id, remoteId);
+      assert.equal(owner.sessionStarts, externalBefore);
+      assert.equal(
+        hub.store
+          .getEvents("hub-parent")
+          .filter(
+            (event) =>
+              event.type === "system_message" &&
+              (JSON.parse(event.data) as { taskId?: string }).taskId ===
+                remoteId,
+          ).length,
+        1,
+      );
+    } finally {
+      await ownerServer?.close();
+      hub.tasks.dispose();
+      owner.tasks.dispose();
+      await hub.authStore.close();
+      await owner.authStore.close();
+      hub.store.close();
+      owner.store.close();
+      rmSync(hubDir, { recursive: true, force: true });
+      rmSync(ownerDir, { recursive: true, force: true });
+    }
+  });
+
+  it("keeps a live local parent classification fixed when the parent dies before create commit [regression guard]", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "webagent-create-race-"));
+    const store = new Store(dir);
+    const root = store.ensureRootTask(dir);
+    store.createTask(
+      "racing-parent",
+      dir,
+      "auto",
+      "pi",
+      "s-racing-parent",
+      root.id,
     );
-    assert.equal(
-      isHostScopeAllowedPath("GET", "/api/v1/tasks/task-1/cancel"),
-      false,
-    );
+    const tasks = new TaskManager({
+      store,
+      defaultCwd: dir,
+      dataDir: dir,
+      state: new TaskStateManager(),
+      authority: new ExecutionAuthority(),
+      agents: new SingleAgentEnvironment("pi"),
+    });
+    store.insertSharePreview({
+      token: "racing-parent-share",
+      taskId: "racing-parent",
+      snapshotSeq: 0,
+    });
+    store.activateShare("racing-parent-share", {});
+    let discardedSession: string | undefined;
+    tasks.attachExecutionBridge({
+      ...mockBridgeStubs(),
+      newSession: async () => {
+        store.deleteTask("racing-parent");
+        return { sessionId: "orphan-session", configOptions: [] };
+      },
+      discardUnboundSession: (sessionId: string) => {
+        discardedSession = sessionId;
+      },
+    });
+    try {
+      const ops = createLocalTaskOps({ store, tasks });
+      await assert.rejects(
+        () =>
+          ops.createFromRest(
+            { kind: "user", tokenName: "hub-a" },
+            {
+              agentId: "pi",
+              parentId: "racing-parent",
+              opId: "racing-create",
+            },
+          ),
+        /Task not found: racing-parent/,
+      );
+      assert.equal(discardedSession, "orphan-session");
+      assert.equal(store.getTask("racing-parent"), undefined);
+      assert.equal(store.listTasks().length, 1);
+      assert.equal(store.listRemoteChildren().length, 0);
+    } finally {
+      tasks.dispose();
+      store.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("resolves user, agent, and host cancel routes with live-parent check", () => {
@@ -325,7 +574,7 @@ describe("remote lifecycle: cancel resolver, auth, and routing", () => {
     }
   });
 
-  it("enforces owner host-scope auth, strict body parsing, and hub/owner cancel records", async () => {
+  it("enforces peer edge auth, normal-versus-external bodies, and cancel records [behavior proof]", async () => {
     const ownerDir = mkdtempSync(join(tmpdir(), "webagent-cancel-owner-"));
     const hubDir = mkdtempSync(join(tmpdir(), "webagent-cancel-hub-"));
     const owner = await createTestHost(ownerDir);
@@ -467,6 +716,25 @@ describe("remote lifecycle: cancel resolver, auth, and routing", () => {
       );
       assert.equal(liveHostRes.status, 200);
       assert.deepEqual(await liveHostRes.json(), { ok: true, status: "idle" });
+
+      const emptyObjectRes = await fetch(
+        `${ownerServer.origin}/api/v1/tasks/r1/cancel`,
+        {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${owner.hostToken}`,
+            "Content-Type": "application/json",
+            "X-Client-Op-Id": "cached-empty-object",
+          },
+          body: "{}",
+        },
+      );
+      assert.equal(emptyObjectRes.status, 200);
+      assert.deepEqual(await emptyObjectRes.json(), {
+        ok: true,
+        status: "idle",
+      });
+      assert.equal(owner.cancelNotices.length, 0);
 
       // 3. Invalid body on host route -> 400 (including forged sourceTaskId)
       const badBodyRes = await fetch(

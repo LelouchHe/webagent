@@ -382,10 +382,10 @@ export default scenario<State>({
     },
   },
   async setup(ctx) {
-    await provisionHostToken(ctx, { scope: "host" });
+    await provisionHostToken(ctx, { scope: "api" });
     const hubTokRes = await ctx.instance("hub").rest("POST", "/api/v1/tokens", {
       name: "owner-connection",
-      scope: "host",
+      scope: "api",
     });
     const hubTokBody = hubTokRes.body as JsonObject;
     if (hubTokRes.status !== 201 || typeof hubTokBody.token !== "string") {

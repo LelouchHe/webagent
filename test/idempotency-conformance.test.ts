@@ -130,8 +130,8 @@ describe("structural idempotency conformance", () => {
     authStore = new AuthStore(join(dir, "auth.json"));
     await authStore.load();
     apiToken = (await authStore.addToken("browser", "api")).token;
-    hostToken = (await authStore.addToken("hub-a", "host")).token;
-    otherHostToken = (await authStore.addToken("hub-b", "host")).token;
+    hostToken = (await authStore.addToken("hub-a", "api")).token;
+    otherHostToken = (await authStore.addToken("hub-b", "api")).token;
     const linkSyncOwner = new LinkSyncOwner(store);
     const sseManager = new SseManager(60_000);
     const handler = createRequestHandler({
@@ -168,7 +168,7 @@ describe("structural idempotency conformance", () => {
 
   it("enforces deterministic idempotency on owner POST /api/v1/tasks (host create)", async () => {
     const opId = randomUUID();
-    const expectedId = opIdentity(TASK_CREATE_NAMESPACE, "host:hub-a", opId);
+    const expectedId = opIdentity(TASK_CREATE_NAMESPACE, "token:hub-a", opId);
     const snapshot = () => ({
       tasks: store.listTasks().length,
       events: store.getEvents(expectedId).length,
@@ -240,7 +240,7 @@ describe("structural idempotency conformance", () => {
     assert.equal(other.status, 201);
     assert.equal(
       (other.body as { id: string }).id,
-      opIdentity(TASK_CREATE_NAMESPACE, "host:hub-b", opId),
+      opIdentity(TASK_CREATE_NAMESPACE, "token:hub-b", opId),
     );
     assert.notEqual((other.body as { id: string }).id, expectedId);
 

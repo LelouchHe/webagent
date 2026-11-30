@@ -6,7 +6,6 @@ import { tmpdir } from "node:os";
 import { AuthStore } from "../src/auth-store.ts";
 import {
   isWhitelistedPath,
-  isHostScopeAllowedPath,
   authenticate,
   requireScope,
   type AuthResult,
@@ -195,42 +194,6 @@ describe("auth-middleware", () => {
       const r: AuthResult = { ok: false, reason: "missing" };
       assert.equal(requireScope(r, "api"), false);
       assert.equal(requireScope(r, "admin"), false);
-    });
-  });
-
-  describe("isHostScopeAllowedPath", () => {
-    it("allows only host link, task read, and create routes", () => {
-      assert.equal(isHostScopeAllowedPath("GET", "/api/v1/auth/verify"), true);
-      assert.equal(isHostScopeAllowedPath("POST", "/api/v1/sse-ticket"), false);
-      assert.equal(isHostScopeAllowedPath("POST", "/api/v1/tasks"), true);
-      assert.equal(isHostScopeAllowedPath("GET", "/api/v1/tasks"), false);
-      assert.equal(isHostScopeAllowedPath("GET", "/api/v1/tasks/abc"), false);
-      assert.equal(
-        isHostScopeAllowedPath("GET", "/api/v1/tasks/abc/events"),
-        true,
-      );
-      assert.equal(
-        isHostScopeAllowedPath("GET", "/api/v1/tasks/abc/status"),
-        true,
-      );
-      assert.equal(isHostScopeAllowedPath("GET", "/api/v1/link/outbox"), true);
-      assert.equal(isHostScopeAllowedPath("GET", "/api/v1/link/watch"), true);
-      assert.equal(
-        isHostScopeAllowedPath("POST", "/api/v1/link/entries"),
-        true,
-      );
-      assert.equal(
-        isHostScopeAllowedPath("POST", "/api/v1/tasks/parent/messages"),
-        false,
-      );
-      assert.equal(
-        isHostScopeAllowedPath("GET", "/api/v1/tasks/abc/prompt"),
-        false,
-      );
-      assert.equal(
-        isHostScopeAllowedPath("POST", "/api/v1/tasks/abc/cancel"),
-        true,
-      );
     });
   });
 });

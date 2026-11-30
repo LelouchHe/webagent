@@ -67,8 +67,8 @@ describe("SSE ticket flow", () => {
     authStore = new AuthStore(join(tmpDir, "auth.json"));
     await authStore.load();
     token = (await authStore.addToken("ui", "api")).token;
-    hostToken = (await authStore.addToken("hub", "host")).token;
-    otherHostToken = (await authStore.addToken("other-hub", "host")).token;
+    hostToken = (await authStore.addToken("hub", "api")).token;
+    otherHostToken = (await authStore.addToken("other-hub", "api")).token;
     store.createDeferredRemoteTask({
       id: "owned-by-hub",
       cwd: tmpDir,
@@ -262,48 +262,21 @@ describe("SSE ticket flow", () => {
     assert.equal(connected.pendingCount, 0);
   });
 
-  it("rejects host tokens on POST /api/v1/sse-ticket and /tasks/:id/messages", async () => {
-    const ticketResp = await req(
-      port,
-      "POST",
-      "/api/v1/sse-ticket",
-      {
-        Authorization: `Bearer ${hostToken}`,
-        "Content-Type": "application/json",
-      },
-      JSON.stringify({ parentIds: [] }),
-    );
-    assert.equal(ticketResp.status, 403);
+  it("allows api tokens on POST /api/v1/sse-ticket and /api/v1/link/* while isolating links by token name", async () => {
+    const ticketResp = await req(port, "POST", "/api/v1/sse-ticket", {
+      Authorization: `Bearer ${hostToken}`,
+      "Content-Length": "0",
+    });
+    assert.equal(ticketResp.status, 200);
 
-    const msgResp = await req(
-      port,
-      "POST",
-      "/api/v1/tasks/hub-parent/messages",
-      {
-        Authorization: `Bearer ${hostToken}`,
-        "Content-Type": "application/json",
-      },
-      JSON.stringify({ targetTaskId: "owned-by-hub", body: "hello" }),
-    );
-    assert.equal(msgResp.status, 403);
-  });
-
-  it("rejects non-host tokens on /api/v1/link/* routes and isolates links by token name", async () => {
+    // Unauthenticated /api/v1/link/* requests are still rejected with 401.
     assert.equal(
-      (
-        await req(port, "GET", "/api/v1/link/outbox?after=0", {
-          Authorization: `Bearer ${token}`,
-        })
-      ).status,
-      403,
+      (await req(port, "GET", "/api/v1/link/outbox?after=0")).status,
+      401,
     );
     assert.equal(
-      (
-        await req(port, "GET", "/api/v1/link/watch?after=0", {
-          Authorization: `Bearer ${token}`,
-        })
-      ).status,
-      403,
+      (await req(port, "GET", "/api/v1/link/watch?after=0")).status,
+      401,
     );
     assert.equal(
       (
@@ -311,14 +284,11 @@ describe("SSE ticket flow", () => {
           port,
           "POST",
           "/api/v1/link/entries",
-          {
-            Authorization: `Bearer ${token}`,
-            "Content-Type": "application/json",
-          },
+          { "Content-Type": "application/json" },
           JSON.stringify({}),
         )
       ).status,
-      403,
+      401,
     );
 
     store.enqueueLinkReport({
@@ -350,7 +320,7 @@ describe("SSE ticket flow", () => {
     const localStore = new Store(dir);
     const localAuth = new AuthStore(join(dir, "auth.json"));
     await localAuth.load();
-    const { token: firstToken } = await localAuth.addToken("hub-rot", "host");
+    const { token: firstToken } = await localAuth.addToken("hub-rot", "api");
     const owner = new LinkSyncOwner(localStore);
     const localSse = new SseManager(60_000);
     const handler = createRequestHandler({
@@ -399,10 +369,7 @@ describe("SSE ticket flow", () => {
 
       // Revoke and re-issue with the SAME name: hash changed, so old watch must close on heartbeat.
       await localAuth.revokeToken("hub-rot");
-      const { token: secondToken } = await localAuth.addToken(
-        "hub-rot",
-        "host",
-      );
+      const { token: secondToken } = await localAuth.addToken("hub-rot", "api");
       owner.heartbeat();
       const deadline = performance.now() + 1_000;
       const isEnded = () => ended;

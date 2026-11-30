@@ -25,6 +25,7 @@ export interface RegressionForwarderControl {
   disconnect(channel: RegressionForwarderChannel): void;
   dropNextResponse(channel: RegressionForwarderChannel): void;
   pendingResponseDrops(channel: RegressionForwarderChannel): number;
+  attemptedEntryIds(channel: RegressionForwarderChannel): string[];
   holdNextResponse(channel: RegressionForwarderChannel): Promise<void>;
   release(channel: RegressionForwarderChannel): void;
 }

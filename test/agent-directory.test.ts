@@ -561,7 +561,7 @@ describe("LocalAgentDirectory core semantics", () => {
   });
 });
 
-describe("REST /api/v1/agents directory, ops rejection, host-token auth, and real mock-ACP probe", () => {
+describe("REST /api/v1/agents directory, ops rejection, peer api auth, and real mock-ACP probe", () => {
   interface RestFixture {
     baseUrl: string;
     adminToken: string;
@@ -587,7 +587,7 @@ describe("REST /api/v1/agents directory, ops rejection, host-token auth, and rea
     const authStore = new AuthStore(join(dir, "tokens.json"));
     await authStore.load();
     const adminTok = await authStore.addToken("admin-1", "admin");
-    const hostTok = await authStore.addToken("hub-1", "host");
+    const hostTok = await authStore.addToken("hub-1", "api");
 
     const probeCalls = { count: 0 };
     const adapter = new ExecutionAdapter("agent-a");
@@ -705,7 +705,7 @@ describe("REST /api/v1/agents directory, ops rejection, host-token auth, and rea
     await srv.close();
   });
 
-  it("enforces host token scope and rejects unauthenticated requests", async () => {
+  it("allows peer api credentials and rejects unauthenticated requests", async () => {
     for (const [m, p] of [
       ["GET", "/api/v1/agents"],
       ["GET", "/api/v1/agents/agent-a"],
@@ -718,13 +718,14 @@ describe("REST /api/v1/agents directory, ops rejection, host-token auth, and rea
 
     assert.equal(
       (await srv.req("GET", "/api/v1/hosts", srv.hostToken)).status,
-      403,
+      200,
     );
     assert.equal(
       (await srv.req("POST", "/api/v1/agents/reload", srv.hostToken)).status,
-      403,
+      503,
     );
-    // Host-scope allowlist rejects ids outside AGENT_ID_PATTERN
+    // Invalid agent coordinates miss the route; the api credential is not a
+    // source of route authorization.
     for (const [m, p] of [
       ["GET", "/api/v1/agents/Bad_Agent"],
       ["POST", "/api/v1/agents/Bad_Agent/probe"],
@@ -732,8 +733,8 @@ describe("REST /api/v1/agents directory, ops rejection, host-token auth, and rea
     ]) {
       assert.equal(
         (await srv.req(m, p, srv.hostToken)).status,
-        403,
-        `${m} ${p} must be rejected by host-scope allowlist`,
+        404,
+        `${m} ${p} must miss the agent route`,
       );
     }
 

@@ -401,13 +401,14 @@ describe("S3 collaboration write routes", () => {
     );
   });
 
-  it("rejects a title-only child without a parent", async () => {
+  it("creates a titled task under Root when parentId is omitted [behavior proof]", async () => {
     const response = await request(port, "/api/v1/tasks", {
       cwd: tmpDir,
       title: "无父任务",
     });
 
-    assert.equal(response.status, 400);
+    assert.equal(response.status, 201);
+    assert.equal(response.body.parentId, store.rootTaskId);
   });
 
   it("creates a local collaboration delivery without trusting a client LCA", async () => {

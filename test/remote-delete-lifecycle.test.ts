@@ -25,7 +25,6 @@ import {
   TaskRemoteDeleteError,
   type RemoteTaskDeleteAttempt,
 } from "../src/task-delete.ts";
-import { isHostScopeAllowedPath } from "../src/auth-middleware.ts";
 import { AgentUnavailableError } from "../src/agent-registry.ts";
 import { handleDeleteTaskRoute } from "../src/http/index.ts";
 import { HTTP_STATUS } from "../src/http-status.ts";
@@ -144,7 +143,7 @@ function hostPrincipal(name: string): TokenRecord {
   return {
     name,
     hash: "0".repeat(64),
-    scope: "host",
+    scope: "api",
     createdAt: Date.now(),
     lastUsedAt: null,
   };
@@ -466,18 +465,14 @@ describe("remote lifecycle: owner delete child_left emission and atomic accountO
   });
 });
 
-describe("remote lifecycle: synchronous remote delete orchestrator and host DELETE auth", () => {
-  it("allows DELETE /api/v1/tasks/:id in host scope and enforces authenticated link match [behavior proof]", async () => {
-    assert.equal(
-      isHostScopeAllowedPath("DELETE", "/api/v1/tasks/task-123"),
-      true,
-    );
+describe("remote lifecycle: synchronous remote delete orchestrator and peer DELETE classification", () => {
+  it("classifies DELETE by external-parent edge + token name: mismatched token does normal delete while matching peer enforces edge fences [behavior proof]", async () => {
     await withTempStoreAsync(async (store, dir) => {
       const tasks = makeTaskManager(store, dir);
       try {
         const c = seedExternalChild(store, dir, {
           remoteHost: "hub-a",
-          title: "Auth Child",
+          title: "Owner User Child",
         });
         let capturedStatus = 0;
         let capturedBody: unknown;
@@ -497,9 +492,87 @@ describe("remote lifecycle: synchronous remote delete orchestrator and host DELE
             capturedBody = data;
           },
         });
-        assert.equal(capturedStatus, HTTP_STATUS.NOT_FOUND);
-        assert.equal((capturedBody as { code: string }).code, "not_found");
-        assert.notEqual(store.getTask(c.childId), undefined);
+        assert.equal(capturedStatus, HTTP_STATUS.OK);
+        assert.equal((capturedBody as { taskId: string }).taskId, c.childId);
+        assert.equal(store.getTask(c.childId), undefined);
+
+        const matching = seedExternalChild(store, dir, {
+          remoteHost: "hub-a",
+          title: "Matching Peer Child",
+        });
+        const downstream = randomUUID();
+        store.recordRemoteChild(matching.childId, downstream, "owner-a");
+        tasks.setRemoteTaskDeleter(async () => {
+          const db = new Database(join(dir, "webagent.db"));
+          try {
+            db.prepare(
+              "DELETE FROM remote_tasks WHERE local_task_id = ? AND remote_role = 'parent'",
+            ).run(matching.childId);
+          } finally {
+            db.close();
+          }
+          return { kind: "deleted" };
+        });
+        capturedStatus = 0;
+        capturedBody = undefined;
+        await handleDeleteTaskRoute({
+          req: {} as IncomingMessage,
+          res: {} as ServerResponse,
+          taskId: matching.childId,
+          principal: hostPrincipal("hub-a"),
+          clientOpId: null,
+          taskOps: createLocalTaskOps({
+            store,
+            tasks,
+            broadcast: () => {},
+          }),
+          json: (_res, status, data) => {
+            capturedStatus = status;
+            capturedBody = data;
+          },
+        });
+        assert.equal(capturedStatus, HTTP_STATUS.CONFLICT);
+        assert.equal((capturedBody as { code: string }).code, "edge_removed");
+        assert.notEqual(store.getTask(matching.childId), undefined);
+      } finally {
+        tasks.dispose();
+      }
+    });
+  });
+
+  it("treats a request with no remaining edge and no task as definite not-found, while an unlinked live task is still a normal delete [regression guard]", async () => {
+    await withTempStoreAsync(async (store, dir) => {
+      const tasks = makeTaskManager(store, dir);
+      try {
+        const gone = seedExternalChild(store, dir, {
+          remoteHost: "hub-a",
+          title: "Already Gone",
+        });
+        await tasks.deleteTask(undefined, gone.childId);
+        const live = createLocalTask(store, dir, "Unlinked Live");
+        const taskOps = createLocalTaskOps({
+          store,
+          tasks,
+          broadcast: () => {},
+        });
+        const responses: Array<{ status: number; body: unknown }> = [];
+        for (const taskId of [gone.childId, live]) {
+          await handleDeleteTaskRoute({
+            req: {} as IncomingMessage,
+            res: {} as ServerResponse,
+            taskId,
+            principal: hostPrincipal("hub-a"),
+            clientOpId: null,
+            taskOps,
+            json: (_res, status, body) => responses.push({ status, body }),
+          });
+        }
+        assert.deepEqual(responses[0], {
+          status: HTTP_STATUS.NOT_FOUND,
+          body: { error: "Task not found" },
+        });
+        assert.equal(responses[1]?.status, HTTP_STATUS.OK);
+        assert.equal(store.getTask(live), undefined);
       } finally {
         tasks.dispose();
       }
@@ -1264,7 +1337,7 @@ describe("remote lifecycle: review hardening (credential fence, missing-lock, de
       "unknown",
     );
 
-    // Typed 409 / 404 -> rejected (never inferred deleted from 404).
+    // Typed 409 / 404 -> rejected.
     assert.deepEqual(
       await makeConn(
         () =>
@@ -1284,6 +1357,18 @@ describe("remote lifecycle: review hardening (credential fence, missing-lock, de
           ),
       ).deleteTask(childId),
       { kind: "rejected", status: 404, reason: "Task not found" },
+    );
+
+    assert.deepEqual(
+      await makeConn(
+        () =>
+          new Response(JSON.stringify({ error: "Task not found" }), {
+            status: 404,
+            headers: { "Content-Type": "application/json" },
+          }),
+      ).deleteTask(childId),
+      { kind: "deleted" },
+      "plain owner 404 means the child is already gone [behavior proof]",
     );
 
     // Intentional known auth 401 / 403 -> rejected.
@@ -1326,7 +1411,7 @@ describe("remote lifecycle: review hardening (credential fence, missing-lock, de
       assert.equal(res.kind, "unknown");
     }
 
-    // Owner host-scoped DELETE: post-commit broadcast error must propagate (never disguised as typed 400).
+    // Owner peer DELETE: post-commit broadcast error must propagate (never disguised as typed 400).
     await withTempStoreAsync(async (store, dir) => {
       const tasks = makeTaskManager(store, dir);
       try {
@@ -1359,7 +1444,7 @@ describe("remote lifecycle: review hardening (credential fence, missing-lock, de
         assert.equal(responded, false);
         assert.equal(store.getTask(c.childId), undefined);
 
-        // Unexpected pre-commit error on host-scoped DELETE must also propagate (not typed 400).
+        // Unexpected pre-commit peer DELETE error must also propagate (not typed 400).
         const c2 = seedExternalChild(store, dir, {
           remoteHost: "hub-a",
           title: "Pre Commit Crash",
