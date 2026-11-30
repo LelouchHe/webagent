@@ -1,7 +1,6 @@
 import type {
   PermissionResponseBodyReadResult,
   RespondPermissionResult,
-  TaskPermissionService,
 } from "../../api/index.ts";
 import type { PushService } from "../../push-service.ts";
 import type { Store } from "../../store/index.ts";
@@ -30,9 +29,7 @@ function extractPermissionDecision(
   return { ok: true, optionId: parsed.optionId, denied: parsed.denied };
 }
 
-export function createTaskPermissionService(
-  deps: TaskPermissionServiceDeps,
-): TaskPermissionService {
+export function createLocalTaskPermissions(deps: TaskPermissionServiceDeps) {
   const { store, tasks, pushService } = deps;
 
   return {

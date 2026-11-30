@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { isAbsolute, resolve } from "node:path";
 import { AgentUnavailableError } from "../../agent-registry.ts";
 import { assertAgentCallerGeneration } from "../../execution-authority.ts";
+import type { PushService } from "../../push-service.ts";
 import type { Store, TaskRow } from "../../store/index.ts";
 import { collaborationRelation } from "../../task-collaboration.ts";
 import {
@@ -20,17 +21,24 @@ import type {
   CancelBashResult,
   ClearBodyReadResult,
   ClearResult,
+  CompactBodyReadResult,
+  CompactResult,
   GetTaskDetailResult,
   GetTaskEventsInput,
   GetTaskEventsResult,
   GetTaskSnapshotResult,
   GetTaskStatusResult,
   HostCaller,
+  PermissionResponseBodyReadResult,
   PublicPendingPermission,
+  RespondPermissionResult,
   RestTaskListInput,
+  SetConfigBodyReadResult,
+  SetConfigResult,
   SetTitleBodyReadResult,
   SetTitleResult,
   StartBashResult,
+  SubmitPromptOptions,
   TaskCancelOutcome,
   TaskQueryInput,
   TaskQueryResult,
@@ -65,6 +73,9 @@ import {
   uniqueTaskHistorySeqs,
 } from "../../task-history.ts";
 import { createLocalTaskBash } from "./task-bash.ts";
+import { createLocalTaskCompact } from "./task-compact.ts";
+import { createLocalTaskPermissions } from "./task-permissions.ts";
+import { createLocalTaskPrompt } from "./task-prompt.ts";
 import { createLocalTaskReads, type LocalRestTaskList } from "./task-reads.ts";
 import { createLocalTaskWrites } from "./task-writes.ts";
 
@@ -105,6 +116,22 @@ export interface LocalTaskHost {
     readInput: () => Promise<ClearBodyReadResult>,
   ): Promise<ClearResult>;
   bootstrap(): Promise<BootstrapResult>;
+  submitPrompt(options: SubmitPromptOptions): Promise<void>;
+  compact(
+    taskId: string,
+    readInput: () => Promise<CompactBodyReadResult>,
+    onAccepted: () => void,
+  ): Promise<CompactResult>;
+  setConfig(
+    taskId: string,
+    configId: string,
+    readInput: () => Promise<SetConfigBodyReadResult>,
+  ): Promise<SetConfigResult>;
+  respondPermission(
+    taskId: string,
+    requestId: string,
+    readInput: () => Promise<PermissionResponseBodyReadResult>,
+  ): Promise<RespondPermissionResult>;
   create(
     caller: Caller,
     input: TaskCreateInput,
@@ -152,6 +179,7 @@ export function createLocalTaskHost(deps: {
   attachmentSecret?: Buffer;
   bashOutputLimit?: number;
   agentIds?: readonly string[];
+  pushService?: Pick<PushService, "sendClose">;
   broadcast?: (event: AgentEvent) => void;
   cancelTimeoutMs?: number;
 }): LocalTaskHost {
@@ -173,6 +201,13 @@ export function createLocalTaskHost(deps: {
     tasks,
     bashOutputLimit: deps.bashOutputLimit ?? 1_048_576,
     broadcast,
+  });
+  const prompt = createLocalTaskPrompt({ store, tasks });
+  const compact = createLocalTaskCompact({ store, tasks, broadcast });
+  const permissions = createLocalTaskPermissions({
+    store,
+    tasks,
+    pushService: deps.pushService,
   });
 
   function requireTasks(): TaskManager {
@@ -247,6 +282,22 @@ export function createLocalTaskHost(deps: {
 
     bootstrap() {
       return writes.bootstrap();
+    },
+
+    submitPrompt(options) {
+      return prompt.submitPrompt(options);
+    },
+
+    compact(taskId, readInput, onAccepted) {
+      return compact.compact(taskId, readInput, onAccepted);
+    },
+
+    setConfig(taskId, configId, readInput) {
+      return writes.setConfig(taskId, configId, readInput);
+    },
+
+    respondPermission(taskId, requestId, readInput) {
+      return permissions.respondPermission(taskId, requestId, readInput);
     },
 
     async list(principal) {

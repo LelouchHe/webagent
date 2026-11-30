@@ -9,16 +9,23 @@ import type {
   CancelBashResult,
   ClearBodyReadResult,
   ClearResult,
+  CompactBodyReadResult,
+  CompactResult,
   GetTaskDetailResult,
   GetTaskEventsInput,
   GetTaskEventsResult,
   GetTaskSnapshotResult,
   GetTaskStatusResult,
+  PermissionResponseBodyReadResult,
   PublicPendingPermission,
+  RespondPermissionResult,
   RestTaskListInput,
+  SetConfigBodyReadResult,
+  SetConfigResult,
   SetTitleBodyReadResult,
   SetTitleResult,
   StartBashResult,
+  SubmitPromptOptions,
   TaskListEntry,
 } from "./task-commands.ts";
 
@@ -468,6 +475,25 @@ export interface TaskOps {
     readInput: () => Promise<ClearBodyReadResult>,
   ): Promise<ClearResult>;
   bootstrap(caller: UserCaller): Promise<BootstrapResult>;
+  submitPrompt(caller: UserCaller, options: SubmitPromptOptions): Promise<void>;
+  compact(
+    caller: UserCaller,
+    taskId: string,
+    readInput: () => Promise<CompactBodyReadResult>,
+    onAccepted: () => void,
+  ): Promise<CompactResult>;
+  setConfig(
+    caller: UserCaller,
+    taskId: string,
+    configId: string,
+    readInput: () => Promise<SetConfigBodyReadResult>,
+  ): Promise<SetConfigResult>;
+  respondPermission(
+    caller: UserCaller,
+    taskId: string,
+    requestId: string,
+    readInput: () => Promise<PermissionResponseBodyReadResult>,
+  ): Promise<RespondPermissionResult>;
   cancel(command: TaskCancelCommand): Promise<TaskCancelOutcome>;
   create(caller: Caller, input: TaskCreateInput): Promise<TaskCreateResult>;
   send(

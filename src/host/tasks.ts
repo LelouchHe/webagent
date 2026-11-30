@@ -201,6 +201,22 @@ export function createTaskHost(deps: {
       return local.bootstrap();
     },
 
+    submitPrompt(_caller, options) {
+      return local.submitPrompt(options);
+    },
+
+    compact(_caller, taskId, readInput, onAccepted) {
+      return local.compact(taskId, readInput, onAccepted);
+    },
+
+    setConfig(_caller, taskId, configId, readInput) {
+      return local.setConfig(taskId, configId, readInput);
+    },
+
+    respondPermission(_caller, taskId, requestId, readInput) {
+      return local.respondPermission(taskId, requestId, readInput);
+    },
+
     async create(
       command: TaskCreateHostCommand,
     ): Promise<TaskCreateHostOutcome> {

@@ -8,7 +8,6 @@ import { AgentUnavailableError } from "../../agent-registry.ts";
 import type {
   PromptAttachmentRef,
   SubmitPromptOptions,
-  TaskPromptService,
 } from "../../api/index.ts";
 import { HTTP_STATUS } from "../../http-status.ts";
 import { log } from "../../log.ts";
@@ -135,9 +134,7 @@ export interface TaskPromptServiceDeps {
   tasks?: TaskManager;
 }
 
-export function createTaskPromptService(
-  deps: TaskPromptServiceDeps,
-): TaskPromptService {
+export function createLocalTaskPrompt(deps: TaskPromptServiceDeps) {
   const { store, tasks } = deps;
 
   return {

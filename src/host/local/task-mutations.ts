@@ -9,8 +9,6 @@ import type {
   RestTaskCreateResult,
   SendCollaborationMessageOptions,
   SendCollaborationMessageResult,
-  SetConfigBodyReadResult,
-  SetConfigResult,
   TaskMutationService,
   UnarchiveResult,
 } from "../../api/index.ts";
@@ -168,102 +166,6 @@ export function createTaskMutationService(
         opId: input.opId,
       });
       return { kind: "created", result: created };
-    },
-
-    async setConfig(
-      taskId: string,
-      configId: string,
-      readInput: () => Promise<SetConfigBodyReadResult>,
-    ): Promise<SetConfigResult> {
-      const task = store.getTask(taskId);
-      if (!task) return { kind: "not_found" };
-      if (!tasks) return { kind: "manager_unavailable" };
-
-      let execution;
-      try {
-        execution = await tasks.resolveTaskExecution(taskId);
-      } catch (err) {
-        return {
-          kind: "agent_unavailable",
-          message:
-            err instanceof AgentUnavailableError
-              ? "Agent is not available for this task"
-              : errorMessage(err),
-        };
-      }
-      const capturedLease = tasks.authority.leaseFor(taskId);
-
-      const parsed = await readInput();
-      if (parsed.kind === "invalid_json") {
-        return { kind: "invalid_input", message: "Invalid JSON" };
-      }
-      if (parsed.kind === "invalid_input") {
-        return { kind: "invalid_input", message: parsed.message };
-      }
-      if (parsed.value === undefined) {
-        return {
-          kind: "invalid_input",
-          message: "Missing required field: value",
-        };
-      }
-
-      if (
-        !tasks.authority.accepts(capturedLease) ||
-        store.getBindingAgent(taskId) !== execution.agentId
-      ) {
-        return { kind: "execution_replaced" };
-      }
-
-      try {
-        await tasks.ensureResumed(execution.bridge, taskId);
-      } catch (err) {
-        return {
-          kind: "resume_failed",
-          message: `Failed to resume task: ${errorMessage(err)}`,
-        };
-      }
-
-      if (
-        !tasks.authority.accepts(capturedLease) ||
-        store.getBindingAgent(taskId) !== execution.agentId
-      ) {
-        return { kind: "execution_replaced" };
-      }
-
-      try {
-        const configOptions = await execution.bridge.setConfigOption(
-          taskId,
-          configId,
-          parsed.value,
-        );
-        for (const opt of configOptions) {
-          if (typeof opt.currentValue === "string") {
-            store.updateTaskConfig(taskId, opt.id, opt.currentValue);
-          }
-        }
-        broadcast({
-          type: "config_option_update",
-          taskId,
-          configOptions,
-        });
-        const resolvedOption = configOptions.find(
-          (option) => option.id === configId,
-        );
-        if (resolvedOption) {
-          broadcast({
-            type: "config_set",
-            taskId,
-            configId,
-            value: resolvedOption.currentValue,
-          } as AgentEvent);
-        }
-        return { kind: "ok", configOptions };
-      } catch (err) {
-        return {
-          kind: "failed",
-          message: `Failed to set ${configId}: ${err instanceof Error ? err.message : String(err)}`,
-        };
-      }
     },
 
     archive(taskId: string): ArchiveResult {

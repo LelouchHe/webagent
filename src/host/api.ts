@@ -9,6 +9,8 @@ import type {
   CancelBashResult,
   ClearBodyReadResult,
   ClearResult,
+  CompactBodyReadResult,
+  CompactResult,
   GetTaskDetailResult,
   GetTaskEventsInput,
   GetTaskEventsResult,
@@ -16,11 +18,16 @@ import type {
   GetTaskStatusResult,
   HostCaller,
   HostStatusEntry,
+  PermissionResponseBodyReadResult,
   PublicPendingPermission,
+  RespondPermissionResult,
   RestTaskListInput,
+  SetConfigBodyReadResult,
+  SetConfigResult,
   SetTitleBodyReadResult,
   SetTitleResult,
   StartBashResult,
+  SubmitPromptOptions,
   TaskCancelOutcome,
   TaskCreateInput,
   TaskCreateResult,
@@ -229,6 +236,25 @@ export interface TaskHost {
     readInput: () => Promise<ClearBodyReadResult>,
   ): Promise<ClearResult>;
   bootstrap(caller: UserCaller): Promise<BootstrapResult>;
+  submitPrompt(caller: UserCaller, options: SubmitPromptOptions): Promise<void>;
+  compact(
+    caller: UserCaller,
+    taskId: string,
+    readInput: () => Promise<CompactBodyReadResult>,
+    onAccepted: () => void,
+  ): Promise<CompactResult>;
+  setConfig(
+    caller: UserCaller,
+    taskId: string,
+    configId: string,
+    readInput: () => Promise<SetConfigBodyReadResult>,
+  ): Promise<SetConfigResult>;
+  respondPermission(
+    caller: UserCaller,
+    taskId: string,
+    requestId: string,
+    readInput: () => Promise<PermissionResponseBodyReadResult>,
+  ): Promise<RespondPermissionResult>;
   create(command: TaskCreateHostCommand): Promise<TaskCreateHostOutcome>;
   cancel(command: TaskCancelHostCommand): Promise<TaskCancelHostOutcome>;
   send(command: TaskSendHostCommand): Promise<TaskSendHostOutcome>;

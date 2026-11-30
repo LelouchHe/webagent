@@ -37,6 +37,7 @@ import {
   STREAM_STALL_TIMEOUT_MS,
 } from "./shared/stream-supervisor.ts";
 import {
+  createTaskPhasedCommands,
   createTaskReadCommands,
   createTaskWriteCommands,
 } from "./commands/index.ts";
@@ -332,6 +333,7 @@ const taskHost = createTaskHost({
     attachmentSecret,
     bashOutputLimit: config.limits.bash_output,
     agentIds: Object.keys(config.agents),
+    pushService,
     broadcast: (event) => {
       sseManager.broadcast(event);
     },
@@ -343,6 +345,7 @@ const taskHost = createTaskHost({
 const taskOps: TaskOps = {
   ...createTaskReadCommands(taskHost),
   ...createTaskWriteCommands(taskHost),
+  ...createTaskPhasedCommands(taskHost),
   ...createTaskOpsCore({
     host: taskHost,
     store,
@@ -377,7 +380,6 @@ const localTaskServices = createLocalTaskServices({
   tasks,
   taskOps,
   agentDirectory: localAgentDirectory,
-  pushService,
   hostRegistry,
   broadcast: (event) => {
     sseManager.broadcast(event);

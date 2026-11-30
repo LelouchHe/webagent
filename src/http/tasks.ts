@@ -166,9 +166,15 @@ async function handlePermissionAction(
   rawRequestId: string,
 ): Promise<void> {
   const { req, res, deps, readBody } = ctx;
+  const caller = toUserCaller(principalByRequest.get(req));
+  if (!caller) {
+    json(res, HTTP_STATUS.FORBIDDEN, { error: "Forbidden" });
+    return;
+  }
   const taskId = decodeURIComponent(rawTaskId);
   const requestId = decodeURIComponent(rawRequestId);
-  const result = await deps.taskPermissions.respondPermission(
+  const result = await deps.taskOps.respondPermission(
+    caller,
     taskId,
     requestId,
     async () => {

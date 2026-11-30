@@ -52,6 +52,11 @@ async function handlePrompt(
   rawTaskId: string,
 ): Promise<void> {
   const { req, res, deps, readBody } = ctx;
+  const caller = toUserCaller(principalByRequest.get(req));
+  if (!caller) {
+    json(res, HTTP_STATUS.FORBIDDEN, { error: "Forbidden" });
+    return;
+  }
   const taskId = decodeURIComponent(rawTaskId);
   const opId = getValidatedClientOpId(req);
   const requestState = { aborted: false };
@@ -72,7 +77,7 @@ async function handlePrompt(
         isAborted: () => requestState.aborted,
       };
 
-  await deps.taskPrompt.submitPrompt({
+  await deps.taskOps.submitPrompt(caller, {
     taskId,
     opId,
     cancellation,
@@ -192,9 +197,15 @@ async function handleSetConfig(
   rawConfigId: string,
 ): Promise<void> {
   const { req, res, deps, readBody } = ctx;
+  const caller = toUserCaller(principalByRequest.get(req));
+  if (!caller) {
+    json(res, HTTP_STATUS.FORBIDDEN, { error: "Forbidden" });
+    return;
+  }
   const taskId = decodeURIComponent(rawTaskId);
   const configId = decodeURIComponent(rawConfigId).replace(/-/g, "_");
-  const result = await deps.taskMutations.setConfig(
+  const result = await deps.taskOps.setConfig(
+    caller,
     taskId,
     configId,
     async () => {
@@ -284,8 +295,14 @@ async function handleCompact(
   rawTaskId: string,
 ): Promise<void> {
   const { req, res, deps, readBody } = ctx;
+  const caller = toUserCaller(principalByRequest.get(req));
+  if (!caller) {
+    json(res, HTTP_STATUS.FORBIDDEN, { error: "Forbidden" });
+    return;
+  }
   const taskId = decodeURIComponent(rawTaskId);
-  const result = await deps.taskCompact.compact(
+  const result = await deps.taskOps.compact(
+    caller,
     taskId,
     async () => {
       let rawParsed: unknown;

@@ -12,10 +12,7 @@ import type { InboxService } from "../api/index.ts";
 import type { SystemService } from "../api/index.ts";
 import type {
   HostCaller,
-  TaskCompactService,
   TaskMutationService,
-  TaskPermissionService,
-  TaskPromptService,
   UserCaller,
 } from "../api/index.ts";
 import type { TaskOps } from "../api/index.ts";
@@ -44,9 +41,6 @@ export const MIME: Record<string, string> = {
 
 export interface RequestHandlerDeps {
   taskOps: TaskOps;
-  taskPrompt: TaskPromptService;
-  taskCompact: TaskCompactService;
-  taskPermissions: TaskPermissionService;
   taskMutations: TaskMutationService;
   inbox: InboxService;
   system: SystemService;

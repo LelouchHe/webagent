@@ -20,7 +20,9 @@ import {
   type LocalTaskServices,
   type RoutedRemoteHost,
 } from "../src/host/index.ts";
+import type { PushService } from "../src/push-service.ts";
 import {
+  createTaskPhasedCommands,
   createTaskReadCommands,
   createTaskWriteCommands,
 } from "../src/commands/index.ts";
@@ -126,6 +128,7 @@ export function createLocalTaskOps(deps: {
   attachmentSecret?: Buffer;
   bashOutputLimit?: number;
   agentIds?: readonly string[];
+  pushService?: Pick<PushService, "sendClose">;
   broadcast?: (event: AgentEvent) => void;
   cancelTimeoutMs?: number;
   remote?: RoutedRemoteHost;
@@ -140,6 +143,7 @@ export function createLocalTaskOps(deps: {
       attachmentSecret: deps.attachmentSecret,
       bashOutputLimit: deps.bashOutputLimit,
       agentIds: deps.agentIds,
+      pushService: deps.pushService,
       broadcast: deps.broadcast,
       cancelTimeoutMs: deps.cancelTimeoutMs,
     }),
@@ -149,6 +153,7 @@ export function createLocalTaskOps(deps: {
   return {
     ...createTaskReadCommands(host),
     ...createTaskWriteCommands(host),
+    ...createTaskPhasedCommands(host),
     ...createTaskOpsCore({
       host,
       store: deps.store,
@@ -201,6 +206,7 @@ export function createTestRequestHandler(
       attachmentSecret: deps.attachmentSecret,
       bashOutputLimit: deps.limits.bash_output,
       agentIds: agentDirectory.list().agents.map((entry) => entry.id),
+      pushService: deps.pushService,
       broadcast,
       cancelTimeoutMs: deps.limits.cancel_timeout,
       remote: deps.hostRegistry,
@@ -211,7 +217,6 @@ export function createTestRequestHandler(
     tasks: deps.tasks,
     taskOps,
     agentDirectory,
-    pushService: deps.pushService,
     hostRegistry: deps.hostRegistry,
     broadcast,
   });

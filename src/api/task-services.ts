@@ -1,94 +1,7 @@
-import type {
-  CollaborationDeliveryStatus,
-  ConfigOption,
-  PromptAttachmentRef,
-  PromptRequest,
-} from "../contracts/index.ts";
+import type { CollaborationDeliveryStatus } from "../contracts/index.ts";
 import type { HostCaller, TaskCancelOutcome, UserCaller } from "./tasks.ts";
 
-export type { PromptAttachmentRef };
-
 export type TaskServiceCaller = UserCaller | HostCaller;
-
-// --- Prompt ---
-
-export type PromptBodyInput = PromptRequest;
-
-export type PromptBodyReadResult =
-  | { kind: "ok"; body: PromptBodyInput }
-  | { kind: "invalid_json" }
-  | { kind: "invalid_input"; message: string }
-  | { kind: "aborted" };
-
-export interface PromptCancellationAdapter {
-  /**
-   * Invoked synchronously right after prompt reservation succeeds and before
-   * `ensureResumed`. The caller wires socket close/abort/finish to `release`.
-   */
-  onReserved: (release: () => void) => void;
-  isAborted: () => boolean;
-}
-
-export interface SubmitPromptOptions {
-  taskId: string;
-  opId: string | null;
-  readInput: () => Promise<PromptBodyReadResult>;
-  /**
-   * Invoked synchronously at the exact baseline response point — before the
-   * `finally` block releases an untransferred prompt reservation.
-   */
-  respond: (result: SubmitPromptResult) => void;
-  /** Present only for non-ops-claimed requests; omitted when ops-claimed. */
-  cancellation?: PromptCancellationAdapter;
-}
-
-export type SubmitPromptResult =
-  | { kind: "accepted" }
-  | { kind: "aborted" }
-  | { kind: "not_found" }
-  | { kind: "manager_unavailable" }
-  | { kind: "agent_unavailable"; message: string }
-  | { kind: "busy"; busyKind: "agent" | "bash" | null }
-  | { kind: "resume_failed"; message: string }
-  | { kind: "cancelled_before_start" }
-  | { kind: "invalid_input"; message: string }
-  | { kind: "unknown_command"; command: string; prefix: "//" };
-
-// --- Config ---
-
-export type SetConfigBodyReadResult =
-  | { kind: "ok"; value?: string | boolean }
-  | { kind: "invalid_json" }
-  | { kind: "invalid_input"; message: string };
-
-export type SetConfigResult =
-  | { kind: "ok"; configOptions: ConfigOption[] }
-  | { kind: "not_found" }
-  | { kind: "manager_unavailable" }
-  | { kind: "agent_unavailable"; message: string }
-  | { kind: "invalid_input"; message: string }
-  | { kind: "execution_replaced" }
-  | { kind: "resume_failed"; message: string }
-  | { kind: "failed"; message: string };
-
-// --- Compact ---
-
-export type CompactBodyReadResult =
-  | { kind: "ok"; prompt?: string }
-  | { kind: "invalid_json" }
-  | { kind: "invalid_input"; message: string };
-
-export type CompactResult =
-  | { kind: "accepted" }
-  | { kind: "not_found" }
-  | { kind: "invalid_input"; message: string }
-  | { kind: "manager_unavailable" }
-  | { kind: "agent_unavailable"; message: string }
-  | { kind: "agent_not_ready" }
-  | { kind: "resume_failed"; message: string }
-  | { kind: "busy"; message: string; busyKind?: "agent" | "bash" | null }
-  | { kind: "already_pending" }
-  | { kind: "session_unavailable" };
 
 // --- Archive / Unarchive ---
 
@@ -190,21 +103,6 @@ export type DeleteTaskResult =
     }
   | { kind: "invalid"; message: string };
 
-// --- Permissions ---
-
-export type PermissionResponseBodyReadResult =
-  | { kind: "ok"; optionId?: string; denied?: boolean }
-  | { kind: "invalid_json" }
-  | { kind: "invalid_input"; message: string };
-
-export type RespondPermissionResult =
-  | { kind: "ok" }
-  | { kind: "not_found" }
-  | { kind: "task_mismatch" }
-  | { kind: "agent_not_ready" }
-  | { kind: "invalid_input"; message: string }
-  | { kind: "execution_replaced" };
-
 // --- Collaboration message ---
 
 export interface SendCollaborationMessageOptions {
@@ -263,40 +161,11 @@ export type RestTaskCreateResult =
 
 // --- Service ports ---
 
-export interface TaskPromptService {
-  submitPrompt(options: SubmitPromptOptions): Promise<void>;
-}
-
-export interface TaskCompactService {
-  compact(
-    taskId: string,
-    readInput: () => Promise<CompactBodyReadResult>,
-    /**
-     * Invoked synchronously right after launching the background compaction
-     * chain — before any microtask continuation of `promptForText` can run.
-     */
-    onAccepted: () => void,
-  ): Promise<CompactResult>;
-}
-
-export interface TaskPermissionService {
-  respondPermission(
-    taskId: string,
-    requestId: string,
-    readInput: () => Promise<PermissionResponseBodyReadResult>,
-  ): Promise<RespondPermissionResult>;
-}
-
 export interface TaskMutationService {
   createFromRest(
     caller: TaskServiceCaller,
     input: RestTaskCreateInput,
   ): Promise<RestTaskCreateResult>;
-  setConfig(
-    taskId: string,
-    configId: string,
-    readInput: () => Promise<SetConfigBodyReadResult>,
-  ): Promise<SetConfigResult>;
   archive(taskId: string): ArchiveResult;
   unarchive(taskId: string): UnarchiveResult;
   cancel(command: CancelTaskCommand): Promise<CancelTaskResult>;

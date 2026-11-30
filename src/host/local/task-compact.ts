@@ -1,9 +1,5 @@
 import { AgentUnavailableError } from "../../agent-registry.ts";
-import type {
-  CompactBodyReadResult,
-  CompactResult,
-  TaskCompactService,
-} from "../../api/index.ts";
+import type { CompactBodyReadResult, CompactResult } from "../../api/index.ts";
 import { isEmptyExecutionSlot, type Store } from "../../store/index.ts";
 import type { TaskManager } from "../../task/index.ts";
 import { buildActivationFields } from "./task-reads.ts";
@@ -36,9 +32,7 @@ export interface TaskCompactServiceDeps {
   broadcast: (event: AgentEvent) => void;
 }
 
-export function createTaskCompactService(
-  deps: TaskCompactServiceDeps,
-): TaskCompactService {
+export function createLocalTaskCompact(deps: TaskCompactServiceDeps) {
   const { store, tasks, broadcast } = deps;
 
   return {
