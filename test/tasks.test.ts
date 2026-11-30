@@ -150,6 +150,10 @@ describe("Task REST API", () => {
       store,
       tasks,
       attachmentSecret,
+      bashOutputLimit: 1_048_576,
+      broadcast: (event) => {
+        broadcastEvents.push(event);
+      },
       remote: {
         async create() {
           throw new Error("unexpected remote create");

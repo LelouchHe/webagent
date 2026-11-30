@@ -1,5 +1,4 @@
 import type {
-  TaskBashService,
   TaskCompactService,
   TaskListItem,
   TaskMutationService,
@@ -8,12 +7,10 @@ import type {
   TaskPromptService,
 } from "../../api/index.ts";
 import type { HostStatusReader, LocalAgentDirectory } from "../api.ts";
-import type { Config } from "../../config.ts";
 import type { PushService } from "../../push-service.ts";
 import type { Store } from "../../store/index.ts";
 import type { TaskManager } from "../../task/index.ts";
 import type { AgentEvent } from "../../types.ts";
-import { createTaskBashService } from "./task-bash.ts";
 import { createTaskCompactService } from "./task-compact.ts";
 import { createTaskMutationService } from "./task-mutations.ts";
 import { createTaskPermissionService } from "./task-permissions.ts";
@@ -30,7 +27,6 @@ export interface LocalTaskServicesDeps {
   tasks?: TaskManager;
   taskOps?: TaskOps;
   agentDirectory: LocalAgentDirectory;
-  limits: Pick<Config["limits"], "bash_output">;
   pushService?: PushService;
   hostRegistry?: LocalTaskServicesHostRegistry;
   broadcast: (event: AgentEvent) => void;
@@ -38,7 +34,6 @@ export interface LocalTaskServicesDeps {
 
 export interface LocalTaskServices {
   taskPrompt: TaskPromptService;
-  taskBash: TaskBashService;
   taskCompact: TaskCompactService;
   taskPermissions: TaskPermissionService;
   taskMutations: TaskMutationService;
@@ -50,12 +45,6 @@ export function createLocalTaskServices(
   const { store, tasks, pushService, broadcast } = deps;
   return {
     taskPrompt: createTaskPromptService({ store, tasks }),
-    taskBash: createTaskBashService({
-      store,
-      tasks,
-      bashOutputLimit: deps.limits.bash_output,
-      broadcast,
-    }),
     taskCompact: createTaskCompactService({ store, tasks, broadcast }),
     taskPermissions: createTaskPermissionService({
       store,

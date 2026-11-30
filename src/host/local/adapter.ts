@@ -10,18 +10,27 @@ import {
   type TaskManager,
 } from "../../task/index.ts";
 import { expandHomePath, abbreviateHomePath } from "../../home-path.ts";
-import { errorMessage } from "../../types.ts";
+import { errorMessage, type AgentEvent } from "../../types.ts";
 import { isoFromMillis, isoFromMillisOrNull } from "../../shared/time.ts";
 import type {
   AgentCaller,
+  BashBodyReadResult,
+  BootstrapResult,
   Caller,
+  CancelBashResult,
+  ClearBodyReadResult,
+  ClearResult,
   GetTaskDetailResult,
   GetTaskEventsInput,
   GetTaskEventsResult,
   GetTaskSnapshotResult,
   GetTaskStatusResult,
   HostCaller,
+  PublicPendingPermission,
   RestTaskListInput,
+  SetTitleBodyReadResult,
+  SetTitleResult,
+  StartBashResult,
   TaskCancelOutcome,
   TaskQueryInput,
   TaskQueryResult,
@@ -55,7 +64,9 @@ import {
   normalizeTaskHistoryRange,
   uniqueTaskHistorySeqs,
 } from "../../task-history.ts";
+import { createLocalTaskBash } from "./task-bash.ts";
 import { createLocalTaskReads, type LocalRestTaskList } from "./task-reads.ts";
+import { createLocalTaskWrites } from "./task-writes.ts";
 
 export interface LocalTaskHost {
   readonly executionAvailable: boolean;
@@ -79,6 +90,21 @@ export interface LocalTaskHost {
     caller: UserCaller | HostCaller,
     input: GetTaskEventsInput,
   ): GetTaskEventsResult;
+  listPermissions(taskId: string): PublicPendingPermission[];
+  setTitle(
+    taskId: string,
+    readInput: () => Promise<SetTitleBodyReadResult>,
+  ): Promise<SetTitleResult>;
+  startBash(
+    taskId: string,
+    readInput: () => Promise<BashBodyReadResult>,
+  ): Promise<StartBashResult>;
+  cancelBash(taskId: string): CancelBashResult;
+  clear(
+    taskId: string,
+    readInput: () => Promise<ClearBodyReadResult>,
+  ): Promise<ClearResult>;
+  bootstrap(): Promise<BootstrapResult>;
   create(
     caller: Caller,
     input: TaskCreateInput,
@@ -124,13 +150,29 @@ export function createLocalTaskHost(deps: {
   store: Store;
   tasks?: TaskManager;
   attachmentSecret?: Buffer;
+  bashOutputLimit?: number;
+  agentIds?: readonly string[];
+  broadcast?: (event: AgentEvent) => void;
   cancelTimeoutMs?: number;
 }): LocalTaskHost {
   const { store, tasks } = deps;
+  const broadcast = deps.broadcast ?? (() => {});
   const reads = createLocalTaskReads({
     store,
     tasks,
     attachmentSecret: deps.attachmentSecret ?? Buffer.alloc(0),
+  });
+  const writes = createLocalTaskWrites({
+    store,
+    tasks,
+    agentIds: deps.agentIds,
+    broadcast,
+  });
+  const bash = createLocalTaskBash({
+    store,
+    tasks,
+    bashOutputLimit: deps.bashOutputLimit ?? 1_048_576,
+    broadcast,
   });
 
   function requireTasks(): TaskManager {
@@ -181,6 +223,30 @@ export function createLocalTaskHost(deps: {
 
     getEvents(caller, input) {
       return reads.getEvents(caller, input);
+    },
+
+    listPermissions(taskId) {
+      return tasks?.getPendingPermissions(taskId) ?? [];
+    },
+
+    setTitle(taskId, readInput) {
+      return writes.setTitle(taskId, readInput);
+    },
+
+    startBash(taskId, readInput) {
+      return bash.startBash(taskId, readInput);
+    },
+
+    cancelBash(taskId) {
+      return bash.cancelBash(taskId);
+    },
+
+    clear(taskId, readInput) {
+      return writes.clear(taskId, readInput);
+    },
+
+    bootstrap() {
+      return writes.bootstrap();
     },
 
     async list(principal) {

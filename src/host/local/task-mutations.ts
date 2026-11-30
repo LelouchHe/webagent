@@ -1,10 +1,6 @@
 import { AgentUnavailableError } from "../../agent-registry.ts";
 import type {
   ArchiveResult,
-  BootstrapResult,
-  BootstrapTaskResult,
-  ClearBodyReadResult,
-  ClearResult,
   DeleteTaskResult,
   CancelTaskCommand,
   CancelTaskResult,
@@ -15,8 +11,6 @@ import type {
   SendCollaborationMessageResult,
   SetConfigBodyReadResult,
   SetConfigResult,
-  SetTitleBodyReadResult,
-  SetTitleResult,
   TaskMutationService,
   UnarchiveResult,
 } from "../../api/index.ts";
@@ -30,7 +24,7 @@ import {
   opIdentity,
 } from "../../op-identity.ts";
 import { validateTaskTitle } from "../../shared/task-title.ts";
-import { isEmptyExecutionSlot, type Store } from "../../store/index.ts";
+import type { Store } from "../../store/index.ts";
 import {
   AgentNotReadyError,
   TaskBusyError,
@@ -106,13 +100,6 @@ export function createTaskMutationService(
   deps: TaskMutationServiceDeps,
 ): TaskMutationService {
   const { store, tasks, taskOps, hasConfiguredHosts, broadcast } = deps;
-  const agentDirectory = (): Array<{ id: string }> =>
-    (deps.agentIds ?? []).map((id) => ({ id }));
-
-  // Single-flight bootstrap promise scoped to this service / handler instance.
-  let bootstrapTaskPromise: Promise<
-    Omit<BootstrapTaskResult, "agents" | "defaultAgentId">
-  > | null = null;
 
   async function handleExitRootDelete(
     taskId: string,
@@ -275,246 +262,6 @@ export function createTaskMutationService(
         return {
           kind: "failed",
           message: `Failed to set ${configId}: ${err instanceof Error ? err.message : String(err)}`,
-        };
-      }
-    },
-
-    async setTitle(
-      taskId: string,
-      readInput: () => Promise<SetTitleBodyReadResult>,
-    ): Promise<SetTitleResult> {
-      const task = store.getTask(taskId);
-      if (!task) return { kind: "not_found" };
-
-      const parsed = await readInput();
-      if (parsed.kind === "invalid_json") {
-        return { kind: "invalid_input", message: "Invalid JSON" };
-      }
-      if (parsed.kind === "invalid_input") {
-        return { kind: "invalid_input", message: parsed.message };
-      }
-      if (!parsed.value) {
-        return {
-          kind: "invalid_input",
-          message: "Missing required field: value",
-        };
-      }
-      const title = validateTaskTitle(parsed.value);
-      if (title === null) {
-        return {
-          kind: "invalid_input",
-          message:
-            "Title must be non-empty and must not be '.', '..', or contain '/'",
-        };
-      }
-      if (
-        task.parent_id !== null &&
-        store
-          .listTasks()
-          .concat(store.listTasks({ archived: true }))
-          .some(
-            (live) =>
-              live.parent_id === task.parent_id &&
-              live.id !== task.id &&
-              live.title === title,
-          )
-      ) {
-        return {
-          kind: "invalid_input",
-          message: "A sibling task already has that title",
-        };
-      }
-      try {
-        store.updateTaskTitle(taskId, title);
-      } catch (err) {
-        if (/UNIQUE constraint failed/i.test(String(err))) {
-          return {
-            kind: "invalid_input",
-            message: "A sibling task already has that title",
-          };
-        }
-        throw err;
-      }
-      broadcast({
-        type: "task_title_updated",
-        taskId,
-        title,
-      });
-      return { kind: "ok", title };
-    },
-
-    async bootstrap(): Promise<BootstrapResult> {
-      if (!tasks) return { kind: "manager_unavailable" };
-      const taskManager = tasks;
-
-      bootstrapTaskPromise ??= (async () => {
-        const existing = store
-          .listTasks({
-            agentId: taskManager.defaultAgentId,
-          })
-          .at(0);
-        if (existing) {
-          return {
-            id: existing.id,
-            ...buildActivationFields(store, existing, { taskId: existing.id }),
-            title: existing.title,
-            source: existing.source,
-            configOptions: [],
-            agentCommands: taskManager.getAgentCommands(existing.id),
-            created: false,
-          };
-        }
-
-        const rootBinding = store.getCurrentExecutionBinding(store.rootTaskId);
-        const rootMaterialized =
-          rootBinding !== undefined &&
-          !isEmptyExecutionSlot(store.rootTaskId, rootBinding.agent_session_id);
-        if (rootMaterialized) {
-          const root = store.getTask(store.rootTaskId);
-          if (root) {
-            return {
-              id: root.id,
-              ...buildActivationFields(store, root, {
-                taskId: root.id,
-                agentId: rootBinding.agent_key,
-              }),
-              title: root.title,
-              source: root.source,
-              configOptions: [],
-              agentCommands: taskManager.getAgentCommands(root.id),
-              created: false,
-            };
-          }
-        }
-
-        const root = await taskManager.ensureRootLive();
-        const result = {
-          id: root.id,
-          ...buildActivationFields(store, root, { taskId: root.id }),
-          title: root.title,
-          source: root.source,
-          configOptions: taskManager.applyStoredConfig(
-            taskManager.configOptionsForTask(root.id),
-            root,
-          ),
-          agentCommands: taskManager.getAgentCommands(root.id),
-          created: true,
-        };
-        broadcast({
-          type: "task_created",
-          taskId: root.id,
-          cwd: result.cwd,
-          cwdDisplay: result.cwdDisplay,
-          title: result.title,
-          parentId: result.parentId,
-          parentAgentId: result.parentAgentId,
-          agentId: result.agentId,
-          configOptions: result.configOptions,
-          agentCommands: result.agentCommands,
-        });
-        return result;
-      })().finally(() => {
-        bootstrapTaskPromise = null;
-      });
-
-      try {
-        const result = await bootstrapTaskPromise;
-        return {
-          kind: "ok",
-          data: {
-            ...result,
-            agents: agentDirectory(),
-            defaultAgentId: taskManager.defaultAgentId,
-          },
-        };
-      } catch (err) {
-        return {
-          kind: "failed",
-          message: err instanceof Error ? err.message : String(err),
-        };
-      }
-    },
-
-    async clear(
-      taskId: string,
-      readInput: () => Promise<ClearBodyReadResult>,
-    ): Promise<ClearResult> {
-      const task = store.getTask(taskId);
-      if (!task) return { kind: "not_found" };
-      if (!tasks) return { kind: "manager_unavailable" };
-      if (tasks.getGateBusyKind(taskId) !== null) {
-        return {
-          kind: "busy",
-          message: "Cancel active work before clearing the task",
-        };
-      }
-
-      const parsed = await readInput();
-      if (parsed.kind === "invalid_json") {
-        return { kind: "invalid_input", message: "Invalid JSON" };
-      }
-      if (parsed.kind === "invalid_input") {
-        return { kind: "invalid_input", message: parsed.message };
-      }
-
-      const boundAgent = store.getBindingAgent(taskId);
-      const targetAgentId =
-        parsed.agentId ??
-        (boundAgent && tasks.isAgentConfigured(boundAgent)
-          ? boundAgent
-          : tasks.defaultAgentId);
-      if (!tasks.isAgentConfigured(targetAgentId)) {
-        return {
-          kind: "invalid_input",
-          message: `Agent ${targetAgentId} is not configured`,
-        };
-      }
-
-      let bridge;
-      try {
-        bridge = await tasks.resolveAgentTransport(targetAgentId);
-      } catch (err) {
-        return {
-          kind: "agent_unavailable",
-          message: `Agent ${targetAgentId} is not available: ${errorMessage(err)}`,
-          agentId: targetAgentId,
-        };
-      }
-
-      try {
-        const result = await tasks.clearTask(bridge, taskId, parsed.cwd, {
-          reason: "explicit_clear",
-        });
-        const fresh = store.getTask(taskId)!;
-        broadcast({
-          type: "task_created",
-          taskId,
-          ...buildActivationFields(store, fresh, { taskId }),
-          title: fresh.title,
-          configOptions: result.configOptions,
-          agentCommands: tasks.getAgentCommands(taskId),
-        } satisfies AgentEvent);
-        return {
-          kind: "ok",
-          data: {
-            id: taskId,
-            ...buildActivationFields(store, fresh, { taskId }),
-            title: fresh.title,
-            source: fresh.source,
-            configOptions: result.configOptions,
-            agentCommands: tasks.getAgentCommands(taskId),
-          },
-        };
-      } catch (err) {
-        if (err instanceof TaskBusyError) {
-          return { kind: "busy", message: err.message };
-        }
-        if (err instanceof TaskNotFoundError) {
-          return { kind: "not_found", message: err.message };
-        }
-        return {
-          kind: "invalid_input",
-          message: err instanceof Error ? err.message : String(err),
         };
       }
     },

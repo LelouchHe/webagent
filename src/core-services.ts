@@ -10,7 +10,6 @@ import type {
 import type { InboxService } from "./api/index.ts";
 import type { SystemService } from "./api/index.ts";
 import type {
-  TaskBashService,
   TaskCompactService,
   TaskMutationService,
   TaskPermissionService,
@@ -40,7 +39,6 @@ export interface CoreServicesDeps {
   tasks?: TaskManager;
   taskOps: TaskOps;
   taskPrompt: TaskPromptService;
-  taskBash: TaskBashService;
   taskCompact: TaskCompactService;
   taskPermissions: TaskPermissionService;
   taskMutations: TaskMutationService;
@@ -67,7 +65,6 @@ export interface CoreServicesDeps {
 export interface CoreServices {
   taskOps: TaskOps;
   taskPrompt: TaskPromptService;
-  taskBash: TaskBashService;
   taskCompact: TaskCompactService;
   taskPermissions: TaskPermissionService;
   taskMutations: TaskMutationService;
@@ -108,8 +105,7 @@ export function createCoreServices(deps: CoreServicesDeps): CoreServices {
     sseManager.broadcast(event);
   };
 
-  const { taskPrompt, taskBash, taskCompact, taskPermissions, taskMutations } =
-    deps;
+  const { taskPrompt, taskCompact, taskPermissions, taskMutations } = deps;
   const inbox = createInboxService({
     store,
     tasks,
@@ -201,7 +197,6 @@ export function createCoreServices(deps: CoreServicesDeps): CoreServices {
   return {
     taskOps: deps.taskOps,
     taskPrompt,
-    taskBash,
     taskCompact,
     taskPermissions,
     taskMutations,

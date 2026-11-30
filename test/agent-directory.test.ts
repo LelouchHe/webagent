@@ -639,6 +639,11 @@ describe("REST /api/v1/agents directory, ops rejection, host-token auth, and rea
       store,
       tasks,
       attachmentSecret,
+      bashOutputLimit: 1024,
+      agentIds: ["agent-a"],
+      broadcast: (event) => {
+        sseManager.broadcast(event);
+      },
     });
     const core = createCoreServices({
       ...createLocalTaskServices({
@@ -646,7 +651,6 @@ describe("REST /api/v1/agents directory, ops rejection, host-token auth, and rea
         tasks,
         taskOps,
         agentDirectory: localDirectory,
-        limits: { bash_output: 1024 },
         broadcast: (event) => {
           sseManager.broadcast(event);
         },

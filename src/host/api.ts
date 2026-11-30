@@ -3,7 +3,12 @@ import type {
   AgentDetailResponse,
   AgentDirectoryResponse,
   AgentProbeResponse,
+  BashBodyReadResult,
+  BootstrapResult,
   Caller,
+  CancelBashResult,
+  ClearBodyReadResult,
+  ClearResult,
   GetTaskDetailResult,
   GetTaskEventsInput,
   GetTaskEventsResult,
@@ -11,7 +16,11 @@ import type {
   GetTaskStatusResult,
   HostCaller,
   HostStatusEntry,
+  PublicPendingPermission,
   RestTaskListInput,
+  SetTitleBodyReadResult,
+  SetTitleResult,
+  StartBashResult,
   TaskCancelOutcome,
   TaskCreateInput,
   TaskCreateResult,
@@ -199,6 +208,27 @@ export interface TaskHost {
     caller: UserCaller | HostCaller,
     input: GetTaskEventsInput,
   ): GetTaskEventsResult;
+  listPermissions(
+    caller: UserCaller,
+    taskId: string,
+  ): PublicPendingPermission[];
+  setTitle(
+    caller: UserCaller,
+    taskId: string,
+    readInput: () => Promise<SetTitleBodyReadResult>,
+  ): Promise<SetTitleResult>;
+  startBash(
+    caller: UserCaller,
+    taskId: string,
+    readInput: () => Promise<BashBodyReadResult>,
+  ): Promise<StartBashResult>;
+  cancelBash(caller: UserCaller, taskId: string): CancelBashResult;
+  clear(
+    caller: UserCaller,
+    taskId: string,
+    readInput: () => Promise<ClearBodyReadResult>,
+  ): Promise<ClearResult>;
+  bootstrap(caller: UserCaller): Promise<BootstrapResult>;
   create(command: TaskCreateHostCommand): Promise<TaskCreateHostOutcome>;
   cancel(command: TaskCancelHostCommand): Promise<TaskCancelHostOutcome>;
   send(command: TaskSendHostCommand): Promise<TaskSendHostOutcome>;

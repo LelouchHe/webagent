@@ -4,12 +4,21 @@ import type {
   WorkflowStatus,
 } from "../shared/workflow-status.ts";
 import type {
+  BashBodyReadResult,
+  BootstrapResult,
+  CancelBashResult,
+  ClearBodyReadResult,
+  ClearResult,
   GetTaskDetailResult,
   GetTaskEventsInput,
   GetTaskEventsResult,
   GetTaskSnapshotResult,
   GetTaskStatusResult,
+  PublicPendingPermission,
   RestTaskListInput,
+  SetTitleBodyReadResult,
+  SetTitleResult,
+  StartBashResult,
   TaskListEntry,
 } from "./task-commands.ts";
 
@@ -438,6 +447,27 @@ export interface TaskOps {
     caller: UserCaller | HostCaller,
     input: GetTaskEventsInput,
   ): GetTaskEventsResult;
+  listPermissions(
+    caller: UserCaller,
+    taskId: string,
+  ): PublicPendingPermission[];
+  setTitle(
+    caller: UserCaller,
+    taskId: string,
+    readInput: () => Promise<SetTitleBodyReadResult>,
+  ): Promise<SetTitleResult>;
+  startBash(
+    caller: UserCaller,
+    taskId: string,
+    readInput: () => Promise<BashBodyReadResult>,
+  ): Promise<StartBashResult>;
+  cancelBash(caller: UserCaller, taskId: string): CancelBashResult;
+  clear(
+    caller: UserCaller,
+    taskId: string,
+    readInput: () => Promise<ClearBodyReadResult>,
+  ): Promise<ClearResult>;
+  bootstrap(caller: UserCaller): Promise<BootstrapResult>;
   cancel(command: TaskCancelCommand): Promise<TaskCancelOutcome>;
   create(caller: Caller, input: TaskCreateInput): Promise<TaskCreateResult>;
   send(

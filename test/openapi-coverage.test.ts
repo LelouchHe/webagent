@@ -476,13 +476,17 @@ describe("OpenAPI bidirectional route coverage", () => {
     const taskOps = createLocalTaskOps({
       store,
       attachmentSecret,
+      bashOutputLimit: 1024,
+      agentIds: ["copilot"],
+      broadcast: (event) => {
+        sseManager.broadcast(event);
+      },
     });
     const core = createCoreServices({
       ...createLocalTaskServices({
         store,
         taskOps,
         agentDirectory,
-        limits: { bash_output: 1024 },
         broadcast: (event) => {
           sseManager.broadcast(event);
         },

@@ -132,6 +132,24 @@ describe("MCP Task tool host", () => {
       getEvents() {
         assert.fail("unexpected host.getEvents");
       },
+      listPermissions() {
+        assert.fail("unexpected host.listPermissions");
+      },
+      async setTitle() {
+        assert.fail("unexpected host.setTitle");
+      },
+      async startBash() {
+        assert.fail("unexpected host.startBash");
+      },
+      cancelBash() {
+        assert.fail("unexpected host.cancelBash");
+      },
+      async clear() {
+        assert.fail("unexpected host.clear");
+      },
+      async bootstrap() {
+        assert.fail("unexpected host.bootstrap");
+      },
       async create() {
         assert.fail("unexpected host.create");
       },

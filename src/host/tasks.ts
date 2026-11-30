@@ -177,6 +177,30 @@ export function createTaskHost(deps: {
       return local.getEvents(caller, input);
     },
 
+    listPermissions(_caller, taskId) {
+      return local.listPermissions(taskId);
+    },
+
+    setTitle(_caller, taskId, readInput) {
+      return local.setTitle(taskId, readInput);
+    },
+
+    startBash(_caller, taskId, readInput) {
+      return local.startBash(taskId, readInput);
+    },
+
+    cancelBash(_caller, taskId) {
+      return local.cancelBash(taskId);
+    },
+
+    clear(_caller, taskId, readInput) {
+      return local.clear(taskId, readInput);
+    },
+
+    bootstrap(_caller) {
+      return local.bootstrap();
+    },
+
     async create(
       command: TaskCreateHostCommand,
     ): Promise<TaskCreateHostOutcome> {

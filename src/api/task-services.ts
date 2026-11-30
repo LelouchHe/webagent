@@ -1,14 +1,12 @@
 import type {
-  AgentCommandSnapshot,
   CollaborationDeliveryStatus,
   ConfigOption,
   PromptAttachmentRef,
   PromptRequest,
-  PublicPendingPermission,
 } from "../contracts/index.ts";
 import type { HostCaller, TaskCancelOutcome, UserCaller } from "./tasks.ts";
 
-export type { PromptAttachmentRef, PublicPendingPermission };
+export type { PromptAttachmentRef };
 
 export type TaskServiceCaller = UserCaller | HostCaller;
 
@@ -56,22 +54,6 @@ export type SubmitPromptResult =
   | { kind: "invalid_input"; message: string }
   | { kind: "unknown_command"; command: string; prefix: "//" };
 
-// --- Bash ---
-
-export type BashBodyReadResult =
-  | { kind: "ok"; command?: string }
-  | { kind: "invalid_json" }
-  | { kind: "invalid_input"; message: string };
-
-export type StartBashResult =
-  | { kind: "accepted" }
-  | { kind: "not_found" }
-  | { kind: "manager_unavailable" }
-  | { kind: "already_running" }
-  | { kind: "invalid_input"; message: string };
-
-export type CancelBashResult = { kind: "ok" } | { kind: "not_found" };
-
 // --- Config ---
 
 export type SetConfigBodyReadResult =
@@ -87,41 +69,6 @@ export type SetConfigResult =
   | { kind: "invalid_input"; message: string }
   | { kind: "execution_replaced" }
   | { kind: "resume_failed"; message: string }
-  | { kind: "failed"; message: string };
-
-// --- Title ---
-
-export type SetTitleBodyReadResult =
-  | { kind: "ok"; value?: string }
-  | { kind: "invalid_json" }
-  | { kind: "invalid_input"; message: string };
-
-export type SetTitleResult =
-  | { kind: "ok"; title: string }
-  | { kind: "not_found" }
-  | { kind: "invalid_input"; message: string };
-
-// --- Bootstrap ---
-
-export interface BootstrapTaskResult {
-  id: string;
-  cwd: string | undefined;
-  cwdDisplay: string | undefined;
-  parentId: string | null;
-  parentAgentId: string | null;
-  agentId: string | null;
-  title: string | null;
-  source: string;
-  configOptions: ConfigOption[];
-  agentCommands: AgentCommandSnapshot;
-  created: boolean;
-  agents: Array<{ id: string }>;
-  defaultAgentId: string;
-}
-
-export type BootstrapResult =
-  | { kind: "ok"; data: BootstrapTaskResult }
-  | { kind: "manager_unavailable" }
   | { kind: "failed"; message: string };
 
 // --- Compact ---
@@ -142,34 +89,6 @@ export type CompactResult =
   | { kind: "busy"; message: string; busyKind?: "agent" | "bash" | null }
   | { kind: "already_pending" }
   | { kind: "session_unavailable" };
-
-// --- Clear ---
-
-export type ClearBodyReadResult =
-  | { kind: "ok"; cwd?: string; agentId?: string }
-  | { kind: "invalid_json" }
-  | { kind: "invalid_input"; message: string };
-
-export interface ClearTaskOutput {
-  id: string;
-  cwd: string | undefined;
-  cwdDisplay: string | undefined;
-  parentId: string | null;
-  parentAgentId: string | null;
-  agentId: string | null;
-  title: string | null;
-  source: string;
-  configOptions: ConfigOption[];
-  agentCommands: AgentCommandSnapshot;
-}
-
-export type ClearResult =
-  | { kind: "ok"; data: ClearTaskOutput }
-  | { kind: "not_found"; message?: string }
-  | { kind: "manager_unavailable" }
-  | { kind: "busy"; message: string }
-  | { kind: "invalid_input"; message: string }
-  | { kind: "agent_unavailable"; message: string; agentId: string };
 
 // --- Archive / Unarchive ---
 
@@ -348,14 +267,6 @@ export interface TaskPromptService {
   submitPrompt(options: SubmitPromptOptions): Promise<void>;
 }
 
-export interface TaskBashService {
-  startBash(
-    taskId: string,
-    readInput: () => Promise<BashBodyReadResult>,
-  ): Promise<StartBashResult>;
-  cancelBash(taskId: string): CancelBashResult;
-}
-
 export interface TaskCompactService {
   compact(
     taskId: string,
@@ -369,7 +280,6 @@ export interface TaskCompactService {
 }
 
 export interface TaskPermissionService {
-  listPermissions(taskId: string): PublicPendingPermission[];
   respondPermission(
     taskId: string,
     requestId: string,
@@ -387,15 +297,6 @@ export interface TaskMutationService {
     configId: string,
     readInput: () => Promise<SetConfigBodyReadResult>,
   ): Promise<SetConfigResult>;
-  setTitle(
-    taskId: string,
-    readInput: () => Promise<SetTitleBodyReadResult>,
-  ): Promise<SetTitleResult>;
-  bootstrap(): Promise<BootstrapResult>;
-  clear(
-    taskId: string,
-    readInput: () => Promise<ClearBodyReadResult>,
-  ): Promise<ClearResult>;
   archive(taskId: string): ArchiveResult;
   unarchive(taskId: string): UnarchiveResult;
   cancel(command: CancelTaskCommand): Promise<CancelTaskResult>;

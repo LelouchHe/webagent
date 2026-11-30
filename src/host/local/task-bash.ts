@@ -4,7 +4,6 @@ import type {
   BashBodyReadResult,
   CancelBashResult,
   StartBashResult,
-  TaskBashService,
 } from "../../api/index.ts";
 import type { Store } from "../../store/index.ts";
 import { errorMessage, type AgentEvent } from "../../types.ts";
@@ -24,9 +23,7 @@ export interface TaskBashServiceDeps {
   broadcast: (event: AgentEvent) => void;
 }
 
-export function createTaskBashService(
-  deps: TaskBashServiceDeps,
-): TaskBashService {
+export function createLocalTaskBash(deps: TaskBashServiceDeps) {
   const { store, tasks, bashOutputLimit, broadcast } = deps;
 
   return {

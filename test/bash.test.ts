@@ -7,10 +7,11 @@ import { tmpdir } from "node:os";
 import { Store } from "../src/store/index.ts";
 import type { TaskManager } from "../src/task/index.ts";
 import { createTaskManager } from "../src/task/index.ts";
-import { createTestRequestHandler as createRequestHandler } from "./fixtures.ts";
-import { createLocalTaskOps } from "./fixtures.ts";
+import {
+  createTestRequestHandler as createRequestHandler,
+  mockBridgeStubs,
+} from "./fixtures.ts";
 import type { AgentEvent, ConfigOption } from "../src/types.ts";
-import { mockBridgeStubs } from "./fixtures.ts";
 
 function makeRequest(
   port: number,
@@ -102,7 +103,6 @@ describe("Bash REST API", () => {
       attachmentSecret: Buffer.alloc(32, 7),
       store,
       tasks,
-      taskOps: createLocalTaskOps({ store, tasks }),
       sseManager: mockSseManager as any,
       publicDir,
       dataDir: tmpDir,

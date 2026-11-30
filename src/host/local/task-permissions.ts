@@ -1,6 +1,5 @@
 import type {
   PermissionResponseBodyReadResult,
-  PublicPendingPermission,
   RespondPermissionResult,
   TaskPermissionService,
 } from "../../api/index.ts";
@@ -37,10 +36,6 @@ export function createTaskPermissionService(
   const { store, tasks, pushService } = deps;
 
   return {
-    listPermissions(taskId: string): PublicPendingPermission[] {
-      return tasks?.getPendingPermissions(taskId) ?? [];
-    },
-
     async respondPermission(
       taskId: string,
       requestId: string,

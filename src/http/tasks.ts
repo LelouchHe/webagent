@@ -218,7 +218,12 @@ async function handlePermissionAction(
 
 async function handleBootstrap(ctx: RouteContext): Promise<void> {
   const { req, res, deps } = ctx;
-  const result = await deps.taskMutations.bootstrap();
+  const caller = toUserCaller(principalByRequest.get(req));
+  if (!caller) {
+    json(res, HTTP_STATUS.FORBIDDEN, { error: "Forbidden" });
+    return;
+  }
+  const result = await deps.taskOps.bootstrap(caller);
   switch (result.kind) {
     case "manager_unavailable":
       json(res, HTTP_STATUS.SERVICE_UNAVAILABLE, {
@@ -424,8 +429,13 @@ function handleTaskSubroutes(ctx: RouteContext): RouteDispatchResult {
     /^\/api\/v1\/tasks\/([^/]+)\/permissions\/?(\?.*)?$/,
   );
   if (permListMatch && req.method === "GET") {
+    const caller = toUserCaller(principalByRequest.get(req));
+    if (!caller) {
+      json(res, HTTP_STATUS.FORBIDDEN, { error: "Forbidden" });
+      return true;
+    }
     const taskId = decodeURIComponent(permListMatch[1]);
-    json(res, HTTP_STATUS.OK, deps.taskPermissions.listPermissions(taskId));
+    json(res, HTTP_STATUS.OK, deps.taskOps.listPermissions(caller, taskId));
     return true;
   }
 

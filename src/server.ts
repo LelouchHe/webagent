@@ -36,7 +36,10 @@ import {
   SSE_HEARTBEAT_INTERVAL_MS,
   STREAM_STALL_TIMEOUT_MS,
 } from "./shared/stream-supervisor.ts";
-import { createTaskReadCommands } from "./commands/index.ts";
+import {
+  createTaskReadCommands,
+  createTaskWriteCommands,
+} from "./commands/index.ts";
 import { createTaskOpsCore } from "./task-ops.ts";
 import { createCoreServices } from "./core-services.ts";
 import { createRequestHandler } from "./http/index.ts";
@@ -318,11 +321,20 @@ tasks.setRuntimeWarmBroadcast((event) => {
 tasks.setTaskCreatedBroadcast((event) => {
   sseManager.broadcast(event);
 });
+const localAgentDirectory = createLocalAgentDirectory({
+  agentIds: Object.keys(config.agents),
+  agents: agentRegistry,
+});
 const taskHost = createTaskHost({
   local: createLocalTaskHost({
     store,
     tasks,
     attachmentSecret,
+    bashOutputLimit: config.limits.bash_output,
+    agentIds: Object.keys(config.agents),
+    broadcast: (event) => {
+      sseManager.broadcast(event);
+    },
     cancelTimeoutMs: config.limits.cancel_timeout,
   }),
   remote: hostRegistry,
@@ -330,6 +342,7 @@ const taskHost = createTaskHost({
 });
 const taskOps: TaskOps = {
   ...createTaskReadCommands(taskHost),
+  ...createTaskWriteCommands(taskHost),
   ...createTaskOpsCore({
     host: taskHost,
     store,
@@ -339,10 +352,6 @@ const taskOps: TaskOps = {
     },
   }),
 };
-const localAgentDirectory = createLocalAgentDirectory({
-  agentIds: Object.keys(config.agents),
-  agents: agentRegistry,
-});
 const directoryOps: DirectoryOps = createDirectoryOps({
   local: localAgentDirectory,
   remote: hostRegistry,
@@ -368,7 +377,6 @@ const localTaskServices = createLocalTaskServices({
   tasks,
   taskOps,
   agentDirectory: localAgentDirectory,
-  limits: config.limits,
   pushService,
   hostRegistry,
   broadcast: (event) => {

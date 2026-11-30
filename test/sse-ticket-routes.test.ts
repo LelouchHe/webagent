@@ -100,6 +100,7 @@ describe("SSE ticket flow", () => {
       tasks: {} as never,
       linkSyncOwner,
       taskOps: {
+        executionAvailable: true,
         async create(_caller: { kind: string }, input: { parentId?: string }) {
           store.createDeferredRemoteTask({
             id: "new-subscription-child",
