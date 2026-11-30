@@ -5,7 +5,7 @@ import {
   findThinkingConfigOption,
   selectLogicalConfigOption,
 } from "../src/shared/config-option-select.ts";
-import { configOptionId, reportedExecutionConfig } from "../src/task/index.ts";
+import { reportedExecutionConfig } from "../src/task/index.ts";
 import type { ConfigOption } from "../src/types.ts";
 import { resetState, setupDOM, teardownDOM } from "./frontend-setup.ts";
 
@@ -34,10 +34,24 @@ describe("shared config-option selection", () => {
       selectLogicalConfigOption(options, "thinking")?.id,
       "thought_level",
     );
-    assert.equal(configOptionId(options, "thinking"), "thought_level");
     assert.deepEqual(reportedExecutionConfig(options), {
       reasoning_effort: "exact-high",
     });
+  });
+
+  it("does not adopt a thinking option with an empty id in reportedExecutionConfig", () => {
+    const emptyIdOnly: ConfigOption[] = [
+      {
+        type: "select",
+        id: "",
+        name: "Thinking",
+        category: "thought_level",
+        currentValue: "high",
+        options: [{ value: "high", name: "High" }],
+      },
+    ];
+
+    assert.deepEqual(reportedExecutionConfig(emptyIdOnly), {});
   });
 
   it("enforces full thinking precedence: reasoning_effort id > thought_level id > thought_level category", () => {
@@ -69,12 +83,16 @@ describe("shared config-option selection", () => {
     ];
 
     assert.equal(findThinkingConfigOption(allThree)?.id, "reasoning_effort");
-    assert.equal(configOptionId(allThree, "thinking"), "reasoning_effort");
+    assert.deepEqual(reportedExecutionConfig(allThree), {
+      reasoning_effort: "re",
+    });
 
     // Category-only fallback when neither exact id is present
     const categoryOnly: ConfigOption[] = [allThree[0]];
     assert.equal(findThinkingConfigOption(categoryOnly)?.id, "custom_thinking");
-    assert.equal(configOptionId(categoryOnly, "thinking"), "custom_thinking");
+    assert.deepEqual(reportedExecutionConfig(categoryOnly), {
+      reasoning_effort: "cat",
+    });
   });
 
   it("ignores non-selectable boolean options and keeps exact-id selection for model and mode", () => {
@@ -119,22 +137,24 @@ describe("shared config-option selection", () => {
 
     // Boolean reasoning_effort is skipped -> falls through to selectable category match
     assert.equal(findThinkingConfigOption(options)?.id, "custom_thinking");
-    assert.equal(configOptionId(options, "thinking"), "custom_thinking");
 
-    // model matches exact id, never category-only
+    // model matches exact id, never category-only; mode ignores boolean option
     assert.equal(findSelectConfigOption(options, "model")?.id, "model");
     assert.equal(selectLogicalConfigOption(options, "model")?.id, "model");
-    assert.equal(configOptionId(options, "model"), "model");
     assert.equal(
       selectLogicalConfigOption([options[2]], "model"),
       null,
       "model must not fall back to category match",
     );
-
-    // mode ignores boolean option
     assert.equal(findSelectConfigOption(options, "mode"), null);
     assert.equal(selectLogicalConfigOption(options, "mode"), null);
-    assert.equal(configOptionId(options, "mode"), undefined);
+
+    // Server reportedExecutionConfig reflects the same selection (no mode adopted)
+    assert.deepEqual(reportedExecutionConfig(options), {
+      model: "m-exact",
+      reasoning_effort: "medium",
+    });
+    assert.deepEqual(reportedExecutionConfig([options[2]]), {});
   });
 
   describe("browser state helpers delegate to shared selector", () => {
@@ -153,7 +173,7 @@ describe("shared config-option selection", () => {
       resetState(stateMod.state, stateMod.dom);
     });
 
-    it("agrees with server configOptionId when category-only precedes exact-id thought_level", () => {
+    it("agrees with server reportedExecutionConfig when category-only precedes exact-id thought_level", () => {
       const options: ConfigOption[] = [
         {
           type: "select",
@@ -180,12 +200,16 @@ describe("shared config-option selection", () => {
       ];
       stateMod.state.configOptions = options;
 
+      const browserThinking = stateMod.getThinkingConfigOption();
+      const browserModel = stateMod.getSelectConfigOption("model");
+      const serverReported = reportedExecutionConfig(options);
+      assert.equal(browserThinking?.id, "thought_level");
       assert.equal(
-        stateMod.getThinkingConfigOption()?.id,
-        configOptionId(options, "thinking"),
+        browserThinking.currentValue,
+        serverReported.reasoning_effort,
       );
-      assert.equal(stateMod.getThinkingConfigOption()?.id, "thought_level");
-      assert.equal(stateMod.getSelectConfigOption("model")?.id, "model");
+      assert.equal(browserModel?.id, "model");
+      assert.equal(browserModel.currentValue, serverReported.model);
     });
   });
 });

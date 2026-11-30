@@ -71,7 +71,7 @@ export function reportedExecutionConfig(
   ];
   for (const [column, logicalId] of columns) {
     const option = selectLogicalConfigOption(configOptions, logicalId);
-    if (typeof option?.currentValue === "string") {
+    if (option?.id && typeof option.currentValue === "string") {
       reported[column] = option.currentValue;
     }
   }
