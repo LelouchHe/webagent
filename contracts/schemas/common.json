@@ -29,11 +29,11 @@
     },
     "TokenScope": {
       "type": "string",
-      "enum": ["admin", "api", "host"]
+      "enum": ["admin", "api"]
     },
     "CreateTokenScope": {
       "type": "string",
-      "enum": ["api", "host"]
+      "enum": ["api"]
     },
     "IsoTimestamp": {
       "type": "string",

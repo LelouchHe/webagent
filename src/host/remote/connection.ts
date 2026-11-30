@@ -7,6 +7,7 @@ import {
   WorkflowStatusSchema,
 } from "../../contracts/index.ts";
 import { HTTP_STATUS } from "../../http-status.ts";
+import { decodeRemoteDeleteRejection } from "./delete-response.ts";
 import {
   sendSyncRequest,
   type SyncFeedEntry,
@@ -91,16 +92,6 @@ const RemoteTaskStatusSchema = z.object({
 
 const TaskDeleteResponseSchema = z.object({
   taskId: z.string().min(1),
-});
-
-const RemoteDeleteRejectionSchema = z.object({
-  error: z.string().min(1),
-  code: z.string().min(1),
-  failedTaskId: z.string().min(1).optional(),
-});
-
-const AuthRejectionSchema = z.object({
-  error: z.string().min(1),
 });
 
 export type RemoteTaskStatus = z.infer<typeof RemoteTaskStatusSchema>;
@@ -231,7 +222,7 @@ type FencedRequestOutcome =
   | { kind: "skipped" }
   | { kind: "success"; status: number; body: unknown }
   | { kind: "rejected"; status: number; body: unknown }
-  | { kind: "unknown"; reason: string };
+  | { kind: "unknown"; reason: string; status?: number; body?: unknown };
 
 interface HostFetchOptions {
   signal?: AbortSignal;
@@ -287,6 +278,7 @@ export class HostConnection {
 
   async createTask(
     input: RemoteTaskCreateInput,
+    beforeSend?: (attempt: number) => boolean | void,
   ): Promise<HostTaskCreateAttempt> {
     let token: string;
     try {
@@ -309,6 +301,7 @@ export class HostConnection {
       transport: this.requestTransport,
       timer: this.timer,
       retries: this.createRetries,
+      beforeSend,
     });
     if (outcome.kind === "skipped") {
       return { kind: "not_sent", reason: "Remote task create was skipped" };
@@ -343,6 +336,12 @@ export class HostConnection {
       };
     }
     const activation = parsed.data;
+    if (activation.parentId !== null) {
+      return {
+        kind: "unknown",
+        reason: "Remote task-create response had unexpected parentId",
+      };
+    }
     return {
       kind: "success",
       result: {
@@ -387,6 +386,9 @@ export class HostConnection {
           outcome.status !== undefined
             ? responseError(outcome.body, outcome.status)
             : errorMessage(outcome.error),
+        ...(outcome.status === undefined
+          ? {}
+          : { status: outcome.status, body: outcome.body }),
       };
     }
     return outcome;
@@ -476,30 +478,18 @@ export class HostConnection {
       return { kind: "skipped" };
     }
     if (outcome.kind === "unknown") {
+      if (outcome.status !== undefined) {
+        const definitive = decodeRemoteDeleteRejection(
+          outcome.status,
+          outcome.body,
+        );
+        if (definitive?.kind === "deleted") return definitive;
+      }
       return { kind: "unknown", reason: outcome.reason };
     }
     if (outcome.kind === "rejected") {
-      const parsed = RemoteDeleteRejectionSchema.safeParse(outcome.body);
-      if (parsed.success) {
-        return {
-          kind: "rejected",
-          status: outcome.status,
-          reason: parsed.data.error,
-        };
-      }
-      if (
-        outcome.status === HTTP_STATUS.UNAUTHORIZED ||
-        outcome.status === HTTP_STATUS.FORBIDDEN
-      ) {
-        const authParsed = AuthRejectionSchema.safeParse(outcome.body);
-        if (authParsed.success) {
-          return {
-            kind: "rejected",
-            status: outcome.status,
-            reason: authParsed.data.error,
-          };
-        }
-      }
+      const decoded = decodeRemoteDeleteRejection(outcome.status, outcome.body);
+      if (decoded) return decoded;
       return {
         kind: "unknown",
         reason: `Remote returned an invalid HTTP ${outcome.status} task-delete rejection`,

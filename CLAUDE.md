@@ -82,6 +82,10 @@ The network adds one more way to fail, nothing else.
   also states how commands and link facts apply this rule.
 - Do not add machinery for one remote scenario. If it seems necessary, the
   local rule is usually being violated somewhere else; fix that instead.
+- A receiving instance does not branch on who called. Peer and local callers
+  share one code path, one result shape, and one error format; behavior
+  differs only by stored facts (such as a relation edge), never by request
+  origin.
 
 ## Required invariants
 

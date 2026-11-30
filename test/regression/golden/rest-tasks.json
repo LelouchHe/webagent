@@ -124,6 +124,8 @@
           "parentAgentId": "mock",
           "agentId": "mock",
           "title": "REST child",
+          "model": "mock-model",
+          "thinking": "medium",
           "workflowStatus": "idle",
           "source": "auto",
           "configOptions": [

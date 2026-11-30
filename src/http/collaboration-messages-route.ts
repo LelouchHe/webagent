@@ -60,11 +60,6 @@ export async function handleCollaborationMessageRoute(
 ): Promise<void> {
   const { req, res, sourceTaskId, principal, taskOps, readBody, json } = ctx;
 
-  if (principal?.scope === "host") {
-    json(res, HTTP_STATUS.FORBIDDEN, { error: "Forbidden" });
-    return;
-  }
-
   if (!taskOps.executionAvailable) {
     json(res, HTTP_STATUS.SERVICE_UNAVAILABLE, {
       error: "Task manager not available",

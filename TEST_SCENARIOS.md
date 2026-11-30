@@ -1,6 +1,6 @@
 # Test Scenarios
 
-Last updated: 2026-11-27
+Last updated: 2026-11-30
 
 This file is a scenario-level map of the current automated test suite.
 It is intentionally higher-level than raw test names so we can review coverage,
@@ -24,13 +24,17 @@ spot gaps, and decide what still needs to be added without reading every spec.
   - Share links (token issue, owner auth, sanitizer, viewer routes, attachment proxy, build prune)
   - Attachment upload pipeline (image + file, send-time upload, atomic disk writes)
   - Local file viewer (arbitrary paths, signed bytes, slash picker, responsive viewer)
-  - first cross-instance Task create slice (Host-scoped credentials, deferred ACP, durable links)
+  - cross-instance Task lifecycle over ordinary `api` credentials, explicit
+    parent/cancel/delete classification, deferred ACP, durable links, and
+    same-name credential rotation
 
 ### Multi-host collaboration
 
 - `test/regression/scenarios/multi-host-create.ts` (two real runtimes, distinct agent directories)
   - REST and MCP both create `agent@host` Tasks through the same `TaskOps` command
-  - an ordinary token cannot reinterpret an unknown or colliding local id as an external parent
+  - receiving `parentId` is classified as live local, local tombstone, or
+    not-local; omitted/null defaults to Root, while a not-local id records the
+    authenticated peer name as the external parent
   - only the executor owns the Task row; both instances persist their one-sided relation after restart
   - executor bindings remain empty (`no-execution:`) and no remote ACP process starts
 - `test/mcp-task-host.test.ts` and `test/host-connection.test.ts`
@@ -41,7 +45,8 @@ spot gaps, and decide what still needs to be added without reading every spec.
     names separately from configured agents
   - Host selector alone chooses LocalHost or RemoteHost; an owner Host request cannot redispatch on `@host`
   - one dispatch/no automatic retry, exact short-agent/parent payload, generation re-check, unknown outcome, local partial-success, and pre-dispatch config rejection
-  - Host external parents are required as non-empty strings; owner relay and malformed coordinates are input errors, not transport outcomes
+  - explicit external parents are non-empty strings; owner relay and malformed
+    coordinates are input errors, not transport outcomes
   - deferred owner creation has a same-transaction, non-broadcast creation anchor; aged tasks survive normal empty-task GC while ordinary empty tasks are still removed
   - coalesced/split watch SSE entry frames, stalled handshake timeout and retry,
     parallel remote status reads within a single short deadline (including
@@ -51,10 +56,10 @@ spot gaps, and decide what still needs to be added without reading every spec.
     duplicate queued report remains eligible for one drain
   - only the target's linked external parent opens an external account; a
     remote child's report into its hub parent opens none
-  - host tokens are rejected on `/api/v1/sse-ticket` and `/api/v1/tasks/:id/messages`;
-    non-host tokens are rejected on `/api/v1/link/*`; links are isolated by
-    authenticated token name; token revocation closes active `/api/v1/link/watch`
-    on heartbeat by hash while same-name rotation continues the same link
+  - links and task protocol routes use ordinary `api` credentials; peer meaning
+    comes from relation facts plus the authenticated token name. Token
+    revocation closes active `/api/v1/link/watch` on heartbeat by hash, while a
+    same-name replacement continues the same persisted link
   - local send and update records commit with their Host write; injected
     failure leaves no delivery/report or closed account
   - local create keeps the baseline post-persistence config/cleanup flow; the
@@ -90,6 +95,9 @@ spot gaps, and decide what still needs to be added without reading every spec.
     `pushed_pos` and unblocks the second entry before the held response releases
   - E3: waiting parent with a linked remote child while watch is disconnected
     suppresses the `No visible wake source` note
+  - a same-name `api` credential rotation guard leaves a persisted, undelivered
+    link entry at its original cursor; restart sends that entry exactly once
+    and never replays ids before the saved `pushed_pos`
 - `test/regression/scenarios/multi-host-delivery.ts` and `multi-host-delivery-failures.ts` (two real runtimes + forwarder)
   - deleted remote child notifies hub P once (`reason: target_removed`, delivery
     `target_deleted`)
@@ -122,7 +130,7 @@ spot gaps, and decide what still needs to be added without reading every spec.
     invalidation, receipt-head preservation, and late-receipt consumption;
     read-only preflight refusal of the old 3-category `outbox` CHECK
   - reusable `assertIdempotentRoute` conformance helper (`test/fixtures/idempotency.ts`)
-    applied to owner `POST /api/v1/tasks` (host deterministic UUIDv5 via `opIdentity`,
+    applied to owner `POST /api/v1/tasks` (peer deterministic UUIDv5 via `opIdentity`,
     caller scoping, `409` conflict, `404 target_deleted` on soft delete),
     `POST /api/v1/link/entries`, and `POST /api/v1/tasks/:sourceTaskId/messages`,
     plus hub `createTask` bounded retries on `unknown` with a single `X-Client-Op-Id`
@@ -165,14 +173,17 @@ spot gaps, and decide what still needs to be added without reading every spec.
   - multi-hop `HostConnection` single-hop retries on remote cancel (REST + MCP)
     and cascade multi-child delete against real Owner `ops`, per-send
     `beforeSend` fence stopping retry on post-unknown rotation/archive, and
-    owner `409 op_aborted` / post-unknown `4xx` classified as terminal `unknown`
+    owner `409 op_aborted` / post-unknown `4xx` classified as terminal `unknown`.
+    Delete fixtures cover no edge/already gone, matching-edge loss after entry,
+    and wrong/no edge normal deletion with typed response differences; a
+    definite plain owner `404 {error}` decodes as already gone
 - `test/hosts-routes.test.ts` and `test/events.test.ts`
   - an owner task list includes its external parent as an unknown remote entry
     without a host/title, without an added SQL read
   - a live `system_message(kind=task_created)` proves remote id existence to
     reference marks without switching the viewed task
 - `test/sse-ticket-routes.test.ts`
-  - two real host-token/link pairs receive only events for their own Tasks
+  - two real peer-token/link pairs receive only events for their own Tasks
 
 ## Unit / Integration Scenarios
 

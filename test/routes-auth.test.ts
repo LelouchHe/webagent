@@ -13,6 +13,7 @@ function req(
   method: string,
   path: string,
   headers?: Record<string, string>,
+  body?: string,
 ): Promise<{
   status: number;
   body: string;
@@ -34,7 +35,7 @@ function req(
       },
     );
     r.on("error", reject);
-    r.end();
+    r.end(body);
   });
 }
 
@@ -64,7 +65,7 @@ describe("routes auth gate", () => {
     await authStore.load();
     const created = await authStore.addToken("test", "admin");
     token = created.token;
-    hostToken = (await authStore.addToken("peer", "host")).token;
+    hostToken = (await authStore.addToken("peer", "api")).token;
 
     const handler = createRequestHandler({
       attachmentSecret: Buffer.alloc(32, 7),
@@ -120,39 +121,33 @@ describe("routes auth gate", () => {
       assert.equal(r.status, 200);
     });
 
-    it("limits host tokens to host routes", async () => {
-      const denied = await req(port, "GET", "/api/v1/config", {
+    it("allows api tokens on standard API routes while preserving admin-only token writes", async () => {
+      const configRes = await req(port, "GET", "/api/v1/config", {
         Authorization: `Bearer ${hostToken}`,
       });
-      assert.equal(denied.status, 403);
-      assert.match(denied.body, /host_scope/);
+      assert.equal(configRes.status, 200);
 
-      const allowed = await req(port, "GET", "/api/v1/tasks", {
+      const tasksRes = await req(port, "GET", "/api/v1/tasks", {
         Authorization: `Bearer ${hostToken}`,
       });
-      assert.equal(allowed.status, 403);
+      assert.equal(tasksRes.status, 200);
 
-      const agentsAllowed = await req(port, "GET", "/api/v1/agents", {
+      const agentsRes = await req(port, "GET", "/api/v1/agents", {
         Authorization: `Bearer ${hostToken}`,
       });
-      assert.equal(agentsAllowed.status, 200);
+      assert.equal(agentsRes.status, 200);
 
-      const reloadDenied = await req(port, "POST", "/api/v1/agents/reload", {
-        Authorization: `Bearer ${hostToken}`,
-      });
-      assert.equal(reloadDenied.status, 403);
-      assert.match(reloadDenied.body, /host_scope/);
-
-      const visDenied = await req(
+      const tokenWriteDenied = await req(
         port,
         "POST",
-        "/api/v1/clients/cl-1/visibility",
+        "/api/v1/tokens",
         {
           Authorization: `Bearer ${hostToken}`,
+          "Content-Type": "application/json",
         },
+        JSON.stringify({ name: "nope", scope: "api" }),
       );
-      assert.equal(visDenied.status, 403);
-      assert.match(visDenied.body, /host_scope/);
+      assert.equal(tokenWriteDenied.status, 403);
     });
 
     it("GET /api/v1/agents requires auth (401 without Bearer)", async () => {

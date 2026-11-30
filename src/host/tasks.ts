@@ -34,7 +34,11 @@ export interface RemoteTaskCreateInput {
 }
 
 export interface RemoteTaskCreateTransport {
-  create(host: string, input: RemoteTaskCreateInput): Promise<TaskCreateResult>;
+  create(
+    host: string,
+    input: RemoteTaskCreateInput,
+    beforeSend?: (attempt: number) => boolean | void,
+  ): Promise<TaskCreateResult>;
 }
 
 export interface RoutedRemoteHost {
@@ -56,7 +60,6 @@ export type CancelRoute =
   | { kind: "not_found"; taskId: string };
 
 export type CancelRouteCommand =
-  | { kind: "host"; taskId: string }
   | { kind: "user"; taskId: string }
   | { kind: "agent"; sourceTaskId: string; targetTaskId: string };
 
@@ -68,9 +71,6 @@ export function resolveCancelTarget(
     "hasConnections" | "resolveRemoteChild" | "resolveRemoteChildByTaskId"
   >,
 ): CancelRoute {
-  if (command.kind === "host") {
-    return { kind: "local" };
-  }
   if (command.kind === "user") {
     if (!remote?.hasConnections?.()) return { kind: "local" };
     if (store.getTask(command.taskId)) return { kind: "local" };
@@ -242,9 +242,7 @@ export function createTaskHost(deps: {
       const localParentId =
         caller.kind === "agent"
           ? caller.taskId
-          : caller.kind === "user"
-            ? (input.parentId ?? store.rootTaskId)
-            : input.parentId;
+          : (input.parentId ?? store.rootTaskId);
       const assertCaller = () => {
         if (caller.kind !== "agent") return;
         local.assertAgentCaller(caller);
@@ -261,7 +259,11 @@ export function createTaskHost(deps: {
         result: TaskCreateResult,
         remoteHost?: string,
       ) => {
-        if (caller.kind === "host" || !localParentId || !input.title) {
+        // A Task created here under the caller's own (non-local) parent has no
+        // parent here: it has no parent feed to record the row in.
+        const parentIsLocal =
+          remoteHost !== undefined || result.task.parentId !== null;
+        if (!localParentId || !parentIsLocal || !input.title) {
           return undefined;
         }
         if (result.task.title === null) {
@@ -322,23 +324,44 @@ export function createTaskHost(deps: {
         );
       }
       if (!localParentId) throw new Error("parent_not_found");
-      if (
-        caller.kind === "user" &&
-        (!localParentId.trim() || !store.getParentTask(localParentId))
-      ) {
-        throw new Error("parent_not_found");
+      if (caller.kind === "user") {
+        if (!localParentId.trim()) throw new Error("parent_not_found");
+        const localParent = store.getTaskIncludingDeleted(localParentId);
+        if (!localParent) {
+          if (caller.tokenName !== undefined) {
+            throw new TaskCreateInputError(
+              "invalid_remote_host",
+              "Cannot relay a remote target for an external parent",
+            );
+          }
+          throw new Error("parent_not_found");
+        }
+        if (localParent.deleted_at !== null) {
+          throw new Error("parent_not_found");
+        }
       }
       if (!remote?.create) {
         throw new TaskHostNotConfiguredError(remoteHost);
       }
-      const result = await remote.create(remoteHost, {
-        opId: input.opId,
-        agentId,
-        parentId: localParentId,
-        ...(input.title === undefined ? {} : { title: input.title }),
-        ...(input.cwd === undefined ? {} : { cwd: input.cwd }),
-        source: input.source ?? (caller.kind === "agent" ? "agent" : "auto"),
-      });
+      const verifyBeforeSend = (): boolean => {
+        assertCaller();
+        return (
+          caller.kind !== "user" ||
+          store.getParentTask(localParentId) !== undefined
+        );
+      };
+      const result = await remote.create(
+        remoteHost,
+        {
+          opId: input.opId,
+          agentId,
+          parentId: localParentId,
+          ...(input.title === undefined ? {} : { title: input.title }),
+          ...(input.cwd === undefined ? {} : { cwd: input.cwd }),
+          source: input.source ?? (caller.kind === "agent" ? "agent" : "auto"),
+        },
+        verifyBeforeSend,
+      );
       try {
         assertCaller();
         if (caller.kind === "user" && !store.getParentTask(localParentId)) {
@@ -378,40 +401,6 @@ export function createTaskHost(deps: {
       const targetTaskId =
         command.kind === "agent" ? command.targetTaskId : command.taskId;
 
-      const executeHost = async (
-        cmd: Extract<TaskCancelHostCommand, { kind: "host" }>,
-      ): Promise<TaskCancelResult> => {
-        const task = store.getTask(cmd.taskId);
-        const externalParent = store.getExternalParentLink(cmd.taskId);
-        if (!task || externalParent?.remote_host !== cmd.hostName) {
-          return { kind: "not_found", taskId: cmd.taskId };
-        }
-        if (!local.executionAvailable) {
-          return {
-            kind: "ok",
-            outcome: { accepted: true, taskId: cmd.taskId, status: "idle" },
-          };
-        }
-        const status = await local.cancel(cmd.taskId);
-        if (cmd.actor.kind === "agent") {
-          const targetTask = store.getTaskIncludingDeleted(cmd.taskId);
-          recordTaskCancelEvent({
-            store,
-            role: "target",
-            sourceTaskId: externalParent.remote_task_id,
-            sourceLabel: cmd.actor.sourceLabel,
-            targetTaskId: cmd.taskId,
-            targetLabel: targetTask?.title ?? cmd.taskId.slice(0, 8),
-            reason: cmd.actor.reason,
-            status,
-          });
-        }
-        return {
-          kind: "ok",
-          outcome: { accepted: true, taskId: cmd.taskId, status },
-        };
-      };
-
       const executeUser = async (
         cmd: Extract<TaskCancelHostCommand, { kind: "user" }>,
       ): Promise<TaskCancelResult> => {
@@ -438,6 +427,26 @@ export function createTaskHost(deps: {
         }
         if (route.kind === "local") {
           const status = await local.cancel(cmd.taskId);
+          // An agent's cancel forwarded by the peer that holds this Task's
+          // external parent leaves the same target row a local agent cancel
+          // leaves; the source row lives on the peer.
+          const externalParent =
+            cmd.actor?.kind === "agent"
+              ? store.getExternalParentLink(cmd.taskId)
+              : undefined;
+          if (cmd.actor?.kind === "agent" && externalParent) {
+            const targetTask = store.getTaskIncludingDeleted(cmd.taskId);
+            recordTaskCancelEvent({
+              store,
+              role: "target",
+              sourceTaskId: externalParent.remote_task_id,
+              sourceLabel: cmd.actor.sourceLabel,
+              targetTaskId: cmd.taskId,
+              targetLabel: targetTask?.title ?? cmd.taskId.slice(0, 8),
+              reason: cmd.actor.reason,
+              status,
+            });
+          }
           return {
             kind: "ok",
             outcome: { accepted: true, taskId: cmd.taskId, status },
@@ -545,7 +554,6 @@ export function createTaskHost(deps: {
       };
 
       try {
-        if (command.kind === "host") return await executeHost(command);
         if (command.kind === "user") return await executeUser(command);
         return await executeAgent(command);
       } catch (error) {

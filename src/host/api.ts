@@ -19,7 +19,6 @@ import type {
   GetTaskSnapshotResult,
   GetTaskStatusResult,
   HostCancelActorInput,
-  HostCaller,
   HostStatusEntry,
   PermissionResponseBodyReadResult,
   PublicPendingPermission,
@@ -104,12 +103,8 @@ export type TaskCancelHostCommand =
   | {
       kind: "user";
       taskId: string;
-    }
-  | {
-      kind: "host";
-      hostName: string;
-      taskId: string;
-      actor: HostCancelActorInput;
+      /** Who asked, when a peer forwards an agent's cancel; used only for audit. */
+      actor?: HostCancelActorInput;
     }
   | {
       kind: "agent";
@@ -191,22 +186,16 @@ export interface TaskHost {
     caller: UserCaller,
     input: RestTaskListInput,
   ): Promise<TaskListEntry[]>;
-  getStatus(
-    caller: UserCaller | HostCaller,
-    input: { taskId: string },
-  ): GetTaskStatusResult;
+  getStatus(caller: UserCaller, input: { taskId: string }): GetTaskStatusResult;
   getDetail(
-    caller: UserCaller | HostCaller,
+    caller: UserCaller,
     input: { taskId: string; warm: boolean },
   ): GetTaskDetailResult;
   getSnapshot(
     caller: UserCaller,
     input: { taskId: string; warm: boolean },
   ): GetTaskSnapshotResult;
-  getEvents(
-    caller: UserCaller | HostCaller,
-    input: GetTaskEventsInput,
-  ): GetTaskEventsResult;
+  getEvents(caller: UserCaller, input: GetTaskEventsInput): GetTaskEventsResult;
   listPermissions(
     caller: UserCaller,
     taskId: string,
@@ -250,7 +239,7 @@ export interface TaskHost {
   archive(caller: UserCaller, taskId: string): ArchiveResult;
   unarchive(caller: UserCaller, taskId: string): UnarchiveResult;
   delete(
-    caller: UserCaller | HostCaller,
+    caller: UserCaller,
     input: { taskId: string; clientOpId: string | null },
   ): Promise<DeleteTaskResult>;
   sendCollaborationMessage(

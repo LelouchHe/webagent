@@ -1,9 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import {
-  authenticate,
-  isHostScopeAllowedPath,
-  isWhitelistedPath,
-} from "../auth-middleware.ts";
+import { authenticate, isWhitelistedPath } from "../auth-middleware.ts";
 import { HTTP_STATUS } from "../http-status.ts";
 import { handleAdminV1Routes, handleBetaRoutes } from "./admin.ts";
 import { handleAttachmentRoutes } from "./attachments.ts";
@@ -146,16 +142,6 @@ export function createRequestHandler(deps: RequestHandlerDeps): RequestHandler {
           return;
         }
         principalByRequest.set(req, result.principal);
-        if (
-          result.principal.scope === "host" &&
-          !isHostScopeAllowedPath(method, path)
-        ) {
-          res.writeHead(HTTP_STATUS.FORBIDDEN, {
-            "Content-Type": "application/json",
-          });
-          res.end(JSON.stringify({ error: "Forbidden", reason: "host_scope" }));
-          return;
-        }
       }
     }
 

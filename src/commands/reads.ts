@@ -6,7 +6,6 @@ import {
   type GetTaskEventsResult,
   type GetTaskSnapshotResult,
   type GetTaskStatusResult,
-  type HostCaller,
   type RestTaskListInput,
   type TaskListCommandResult,
   type TaskListEntry,
@@ -41,22 +40,16 @@ export interface TaskReadCommands {
     caller: UserCaller,
     input: RestTaskListInput,
   ): Promise<TaskListEntry[]>;
-  getStatus(
-    caller: UserCaller | HostCaller,
-    input: { taskId: string },
-  ): GetTaskStatusResult;
+  getStatus(caller: UserCaller, input: { taskId: string }): GetTaskStatusResult;
   getDetail(
-    caller: UserCaller | HostCaller,
+    caller: UserCaller,
     input: { taskId: string; warm: boolean },
   ): GetTaskDetailResult;
   getSnapshot(
     caller: UserCaller,
     input: { taskId: string; warm: boolean },
   ): GetTaskSnapshotResult;
-  getEvents(
-    caller: UserCaller | HostCaller,
-    input: GetTaskEventsInput,
-  ): GetTaskEventsResult;
+  getEvents(caller: UserCaller, input: GetTaskEventsInput): GetTaskEventsResult;
 }
 
 export function createTaskReadCommands(host: TaskHost): TaskReadCommands {

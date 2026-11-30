@@ -508,7 +508,7 @@ describe("core neutrality baseline: no-manager (store-only) fallback and pre-bod
     authStore = new AuthStore(join(dir, "auth.json"));
     await authStore.load();
     userToken = (await authStore.addToken("alice", "admin")).token;
-    hostToken = (await authStore.addToken("hub-host", "host")).token;
+    hostToken = (await authStore.addToken("hub-host", "api")).token;
 
     const sseManager = Object.assign(new SseManager(), { broadcast() {} });
     const handler = createTestRequestHandler({
@@ -652,7 +652,7 @@ describe("core neutrality baseline: no-manager (store-only) fallback and pre-bod
       port,
       "POST",
       `/api/v1/tasks/${externalChildId}/cancel`,
-      { token: hostToken, body: {} },
+      { token: hostToken, body: { kind: "user" } },
     );
     assert.equal(hostCancelLive.status, 200);
     assert.deepEqual(hostCancelLive.body, { ok: true, status: "idle" });
@@ -661,9 +661,10 @@ describe("core neutrality baseline: no-manager (store-only) fallback and pre-bod
       port,
       "POST",
       `/api/v1/tasks/${childId}/cancel`,
-      { token: hostToken, body: {} },
+      { token: hostToken, body: { kind: "user" } },
     );
-    assert.equal(hostCancelUnrelated.status, 404);
+    // Cancel does not depend on which token asked.
+    assert.equal(hostCancelUnrelated.status, 200);
 
     // Archive + unarchive fallback to Store.
     const archRes = await reqJson(

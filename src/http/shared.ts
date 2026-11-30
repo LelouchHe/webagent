@@ -10,7 +10,7 @@ import type {
 } from "../api/index.ts";
 import type { InboxService } from "../api/index.ts";
 import type { SystemService } from "../api/index.ts";
-import type { HostCaller, TaskOps, UserCaller } from "../api/index.ts";
+import type { TaskOps, UserCaller } from "../api/index.ts";
 import type { TokenRecord } from "../auth-store.ts";
 import type { Config } from "../config.ts";
 import type { SseManager } from "../sse-manager.ts";
@@ -132,17 +132,6 @@ export function getPrincipal(req: IncomingMessage): TokenRecord | undefined {
   return principalByRequest.get(req);
 }
 
-export function toHttpCaller(
-  principal: TokenRecord | undefined,
-): UserCaller | HostCaller {
-  return principal?.scope === "host"
-    ? { kind: "host", name: principal.name }
-    : { kind: "user", tokenName: principal?.name };
-}
-
-export function toUserCaller(
-  principal: TokenRecord | undefined,
-): UserCaller | null {
-  if (principal?.scope === "host") return null;
+export function toUserCaller(principal: TokenRecord | undefined): UserCaller {
   return { kind: "user", tokenName: principal?.name };
 }

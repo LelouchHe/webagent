@@ -50,7 +50,7 @@ interface SingleStepResult {
   response: unknown;
   sse: Array<{ taskId: string; events: Json[] }>;
   mock: Array<{ sessionId: string; calls: Json[] }>;
-  sql: { writes: Json[][]; reads: number };
+  sql: { writes: Json[][]; reads: number } | null;
 }
 
 interface MultiStepResult {
@@ -60,7 +60,7 @@ interface MultiStepResult {
     name: string;
     sse: Array<{ taskId: string; events: Json[] }>;
     mock: Array<{ sessionId: string; calls: Json[] }>;
-    sql: { writes: Json[][]; reads: number };
+    sql: { writes: Json[][]; reads: number } | null;
   }>;
 }
 
@@ -216,7 +216,9 @@ async function runOnce(
         step.action(client, state),
       );
       await settle(instances, step.name);
-      steps.push(observeSteps(instances, step.name, response));
+      steps.push(
+        observeSteps(instances, step.name, response, step.ignoreSql === true),
+      );
     }
     const snapshot =
       instances.size === 1
@@ -713,6 +715,7 @@ function observeStep(
   instance: Instance,
   name: string,
   response: unknown,
+  ignoreSql = false,
 ): SingleStepResult {
   const mock = readLines(instance.mockLog).slice(instance.stepCursor.mock);
   const observer = readLines(instance.observerLog).slice(
@@ -750,11 +753,13 @@ function observeStep(
       "sessionId",
       "calls",
     ),
-    sql: {
-      writes: transactionGroups(observer),
-      reads: observer.filter((line) => (line as JsonObject).kind === "read")
-        .length,
-    },
+    sql: ignoreSql
+      ? null
+      : {
+          writes: transactionGroups(observer),
+          reads: observer.filter((line) => (line as JsonObject).kind === "read")
+            .length,
+        },
   };
   instance.stepCursor = {
     sse: instance.sse.length,
@@ -768,15 +773,16 @@ function observeSteps(
   instances: Map<string, Instance>,
   name: string,
   response: unknown,
+  ignoreSql = false,
 ): StepResult {
   if (instances.size === 1) {
-    return observeStep([...instances.values()][0], name, response);
+    return observeStep([...instances.values()][0], name, response, ignoreSql);
   }
   return {
     name,
     response,
     instances: [...instances.values()].map((instance) => {
-      const { sse, mock, sql } = observeStep(instance, name, null);
+      const { sse, mock, sql } = observeStep(instance, name, null, ignoreSql);
       return { name: instance.name, sse, mock, sql };
     }),
   };

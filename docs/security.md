@@ -97,7 +97,10 @@ The CLI prints the raw token to stdout exactly once. If you lose it, revoke and 
 
 - **`hash`**: SHA-256 of the raw token. The raw value never persists server-side.
 - **`name`**: free-form label, unique per file. Used by the CLI and `/tokens` API to address a token.
-- **`scope`**: `admin` (full access, including token CRUD), `api` (everything except `/tokens/**`), or `host` (connection probes and remote Task create). `webagent --create-token` always creates `admin`. `POST /api/v1/tokens` creates `api` by default and accepts `host`.
+- **`scope`**: `admin` (full access, including token CRUD) or `api`
+  (everything except `/tokens/**`). `webagent --create-token` always creates
+  `admin`; `POST /api/v1/tokens` creates and accepts only `api`. There is no
+  separate peer credential scope.
 - **`lastUsedAt`**: updated on every successful auth, but buffered in memory and flushed every 60s (and on `SIGTERM`) to avoid hot-write churn. Reads from disk return the last-flushed value.
 - **File locking**: `proper-lockfile` guards every read-modify-write so the CLI (which mutates `auth.json` while the daemon is running) and the daemon's flush timer cannot interleave and lose updates.
 
@@ -110,12 +113,9 @@ Every HTTP request flows through `src/auth-middleware.ts`:
 1. If the path matches a whitelist entry → pass through unauthenticated.
 2. Otherwise extract `Authorization: Bearer <token>` from the request header.
 3. Hash the token, look up in `AuthStore`. On match, attach `principal: TokenRecord` to the request and continue. On any failure, return `401 Unauthorized`.
-4. A `host` principal is checked against its explicit connection/create/directory
-   allowlist (including read-only `GET /api/v1/agents`, which never allocates a
-   slot or spawns a cold agent; `POST /api/v1/agents/reload` and
-   `POST /api/v1/clients/:clientId/visibility` remain `api`/`admin` only). Every
-   allowed task read is side-effect-free by default; `warm=1` or `flush=1`
-   explicitly requests that effect. Scopes gate routes, not query parameters.
+4. Route-specific behavior after authentication is based on explicit request
+   fields and persisted Task relation facts plus the authenticated token name.
+   The token name is an identity, not a reduced capability.
 5. At egress (`src/event-egress.ts`, `src/sse-manager.ts`), attachment label
    enrichment and attachment URL re-signing explicitly exclude
    `permission_request.rawInput` so security-sensitive permission inputs are
@@ -137,6 +137,16 @@ Whitelisted paths (no auth required):
 | `GET /api/v1/files/content`                                           | Auth via a path-bound HMAC signature; file info/list remain Bearer-only   |
 
 Anything else (chat history, prompt submission, model selection, bash, push subscriptions) requires a Bearer token.
+
+For multi-host, an `api` token issued by an owner instance is usable by the
+configured peer with the same authority as any other `api` caller of that
+owner. Anyone holding an instance's `api` credential must therefore be treated
+as having the `api` capability of every peer that instance connects to: the
+trusted caller can use this instance as a full-API conduit to those peers.
+This trust statement does **not** mean the same bearer token authenticates
+directly on another instance; each connection still uses that instance's
+separately issued credential. Protect, rotate, and revoke every credential
+accordingly.
 
 ### Frontend wiring
 

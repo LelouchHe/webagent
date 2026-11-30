@@ -161,8 +161,8 @@ async function createHarness(
     adminToken = (await authStore.addToken("boss", "admin")).token;
     apiToken = (await authStore.addToken("browser", "api")).token;
     otherApiToken = (await authStore.addToken("peer-ui", "api")).token;
-    hostToken = (await authStore.addToken("hub-a", "host")).token;
-    otherHostToken = (await authStore.addToken("hub-b", "host")).token;
+    hostToken = (await authStore.addToken("hub-a", "api")).token;
+    otherHostToken = (await authStore.addToken("hub-b", "api")).token;
   }
 
   const sseManager = {
@@ -704,7 +704,7 @@ describe("HTTP ops idempotency, legacy client_ops removal, and fixed task create
     assert.equal(f405a.status, 405);
   });
 
-  it("detects fingerprint conflicts (method, URL/query, raw bytes), isolates callers, and enforces host & admin gates before ops", async () => {
+  it("detects fingerprint conflicts (method, URL/query, raw bytes), isolates callers, and enforces peer & admin gates before ops", async () => {
     const h = await track(await createHarness());
     const child = await postJson(h.port, "/api/v1/tasks", h.apiToken, {
       agentId: "mock",
@@ -768,8 +768,9 @@ describe("HTTP ops idempotency, legacy client_ops removal, and fixed task create
     assert.equal(otherCaller.status, 200);
     assert.equal(h.store.getTask(taskId)?.title, "OtherCaller");
 
-    // Non-owning host token with valid X-Client-Op-Id still hits external-parent check (404),
-    // proving the original req instance (WeakMap principal) is preserved across body buffering.
+    // A non-owning token is an ordinary caller: cancel succeeds, while delete
+    // (below) is a normal delete rather than a peer delete. The original req
+    // instance (WeakMap principal) is preserved across body buffering.
     const ownedByA = await postJson(
       h.port,
       "/api/v1/tasks",
@@ -780,23 +781,27 @@ describe("HTTP ops idempotency, legacy client_ops removal, and fixed task create
     assert.equal(ownedByA.status, 201);
     const hostChildId = ownedByA.body.id as string;
 
-    const wrongHostCancel = await sendHttp(h.port, {
+    const wrongPeerCancel = await sendHttp(h.port, {
       method: "POST",
       path: `/api/v1/tasks/${hostChildId}/cancel`,
       token: h.otherHostToken,
       body: { kind: "user" },
       opId: `op-wrong-host-${randomUUID()}`,
     });
-    assert.equal(wrongHostCancel.status, 404);
+    assert.equal(wrongPeerCancel.status, 200);
 
-    const wrongHostDelete = await sendHttp(h.port, {
+    const wrongPeerDelete = await sendHttp(h.port, {
       method: "DELETE",
       path: `/api/v1/tasks/${hostChildId}`,
       token: h.otherHostToken,
       opId: `op-wrong-host-del-${randomUUID()}`,
     });
-    assert.equal(wrongHostDelete.status, 404);
-    assert.ok(h.store.getTask(hostChildId), "wrong host must not delete task");
+    assert.equal(wrongPeerDelete.status, 200);
+    assert.equal(
+      h.store.getTask(hostChildId),
+      undefined,
+      "without a matching peer edge, api DELETE is a normal delete",
+    );
 
     // Admin token revoked and re-issued with the SAME name as non-admin (`api`):
     // replaying its previously successful DELETE /tokens/:name opId must return 403 BEFORE replay!
@@ -1427,7 +1432,7 @@ describe("HTTP ops idempotency, legacy client_ops removal, and fixed task create
   it("host create replay hits surviving task with external parent link across owner Root exit", async () => {
     const h = await track(await createHarness());
     const opId = `op-host-create-${randomUUID()}`;
-    const expectedId = opIdentity(TASK_CREATE_NAMESPACE, "host:hub-a", opId);
+    const expectedId = opIdentity(TASK_CREATE_NAMESPACE, "token:hub-a", opId);
     const reqBody = {
       agentId: "mock",
       parentId: "hub-parent-1",

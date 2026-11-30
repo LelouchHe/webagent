@@ -1,11 +1,4 @@
-import type { AuthStore, Scope, TokenRecord } from "./auth-store.ts";
-import { AGENT_ID_PATTERN } from "./config.ts";
-
-const AGENT_ID_SEGMENT = AGENT_ID_PATTERN.source.replace(/^\^|\$$/g, "");
-const HOST_AGENT_DETAIL_RE = new RegExp(`^/api/v1/agents/${AGENT_ID_SEGMENT}$`);
-const HOST_AGENT_PROBE_RE = new RegExp(
-  `^/api/v1/agents/${AGENT_ID_SEGMENT}/probe$`,
-);
+import type { AuthStore, TokenRecord } from "./auth-store.ts";
 
 export type AuthFailureReason = "missing" | "invalid";
 
@@ -97,37 +90,6 @@ export function isWhitelistedPath(method: string, path: string): boolean {
   return false;
 }
 
-const HOST_SCOPE_PATHS: readonly WhitelistEntry[] = [
-  { method: "GET", test: (p) => p === "/api/v1/auth/verify" },
-  { method: "GET", test: (p) => p === "/api/v1/agents" },
-  { method: "GET", test: (p) => HOST_AGENT_DETAIL_RE.test(p) },
-  { method: "POST", test: (p) => HOST_AGENT_PROBE_RE.test(p) },
-  { method: "POST", test: (p) => p === "/api/v1/tasks" },
-  {
-    method: "POST",
-    test: (p) => /^\/api\/v1\/tasks\/[A-Za-z0-9_-]+\/cancel\/?$/.test(p),
-  },
-  {
-    method: "DELETE",
-    test: (p) => /^\/api\/v1\/tasks\/[A-Za-z0-9_-]+\/?$/.test(p),
-  },
-  {
-    method: "GET",
-    test: (p) =>
-      /^\/api\/v1\/tasks\/[A-Za-z0-9_-]+\/(?:events|status)$/.test(p),
-  },
-  { method: "GET", test: (p) => p === "/api/v1/link/outbox" },
-  { method: "GET", test: (p) => p === "/api/v1/link/watch" },
-  { method: "POST", test: (p) => p === "/api/v1/link/entries" },
-];
-
-export function isHostScopeAllowedPath(method: string, path: string): boolean {
-  const m = method.toUpperCase();
-  return HOST_SCOPE_PATHS.some(
-    (entry) => entry.method === m && entry.test(path),
-  );
-}
-
 /**
  * Validate the Authorization header against the auth store.
  * Touches lastUsedAt on success. Pure header parsing + store lookup —
@@ -157,18 +119,4 @@ export function authenticate(
 
   store.touchLastUsed(token);
   return { ok: true, principal };
-}
-
-/**
- * Returns true if the auth result has at least the required scope.
- * admin > api; host is a separate capability scope.
- */
-export function requireScope(result: AuthResult, required: Scope): boolean {
-  if (!result.ok) return false;
-  const rank: Record<Scope, number> = {
-    host: -1,
-    api: 1,
-    admin: 2,
-  };
-  return rank[result.principal.scope] >= rank[required];
 }

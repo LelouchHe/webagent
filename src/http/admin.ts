@@ -26,8 +26,8 @@ import {
 function handleLinkOutbox(ctx: RouteContext): void {
   const { req, res, requestParams, deps } = ctx;
   const principal = principalByRequest.get(req);
-  if (principal?.scope !== "host") {
-    json(res, HTTP_STATUS.FORBIDDEN, { error: "Forbidden" });
+  if (!principal) {
+    json(res, HTTP_STATUS.UNAUTHORIZED, { error: "Unauthorized" });
     return;
   }
   if (!deps.linkSyncOwner) {
@@ -59,8 +59,8 @@ function handleLinkOutbox(ctx: RouteContext): void {
 function handleLinkWatch(ctx: RouteContext): void {
   const { req, res, requestParams, deps } = ctx;
   const principal = principalByRequest.get(req);
-  if (principal?.scope !== "host") {
-    json(res, HTTP_STATUS.FORBIDDEN, { error: "Forbidden" });
+  if (!principal) {
+    json(res, HTTP_STATUS.UNAUTHORIZED, { error: "Unauthorized" });
     return;
   }
   if (!deps.linkSyncOwner) {
@@ -125,8 +125,8 @@ function handleLinkWatch(ctx: RouteContext): void {
 async function handleLinkEntries(ctx: RouteContext): Promise<void> {
   const { req, res, deps, readBody } = ctx;
   const principal = principalByRequest.get(req);
-  if (principal?.scope !== "host") {
-    json(res, HTTP_STATUS.FORBIDDEN, { error: "Forbidden" });
+  if (!principal) {
+    json(res, HTTP_STATUS.UNAUTHORIZED, { error: "Unauthorized" });
     return;
   }
   if (!deps.linkSyncOwner) {
@@ -184,7 +184,7 @@ async function handleTokensCreate(ctx: RouteContext): Promise<void> {
     json(res, HTTP_STATUS.BAD_REQUEST, {
       error:
         field === "scope"
-          ? "scope must be 'api' or 'host'"
+          ? "scope must be 'api'"
           : "Invalid token request body",
     });
     return;

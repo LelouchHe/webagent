@@ -78,7 +78,6 @@ describe("REST collaboration message constructive idempotency", () => {
   let authStore: AuthStore;
   let aliceToken: string;
   let bobToken: string;
-  let hostToken: string;
   let server: http.Server;
   let port: number;
   let broadcastCalls: Array<Record<string, unknown>>;
@@ -159,7 +158,6 @@ describe("REST collaboration message constructive idempotency", () => {
     await authStore.load();
     aliceToken = (await authStore.addToken("alice", "api")).token;
     bobToken = (await authStore.addToken("bob", "api")).token;
-    hostToken = (await authStore.addToken("hub-1", "host")).token;
 
     const sseManager = Object.assign(new SseManager(60_000), {
       broadcast(event: Record<string, unknown>) {
@@ -500,27 +498,12 @@ describe("REST collaboration message constructive idempotency", () => {
     });
     assert.equal(unauth.status, 401);
 
-    // Host token replaying an accepted op -> 403 with zero mutations/side effects
-    const hostReplay = await postMessage(port, "task-a", {
-      token: hostToken,
-      opId: sharedOpId,
-      body: { targetTaskId: "task-b", body: "hello" },
-    });
-    assert.equal(hostReplay.status, 403);
-
-    // Fresh op with missing or host token -> 401 / 403 with zero mutations/side effects
+    // Fresh op with missing token -> 401 with zero mutations/side effects
     const unauthFresh = await postMessage(port, "task-a", {
       opId: randomUUID(),
       body: { targetTaskId: "task-b", body: "unauthorized fresh" },
     });
     assert.equal(unauthFresh.status, 401);
-
-    const hostFresh = await postMessage(port, "task-a", {
-      token: hostToken,
-      opId: randomUUID(),
-      body: { targetTaskId: "task-b", body: "host fresh" },
-    });
-    assert.equal(hostFresh.status, 403);
 
     assert.deepEqual(
       {

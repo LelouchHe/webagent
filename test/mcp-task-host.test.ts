@@ -245,7 +245,7 @@ describe("MCP Task tool host", () => {
     });
 
     const createdRes = await routed.create(
-      { kind: "host", name: "peer" },
+      { kind: "user", tokenName: "peer" },
       {
         opId: null,
         agentId: "test-agent",
@@ -259,7 +259,7 @@ describe("MCP Task tool host", () => {
     assert.equal(remoteCalls, 0);
 
     const relayRes = await routed.create(
-      { kind: "host", name: "peer" },
+      { kind: "user", tokenName: "peer" },
       {
         opId: null,
         agentId: "test-agent",
@@ -305,7 +305,7 @@ describe("MCP Task tool host", () => {
     const host = createLocalTaskOps({ store, tasks });
 
     const createdRes = await host.create(
-      { kind: "host", name: "peer" },
+      { kind: "user", tokenName: "peer" },
       {
         opId: null,
         agentId: "test-agent",
@@ -331,37 +331,44 @@ describe("MCP Task tool host", () => {
     assert.equal(store.getExternalParentId(created.task.id), "external-parent");
   });
 
-  it("does not reinterpret a local-id collision as a remote parent", async () => {
+  it("classifies a live local parentId as a local parent rather than external", async () => {
     store.createTask(
-      "external-parent",
+      "local-parent-id",
       dir,
       "auto",
       "test-agent",
-      "session-external-parent",
+      "session-local-parent",
     );
+    tasks.attachExecutionBridge({
+      ...mockBridgeStubs(),
+      newSession: async () => ({
+        sessionId: "session-local-child",
+        configOptions: [],
+      }),
+    });
     const host = createLocalTaskOps({ store, tasks });
     const createdRes = await host.create(
-      { kind: "host", name: "peer" },
+      { kind: "user", tokenName: "peer" },
       {
         opId: null,
         agentId: "test-agent",
-        parentId: "external-parent",
-        title: "Remote child",
+        parentId: "local-parent-id",
+        title: "Local child",
         cwd: dir,
       },
     );
     assert.equal(createdRes.kind, "ok");
     const created = createdRes.result;
 
-    assert.equal(store.getTask(created.task.id)?.parent_id, null);
-    assert.equal(store.getExternalParentId(created.task.id), "external-parent");
+    assert.equal(store.getTask(created.task.id)?.parent_id, "local-parent-id");
+    assert.equal(store.getExternalParentId(created.task.id), null);
   });
 
   it("validates the executor agent and cwd before committing", async () => {
     const host = createLocalTaskOps({ store, tasks });
     assert.deepEqual(
       await host.create(
-        { kind: "host", name: "peer" },
+        { kind: "user", tokenName: "peer" },
         {
           opId: null,
           agentId: "missing",
@@ -374,7 +381,7 @@ describe("MCP Task tool host", () => {
     );
     await assert.rejects(
       host.create(
-        { kind: "host", name: "peer" },
+        { kind: "user", tokenName: "peer" },
         {
           opId: null,
           agentId: "test-agent",
@@ -394,16 +401,16 @@ describe("MCP Task tool host", () => {
     );
   });
 
-  it("requires a non-empty Host external parent before any side effect", async () => {
+  it("rejects empty or whitespace parentId before any side effect", async () => {
     const host = createLocalTaskOps({ store, tasks });
     const before = store.listTasks().length;
-    for (const parentId of [undefined, "", "   ", 42]) {
+    for (const parentId of ["", "   "]) {
       const res = await host.create(
-        { kind: "host", name: "peer" },
+        { kind: "user", tokenName: "peer" },
         {
           opId: null,
           agentId: "test-agent",
-          parentId: parentId as string | undefined,
+          parentId,
           title: "Rejected remote child",
           cwd: dir,
         },
@@ -418,7 +425,7 @@ describe("MCP Task tool host", () => {
   it("keeps deferred remote tasks after empty-task cleanup", async () => {
     const host = createLocalTaskOps({ store, tasks });
     const remoteRes = await host.create(
-      { kind: "host", name: "peer" },
+      { kind: "user", tokenName: "peer" },
       {
         opId: null,
         agentId: "test-agent",

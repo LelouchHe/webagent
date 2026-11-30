@@ -1,4 +1,6 @@
 import Database from "better-sqlite3";
+import assert from "node:assert/strict";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { scenario, type Json, type JsonObject } from "../types.ts";
 import {
@@ -12,6 +14,9 @@ interface State {
   parentId: string;
   ownerDb: string;
   hubDb: string;
+  ownerAuth: string;
+  hubAuth: string;
+  tokenPath: string;
 }
 
 function readRows(dbPath: string, sql: string): Json {
@@ -188,6 +193,24 @@ export default scenario<State>({
               { type: "reply", text: "Second after receipt done." },
             ],
           },
+          {
+            match: "queued across same-name api rotation",
+            actions: [
+              {
+                type: "mcp",
+                calls: [
+                  {
+                    tool: "task_update",
+                    arguments: {
+                      status: "done",
+                      body: "Rotation entry delivered.",
+                    },
+                  },
+                ],
+              },
+              { type: "reply", text: "Rotation entry delivered." },
+            ],
+          },
         ],
       },
     },
@@ -312,6 +335,24 @@ export default scenario<State>({
             ],
           },
           {
+            match: "queue across rotation",
+            actions: [
+              {
+                type: "mcp",
+                calls: [
+                  {
+                    tool: "task_send",
+                    arguments: {
+                      target: "$task:Child One",
+                      body: "queued across same-name api rotation",
+                    },
+                  },
+                ],
+              },
+              { type: "reply", text: "Rotation entry queued." },
+            ],
+          },
+          {
             match: "Task status: done",
             actions: [{ type: "reply", text: "Report received." }],
           },
@@ -325,7 +366,7 @@ export default scenario<State>({
     },
   },
   async setup(context) {
-    await provisionHostToken(context, { scope: "host" });
+    const provisioned = await provisionHostToken(context, { scope: "api" });
     const bootstrapped = await context
       .instance("hub")
       .rest("POST", "/api/v1/tasks/bootstrap");
@@ -337,6 +378,9 @@ export default scenario<State>({
       parentId: body.id,
       ownerDb: join(context.instances.owner.root, "data", "webagent.db"),
       hubDb: join(context.instances.hub.root, "data", "webagent.db"),
+      ownerAuth: join(context.instances.owner.root, "data", "auth.json"),
+      hubAuth: join(context.instances.hub.root, "data", "auth.json"),
+      tokenPath: provisioned.tokenPath,
     };
   },
   steps(_client, state) {
@@ -589,6 +633,176 @@ export default scenario<State>({
           link.connect("watch");
           await waitForHost(client, "hub", "owner", "connected");
           return { status: response.status };
+        },
+      },
+      {
+        name: "same-name-api-rotation-resumes-persisted-link-head-once [behavior proof]",
+        ignoreSql: true,
+        action: async (client) => {
+          const link = client.forwarder("link");
+          const childId = (
+            readRows(
+              state.hubDb,
+              `SELECT remote_task_id FROM remote_tasks
+               WHERE remote_role = 'child' AND remote_host = 'owner'
+               ORDER BY rowid LIMIT 1`,
+            ) as Array<{ remote_task_id: string }>
+          )[0]?.remote_task_id;
+          if (!childId) throw new Error("remote child missing for rotation");
+          link.disconnect("post");
+          link.disconnect("watch");
+          const queued = await client
+            .instance("hub")
+            .rest("POST", `/api/v1/tasks/${state.parentId}/prompt`, {
+              text: "queue across rotation",
+            });
+          if (queued.status !== 202) {
+            throw new Error(
+              `rotation link queue request failed: ${JSON.stringify(queued)}`,
+            );
+          }
+          await waitForRows(
+            state.hubDb,
+            `SELECT 1 FROM events
+             WHERE task_id = '${state.parentId}' AND type = 'prompt_done'
+               AND seq > (SELECT MAX(seq) FROM events
+                          WHERE task_id = '${state.parentId}'
+                            AND data LIKE '%Rotation entry queued.%')`,
+          );
+          const entry = (
+            (await waitForRows(
+              state.hubDb,
+              `SELECT pos, entry_id FROM outbox
+               WHERE remote_role = 'child'
+                 AND data_json LIKE '%queued across same-name api rotation%'`,
+            )) as Array<{ pos: number; entry_id: string }>
+          )[0];
+          const entryPos = entry.pos;
+          const cursorBefore = (
+            readRows(
+              state.hubDb,
+              `SELECT COALESCE((SELECT pushed_pos FROM outbox_cursors
+                                WHERE remote_role = 'child' AND remote_host = 'owner'), 0) AS pos`,
+            ) as Array<{ pos: number }>
+          )[0].pos;
+          assert.ok(
+            cursorBefore < entryPos,
+            "the persisted entry must still be ahead of the original cursor",
+          );
+          const ownerBeforeRestart = readRows(
+            state.ownerDb,
+            `SELECT COUNT(*) AS count FROM deliveries
+             WHERE source_entry_id = '${entry.entry_id}'`,
+          ) as Array<{ count: number }>;
+          assert.equal(
+            ownerBeforeRestart[0]?.count,
+            0,
+            "the owner must not receive the entry before restart",
+          );
+          const revoked = await client
+            .instance("owner")
+            .rest("DELETE", "/api/v1/tokens/hub-connection");
+          if (revoked.status !== 204) {
+            throw new Error(
+              `same-name credential revoke failed: ${JSON.stringify(revoked)}`,
+            );
+          }
+          const rotated = await client
+            .instance("owner")
+            .rest("POST", "/api/v1/tokens", {
+              name: "hub-connection",
+              scope: "api",
+            });
+          const rotatedBody = rotated.body as JsonObject;
+          if (rotated.status !== 201 || typeof rotatedBody.token !== "string") {
+            throw new Error(
+              `same-name credential issue failed: ${JSON.stringify(rotated)}`,
+            );
+          }
+          writeFileSync(state.tokenPath, rotatedBody.token);
+          const attemptsBeforeRestart = link.attemptedEntryIds("post").length;
+          await client.restart("hub");
+          link.connect("post");
+          await waitForRows(
+            state.hubDb,
+            `SELECT 1 FROM outbox_cursors
+             WHERE remote_role = 'child' AND remote_host = 'owner'
+               AND pushed_pos >= ${entryPos}`,
+          );
+          const ownerCount = await waitForRows(
+            state.ownerDb,
+            `SELECT COUNT(*) AS count FROM deliveries
+             WHERE source_entry_id = '${entry.entry_id}' HAVING COUNT(*) = 1`,
+          );
+          link.connect("watch");
+          await waitForHost(client, "hub", "owner", "connected");
+          // The child answers the resumed entry with a report that travels
+          // back over watch; wait until the hub has delivered it and the root
+          // turn has finished, so the observed end state does not depend on
+          // whether that report had arrived yet.
+          await waitForRows(
+            state.hubDb,
+            `SELECT 1 FROM events
+             WHERE task_id = '${state.parentId}' AND type = 'prompt_done'
+               AND seq > (SELECT MAX(seq) FROM events
+                          WHERE task_id = '${state.parentId}'
+                            AND type = 'collaboration_prompt'
+                            AND data LIKE '%Rotation entry delivered.%')`,
+          );
+          await waitSettled(state);
+          const cursorAfter = (
+            readRows(
+              state.hubDb,
+              `SELECT pushed_pos AS pos FROM outbox_cursors
+               WHERE remote_role = 'child' AND remote_host = 'owner'`,
+            ) as Array<{ pos: number }>
+          )[0].pos;
+          const newAttempts = link
+            .attemptedEntryIds("post")
+            .slice(attemptsBeforeRestart);
+          const staleEntryIds = (
+            readRows(
+              state.hubDb,
+              `SELECT entry_id FROM outbox
+               WHERE remote_role = 'child' AND remote_host = 'owner'
+                 AND pos <= ${cursorBefore}`,
+            ) as Array<{ entry_id: string }>
+          ).map((row) => row.entry_id);
+          assert.equal(
+            newAttempts.filter((id) => id === entry.entry_id).length,
+            1,
+            "the pending entry must be sent exactly once after restart",
+          );
+          assert.equal(
+            newAttempts.some((id) => staleEntryIds.includes(id)),
+            false,
+            "restart must resume after the original pushed cursor",
+          );
+          assert.ok(
+            cursorAfter >= entryPos,
+            "cursor must advance past the resumed entry",
+          );
+          const scopes = {
+            owner: (
+              JSON.parse(readFileSync(state.ownerAuth, "utf8")) as {
+                tokens: Array<{ scope: string }>;
+              }
+            ).tokens.filter((token) => token.scope === "host").length,
+            hub: (
+              JSON.parse(readFileSync(state.hubAuth, "utf8")) as {
+                tokens: Array<{ scope: string }>;
+              }
+            ).tokens.filter((token) => token.scope === "host").length,
+          };
+          return {
+            queuedStatus: queued.status,
+            entryPos,
+            cursorBefore,
+            cursorAfter,
+            newAttempts,
+            ownerCount,
+            hostScopes: scopes,
+          };
         },
       },
     ];

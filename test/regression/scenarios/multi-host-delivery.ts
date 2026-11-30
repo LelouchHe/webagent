@@ -343,7 +343,7 @@ export default scenario<State>({
     },
   },
   async setup(context) {
-    await provisionHostToken(context, { scope: "host" });
+    await provisionHostToken(context, { scope: "api" });
     const bootstrapped = await context
       .instance("hub")
       .rest("POST", "/api/v1/tasks/bootstrap");

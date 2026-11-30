@@ -83,13 +83,20 @@ Write endpoints (`POST`/`PUT`/`PATCH`/`DELETE`) under `/api/**` accept an option
 - **Omitted header:** executes normally with no replay buffering.
 - **Invalid header** (empty, duplicate, or >128 chars): `400` (`code: "invalid_op_id"`).
 - **Rejected routes** (`POST /api/v1/tokens`, `POST /api/v1/sse-ticket`, `POST /api/v1/tasks/:id/attachments`, `POST /api/v1/agents/:agentId/probe`): return `400` (`code: "op_id_not_supported"`) whenever `X-Client-Op-Id` is present.
-- **Fact-based routes** (`POST /api/v1/tasks`, `POST /api/v1/tasks/:id/messages`): derive deterministic primary keys directly from `(callerScope, opId)` and replay or return `409` on payload conflict.
+- **Fact-based routes** (`POST /api/v1/tasks`, `POST /api/v1/tasks/:id/messages`): derive deterministic primary keys directly from `(callerScope, opId)` and replay or return `409` on payload conflict. Task
+  creation bypasses the generic `ops` adapter. HTTP caller scopes are
+  `token:<authenticated name>` (agent callers use `agent:<task id>`).
 - **Peer link push** (`POST /api/v1/link/entries`): deduplicates by the envelope's own `id`, not `X-Client-Op-Id`.
 - **All other `/api/**` writes:** backed by the 24-hour `ops` table (`src/http/ops-adapter.ts`) — exact response snapshot replay, in-flight coalescing, `409 op_conflict` on fingerprint mismatch, and `409 op_aborted` on crash-orphaned `pending` rows. Static `401`/`403` auth checks always run before replay.
 
 ### Authentication and Scopes
 
-Bearer authentication is enforced on `/api/**` by `src/auth-middleware.ts`. Three token scopes exist: `admin`, `api`, and `host`. See [Security](security.md) for the exact public whitelist, SSE ticket exchange, HMAC-signed attachment/file URLs, and CSP invariants.
+Bearer authentication is enforced on `/api/**` by `src/auth-middleware.ts`.
+Only two token scopes exist: `admin` and `api`. Multi-host peers use owner-issued
+`api` credentials; their Task lifecycle meaning comes from request facts and
+the authenticated token name, not from a credential scope. See
+[Security](security.md) for the exact public whitelist, SSE ticket exchange,
+HMAC-signed attachment/file URLs, and CSP invariants.
 
 ---
 
@@ -100,7 +107,11 @@ All paths, query parameters, request/response schemas, and status codes are auth
 ### Tasks and Execution
 
 - `GET /api/v1/tasks` — list active or archived (`?archived=true`) tasks, optional `?source=` / `?agent=` filter
-- `POST /api/v1/tasks` — create a task (local or remote target via `host`)
+- `POST /api/v1/tasks` — create a task (local or remote target via `host`). On
+  the receiving instance, a live local `parentId` means local creation, a
+  local tombstone means `404`, and any other id means the caller's external
+  parent; that external relation is stored atomically with the deferred owner
+  task. Omitted/null `parentId` keeps the local Root default.
 - `POST /api/v1/tasks/bootstrap` — single-flight workspace Root bootstrap
 - `GET /api/v1/tasks/:id` — task detail (`?warm=1` for background warm-up)
 - `DELETE /api/v1/tasks/:id` — delete task (or Root exit)
@@ -122,9 +133,9 @@ All paths, query parameters, request/response schemas, and status codes are auth
 
 - `GET /api/v1` — discovery index of primary endpoint prefixes
 - `GET /api/v1/openapi.json` — public self-contained bundled OpenAPI 3.1 specification (no Bearer auth; all `$ref`s resolved into `components.schemas`)
-- `GET /api/v1/agents` — cold-safe configured agent directory (`defaultAgentId`, `agents[{ id, info }]`; read-only, never starts a process; allowed for `api`, `admin`, `host`)
-- `GET /api/v1/agents/:agentId` — cold-safe agent detail (`{ id, info, configOptions }`, `configOptions: AgentConfigOption[] | null` without `currentValue`, `null` when unobserved; `404 agent_not_found` for unconfigured id; read-only, never starts a process; allowed for `api`, `admin`, `host`)
-- `POST /api/v1/agents/:agentId/probe` — probe a configured agent's config options via an internal probe session (`{ id, info, configOptions }` with non-null `AgentConfigOption[]`, no `currentValue`; may start the agent process on demand; rejects `X-Client-Op-Id` with `400 op_id_not_supported`, never enters `ops`; `404 agent_not_found`, `503 agent_unavailable`, `502 agent_probe_failed`, `504 agent_probe_timeout`; allowed for `api`, `admin`, `host`)
+- `GET /api/v1/agents` — cold-safe configured agent directory (`defaultAgentId`, `agents[{ id, info }]`; read-only, never starts a process; allowed for `api`, `admin`)
+- `GET /api/v1/agents/:agentId` — cold-safe agent detail (`{ id, info, configOptions }`, `configOptions: AgentConfigOption[] | null` without `currentValue`, `null` when unobserved; `404 agent_not_found` for unconfigured id; read-only, never starts a process; allowed for `api`, `admin`)
+- `POST /api/v1/agents/:agentId/probe` — probe a configured agent's config options via an internal probe session (`{ id, info, configOptions }` with non-null `AgentConfigOption[]`, no `currentValue`; may start the agent process on demand; rejects `X-Client-Op-Id` with `400 op_id_not_supported`, never enters `ops`; `404 agent_not_found`, `503 agent_unavailable`, `502 agent_probe_failed`, `504 agent_probe_timeout`; allowed for `api`, `admin`)
 - `POST /api/v1/agents/reload` — restart an agent subprocess (default agent or bound agent for `taskId`)
 - `GET /api/v1/config` — workspace static config (`rootTaskId`, `defaultAgentId`, `cancelTimeout`, `recentPathsLimit`)
 - `GET /api/v1/version` — public server version probe (`{ server }`)
@@ -136,7 +147,7 @@ All paths, query parameters, request/response schemas, and status codes are auth
 ### Hosts
 
 - `GET /api/v1/hosts` — in-memory outbound peer host connection states (`name`, `url`, `state`, `reason?`, `since`). See [Multi-Host Architecture](architecture/multi-host.md) and [Configuration](configuration.md).
-- `GET /api/v1/link/outbox` / `GET /api/v1/link/watch` / `POST /api/v1/link/entries` — symmetric peer link read, SSE watch, and push transport (`host` scope).
+- `GET /api/v1/link/outbox` / `GET /api/v1/link/watch` / `POST /api/v1/link/entries` — symmetric peer link read, SSE watch, and push transport (`api` scope).
 
 ### Inbox
 

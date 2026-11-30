@@ -46,11 +46,11 @@ export const TaskCancelStatusValues = [
 export const TaskCancelStatusSchema = z.enum(TaskCancelStatusValues);
 export type TaskCancelStatus = z.infer<typeof TaskCancelStatusSchema>;
 
-export const TokenScopeValues = ["admin", "api", "host"] as const;
+export const TokenScopeValues = ["admin", "api"] as const;
 export const TokenScopeSchema = z.enum(TokenScopeValues);
 export type TokenScope = z.infer<typeof TokenScopeSchema>;
 
-export const CreateTokenScopeValues = ["api", "host"] as const;
+export const CreateTokenScopeValues = ["api"] as const;
 export const CreateTokenScopeSchema = z.enum(CreateTokenScopeValues);
 export type CreateTokenScope = z.infer<typeof CreateTokenScopeSchema>;
 

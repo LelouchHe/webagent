@@ -57,7 +57,7 @@
         }
       },
       "Forbidden": {
-        "description": "Forbidden (scope or host_scope restriction)",
+        "description": "Forbidden (insufficient scope)",
         "content": {
           "application/json": {
             "schema": {
@@ -1491,7 +1491,17 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "./schemas/tasks.json#/$defs/HostCancelBody"
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "not": {
+                      "required": ["kind"]
+                    }
+                  },
+                  {
+                    "$ref": "./schemas/tasks.json#/$defs/HostCancelBody"
+                  }
+                ]
               }
             }
           }

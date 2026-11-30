@@ -29,6 +29,7 @@ interface ChannelState {
   holdArms: HoldArm[];
   held: ActiveExchange | null;
   active: Set<ActiveExchange>;
+  attemptedEntryIds: string[];
 }
 
 export class RegressionForwarder {
@@ -92,6 +93,10 @@ export class RegressionForwarder {
     return this.channels[channel].dropResponses;
   }
 
+  attemptedEntryIds(channel: RegressionForwarderChannel): string[] {
+    return [...this.channels[channel].attemptedEntryIds];
+  }
+
   holdNextResponse(channel: RegressionForwarderChannel): Promise<void> {
     let releaseHeld: (() => void) | undefined;
     const promise = new Promise<void>((resolve) => {
@@ -149,6 +154,23 @@ export class RegressionForwarder {
       upstreamResponse: null,
     };
     state?.active.add(exchange);
+    if (state && channel === "post") {
+      const chunks: Buffer[] = [];
+      request.on("data", (chunk) => {
+        chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+      });
+      request.once("end", () => {
+        try {
+          const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as {
+            id?: unknown;
+          };
+          if (typeof body.id === "string")
+            state.attemptedEntryIds.push(body.id);
+        } catch {
+          // The target owns malformed-body handling.
+        }
+      });
+    }
     const finish = () => {
       if (state) state.active.delete(exchange);
       if (exchange.upstreamResponse) exchange.upstreamResponse.destroy();
@@ -222,6 +244,7 @@ function createChannelState(): ChannelState {
     holdArms: [],
     held: null,
     active: new Set(),
+    attemptedEntryIds: [],
   };
 }
 

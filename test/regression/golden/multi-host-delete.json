@@ -191,11 +191,11 @@
               ]
             },
             {
-              "taskId": "f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee",
+              "taskId": "e0df3962-40eb-5b39-9063-f3b9ffbaccf2",
               "events": [
                 {
                   "type": "state_patch",
-                  "taskId": "f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee",
+                  "taskId": "e0df3962-40eb-5b39-9063-f3b9ffbaccf2",
                   "seq": 1,
                   "patch": {
                     "runtime": {
@@ -210,7 +210,7 @@
                 },
                 {
                   "type": "state_patch",
-                  "taskId": "f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee",
+                  "taskId": "e0df3962-40eb-5b39-9063-f3b9ffbaccf2",
                   "seq": 2,
                   "patch": {
                     "runtime": {
@@ -223,7 +223,7 @@
                 },
                 {
                   "type": "message_chunk",
-                  "taskId": "f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee",
+                  "taskId": "e0df3962-40eb-5b39-9063-f3b9ffbaccf2",
                   "text": "REGRESSION_WAIT: busy-worker",
                   "epoch": "00000000-0000-4000-8000-000000000002",
                   "segmentId": 1,
@@ -232,7 +232,7 @@
                 },
                 {
                   "type": "state_patch",
-                  "taskId": "f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee",
+                  "taskId": "e0df3962-40eb-5b39-9063-f3b9ffbaccf2",
                   "seq": 3,
                   "patch": {
                     "runtime": {
@@ -247,7 +247,7 @@
                 },
                 {
                   "type": "state_patch",
-                  "taskId": "f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee",
+                  "taskId": "e0df3962-40eb-5b39-9063-f3b9ffbaccf2",
                   "seq": 4,
                   "patch": {
                     "runtime": {
@@ -257,7 +257,7 @@
                 },
                 {
                   "type": "state_patch",
-                  "taskId": "f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee",
+                  "taskId": "e0df3962-40eb-5b39-9063-f3b9ffbaccf2",
                   "seq": 5,
                   "patch": {
                     "runtime": {
@@ -270,7 +270,7 @@
                 },
                 {
                   "type": "task_deleted",
-                  "taskId": "f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee",
+                  "taskId": "e0df3962-40eb-5b39-9063-f3b9ffbaccf2",
                   "agentId": "mock",
                   "parentId": null,
                   "clientOpId": "00000000-0000-4000-8001-00000000000c"
@@ -327,7 +327,7 @@
                   "kind": "write",
                   "method": "run",
                   "sql": "DELETE FROM shares WHERE task_id = ? AND shared_at IS NULL",
-                  "args": ["f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee"]
+                  "args": ["e0df3962-40eb-5b39-9063-f3b9ffbaccf2"]
                 },
                 {
                   "kind": "write",
@@ -339,7 +339,7 @@
                     "hub-connection",
                     1,
                     "relation",
-                    "{\"kind\":\"child_left\",\"parentTaskId\":\"00000000-0000-4000-8001-000000000005\",\"childTaskId\":\"f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee\",\"accountOpen\":true}",
+                    "{\"kind\":\"child_left\",\"parentTaskId\":\"00000000-0000-4000-8001-000000000005\",\"childTaskId\":\"e0df3962-40eb-5b39-9063-f3b9ffbaccf2\",\"accountOpen\":true}",
                     null,
                     1789333200000
                   ]
@@ -348,13 +348,13 @@
                   "kind": "write",
                   "method": "run",
                   "sql": "DELETE FROM events WHERE task_id = ?",
-                  "args": ["f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee"]
+                  "args": ["e0df3962-40eb-5b39-9063-f3b9ffbaccf2"]
                 },
                 {
                   "kind": "write",
                   "method": "run",
                   "sql": "DELETE FROM tasks WHERE id = ?",
-                  "args": ["f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee"]
+                  "args": ["e0df3962-40eb-5b39-9063-f3b9ffbaccf2"]
                 }
               ],
               [
@@ -363,10 +363,10 @@
                   "method": "run",
                   "sql": "INSERT INTO events (task_id, seq, type, data, from_ref, created_at) VALUES (?, ?, ?, ?, ?, ?)",
                   "args": [
-                    "f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee",
+                    "e0df3962-40eb-5b39-9063-f3b9ffbaccf2",
                     2,
                     "system_message",
-                    "{\"kind\":\"collaboration\",\"messageId\":\"00000000-0000-4000-8001-000000000009\",\"sourceTaskId\":\"00000000-0000-4000-8001-000000000005\",\"sourceLabel\":\"Busy Parent\",\"targetTaskId\":\"f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee\",\"targetLabel\":\"Busy Child\",\"role\":\"target\",\"title\":\"@\\\"Busy Parent\\\" sent @\\\"Busy Child\\\"\",\"body\":\"hold busy worker\"}",
+                    "{\"kind\":\"collaboration\",\"messageId\":\"00000000-0000-4000-8001-000000000009\",\"sourceTaskId\":\"00000000-0000-4000-8001-000000000005\",\"sourceLabel\":\"Busy Parent\",\"targetTaskId\":\"e0df3962-40eb-5b39-9063-f3b9ffbaccf2\",\"targetLabel\":\"Busy Child\",\"role\":\"target\",\"title\":\"@\\\"Busy Parent\\\" sent @\\\"Busy Child\\\"\",\"body\":\"hold busy worker\"}",
                     "msg:00000000-0000-4000-8001-000000000009",
                     1789333200000
                   ]
@@ -378,7 +378,7 @@
                   "method": "run",
                   "sql": "INSERT INTO events (task_id, seq, type, data, from_ref, created_at) VALUES (?, ?, ?, ?, ?, ?)",
                   "args": [
-                    "f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee",
+                    "e0df3962-40eb-5b39-9063-f3b9ffbaccf2",
                     3,
                     "collaboration_prompt",
                     "{\"messageIds\":[\"00000000-0000-4000-8001-000000000009\"],\"text\":\"From \\\"Busy Parent\\\" (task id 00000000-0000-4000-8001-000000000005):\\n---8<---\\nhold busy worker\\n---8<---\",\"truncated\":false,\"rawSize\":101}",
@@ -393,7 +393,7 @@
                   "method": "run",
                   "sql": "INSERT INTO events (task_id, seq, type, data, from_ref, created_at) VALUES (?, ?, ?, ?, ?, ?)",
                   "args": [
-                    "f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee",
+                    "e0df3962-40eb-5b39-9063-f3b9ffbaccf2",
                     4,
                     "assistant_message",
                     "{\"text\":\"REGRESSION_WAIT: busy-worker\",\"epoch\":\"00000000-0000-4000-8000-000000000002\",\"segmentId\":1}",
@@ -408,7 +408,7 @@
                   "method": "run",
                   "sql": "INSERT INTO events (task_id, seq, type, data, from_ref, created_at) VALUES (?, ?, ?, ?, ?, ?)",
                   "args": [
-                    "f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee",
+                    "e0df3962-40eb-5b39-9063-f3b9ffbaccf2",
                     5,
                     "prompt_done",
                     "{\"stopReason\":\"cancelled\",\"promptId\":\"prompt-1\"}",
@@ -425,7 +425,7 @@
                   "args": [
                     "00000000-0000-4000-8001-000000000009",
                     "00000000-0000-4000-8001-000000000005",
-                    "f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee",
+                    "e0df3962-40eb-5b39-9063-f3b9ffbaccf2",
                     "agent",
                     "hold busy worker",
                     1789333200000
@@ -437,7 +437,7 @@
                   "sql": "INSERT INTO message_projections\n           (message_id, task_id, role, created_at)\n           VALUES (?, ?, ?, ?)",
                   "args": [
                     "00000000-0000-4000-8001-000000000009",
-                    "f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee",
+                    "e0df3962-40eb-5b39-9063-f3b9ffbaccf2",
                     "target",
                     1789333200000
                   ]
@@ -449,8 +449,8 @@
                   "args": [
                     "00000000-0000-4000-8001-000000000009",
                     "00000000-0000-4000-8001-000000000009",
-                    "f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee",
-                    "00000000-0000-4000-8001-000000000009:f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee",
+                    "e0df3962-40eb-5b39-9063-f3b9ffbaccf2",
+                    "00000000-0000-4000-8001-000000000009:e0df3962-40eb-5b39-9063-f3b9ffbaccf2",
                     "queued",
                     1789333200000,
                     null,
@@ -470,7 +470,7 @@
                   "method": "run",
                   "sql": "INSERT INTO tasks\n           (id, cwd, source, parent_id, title, workflow_status, created_at, last_active_at)\n           VALUES (?, ?, ?, NULL, ?, ?, ?, ?)",
                   "args": [
-                    "f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee",
+                    "e0df3962-40eb-5b39-9063-f3b9ffbaccf2",
                     "/",
                     "agent",
                     "Busy Child",
@@ -485,8 +485,8 @@
                   "sql": "INSERT INTO agent_sessions (agent_key, agent_session_id, task_id, created_at) VALUES (?, ?, ?, ?)",
                   "args": [
                     "mock",
-                    "no-execution:f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee",
-                    "f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee",
+                    "no-execution:e0df3962-40eb-5b39-9063-f3b9ffbaccf2",
+                    "e0df3962-40eb-5b39-9063-f3b9ffbaccf2",
                     1789333200000
                   ]
                 },
@@ -495,7 +495,7 @@
                   "method": "run",
                   "sql": "INSERT INTO remote_tasks\n             (local_task_id, remote_task_id, remote_role, remote_host)\n             VALUES (?, ?, 'parent', ?)",
                   "args": [
-                    "f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee",
+                    "e0df3962-40eb-5b39-9063-f3b9ffbaccf2",
                     "00000000-0000-4000-8001-000000000005",
                     "hub-connection"
                   ]
@@ -505,10 +505,10 @@
                   "method": "run",
                   "sql": "INSERT INTO events (task_id, seq, type, data, from_ref, created_at) VALUES (?, ?, ?, ?, ?, ?)",
                   "args": [
-                    "f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee",
+                    "e0df3962-40eb-5b39-9063-f3b9ffbaccf2",
                     1,
                     "system_message",
-                    "{\"kind\":\"task_created\",\"taskId\":\"f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee\",\"taskTitle\":\"Busy Child\",\"agentId\":\"mock\",\"cwd\":\"/\",\"model\":null,\"thinking\":null,\"title\":\"Created task @\\\"Busy Child\\\"\",\"body\":\"Task ID: f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee\\nagent: mock\\ncwd: /\\nmodel: inherited\\nthinking: inherited\"}",
+                    "{\"kind\":\"task_created\",\"taskId\":\"e0df3962-40eb-5b39-9063-f3b9ffbaccf2\",\"taskTitle\":\"Busy Child\",\"agentId\":\"mock\",\"cwd\":\"/\",\"model\":null,\"thinking\":null,\"title\":\"Created task @\\\"Busy Child\\\"\",\"body\":\"Task ID: e0df3962-40eb-5b39-9063-f3b9ffbaccf2\\nagent: mock\\ncwd: /\\nmodel: inherited\\nthinking: inherited\"}",
                     "system",
                     1789333200000
                   ]
@@ -520,8 +520,8 @@
                   "method": "run",
                   "sql": "INSERT OR REPLACE INTO ops (key, fingerprint, status, headers, body, created_at)\n           VALUES (?, ?, NULL, NULL, NULL, ?)",
                   "args": [
-                    "5f4cc463-d4da-5fb9-9e85-fe5138389814",
-                    "28d09b21046d7eed7956f1c90988570e12b72afb7c77dd23f27b66b11fab495a",
+                    "0aa7c8ee-40ca-58f3-bc8b-41ef11edb359",
+                    "d9145d51a95016c6cdb3a72eab2edaf02f348a663a3f849770e0d7ece883b128",
                     1789333200000
                   ]
                 }
@@ -532,8 +532,8 @@
                   "method": "run",
                   "sql": "INSERT OR REPLACE INTO ops (key, fingerprint, status, headers, body, created_at)\n           VALUES (?, ?, NULL, NULL, NULL, ?)",
                   "args": [
-                    "6b13c3a0-002e-502b-b6e9-6b16e415c9ae",
-                    "28d09b21046d7eed7956f1c90988570e12b72afb7c77dd23f27b66b11fab495a",
+                    "7b707287-ec70-5d96-a927-85f84c09b6bf",
+                    "d9145d51a95016c6cdb3a72eab2edaf02f348a663a3f849770e0d7ece883b128",
                     1789333200000
                   ]
                 }
@@ -576,18 +576,18 @@
                     {
                       "type": "Buffer",
                       "data": [
-                        123, 34, 116, 97, 115, 107, 73, 100, 34, 58, 34, 102,
-                        53, 100, 100, 99, 54, 49, 100, 45, 101, 101, 48, 49, 45,
-                        53, 48, 54, 53, 45, 98, 52, 100, 55, 45, 102, 100, 50,
-                        52, 99, 55, 99, 97, 50, 57, 101, 101, 34, 44, 34, 112,
-                        97, 114, 101, 110, 116, 73, 100, 34, 58, 110, 117, 108,
-                        108, 44, 34, 99, 108, 105, 101, 110, 116, 79, 112, 73,
-                        100, 34, 58, 34, 48, 48, 48, 48, 48, 48, 48, 48, 45, 48,
-                        48, 48, 48, 45, 52, 48, 48, 48, 45, 56, 48, 48, 49, 45,
-                        48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 99, 34, 125
+                        123, 34, 116, 97, 115, 107, 73, 100, 34, 58, 34, 101,
+                        48, 100, 102, 51, 57, 54, 50, 45, 52, 48, 101, 98, 45,
+                        53, 98, 51, 57, 45, 57, 48, 54, 51, 45, 102, 51, 98, 57,
+                        102, 102, 98, 97, 99, 99, 102, 50, 34, 44, 34, 112, 97,
+                        114, 101, 110, 116, 73, 100, 34, 58, 110, 117, 108, 108,
+                        44, 34, 99, 108, 105, 101, 110, 116, 79, 112, 73, 100,
+                        34, 58, 34, 48, 48, 48, 48, 48, 48, 48, 48, 45, 48, 48,
+                        48, 48, 45, 52, 48, 48, 48, 45, 56, 48, 48, 49, 45, 48,
+                        48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 99, 34, 125
                       ]
                     },
-                    "6b13c3a0-002e-502b-b6e9-6b16e415c9ae",
+                    "7b707287-ec70-5d96-a927-85f84c09b6bf",
                     1789333200000
                   ]
                 }
@@ -612,13 +612,13 @@
                         115, 107, 34, 44, 34, 99, 111, 100, 101, 34, 58, 34,
                         116, 97, 115, 107, 95, 98, 117, 115, 121, 34, 44, 34,
                         102, 97, 105, 108, 101, 100, 84, 97, 115, 107, 73, 100,
-                        34, 58, 34, 102, 53, 100, 100, 99, 54, 49, 100, 45, 101,
-                        101, 48, 49, 45, 53, 48, 54, 53, 45, 98, 52, 100, 55,
-                        45, 102, 100, 50, 52, 99, 55, 99, 97, 50, 57, 101, 101,
-                        34, 125
+                        34, 58, 34, 101, 48, 100, 102, 51, 57, 54, 50, 45, 52,
+                        48, 101, 98, 45, 53, 98, 51, 57, 45, 57, 48, 54, 51, 45,
+                        102, 51, 98, 57, 102, 102, 98, 97, 99, 99, 102, 50, 34,
+                        125
                       ]
                     },
-                    "5f4cc463-d4da-5fb9-9e85-fe5138389814",
+                    "0aa7c8ee-40ca-58f3-bc8b-41ef11edb359",
                     1789333200000
                   ]
                 }
@@ -628,13 +628,13 @@
                   "kind": "write",
                   "method": "run",
                   "sql": "UPDATE tasks SET cwd = ? WHERE id = ?",
-                  "args": ["/", "f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee"]
+                  "args": ["/", "e0df3962-40eb-5b39-9063-f3b9ffbaccf2"]
                 },
                 {
                   "kind": "write",
                   "method": "run",
                   "sql": "DELETE FROM agent_sessions WHERE task_id = ?",
-                  "args": ["f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee"]
+                  "args": ["e0df3962-40eb-5b39-9063-f3b9ffbaccf2"]
                 },
                 {
                   "kind": "write",
@@ -643,7 +643,7 @@
                   "args": [
                     "mock",
                     "00000000-0000-4000-8000-000000000001",
-                    "f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee",
+                    "e0df3962-40eb-5b39-9063-f3b9ffbaccf2",
                     1789333200000
                   ]
                 }
@@ -653,7 +653,7 @@
                   "kind": "write",
                   "method": "run",
                   "sql": "UPDATE tasks SET mode = ? WHERE id = ?",
-                  "args": ["agent", "f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee"]
+                  "args": ["agent", "e0df3962-40eb-5b39-9063-f3b9ffbaccf2"]
                 }
               ],
               [
@@ -661,7 +661,7 @@
                   "kind": "write",
                   "method": "run",
                   "sql": "UPDATE tasks SET model = ? WHERE id = ?",
-                  "args": ["mock-model", "f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee"]
+                  "args": ["mock-model", "e0df3962-40eb-5b39-9063-f3b9ffbaccf2"]
                 }
               ],
               [
@@ -669,7 +669,7 @@
                   "kind": "write",
                   "method": "run",
                   "sql": "UPDATE tasks SET reasoning_effort = ? WHERE id = ?",
-                  "args": ["medium", "f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee"]
+                  "args": ["medium", "e0df3962-40eb-5b39-9063-f3b9ffbaccf2"]
                 }
               ],
               [
@@ -677,7 +677,7 @@
                   "kind": "write",
                   "method": "run",
                   "sql": "UPDATE tasks SET workflow_status = ? WHERE id = ?",
-                  "args": ["idle", "f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee"]
+                  "args": ["idle", "e0df3962-40eb-5b39-9063-f3b9ffbaccf2"]
                 }
               ],
               [
@@ -685,11 +685,11 @@
                   "kind": "write",
                   "method": "run",
                   "sql": "UPDATE tasks SET workflow_status = ? WHERE id = ?",
-                  "args": ["running", "f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee"]
+                  "args": ["running", "e0df3962-40eb-5b39-9063-f3b9ffbaccf2"]
                 }
               ]
             ],
-            "reads": 107
+            "reads": 109
           }
         },
         {
@@ -1067,7 +1067,7 @@
                       "content": [
                         {
                           "type": "text",
-                          "text": "{\"taskId\":\"f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee\"}"
+                          "text": "{\"taskId\":\"e0df3962-40eb-5b39-9063-f3b9ffbaccf2\"}"
                         }
                       ]
                     },
@@ -1116,7 +1116,7 @@
                   "sessionId": "00000000-0000-4000-8001-000000000002",
                   "tool": "task_send",
                   "arguments": {
-                    "target": "f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee",
+                    "target": "e0df3962-40eb-5b39-9063-f3b9ffbaccf2",
                     "body": "hold busy worker"
                   },
                   "status": 200,
@@ -1279,7 +1279,7 @@
                   "args": [
                     "00000000-0000-4000-8001-000000000009",
                     "00000000-0000-4000-8001-000000000005",
-                    "f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee",
+                    "e0df3962-40eb-5b39-9063-f3b9ffbaccf2",
                     "agent",
                     "hold busy worker",
                     1789333200000
@@ -1303,8 +1303,8 @@
                   "args": [
                     "00000000-0000-4000-8001-00000000000a",
                     "00000000-0000-4000-8001-000000000009",
-                    "f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee",
-                    "00000000-0000-4000-8001-000000000009:f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee",
+                    "e0df3962-40eb-5b39-9063-f3b9ffbaccf2",
+                    "00000000-0000-4000-8001-000000000009:e0df3962-40eb-5b39-9063-f3b9ffbaccf2",
                     "queued",
                     1789333200000,
                     null,
@@ -1325,7 +1325,7 @@
                     "00000000-0000-4000-8001-000000000005",
                     6,
                     "system_message",
-                    "{\"kind\":\"collaboration\",\"messageId\":\"00000000-0000-4000-8001-000000000009\",\"sourceTaskId\":\"00000000-0000-4000-8001-000000000005\",\"sourceLabel\":\"Busy Parent\",\"targetTaskId\":\"f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee\",\"targetLabel\":\"Busy Child\",\"role\":\"source\",\"title\":\"@\\\"Busy Parent\\\" sent @\\\"Busy Child\\\"\",\"body\":\"hold busy worker\",\"deliveryStatus\":\"queued\"}",
+                    "{\"kind\":\"collaboration\",\"messageId\":\"00000000-0000-4000-8001-000000000009\",\"sourceTaskId\":\"00000000-0000-4000-8001-000000000005\",\"sourceLabel\":\"Busy Parent\",\"targetTaskId\":\"e0df3962-40eb-5b39-9063-f3b9ffbaccf2\",\"targetLabel\":\"Busy Child\",\"role\":\"source\",\"title\":\"@\\\"Busy Parent\\\" sent @\\\"Busy Child\\\"\",\"body\":\"hold busy worker\",\"deliveryStatus\":\"queued\"}",
                     "msg:00000000-0000-4000-8001-000000000009",
                     1789333200000
                   ]
@@ -1340,7 +1340,7 @@
                     "owner",
                     0,
                     "message",
-                    "{\"sourceTaskId\":\"00000000-0000-4000-8001-000000000005\",\"targetTaskId\":\"f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee\",\"sourceLabel\":\"Busy Parent\",\"body\":\"hold busy worker\"}",
+                    "{\"sourceTaskId\":\"00000000-0000-4000-8001-000000000005\",\"targetTaskId\":\"e0df3962-40eb-5b39-9063-f3b9ffbaccf2\",\"sourceLabel\":\"Busy Parent\",\"body\":\"hold busy worker\"}",
                     "00000000-0000-4000-8001-00000000000a",
                     1789333200000
                   ]
@@ -1377,7 +1377,7 @@
                   "sql": "INSERT INTO remote_tasks\n           (local_task_id, remote_task_id, remote_role, remote_host)\n           VALUES (?, ?, 'child', ?)",
                   "args": [
                     "00000000-0000-4000-8001-000000000005",
-                    "f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee",
+                    "e0df3962-40eb-5b39-9063-f3b9ffbaccf2",
                     "owner"
                   ]
                 },
@@ -1389,7 +1389,7 @@
                     "00000000-0000-4000-8001-000000000005",
                     2,
                     "system_message",
-                    "{\"kind\":\"task_created\",\"taskId\":\"f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee\",\"taskTitle\":\"Busy Child\",\"agentId\":\"mock\",\"host\":\"owner\",\"cwd\":\"/\",\"model\":null,\"thinking\":null,\"title\":\"Created task @\\\"Busy Child\\\"\",\"body\":\"Task ID: f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee\\nagent: mock\\nhost: owner\\ncwd: /\\nmodel: inherited\\nthinking: inherited\"}",
+                    "{\"kind\":\"task_created\",\"taskId\":\"e0df3962-40eb-5b39-9063-f3b9ffbaccf2\",\"taskTitle\":\"Busy Child\",\"agentId\":\"mock\",\"host\":\"owner\",\"cwd\":\"/\",\"model\":null,\"thinking\":null,\"title\":\"Created task @\\\"Busy Child\\\"\",\"body\":\"Task ID: e0df3962-40eb-5b39-9063-f3b9ffbaccf2\\nagent: mock\\nhost: owner\\ncwd: /\\nmodel: inherited\\nthinking: inherited\"}",
                     "agent",
                     1789333200000
                   ]
@@ -1553,11 +1553,11 @@
               ]
             },
             {
-              "taskId": "321d8d03-5883-5887-9ec5-3018680a5fcb",
+              "taskId": "05d0730e-1dc0-5746-8799-84937792ab2f",
               "events": [
                 {
                   "type": "state_patch",
-                  "taskId": "321d8d03-5883-5887-9ec5-3018680a5fcb",
+                  "taskId": "05d0730e-1dc0-5746-8799-84937792ab2f",
                   "seq": 1,
                   "patch": {
                     "runtime": {
@@ -1572,7 +1572,7 @@
                 },
                 {
                   "type": "state_patch",
-                  "taskId": "321d8d03-5883-5887-9ec5-3018680a5fcb",
+                  "taskId": "05d0730e-1dc0-5746-8799-84937792ab2f",
                   "seq": 2,
                   "patch": {
                     "runtime": {
@@ -1585,7 +1585,7 @@
                 },
                 {
                   "type": "message_chunk",
-                  "taskId": "321d8d03-5883-5887-9ec5-3018680a5fcb",
+                  "taskId": "05d0730e-1dc0-5746-8799-84937792ab2f",
                   "text": "Queued ordinary note.",
                   "epoch": "00000000-0000-4000-8000-000000000002",
                   "segmentId": 1,
@@ -1594,7 +1594,7 @@
                 },
                 {
                   "type": "state_patch",
-                  "taskId": "321d8d03-5883-5887-9ec5-3018680a5fcb",
+                  "taskId": "05d0730e-1dc0-5746-8799-84937792ab2f",
                   "seq": 3,
                   "patch": {
                     "runtime": {
@@ -1604,7 +1604,7 @@
                 },
                 {
                   "type": "state_patch",
-                  "taskId": "321d8d03-5883-5887-9ec5-3018680a5fcb",
+                  "taskId": "05d0730e-1dc0-5746-8799-84937792ab2f",
                   "seq": 4,
                   "patch": {
                     "runtime": {
@@ -1617,14 +1617,14 @@
                 },
                 {
                   "type": "task_deleted",
-                  "taskId": "321d8d03-5883-5887-9ec5-3018680a5fcb",
+                  "taskId": "05d0730e-1dc0-5746-8799-84937792ab2f",
                   "agentId": "mock",
                   "parentId": null,
                   "clientOpId": "00000000-0000-4000-8001-000000000017"
                 },
                 {
                   "type": "collaboration_delivery",
-                  "taskId": "321d8d03-5883-5887-9ec5-3018680a5fcb",
+                  "taskId": "05d0730e-1dc0-5746-8799-84937792ab2f",
                   "messageId": "00000000-0000-4000-8000-000000000008",
                   "status": "delivered",
                   "deliveredAt": "2026-09-13T21:00:00.000Z"
@@ -1632,11 +1632,11 @@
               ]
             },
             {
-              "taskId": "571c160a-2d18-546e-b626-f578a72c51eb",
+              "taskId": "4ed11199-50f6-5283-8c41-64038601102b",
               "events": [
                 {
                   "type": "state_patch",
-                  "taskId": "571c160a-2d18-546e-b626-f578a72c51eb",
+                  "taskId": "4ed11199-50f6-5283-8c41-64038601102b",
                   "seq": 1,
                   "patch": {
                     "runtime": {
@@ -1651,7 +1651,7 @@
                 },
                 {
                   "type": "state_patch",
-                  "taskId": "571c160a-2d18-546e-b626-f578a72c51eb",
+                  "taskId": "4ed11199-50f6-5283-8c41-64038601102b",
                   "seq": 2,
                   "patch": {
                     "runtime": {
@@ -1664,7 +1664,7 @@
                 },
                 {
                   "type": "message_chunk",
-                  "taskId": "571c160a-2d18-546e-b626-f578a72c51eb",
+                  "taskId": "4ed11199-50f6-5283-8c41-64038601102b",
                   "text": "REGRESSION_WAIT: partial-second",
                   "epoch": "00000000-0000-4000-8000-000000000002",
                   "segmentId": 1,
@@ -1673,7 +1673,7 @@
                 },
                 {
                   "type": "state_patch",
-                  "taskId": "571c160a-2d18-546e-b626-f578a72c51eb",
+                  "taskId": "4ed11199-50f6-5283-8c41-64038601102b",
                   "seq": 3,
                   "patch": {
                     "runtime": {
@@ -1688,7 +1688,7 @@
                 },
                 {
                   "type": "state_patch",
-                  "taskId": "571c160a-2d18-546e-b626-f578a72c51eb",
+                  "taskId": "4ed11199-50f6-5283-8c41-64038601102b",
                   "seq": 4,
                   "patch": {
                     "runtime": {
@@ -1698,7 +1698,7 @@
                 },
                 {
                   "type": "state_patch",
-                  "taskId": "571c160a-2d18-546e-b626-f578a72c51eb",
+                  "taskId": "4ed11199-50f6-5283-8c41-64038601102b",
                   "seq": 5,
                   "patch": {
                     "runtime": {
@@ -1711,7 +1711,7 @@
                 },
                 {
                   "type": "task_deleted",
-                  "taskId": "571c160a-2d18-546e-b626-f578a72c51eb",
+                  "taskId": "4ed11199-50f6-5283-8c41-64038601102b",
                   "agentId": "mock",
                   "parentId": null,
                   "clientOpId": "00000000-0000-4000-8001-00000000001c"
@@ -1850,7 +1850,7 @@
                   "kind": "write",
                   "method": "run",
                   "sql": "DELETE FROM shares WHERE task_id = ? AND shared_at IS NULL",
-                  "args": ["321d8d03-5883-5887-9ec5-3018680a5fcb"]
+                  "args": ["05d0730e-1dc0-5746-8799-84937792ab2f"]
                 },
                 {
                   "kind": "write",
@@ -1862,7 +1862,7 @@
                     "hub-connection",
                     5,
                     "relation",
-                    "{\"kind\":\"child_left\",\"parentTaskId\":\"00000000-0000-4000-8001-00000000000d\",\"childTaskId\":\"321d8d03-5883-5887-9ec5-3018680a5fcb\",\"accountOpen\":true}",
+                    "{\"kind\":\"child_left\",\"parentTaskId\":\"00000000-0000-4000-8001-00000000000d\",\"childTaskId\":\"05d0730e-1dc0-5746-8799-84937792ab2f\",\"accountOpen\":true}",
                     null,
                     1789333200000
                   ]
@@ -1871,13 +1871,13 @@
                   "kind": "write",
                   "method": "run",
                   "sql": "DELETE FROM events WHERE task_id = ?",
-                  "args": ["321d8d03-5883-5887-9ec5-3018680a5fcb"]
+                  "args": ["05d0730e-1dc0-5746-8799-84937792ab2f"]
                 },
                 {
                   "kind": "write",
                   "method": "run",
                   "sql": "DELETE FROM tasks WHERE id = ?",
-                  "args": ["321d8d03-5883-5887-9ec5-3018680a5fcb"]
+                  "args": ["05d0730e-1dc0-5746-8799-84937792ab2f"]
                 }
               ],
               [
@@ -1885,7 +1885,7 @@
                   "kind": "write",
                   "method": "run",
                   "sql": "DELETE FROM shares WHERE task_id = ? AND shared_at IS NULL",
-                  "args": ["571c160a-2d18-546e-b626-f578a72c51eb"]
+                  "args": ["4ed11199-50f6-5283-8c41-64038601102b"]
                 },
                 {
                   "kind": "write",
@@ -1897,7 +1897,7 @@
                     "hub-connection",
                     6,
                     "relation",
-                    "{\"kind\":\"child_left\",\"parentTaskId\":\"00000000-0000-4000-8001-00000000000d\",\"childTaskId\":\"571c160a-2d18-546e-b626-f578a72c51eb\",\"accountOpen\":true}",
+                    "{\"kind\":\"child_left\",\"parentTaskId\":\"00000000-0000-4000-8001-00000000000d\",\"childTaskId\":\"4ed11199-50f6-5283-8c41-64038601102b\",\"accountOpen\":true}",
                     null,
                     1789333200000
                   ]
@@ -1906,13 +1906,13 @@
                   "kind": "write",
                   "method": "run",
                   "sql": "DELETE FROM events WHERE task_id = ?",
-                  "args": ["571c160a-2d18-546e-b626-f578a72c51eb"]
+                  "args": ["4ed11199-50f6-5283-8c41-64038601102b"]
                 },
                 {
                   "kind": "write",
                   "method": "run",
                   "sql": "DELETE FROM tasks WHERE id = ?",
-                  "args": ["571c160a-2d18-546e-b626-f578a72c51eb"]
+                  "args": ["4ed11199-50f6-5283-8c41-64038601102b"]
                 }
               ],
               [
@@ -1921,10 +1921,10 @@
                   "method": "run",
                   "sql": "INSERT INTO events (task_id, seq, type, data, from_ref, created_at) VALUES (?, ?, ?, ?, ?, ?)",
                   "args": [
-                    "321d8d03-5883-5887-9ec5-3018680a5fcb",
+                    "05d0730e-1dc0-5746-8799-84937792ab2f",
                     2,
                     "system_message",
-                    "{\"kind\":\"collaboration\",\"messageId\":\"00000000-0000-4000-8001-000000000012\",\"sourceTaskId\":\"00000000-0000-4000-8001-00000000000d\",\"sourceLabel\":\"Partial Parent\",\"targetTaskId\":\"321d8d03-5883-5887-9ec5-3018680a5fcb\",\"targetLabel\":\"Partial First\",\"role\":\"target\",\"title\":\"@\\\"Partial Parent\\\" sent @\\\"Partial First\\\"\",\"body\":\"queue ordinary then stay armed\"}",
+                    "{\"kind\":\"collaboration\",\"messageId\":\"00000000-0000-4000-8001-000000000012\",\"sourceTaskId\":\"00000000-0000-4000-8001-00000000000d\",\"sourceLabel\":\"Partial Parent\",\"targetTaskId\":\"05d0730e-1dc0-5746-8799-84937792ab2f\",\"targetLabel\":\"Partial Second\",\"role\":\"target\",\"title\":\"@\\\"Partial Parent\\\" sent @\\\"Partial Second\\\"\",\"body\":\"queue ordinary then stay armed\"}",
                     "msg:00000000-0000-4000-8001-000000000012",
                     1789333200000
                   ]
@@ -1936,7 +1936,7 @@
                   "method": "run",
                   "sql": "INSERT INTO events (task_id, seq, type, data, from_ref, created_at) VALUES (?, ?, ?, ?, ?, ?)",
                   "args": [
-                    "321d8d03-5883-5887-9ec5-3018680a5fcb",
+                    "05d0730e-1dc0-5746-8799-84937792ab2f",
                     3,
                     "collaboration_prompt",
                     "{\"messageIds\":[\"00000000-0000-4000-8001-000000000012\"],\"text\":\"From \\\"Partial Parent\\\" (task id 00000000-0000-4000-8001-00000000000d):\\n---8<---\\nqueue ordinary then stay armed\\n---8<---\",\"truncated\":false,\"rawSize\":118}",
@@ -1951,7 +1951,7 @@
                   "method": "run",
                   "sql": "INSERT INTO events (task_id, seq, type, data, from_ref, created_at) VALUES (?, ?, ?, ?, ?, ?)",
                   "args": [
-                    "321d8d03-5883-5887-9ec5-3018680a5fcb",
+                    "05d0730e-1dc0-5746-8799-84937792ab2f",
                     6,
                     "assistant_message",
                     "{\"text\":\"Queued ordinary note.\",\"epoch\":\"00000000-0000-4000-8000-000000000002\",\"segmentId\":1}",
@@ -1966,7 +1966,7 @@
                   "method": "run",
                   "sql": "INSERT INTO events (task_id, seq, type, data, from_ref, created_at) VALUES (?, ?, ?, ?, ?, ?)",
                   "args": [
-                    "321d8d03-5883-5887-9ec5-3018680a5fcb",
+                    "05d0730e-1dc0-5746-8799-84937792ab2f",
                     7,
                     "prompt_done",
                     "{\"stopReason\":\"end_turn\",\"promptId\":\"prompt-2\"}",
@@ -1981,10 +1981,10 @@
                   "method": "run",
                   "sql": "INSERT INTO events (task_id, seq, type, data, from_ref, created_at) VALUES (?, ?, ?, ?, ?, ?)",
                   "args": [
-                    "571c160a-2d18-546e-b626-f578a72c51eb",
+                    "4ed11199-50f6-5283-8c41-64038601102b",
                     2,
                     "system_message",
-                    "{\"kind\":\"collaboration\",\"messageId\":\"00000000-0000-4000-8001-000000000015\",\"sourceTaskId\":\"00000000-0000-4000-8001-00000000000d\",\"sourceLabel\":\"Partial Parent\",\"targetTaskId\":\"571c160a-2d18-546e-b626-f578a72c51eb\",\"targetLabel\":\"Partial Second\",\"role\":\"target\",\"title\":\"@\\\"Partial Parent\\\" sent @\\\"Partial Second\\\"\",\"body\":\"hold partial second\"}",
+                    "{\"kind\":\"collaboration\",\"messageId\":\"00000000-0000-4000-8001-000000000015\",\"sourceTaskId\":\"00000000-0000-4000-8001-00000000000d\",\"sourceLabel\":\"Partial Parent\",\"targetTaskId\":\"4ed11199-50f6-5283-8c41-64038601102b\",\"targetLabel\":\"Partial First\",\"role\":\"target\",\"title\":\"@\\\"Partial Parent\\\" sent @\\\"Partial First\\\"\",\"body\":\"hold partial second\"}",
                     "msg:00000000-0000-4000-8001-000000000015",
                     1789333200000
                   ]
@@ -1996,7 +1996,7 @@
                   "method": "run",
                   "sql": "INSERT INTO events (task_id, seq, type, data, from_ref, created_at) VALUES (?, ?, ?, ?, ?, ?)",
                   "args": [
-                    "571c160a-2d18-546e-b626-f578a72c51eb",
+                    "4ed11199-50f6-5283-8c41-64038601102b",
                     3,
                     "collaboration_prompt",
                     "{\"messageIds\":[\"00000000-0000-4000-8001-000000000015\"],\"text\":\"From \\\"Partial Parent\\\" (task id 00000000-0000-4000-8001-00000000000d):\\n---8<---\\nhold partial second\\n---8<---\",\"truncated\":false,\"rawSize\":107}",
@@ -2011,7 +2011,7 @@
                   "method": "run",
                   "sql": "INSERT INTO events (task_id, seq, type, data, from_ref, created_at) VALUES (?, ?, ?, ?, ?, ?)",
                   "args": [
-                    "571c160a-2d18-546e-b626-f578a72c51eb",
+                    "4ed11199-50f6-5283-8c41-64038601102b",
                     4,
                     "assistant_message",
                     "{\"text\":\"REGRESSION_WAIT: partial-second\",\"epoch\":\"00000000-0000-4000-8000-000000000002\",\"segmentId\":1}",
@@ -2026,7 +2026,7 @@
                   "method": "run",
                   "sql": "INSERT INTO events (task_id, seq, type, data, from_ref, created_at) VALUES (?, ?, ?, ?, ?, ?)",
                   "args": [
-                    "571c160a-2d18-546e-b626-f578a72c51eb",
+                    "4ed11199-50f6-5283-8c41-64038601102b",
                     5,
                     "prompt_done",
                     "{\"stopReason\":\"cancelled\",\"promptId\":\"prompt-3\"}",
@@ -2042,7 +2042,7 @@
                   "sql": "INSERT INTO messages\n         (id, source_task_id, direct_target_task_id, source_actor, body, created_at)\n         VALUES (?, ?, ?, ?, ?, ?)",
                   "args": [
                     "00000000-0000-4000-8000-000000000008",
-                    "321d8d03-5883-5887-9ec5-3018680a5fcb",
+                    "05d0730e-1dc0-5746-8799-84937792ab2f",
                     "00000000-0000-4000-8001-00000000000d",
                     "agent",
                     "last note before delete",
@@ -2055,7 +2055,7 @@
                   "sql": "INSERT INTO message_projections\n           (message_id, task_id, role, created_at)\n           VALUES (?, ?, ?, ?)",
                   "args": [
                     "00000000-0000-4000-8000-000000000008",
-                    "321d8d03-5883-5887-9ec5-3018680a5fcb",
+                    "05d0730e-1dc0-5746-8799-84937792ab2f",
                     "source",
                     1789333200000
                   ]
@@ -2086,10 +2086,10 @@
                   "method": "run",
                   "sql": "INSERT INTO events (task_id, seq, type, data, from_ref, created_at) VALUES (?, ?, ?, ?, ?, ?)",
                   "args": [
-                    "321d8d03-5883-5887-9ec5-3018680a5fcb",
+                    "05d0730e-1dc0-5746-8799-84937792ab2f",
                     4,
                     "system_message",
-                    "{\"kind\":\"collaboration\",\"messageId\":\"00000000-0000-4000-8000-000000000008\",\"sourceTaskId\":\"321d8d03-5883-5887-9ec5-3018680a5fcb\",\"sourceLabel\":\"Partial First\",\"targetTaskId\":\"00000000-0000-4000-8001-00000000000d\",\"targetLabel\":\"Partial Parent\",\"role\":\"source\",\"title\":\"@\\\"Partial First\\\" sent @\\\"Partial Parent\\\"\",\"body\":\"last note before delete\",\"deliveryStatus\":\"queued\"}",
+                    "{\"kind\":\"collaboration\",\"messageId\":\"00000000-0000-4000-8000-000000000008\",\"sourceTaskId\":\"05d0730e-1dc0-5746-8799-84937792ab2f\",\"sourceLabel\":\"Partial Second\",\"targetTaskId\":\"00000000-0000-4000-8001-00000000000d\",\"targetLabel\":\"Partial Parent\",\"role\":\"source\",\"title\":\"@\\\"Partial Second\\\" sent @\\\"Partial Parent\\\"\",\"body\":\"last note before delete\",\"deliveryStatus\":\"queued\"}",
                     "msg:00000000-0000-4000-8000-000000000008",
                     1789333200000
                   ]
@@ -2104,7 +2104,7 @@
                     "hub-connection",
                     3,
                     "message",
-                    "{\"sourceTaskId\":\"321d8d03-5883-5887-9ec5-3018680a5fcb\",\"targetTaskId\":\"00000000-0000-4000-8001-00000000000d\",\"sourceLabel\":\"Partial First\",\"body\":\"last note before delete\"}",
+                    "{\"sourceTaskId\":\"05d0730e-1dc0-5746-8799-84937792ab2f\",\"targetTaskId\":\"00000000-0000-4000-8001-00000000000d\",\"sourceLabel\":\"Partial Second\",\"body\":\"last note before delete\"}",
                     "00000000-0000-4000-8000-000000000009",
                     1789333200000
                   ]
@@ -2118,7 +2118,7 @@
                   "args": [
                     "00000000-0000-4000-8001-000000000012",
                     "00000000-0000-4000-8001-00000000000d",
-                    "321d8d03-5883-5887-9ec5-3018680a5fcb",
+                    "05d0730e-1dc0-5746-8799-84937792ab2f",
                     "agent",
                     "queue ordinary then stay armed",
                     1789333200000
@@ -2130,7 +2130,7 @@
                   "sql": "INSERT INTO message_projections\n           (message_id, task_id, role, created_at)\n           VALUES (?, ?, ?, ?)",
                   "args": [
                     "00000000-0000-4000-8001-000000000012",
-                    "321d8d03-5883-5887-9ec5-3018680a5fcb",
+                    "05d0730e-1dc0-5746-8799-84937792ab2f",
                     "target",
                     1789333200000
                   ]
@@ -2142,8 +2142,8 @@
                   "args": [
                     "00000000-0000-4000-8001-000000000012",
                     "00000000-0000-4000-8001-000000000012",
-                    "321d8d03-5883-5887-9ec5-3018680a5fcb",
-                    "00000000-0000-4000-8001-000000000012:321d8d03-5883-5887-9ec5-3018680a5fcb",
+                    "05d0730e-1dc0-5746-8799-84937792ab2f",
+                    "00000000-0000-4000-8001-000000000012:05d0730e-1dc0-5746-8799-84937792ab2f",
                     "queued",
                     1789333200000,
                     null,
@@ -2165,7 +2165,7 @@
                   "args": [
                     "00000000-0000-4000-8001-000000000015",
                     "00000000-0000-4000-8001-00000000000d",
-                    "571c160a-2d18-546e-b626-f578a72c51eb",
+                    "4ed11199-50f6-5283-8c41-64038601102b",
                     "agent",
                     "hold partial second",
                     1789333200000
@@ -2177,7 +2177,7 @@
                   "sql": "INSERT INTO message_projections\n           (message_id, task_id, role, created_at)\n           VALUES (?, ?, ?, ?)",
                   "args": [
                     "00000000-0000-4000-8001-000000000015",
-                    "571c160a-2d18-546e-b626-f578a72c51eb",
+                    "4ed11199-50f6-5283-8c41-64038601102b",
                     "target",
                     1789333200000
                   ]
@@ -2189,8 +2189,8 @@
                   "args": [
                     "00000000-0000-4000-8001-000000000015",
                     "00000000-0000-4000-8001-000000000015",
-                    "571c160a-2d18-546e-b626-f578a72c51eb",
-                    "00000000-0000-4000-8001-000000000015:571c160a-2d18-546e-b626-f578a72c51eb",
+                    "4ed11199-50f6-5283-8c41-64038601102b",
+                    "00000000-0000-4000-8001-000000000015:4ed11199-50f6-5283-8c41-64038601102b",
                     "queued",
                     1789333200000,
                     null,
@@ -2210,57 +2210,7 @@
                   "method": "run",
                   "sql": "INSERT INTO tasks\n           (id, cwd, source, parent_id, title, workflow_status, created_at, last_active_at)\n           VALUES (?, ?, ?, NULL, ?, ?, ?, ?)",
                   "args": [
-                    "321d8d03-5883-5887-9ec5-3018680a5fcb",
-                    "/",
-                    "agent",
-                    "Partial First",
-                    "idle",
-                    1789333200000,
-                    1789333200000
-                  ]
-                },
-                {
-                  "kind": "write",
-                  "method": "run",
-                  "sql": "INSERT INTO agent_sessions (agent_key, agent_session_id, task_id, created_at) VALUES (?, ?, ?, ?)",
-                  "args": [
-                    "mock",
-                    "no-execution:321d8d03-5883-5887-9ec5-3018680a5fcb",
-                    "321d8d03-5883-5887-9ec5-3018680a5fcb",
-                    1789333200000
-                  ]
-                },
-                {
-                  "kind": "write",
-                  "method": "run",
-                  "sql": "INSERT INTO remote_tasks\n             (local_task_id, remote_task_id, remote_role, remote_host)\n             VALUES (?, ?, 'parent', ?)",
-                  "args": [
-                    "321d8d03-5883-5887-9ec5-3018680a5fcb",
-                    "00000000-0000-4000-8001-00000000000d",
-                    "hub-connection"
-                  ]
-                },
-                {
-                  "kind": "write",
-                  "method": "run",
-                  "sql": "INSERT INTO events (task_id, seq, type, data, from_ref, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-                  "args": [
-                    "321d8d03-5883-5887-9ec5-3018680a5fcb",
-                    1,
-                    "system_message",
-                    "{\"kind\":\"task_created\",\"taskId\":\"321d8d03-5883-5887-9ec5-3018680a5fcb\",\"taskTitle\":\"Partial First\",\"agentId\":\"mock\",\"cwd\":\"/\",\"model\":null,\"thinking\":null,\"title\":\"Created task @\\\"Partial First\\\"\",\"body\":\"Task ID: 321d8d03-5883-5887-9ec5-3018680a5fcb\\nagent: mock\\ncwd: /\\nmodel: inherited\\nthinking: inherited\"}",
-                    "system",
-                    1789333200000
-                  ]
-                }
-              ],
-              [
-                {
-                  "kind": "write",
-                  "method": "run",
-                  "sql": "INSERT INTO tasks\n           (id, cwd, source, parent_id, title, workflow_status, created_at, last_active_at)\n           VALUES (?, ?, ?, NULL, ?, ?, ?, ?)",
-                  "args": [
-                    "571c160a-2d18-546e-b626-f578a72c51eb",
+                    "05d0730e-1dc0-5746-8799-84937792ab2f",
                     "/",
                     "agent",
                     "Partial Second",
@@ -2275,8 +2225,8 @@
                   "sql": "INSERT INTO agent_sessions (agent_key, agent_session_id, task_id, created_at) VALUES (?, ?, ?, ?)",
                   "args": [
                     "mock",
-                    "no-execution:571c160a-2d18-546e-b626-f578a72c51eb",
-                    "571c160a-2d18-546e-b626-f578a72c51eb",
+                    "no-execution:05d0730e-1dc0-5746-8799-84937792ab2f",
+                    "05d0730e-1dc0-5746-8799-84937792ab2f",
                     1789333200000
                   ]
                 },
@@ -2285,7 +2235,7 @@
                   "method": "run",
                   "sql": "INSERT INTO remote_tasks\n             (local_task_id, remote_task_id, remote_role, remote_host)\n             VALUES (?, ?, 'parent', ?)",
                   "args": [
-                    "571c160a-2d18-546e-b626-f578a72c51eb",
+                    "05d0730e-1dc0-5746-8799-84937792ab2f",
                     "00000000-0000-4000-8001-00000000000d",
                     "hub-connection"
                   ]
@@ -2295,10 +2245,60 @@
                   "method": "run",
                   "sql": "INSERT INTO events (task_id, seq, type, data, from_ref, created_at) VALUES (?, ?, ?, ?, ?, ?)",
                   "args": [
-                    "571c160a-2d18-546e-b626-f578a72c51eb",
+                    "05d0730e-1dc0-5746-8799-84937792ab2f",
                     1,
                     "system_message",
-                    "{\"kind\":\"task_created\",\"taskId\":\"571c160a-2d18-546e-b626-f578a72c51eb\",\"taskTitle\":\"Partial Second\",\"agentId\":\"mock\",\"cwd\":\"/\",\"model\":null,\"thinking\":null,\"title\":\"Created task @\\\"Partial Second\\\"\",\"body\":\"Task ID: 571c160a-2d18-546e-b626-f578a72c51eb\\nagent: mock\\ncwd: /\\nmodel: inherited\\nthinking: inherited\"}",
+                    "{\"kind\":\"task_created\",\"taskId\":\"05d0730e-1dc0-5746-8799-84937792ab2f\",\"taskTitle\":\"Partial Second\",\"agentId\":\"mock\",\"cwd\":\"/\",\"model\":null,\"thinking\":null,\"title\":\"Created task @\\\"Partial Second\\\"\",\"body\":\"Task ID: 05d0730e-1dc0-5746-8799-84937792ab2f\\nagent: mock\\ncwd: /\\nmodel: inherited\\nthinking: inherited\"}",
+                    "system",
+                    1789333200000
+                  ]
+                }
+              ],
+              [
+                {
+                  "kind": "write",
+                  "method": "run",
+                  "sql": "INSERT INTO tasks\n           (id, cwd, source, parent_id, title, workflow_status, created_at, last_active_at)\n           VALUES (?, ?, ?, NULL, ?, ?, ?, ?)",
+                  "args": [
+                    "4ed11199-50f6-5283-8c41-64038601102b",
+                    "/",
+                    "agent",
+                    "Partial First",
+                    "idle",
+                    1789333200000,
+                    1789333200000
+                  ]
+                },
+                {
+                  "kind": "write",
+                  "method": "run",
+                  "sql": "INSERT INTO agent_sessions (agent_key, agent_session_id, task_id, created_at) VALUES (?, ?, ?, ?)",
+                  "args": [
+                    "mock",
+                    "no-execution:4ed11199-50f6-5283-8c41-64038601102b",
+                    "4ed11199-50f6-5283-8c41-64038601102b",
+                    1789333200000
+                  ]
+                },
+                {
+                  "kind": "write",
+                  "method": "run",
+                  "sql": "INSERT INTO remote_tasks\n             (local_task_id, remote_task_id, remote_role, remote_host)\n             VALUES (?, ?, 'parent', ?)",
+                  "args": [
+                    "4ed11199-50f6-5283-8c41-64038601102b",
+                    "00000000-0000-4000-8001-00000000000d",
+                    "hub-connection"
+                  ]
+                },
+                {
+                  "kind": "write",
+                  "method": "run",
+                  "sql": "INSERT INTO events (task_id, seq, type, data, from_ref, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+                  "args": [
+                    "4ed11199-50f6-5283-8c41-64038601102b",
+                    1,
+                    "system_message",
+                    "{\"kind\":\"task_created\",\"taskId\":\"4ed11199-50f6-5283-8c41-64038601102b\",\"taskTitle\":\"Partial First\",\"agentId\":\"mock\",\"cwd\":\"/\",\"model\":null,\"thinking\":null,\"title\":\"Created task @\\\"Partial First\\\"\",\"body\":\"Task ID: 4ed11199-50f6-5283-8c41-64038601102b\\nagent: mock\\ncwd: /\\nmodel: inherited\\nthinking: inherited\"}",
                     "system",
                     1789333200000
                   ]
@@ -2310,8 +2310,8 @@
                   "method": "run",
                   "sql": "INSERT OR REPLACE INTO ops (key, fingerprint, status, headers, body, created_at)\n           VALUES (?, ?, NULL, NULL, NULL, ?)",
                   "args": [
-                    "05138550-a097-559a-b715-55da8d85eaa6",
-                    "83d435dd8ccf62f59533620bf60559fbe4504753fb09e4e3d0dd1d727300b507",
+                    "a84e4c69-467f-5de1-968c-4d4845c42db5",
+                    "3377dbf8efa4f827677c4ca5bf66850ad8cd298288a14f0c0b98f1d64ea5fa2a",
                     1789333200000
                   ]
                 }
@@ -2322,8 +2322,8 @@
                   "method": "run",
                   "sql": "INSERT OR REPLACE INTO ops (key, fingerprint, status, headers, body, created_at)\n           VALUES (?, ?, NULL, NULL, NULL, ?)",
                   "args": [
-                    "39277175-7931-5fc2-90dd-d6b8122eec10",
-                    "8e267bf098109660a171f1a7f7d56365fff8e00744b5f7faeed4e6ec564a3124",
+                    "dac37631-3759-5f87-b396-1bc952cf6e7d",
+                    "ab39f9d81e3572c7416885af232c44585a8d812ec5eb5702bb715f3b3bdd5a8f",
                     1789333200000
                   ]
                 }
@@ -2334,8 +2334,8 @@
                   "method": "run",
                   "sql": "INSERT OR REPLACE INTO ops (key, fingerprint, status, headers, body, created_at)\n           VALUES (?, ?, NULL, NULL, NULL, ?)",
                   "args": [
-                    "b232d952-5122-5d00-88b3-43a7a0b0ec01",
-                    "8e267bf098109660a171f1a7f7d56365fff8e00744b5f7faeed4e6ec564a3124",
+                    "f81cf989-0dd6-57c8-9f4b-65005d50c2f5",
+                    "ab39f9d81e3572c7416885af232c44585a8d812ec5eb5702bb715f3b3bdd5a8f",
                     1789333200000
                   ]
                 }
@@ -2423,10 +2423,10 @@
                     {
                       "type": "Buffer",
                       "data": [
-                        123, 34, 116, 97, 115, 107, 73, 100, 34, 58, 34, 51, 50,
-                        49, 100, 56, 100, 48, 51, 45, 53, 56, 56, 51, 45, 53,
-                        56, 56, 55, 45, 57, 101, 99, 53, 45, 51, 48, 49, 56, 54,
-                        56, 48, 97, 53, 102, 99, 98, 34, 44, 34, 112, 97, 114,
+                        123, 34, 116, 97, 115, 107, 73, 100, 34, 58, 34, 48, 53,
+                        100, 48, 55, 51, 48, 101, 45, 49, 100, 99, 48, 45, 53,
+                        55, 52, 54, 45, 56, 55, 57, 57, 45, 56, 52, 57, 51, 55,
+                        55, 57, 50, 97, 98, 50, 102, 34, 44, 34, 112, 97, 114,
                         101, 110, 116, 73, 100, 34, 58, 110, 117, 108, 108, 44,
                         34, 99, 108, 105, 101, 110, 116, 79, 112, 73, 100, 34,
                         58, 34, 48, 48, 48, 48, 48, 48, 48, 48, 45, 48, 48, 48,
@@ -2434,7 +2434,7 @@
                         48, 48, 48, 48, 48, 48, 48, 48, 49, 55, 34, 125
                       ]
                     },
-                    "05138550-a097-559a-b715-55da8d85eaa6",
+                    "a84e4c69-467f-5de1-968c-4d4845c42db5",
                     1789333200000
                   ]
                 }
@@ -2450,18 +2450,18 @@
                     {
                       "type": "Buffer",
                       "data": [
-                        123, 34, 116, 97, 115, 107, 73, 100, 34, 58, 34, 53, 55,
-                        49, 99, 49, 54, 48, 97, 45, 50, 100, 49, 56, 45, 53, 52,
-                        54, 101, 45, 98, 54, 50, 54, 45, 102, 53, 55, 56, 97,
-                        55, 50, 99, 53, 49, 101, 98, 34, 44, 34, 112, 97, 114,
-                        101, 110, 116, 73, 100, 34, 58, 110, 117, 108, 108, 44,
-                        34, 99, 108, 105, 101, 110, 116, 79, 112, 73, 100, 34,
-                        58, 34, 48, 48, 48, 48, 48, 48, 48, 48, 45, 48, 48, 48,
-                        48, 45, 52, 48, 48, 48, 45, 56, 48, 48, 49, 45, 48, 48,
-                        48, 48, 48, 48, 48, 48, 48, 48, 49, 99, 34, 125
+                        123, 34, 116, 97, 115, 107, 73, 100, 34, 58, 34, 52,
+                        101, 100, 49, 49, 49, 57, 57, 45, 53, 48, 102, 54, 45,
+                        53, 50, 56, 51, 45, 56, 99, 52, 49, 45, 54, 52, 48, 51,
+                        56, 54, 48, 49, 49, 48, 50, 98, 34, 44, 34, 112, 97,
+                        114, 101, 110, 116, 73, 100, 34, 58, 110, 117, 108, 108,
+                        44, 34, 99, 108, 105, 101, 110, 116, 79, 112, 73, 100,
+                        34, 58, 34, 48, 48, 48, 48, 48, 48, 48, 48, 45, 48, 48,
+                        48, 48, 45, 52, 48, 48, 48, 45, 56, 48, 48, 49, 45, 48,
+                        48, 48, 48, 48, 48, 48, 48, 48, 48, 49, 99, 34, 125
                       ]
                     },
-                    "39277175-7931-5fc2-90dd-d6b8122eec10",
+                    "dac37631-3759-5f87-b396-1bc952cf6e7d",
                     1789333200000
                   ]
                 }
@@ -2480,19 +2480,19 @@
                         123, 34, 101, 114, 114, 111, 114, 34, 58, 34, 67, 97,
                         110, 99, 101, 108, 32, 97, 99, 116, 105, 118, 101, 32,
                         119, 111, 114, 107, 32, 105, 110, 32, 64, 47, 92, 34,
-                        80, 97, 114, 116, 105, 97, 108, 32, 83, 101, 99, 111,
-                        110, 100, 92, 34, 32, 98, 101, 102, 111, 114, 101, 32,
-                        100, 101, 108, 101, 116, 105, 110, 103, 32, 116, 104,
-                        105, 115, 32, 116, 97, 115, 107, 34, 44, 34, 99, 111,
-                        100, 101, 34, 58, 34, 116, 97, 115, 107, 95, 98, 117,
-                        115, 121, 34, 44, 34, 102, 97, 105, 108, 101, 100, 84,
-                        97, 115, 107, 73, 100, 34, 58, 34, 53, 55, 49, 99, 49,
-                        54, 48, 97, 45, 50, 100, 49, 56, 45, 53, 52, 54, 101,
-                        45, 98, 54, 50, 54, 45, 102, 53, 55, 56, 97, 55, 50, 99,
-                        53, 49, 101, 98, 34, 125
+                        80, 97, 114, 116, 105, 97, 108, 32, 70, 105, 114, 115,
+                        116, 92, 34, 32, 98, 101, 102, 111, 114, 101, 32, 100,
+                        101, 108, 101, 116, 105, 110, 103, 32, 116, 104, 105,
+                        115, 32, 116, 97, 115, 107, 34, 44, 34, 99, 111, 100,
+                        101, 34, 58, 34, 116, 97, 115, 107, 95, 98, 117, 115,
+                        121, 34, 44, 34, 102, 97, 105, 108, 101, 100, 84, 97,
+                        115, 107, 73, 100, 34, 58, 34, 52, 101, 100, 49, 49, 49,
+                        57, 57, 45, 53, 48, 102, 54, 45, 53, 50, 56, 51, 45, 56,
+                        99, 52, 49, 45, 54, 52, 48, 51, 56, 54, 48, 49, 49, 48,
+                        50, 98, 34, 125
                       ]
                     },
-                    "b232d952-5122-5d00-88b3-43a7a0b0ec01",
+                    "f81cf989-0dd6-57c8-9f4b-65005d50c2f5",
                     1789333200000
                   ]
                 }
@@ -2502,13 +2502,13 @@
                   "kind": "write",
                   "method": "run",
                   "sql": "UPDATE tasks SET cwd = ? WHERE id = ?",
-                  "args": ["/", "321d8d03-5883-5887-9ec5-3018680a5fcb"]
+                  "args": ["/", "05d0730e-1dc0-5746-8799-84937792ab2f"]
                 },
                 {
                   "kind": "write",
                   "method": "run",
                   "sql": "DELETE FROM agent_sessions WHERE task_id = ?",
-                  "args": ["321d8d03-5883-5887-9ec5-3018680a5fcb"]
+                  "args": ["05d0730e-1dc0-5746-8799-84937792ab2f"]
                 },
                 {
                   "kind": "write",
@@ -2517,7 +2517,7 @@
                   "args": [
                     "mock",
                     "00000000-0000-4000-8000-000000000002",
-                    "321d8d03-5883-5887-9ec5-3018680a5fcb",
+                    "05d0730e-1dc0-5746-8799-84937792ab2f",
                     1789333200000
                   ]
                 }
@@ -2527,13 +2527,13 @@
                   "kind": "write",
                   "method": "run",
                   "sql": "UPDATE tasks SET cwd = ? WHERE id = ?",
-                  "args": ["/", "571c160a-2d18-546e-b626-f578a72c51eb"]
+                  "args": ["/", "4ed11199-50f6-5283-8c41-64038601102b"]
                 },
                 {
                   "kind": "write",
                   "method": "run",
                   "sql": "DELETE FROM agent_sessions WHERE task_id = ?",
-                  "args": ["571c160a-2d18-546e-b626-f578a72c51eb"]
+                  "args": ["4ed11199-50f6-5283-8c41-64038601102b"]
                 },
                 {
                   "kind": "write",
@@ -2542,7 +2542,7 @@
                   "args": [
                     "mock",
                     "00000000-0000-4000-8000-000000000003",
-                    "571c160a-2d18-546e-b626-f578a72c51eb",
+                    "4ed11199-50f6-5283-8c41-64038601102b",
                     1789333200000
                   ]
                 }
@@ -2552,7 +2552,7 @@
                   "kind": "write",
                   "method": "run",
                   "sql": "UPDATE tasks SET mode = ? WHERE id = ?",
-                  "args": ["agent", "321d8d03-5883-5887-9ec5-3018680a5fcb"]
+                  "args": ["agent", "05d0730e-1dc0-5746-8799-84937792ab2f"]
                 }
               ],
               [
@@ -2560,7 +2560,7 @@
                   "kind": "write",
                   "method": "run",
                   "sql": "UPDATE tasks SET mode = ? WHERE id = ?",
-                  "args": ["agent", "571c160a-2d18-546e-b626-f578a72c51eb"]
+                  "args": ["agent", "4ed11199-50f6-5283-8c41-64038601102b"]
                 }
               ],
               [
@@ -2568,7 +2568,7 @@
                   "kind": "write",
                   "method": "run",
                   "sql": "UPDATE tasks SET model = ? WHERE id = ?",
-                  "args": ["mock-model", "321d8d03-5883-5887-9ec5-3018680a5fcb"]
+                  "args": ["mock-model", "05d0730e-1dc0-5746-8799-84937792ab2f"]
                 }
               ],
               [
@@ -2576,7 +2576,7 @@
                   "kind": "write",
                   "method": "run",
                   "sql": "UPDATE tasks SET model = ? WHERE id = ?",
-                  "args": ["mock-model", "571c160a-2d18-546e-b626-f578a72c51eb"]
+                  "args": ["mock-model", "4ed11199-50f6-5283-8c41-64038601102b"]
                 }
               ],
               [
@@ -2584,7 +2584,7 @@
                   "kind": "write",
                   "method": "run",
                   "sql": "UPDATE tasks SET reasoning_effort = ? WHERE id = ?",
-                  "args": ["medium", "321d8d03-5883-5887-9ec5-3018680a5fcb"]
+                  "args": ["medium", "05d0730e-1dc0-5746-8799-84937792ab2f"]
                 }
               ],
               [
@@ -2592,7 +2592,7 @@
                   "kind": "write",
                   "method": "run",
                   "sql": "UPDATE tasks SET reasoning_effort = ? WHERE id = ?",
-                  "args": ["medium", "571c160a-2d18-546e-b626-f578a72c51eb"]
+                  "args": ["medium", "4ed11199-50f6-5283-8c41-64038601102b"]
                 }
               ],
               [
@@ -2600,7 +2600,7 @@
                   "kind": "write",
                   "method": "run",
                   "sql": "UPDATE tasks SET workflow_status = ? WHERE id = ?",
-                  "args": ["idle", "571c160a-2d18-546e-b626-f578a72c51eb"]
+                  "args": ["idle", "4ed11199-50f6-5283-8c41-64038601102b"]
                 }
               ],
               [
@@ -2608,7 +2608,7 @@
                   "kind": "write",
                   "method": "run",
                   "sql": "UPDATE tasks SET workflow_status = ? WHERE id = ?",
-                  "args": ["running", "321d8d03-5883-5887-9ec5-3018680a5fcb"]
+                  "args": ["running", "05d0730e-1dc0-5746-8799-84937792ab2f"]
                 }
               ],
               [
@@ -2616,7 +2616,7 @@
                   "kind": "write",
                   "method": "run",
                   "sql": "UPDATE tasks SET workflow_status = ? WHERE id = ?",
-                  "args": ["running", "571c160a-2d18-546e-b626-f578a72c51eb"]
+                  "args": ["running", "4ed11199-50f6-5283-8c41-64038601102b"]
                 }
               ],
               [
@@ -2624,24 +2624,24 @@
                   "kind": "write",
                   "method": "run",
                   "sql": "UPDATE tasks SET workflow_status = ? WHERE id = ?",
-                  "args": ["waiting", "321d8d03-5883-5887-9ec5-3018680a5fcb"]
+                  "args": ["waiting", "05d0730e-1dc0-5746-8799-84937792ab2f"]
                 },
                 {
                   "kind": "write",
                   "method": "run",
                   "sql": "INSERT INTO events (task_id, seq, type, data, from_ref, created_at) VALUES (?, ?, ?, ?, ?, ?)",
                   "args": [
-                    "321d8d03-5883-5887-9ec5-3018680a5fcb",
+                    "05d0730e-1dc0-5746-8799-84937792ab2f",
                     5,
                     "task_update",
-                    "{\"status\":\"waiting\",\"body\":\"still working\",\"reason\":\"waiting\",\"sourceTaskId\":\"321d8d03-5883-5887-9ec5-3018680a5fcb\",\"targetTaskId\":null}",
+                    "{\"status\":\"waiting\",\"body\":\"still working\",\"reason\":\"waiting\",\"sourceTaskId\":\"05d0730e-1dc0-5746-8799-84937792ab2f\",\"targetTaskId\":null}",
                     "agent",
                     1789333200000
                   ]
                 }
               ]
             ],
-            "reads": 211
+            "reads": 215
           }
         },
         {
@@ -3145,11 +3145,11 @@
               ]
             },
             {
-              "taskId": "321d8d03-5883-5887-9ec5-3018680a5fcb",
+              "taskId": "05d0730e-1dc0-5746-8799-84937792ab2f",
               "events": [
                 {
                   "type": "collaboration_delivery",
-                  "taskId": "321d8d03-5883-5887-9ec5-3018680a5fcb",
+                  "taskId": "05d0730e-1dc0-5746-8799-84937792ab2f",
                   "messageId": "00000000-0000-4000-8000-000000000008",
                   "status": "delivered",
                   "deliveredAt": "2026-09-13T21:00:00.000Z"
@@ -3218,7 +3218,7 @@
                       "content": [
                         {
                           "type": "text",
-                          "text": "{\"taskId\":\"321d8d03-5883-5887-9ec5-3018680a5fcb\"}"
+                          "text": "{\"taskId\":\"4ed11199-50f6-5283-8c41-64038601102b\"}"
                         }
                       ]
                     },
@@ -3241,7 +3241,7 @@
                       "content": [
                         {
                           "type": "text",
-                          "text": "{\"taskId\":\"571c160a-2d18-546e-b626-f578a72c51eb\"}"
+                          "text": "{\"taskId\":\"05d0730e-1dc0-5746-8799-84937792ab2f\"}"
                         }
                       ]
                     },
@@ -3253,7 +3253,7 @@
                   "kind": "acp",
                   "method": "session/prompt",
                   "sessionId": "00000000-0000-4000-8001-000000000003",
-                  "text": "arm partial Partial First"
+                  "text": "arm partial Partial Second"
                 },
                 {
                   "kind": "mcp",
@@ -3290,7 +3290,7 @@
                   "sessionId": "00000000-0000-4000-8001-000000000003",
                   "tool": "task_send",
                   "arguments": {
-                    "target": "321d8d03-5883-5887-9ec5-3018680a5fcb",
+                    "target": "05d0730e-1dc0-5746-8799-84937792ab2f",
                     "body": "queue ordinary then stay armed"
                   },
                   "status": 200,
@@ -3311,7 +3311,7 @@
                   "kind": "acp",
                   "method": "session/prompt",
                   "sessionId": "00000000-0000-4000-8001-000000000003",
-                  "text": "dispatch partial Partial Second"
+                  "text": "dispatch partial Partial First"
                 },
                 {
                   "kind": "mcp",
@@ -3348,7 +3348,7 @@
                   "sessionId": "00000000-0000-4000-8001-000000000003",
                   "tool": "task_send",
                   "arguments": {
-                    "target": "571c160a-2d18-546e-b626-f578a72c51eb",
+                    "target": "4ed11199-50f6-5283-8c41-64038601102b",
                     "body": "hold partial second"
                   },
                   "status": 200,
@@ -3369,13 +3369,13 @@
                   "kind": "acp",
                   "method": "session/prompt",
                   "sessionId": "00000000-0000-4000-8001-000000000003",
-                  "text": "From \"Partial First\" (task id 321d8d03-5883-5887-9ec5-3018680a5fcb):\n---8<---\nlast note before delete\n---8<---"
+                  "text": "From \"Partial Second\" (task id 05d0730e-1dc0-5746-8799-84937792ab2f):\n---8<---\nlast note before delete\n---8<---"
                 },
                 {
                   "kind": "acp",
                   "method": "session/prompt",
                   "sessionId": "00000000-0000-4000-8001-000000000003",
-                  "text": "Runtime message:\n---8<---\ntarget: Partial First (321d8d03-5883-5887-9ec5-3018680a5fcb)\nmessage: The target left this edge (deleted or archived); the account is gone.\n---8<---"
+                  "text": "Runtime message:\n---8<---\ntarget: Partial Second (05d0730e-1dc0-5746-8799-84937792ab2f)\nmessage: The target left this edge (deleted or archived); the account is gone.\n---8<---"
                 }
               ]
             }
@@ -3414,7 +3414,7 @@
                   "args": [
                     "owner",
                     "00000000-0000-4000-8001-00000000000d",
-                    "321d8d03-5883-5887-9ec5-3018680a5fcb"
+                    "05d0730e-1dc0-5746-8799-84937792ab2f"
                   ]
                 },
                 {
@@ -3425,7 +3425,7 @@
                     "00000000-0000-4000-8001-00000000000d",
                     16,
                     "task_outcome_notice",
-                    "{\"messageId\":\"00000000-0000-4000-8001-00000000001a\",\"reason\":\"target_removed\",\"sourceTaskId\":\"00000000-0000-4000-8001-00000000000d\",\"targetTaskId\":\"321d8d03-5883-5887-9ec5-3018680a5fcb\",\"message\":\"The target left this edge (deleted or archived); the account is gone.\"}",
+                    "{\"messageId\":\"00000000-0000-4000-8001-00000000001a\",\"reason\":\"target_removed\",\"sourceTaskId\":\"00000000-0000-4000-8001-00000000000d\",\"targetTaskId\":\"05d0730e-1dc0-5746-8799-84937792ab2f\",\"message\":\"The target left this edge (deleted or archived); the account is gone.\"}",
                     "system",
                     1789333200000
                   ]
@@ -3436,10 +3436,10 @@
                   "sql": "INSERT INTO messages\n         (id, source_task_id, direct_target_task_id, source_actor, body, created_at)\n         VALUES (?, ?, ?, ?, ?, ?)",
                   "args": [
                     "00000000-0000-4000-8001-00000000001a",
-                    "321d8d03-5883-5887-9ec5-3018680a5fcb",
+                    "05d0730e-1dc0-5746-8799-84937792ab2f",
                     "00000000-0000-4000-8001-00000000000d",
                     "system",
-                    "target: Partial First (321d8d03-5883-5887-9ec5-3018680a5fcb)\nmessage: The target left this edge (deleted or archived); the account is gone.",
+                    "target: Partial Second (05d0730e-1dc0-5746-8799-84937792ab2f)\nmessage: The target left this edge (deleted or archived); the account is gone.",
                     1789333200000
                   ]
                 },
@@ -3541,7 +3541,7 @@
                     "00000000-0000-4000-8001-00000000000d",
                     10,
                     "user_message",
-                    "{\"text\":\"dispatch partial Partial Second\",\"clientOpId\":\"00000000-0000-4000-8001-000000000014\"}",
+                    "{\"text\":\"dispatch partial Partial First\",\"clientOpId\":\"00000000-0000-4000-8001-000000000014\"}",
                     "user",
                     1789333200000
                   ]
@@ -3586,7 +3586,7 @@
                     "00000000-0000-4000-8001-00000000000d",
                     14,
                     "system_message",
-                    "{\"kind\":\"collaboration\",\"messageId\":\"00000000-0000-4000-8000-000000000008\",\"sourceTaskId\":\"321d8d03-5883-5887-9ec5-3018680a5fcb\",\"sourceLabel\":\"Partial First\",\"targetTaskId\":\"00000000-0000-4000-8001-00000000000d\",\"targetLabel\":\"Partial Parent\",\"role\":\"target\",\"title\":\"@\\\"Partial First\\\" sent @\\\"Partial Parent\\\"\",\"body\":\"last note before delete\"}",
+                    "{\"kind\":\"collaboration\",\"messageId\":\"00000000-0000-4000-8000-000000000008\",\"sourceTaskId\":\"05d0730e-1dc0-5746-8799-84937792ab2f\",\"sourceLabel\":\"Partial Second\",\"targetTaskId\":\"00000000-0000-4000-8001-00000000000d\",\"targetLabel\":\"Partial Parent\",\"role\":\"target\",\"title\":\"@\\\"Partial Second\\\" sent @\\\"Partial Parent\\\"\",\"body\":\"last note before delete\"}",
                     "msg:00000000-0000-4000-8000-000000000008",
                     1789333200000
                   ]
@@ -3601,7 +3601,7 @@
                     "00000000-0000-4000-8001-00000000000d",
                     15,
                     "collaboration_prompt",
-                    "{\"messageIds\":[\"00000000-0000-4000-8000-000000000008\"],\"text\":\"From \\\"Partial First\\\" (task id 321d8d03-5883-5887-9ec5-3018680a5fcb):\\n---8<---\\nlast note before delete\\n---8<---\",\"truncated\":false,\"rawSize\":110}",
+                    "{\"messageIds\":[\"00000000-0000-4000-8000-000000000008\"],\"text\":\"From \\\"Partial Second\\\" (task id 05d0730e-1dc0-5746-8799-84937792ab2f):\\n---8<---\\nlast note before delete\\n---8<---\",\"truncated\":false,\"rawSize\":111}",
                     "system",
                     1789333200000
                   ]
@@ -3646,7 +3646,7 @@
                     "00000000-0000-4000-8001-00000000000d",
                     19,
                     "system_message",
-                    "{\"kind\":\"task_outcome_notice\",\"messageId\":\"00000000-0000-4000-8001-00000000001a\",\"targetTaskId\":\"00000000-0000-4000-8001-00000000000d\",\"targetLabel\":\"Partial Parent\",\"role\":\"target\",\"title\":\"Task handoff notice\",\"body\":\"target: Partial First (321d8d03-5883-5887-9ec5-3018680a5fcb)\\nmessage: The target left this edge (deleted or archived); the account is gone.\"}",
+                    "{\"kind\":\"task_outcome_notice\",\"messageId\":\"00000000-0000-4000-8001-00000000001a\",\"targetTaskId\":\"00000000-0000-4000-8001-00000000000d\",\"targetLabel\":\"Partial Parent\",\"role\":\"target\",\"title\":\"Task handoff notice\",\"body\":\"target: Partial Second (05d0730e-1dc0-5746-8799-84937792ab2f)\\nmessage: The target left this edge (deleted or archived); the account is gone.\"}",
                     "msg:00000000-0000-4000-8001-00000000001a",
                     1789333200000
                   ]
@@ -3661,7 +3661,7 @@
                     "00000000-0000-4000-8001-00000000000d",
                     20,
                     "collaboration_prompt",
-                    "{\"messageIds\":[\"00000000-0000-4000-8001-00000000001a\"],\"text\":\"Runtime message:\\n---8<---\\ntarget: Partial First (321d8d03-5883-5887-9ec5-3018680a5fcb)\\nmessage: The target left this edge (deleted or archived); the account is gone.\\n---8<---\",\"truncated\":false,\"rawSize\":174}",
+                    "{\"messageIds\":[\"00000000-0000-4000-8001-00000000001a\"],\"text\":\"Runtime message:\\n---8<---\\ntarget: Partial Second (05d0730e-1dc0-5746-8799-84937792ab2f)\\nmessage: The target left this edge (deleted or archived); the account is gone.\\n---8<---\",\"truncated\":false,\"rawSize\":175}",
                     "system",
                     1789333200000
                   ]
@@ -3736,7 +3736,7 @@
                     "00000000-0000-4000-8001-00000000000d",
                     6,
                     "user_message",
-                    "{\"text\":\"arm partial Partial First\",\"clientOpId\":\"00000000-0000-4000-8001-000000000011\"}",
+                    "{\"text\":\"arm partial Partial Second\",\"clientOpId\":\"00000000-0000-4000-8001-000000000011\"}",
                     "user",
                     1789333200000
                   ]
@@ -3779,7 +3779,7 @@
                   "sql": "INSERT INTO messages\n         (id, source_task_id, direct_target_task_id, source_actor, body, created_at)\n         VALUES (?, ?, ?, ?, ?, ?)",
                   "args": [
                     "00000000-0000-4000-8000-000000000008",
-                    "321d8d03-5883-5887-9ec5-3018680a5fcb",
+                    "05d0730e-1dc0-5746-8799-84937792ab2f",
                     "00000000-0000-4000-8001-00000000000d",
                     "agent",
                     "last note before delete",
@@ -3814,7 +3814,7 @@
                     "child",
                     "owner",
                     "00000000-0000-4000-8000-000000000008",
-                    "Partial First",
+                    "Partial Second",
                     "message"
                   ]
                 },
@@ -3833,7 +3833,7 @@
                   "args": [
                     "00000000-0000-4000-8001-000000000012",
                     "00000000-0000-4000-8001-00000000000d",
-                    "321d8d03-5883-5887-9ec5-3018680a5fcb",
+                    "05d0730e-1dc0-5746-8799-84937792ab2f",
                     "agent",
                     "queue ordinary then stay armed",
                     1789333200000
@@ -3857,8 +3857,8 @@
                   "args": [
                     "00000000-0000-4000-8001-000000000013",
                     "00000000-0000-4000-8001-000000000012",
-                    "321d8d03-5883-5887-9ec5-3018680a5fcb",
-                    "00000000-0000-4000-8001-000000000012:321d8d03-5883-5887-9ec5-3018680a5fcb",
+                    "05d0730e-1dc0-5746-8799-84937792ab2f",
+                    "00000000-0000-4000-8001-000000000012:05d0730e-1dc0-5746-8799-84937792ab2f",
                     "queued",
                     1789333200000,
                     null,
@@ -3879,7 +3879,7 @@
                     "00000000-0000-4000-8001-00000000000d",
                     7,
                     "system_message",
-                    "{\"kind\":\"collaboration\",\"messageId\":\"00000000-0000-4000-8001-000000000012\",\"sourceTaskId\":\"00000000-0000-4000-8001-00000000000d\",\"sourceLabel\":\"Partial Parent\",\"targetTaskId\":\"321d8d03-5883-5887-9ec5-3018680a5fcb\",\"targetLabel\":\"Partial First\",\"role\":\"source\",\"title\":\"@\\\"Partial Parent\\\" sent @\\\"Partial First\\\"\",\"body\":\"queue ordinary then stay armed\",\"deliveryStatus\":\"queued\"}",
+                    "{\"kind\":\"collaboration\",\"messageId\":\"00000000-0000-4000-8001-000000000012\",\"sourceTaskId\":\"00000000-0000-4000-8001-00000000000d\",\"sourceLabel\":\"Partial Parent\",\"targetTaskId\":\"05d0730e-1dc0-5746-8799-84937792ab2f\",\"targetLabel\":\"Partial Second\",\"role\":\"source\",\"title\":\"@\\\"Partial Parent\\\" sent @\\\"Partial Second\\\"\",\"body\":\"queue ordinary then stay armed\",\"deliveryStatus\":\"queued\"}",
                     "msg:00000000-0000-4000-8001-000000000012",
                     1789333200000
                   ]
@@ -3894,7 +3894,7 @@
                     "owner",
                     1,
                     "message",
-                    "{\"sourceTaskId\":\"00000000-0000-4000-8001-00000000000d\",\"targetTaskId\":\"321d8d03-5883-5887-9ec5-3018680a5fcb\",\"sourceLabel\":\"Partial Parent\",\"body\":\"queue ordinary then stay armed\"}",
+                    "{\"sourceTaskId\":\"00000000-0000-4000-8001-00000000000d\",\"targetTaskId\":\"05d0730e-1dc0-5746-8799-84937792ab2f\",\"sourceLabel\":\"Partial Parent\",\"body\":\"queue ordinary then stay armed\"}",
                     "00000000-0000-4000-8001-000000000013",
                     1789333200000
                   ]
@@ -3908,7 +3908,7 @@
                   "args": [
                     "00000000-0000-4000-8001-000000000015",
                     "00000000-0000-4000-8001-00000000000d",
-                    "571c160a-2d18-546e-b626-f578a72c51eb",
+                    "4ed11199-50f6-5283-8c41-64038601102b",
                     "agent",
                     "hold partial second",
                     1789333200000
@@ -3932,8 +3932,8 @@
                   "args": [
                     "00000000-0000-4000-8001-000000000016",
                     "00000000-0000-4000-8001-000000000015",
-                    "571c160a-2d18-546e-b626-f578a72c51eb",
-                    "00000000-0000-4000-8001-000000000015:571c160a-2d18-546e-b626-f578a72c51eb",
+                    "4ed11199-50f6-5283-8c41-64038601102b",
+                    "00000000-0000-4000-8001-000000000015:4ed11199-50f6-5283-8c41-64038601102b",
                     "queued",
                     1789333200000,
                     null,
@@ -3954,7 +3954,7 @@
                     "00000000-0000-4000-8001-00000000000d",
                     11,
                     "system_message",
-                    "{\"kind\":\"collaboration\",\"messageId\":\"00000000-0000-4000-8001-000000000015\",\"sourceTaskId\":\"00000000-0000-4000-8001-00000000000d\",\"sourceLabel\":\"Partial Parent\",\"targetTaskId\":\"571c160a-2d18-546e-b626-f578a72c51eb\",\"targetLabel\":\"Partial Second\",\"role\":\"source\",\"title\":\"@\\\"Partial Parent\\\" sent @\\\"Partial Second\\\"\",\"body\":\"hold partial second\",\"deliveryStatus\":\"queued\"}",
+                    "{\"kind\":\"collaboration\",\"messageId\":\"00000000-0000-4000-8001-000000000015\",\"sourceTaskId\":\"00000000-0000-4000-8001-00000000000d\",\"sourceLabel\":\"Partial Parent\",\"targetTaskId\":\"4ed11199-50f6-5283-8c41-64038601102b\",\"targetLabel\":\"Partial First\",\"role\":\"source\",\"title\":\"@\\\"Partial Parent\\\" sent @\\\"Partial First\\\"\",\"body\":\"hold partial second\",\"deliveryStatus\":\"queued\"}",
                     "msg:00000000-0000-4000-8001-000000000015",
                     1789333200000
                   ]
@@ -3969,7 +3969,7 @@
                     "owner",
                     2,
                     "message",
-                    "{\"sourceTaskId\":\"00000000-0000-4000-8001-00000000000d\",\"targetTaskId\":\"571c160a-2d18-546e-b626-f578a72c51eb\",\"sourceLabel\":\"Partial Parent\",\"body\":\"hold partial second\"}",
+                    "{\"sourceTaskId\":\"00000000-0000-4000-8001-00000000000d\",\"targetTaskId\":\"4ed11199-50f6-5283-8c41-64038601102b\",\"sourceLabel\":\"Partial Parent\",\"body\":\"hold partial second\"}",
                     "00000000-0000-4000-8001-000000000016",
                     1789333200000
                   ]
@@ -4014,7 +4014,7 @@
                   "sql": "INSERT INTO remote_tasks\n           (local_task_id, remote_task_id, remote_role, remote_host)\n           VALUES (?, ?, 'child', ?)",
                   "args": [
                     "00000000-0000-4000-8001-00000000000d",
-                    "321d8d03-5883-5887-9ec5-3018680a5fcb",
+                    "05d0730e-1dc0-5746-8799-84937792ab2f",
                     "owner"
                   ]
                 },
@@ -4024,9 +4024,9 @@
                   "sql": "INSERT INTO events (task_id, seq, type, data, from_ref, created_at) VALUES (?, ?, ?, ?, ?, ?)",
                   "args": [
                     "00000000-0000-4000-8001-00000000000d",
-                    2,
+                    3,
                     "system_message",
-                    "{\"kind\":\"task_created\",\"taskId\":\"321d8d03-5883-5887-9ec5-3018680a5fcb\",\"taskTitle\":\"Partial First\",\"agentId\":\"mock\",\"host\":\"owner\",\"cwd\":\"/\",\"model\":null,\"thinking\":null,\"title\":\"Created task @\\\"Partial First\\\"\",\"body\":\"Task ID: 321d8d03-5883-5887-9ec5-3018680a5fcb\\nagent: mock\\nhost: owner\\ncwd: /\\nmodel: inherited\\nthinking: inherited\"}",
+                    "{\"kind\":\"task_created\",\"taskId\":\"05d0730e-1dc0-5746-8799-84937792ab2f\",\"taskTitle\":\"Partial Second\",\"agentId\":\"mock\",\"host\":\"owner\",\"cwd\":\"/\",\"model\":null,\"thinking\":null,\"title\":\"Created task @\\\"Partial Second\\\"\",\"body\":\"Task ID: 05d0730e-1dc0-5746-8799-84937792ab2f\\nagent: mock\\nhost: owner\\ncwd: /\\nmodel: inherited\\nthinking: inherited\"}",
                     "agent",
                     1789333200000
                   ]
@@ -4039,7 +4039,7 @@
                   "sql": "INSERT INTO remote_tasks\n           (local_task_id, remote_task_id, remote_role, remote_host)\n           VALUES (?, ?, 'child', ?)",
                   "args": [
                     "00000000-0000-4000-8001-00000000000d",
-                    "571c160a-2d18-546e-b626-f578a72c51eb",
+                    "4ed11199-50f6-5283-8c41-64038601102b",
                     "owner"
                   ]
                 },
@@ -4049,9 +4049,9 @@
                   "sql": "INSERT INTO events (task_id, seq, type, data, from_ref, created_at) VALUES (?, ?, ?, ?, ?, ?)",
                   "args": [
                     "00000000-0000-4000-8001-00000000000d",
-                    3,
+                    2,
                     "system_message",
-                    "{\"kind\":\"task_created\",\"taskId\":\"571c160a-2d18-546e-b626-f578a72c51eb\",\"taskTitle\":\"Partial Second\",\"agentId\":\"mock\",\"host\":\"owner\",\"cwd\":\"/\",\"model\":null,\"thinking\":null,\"title\":\"Created task @\\\"Partial Second\\\"\",\"body\":\"Task ID: 571c160a-2d18-546e-b626-f578a72c51eb\\nagent: mock\\nhost: owner\\ncwd: /\\nmodel: inherited\\nthinking: inherited\"}",
+                    "{\"kind\":\"task_created\",\"taskId\":\"4ed11199-50f6-5283-8c41-64038601102b\",\"taskTitle\":\"Partial First\",\"agentId\":\"mock\",\"host\":\"owner\",\"cwd\":\"/\",\"model\":null,\"thinking\":null,\"title\":\"Created task @\\\"Partial First\\\"\",\"body\":\"Task ID: 4ed11199-50f6-5283-8c41-64038601102b\\nagent: mock\\nhost: owner\\ncwd: /\\nmodel: inherited\\nthinking: inherited\"}",
                     "agent",
                     1789333200000
                   ]
@@ -4282,11 +4282,11 @@
           "name": "owner",
           "sse": [
             {
-              "taskId": "55f5a0ec-7fc0-5671-917e-ef4046d0476f",
+              "taskId": "23350856-2a84-54e7-ad97-1df5732dc0f2",
               "events": [
                 {
                   "type": "state_patch",
-                  "taskId": "55f5a0ec-7fc0-5671-917e-ef4046d0476f",
+                  "taskId": "23350856-2a84-54e7-ad97-1df5732dc0f2",
                   "seq": 1,
                   "patch": {
                     "runtime": {
@@ -4301,7 +4301,7 @@
                 },
                 {
                   "type": "state_patch",
-                  "taskId": "55f5a0ec-7fc0-5671-917e-ef4046d0476f",
+                  "taskId": "23350856-2a84-54e7-ad97-1df5732dc0f2",
                   "seq": 2,
                   "patch": {
                     "runtime": {
@@ -4314,7 +4314,7 @@
                 },
                 {
                   "type": "message_chunk",
-                  "taskId": "55f5a0ec-7fc0-5671-917e-ef4046d0476f",
+                  "taskId": "23350856-2a84-54e7-ad97-1df5732dc0f2",
                   "text": "Created hop leaf.",
                   "epoch": "00000000-0000-4000-8000-000000000002",
                   "segmentId": 1,
@@ -4323,7 +4323,7 @@
                 },
                 {
                   "type": "state_patch",
-                  "taskId": "55f5a0ec-7fc0-5671-917e-ef4046d0476f",
+                  "taskId": "23350856-2a84-54e7-ad97-1df5732dc0f2",
                   "seq": 3,
                   "patch": {
                     "runtime": {
@@ -4333,7 +4333,7 @@
                 },
                 {
                   "type": "state_patch",
-                  "taskId": "55f5a0ec-7fc0-5671-917e-ef4046d0476f",
+                  "taskId": "23350856-2a84-54e7-ad97-1df5732dc0f2",
                   "seq": 4,
                   "patch": {
                     "runtime": {
@@ -4346,7 +4346,7 @@
                 },
                 {
                   "type": "state_patch",
-                  "taskId": "55f5a0ec-7fc0-5671-917e-ef4046d0476f",
+                  "taskId": "23350856-2a84-54e7-ad97-1df5732dc0f2",
                   "seq": 5,
                   "patch": {
                     "runtime": {
@@ -4361,7 +4361,7 @@
                 },
                 {
                   "type": "state_patch",
-                  "taskId": "55f5a0ec-7fc0-5671-917e-ef4046d0476f",
+                  "taskId": "23350856-2a84-54e7-ad97-1df5732dc0f2",
                   "seq": 6,
                   "patch": {
                     "runtime": {
@@ -4374,7 +4374,7 @@
                 },
                 {
                   "type": "message_chunk",
-                  "taskId": "55f5a0ec-7fc0-5671-917e-ef4046d0476f",
+                  "taskId": "23350856-2a84-54e7-ad97-1df5732dc0f2",
                   "text": "Dispatched hop leaf.",
                   "epoch": "00000000-0000-4000-8000-000000000002",
                   "segmentId": 2,
@@ -4383,7 +4383,7 @@
                 },
                 {
                   "type": "state_patch",
-                  "taskId": "55f5a0ec-7fc0-5671-917e-ef4046d0476f",
+                  "taskId": "23350856-2a84-54e7-ad97-1df5732dc0f2",
                   "seq": 7,
                   "patch": {
                     "runtime": {
@@ -4393,7 +4393,7 @@
                 },
                 {
                   "type": "state_patch",
-                  "taskId": "55f5a0ec-7fc0-5671-917e-ef4046d0476f",
+                  "taskId": "23350856-2a84-54e7-ad97-1df5732dc0f2",
                   "seq": 8,
                   "patch": {
                     "runtime": {
@@ -4406,14 +4406,14 @@
                 },
                 {
                   "type": "collaboration_delivery",
-                  "taskId": "55f5a0ec-7fc0-5671-917e-ef4046d0476f",
+                  "taskId": "23350856-2a84-54e7-ad97-1df5732dc0f2",
                   "messageId": "00000000-0000-4000-8000-000000000010",
                   "status": "delivered",
                   "deliveredAt": "2026-09-13T21:00:00.000Z"
                 },
                 {
                   "type": "task_deleted",
-                  "taskId": "55f5a0ec-7fc0-5671-917e-ef4046d0476f",
+                  "taskId": "23350856-2a84-54e7-ad97-1df5732dc0f2",
                   "agentId": "mock",
                   "parentId": null,
                   "clientOpId": "00000000-0000-4000-8001-000000000022"
@@ -4482,7 +4482,7 @@
                       "content": [
                         {
                           "type": "text",
-                          "text": "{\"taskId\":\"3731e6a6-f28e-5c8b-864a-7ee53b9abb70\"}"
+                          "text": "{\"taskId\":\"8fcbdd2d-2113-5ba1-85d0-efb54bc5d58f\"}"
                         }
                       ]
                     },
@@ -4531,7 +4531,7 @@
                   "sessionId": "00000000-0000-4000-8000-000000000004",
                   "tool": "task_send",
                   "arguments": {
-                    "target": "3731e6a6-f28e-5c8b-864a-7ee53b9abb70",
+                    "target": "8fcbdd2d-2113-5ba1-85d0-efb54bc5d58f",
                     "body": "hold hop leaf"
                   },
                   "status": 200,
@@ -4566,7 +4566,7 @@
                   "kind": "write",
                   "method": "run",
                   "sql": "DELETE FROM shares WHERE task_id = ? AND shared_at IS NULL",
-                  "args": ["55f5a0ec-7fc0-5671-917e-ef4046d0476f"]
+                  "args": ["23350856-2a84-54e7-ad97-1df5732dc0f2"]
                 },
                 {
                   "kind": "write",
@@ -4578,7 +4578,7 @@
                     "hub-connection",
                     7,
                     "relation",
-                    "{\"kind\":\"child_left\",\"parentTaskId\":\"00000000-0000-4000-8001-00000000001d\",\"childTaskId\":\"55f5a0ec-7fc0-5671-917e-ef4046d0476f\",\"accountOpen\":false}",
+                    "{\"kind\":\"child_left\",\"parentTaskId\":\"00000000-0000-4000-8001-00000000001d\",\"childTaskId\":\"23350856-2a84-54e7-ad97-1df5732dc0f2\",\"accountOpen\":false}",
                     null,
                     1789333200000
                   ]
@@ -4587,13 +4587,13 @@
                   "kind": "write",
                   "method": "run",
                   "sql": "DELETE FROM events WHERE task_id = ?",
-                  "args": ["55f5a0ec-7fc0-5671-917e-ef4046d0476f"]
+                  "args": ["23350856-2a84-54e7-ad97-1df5732dc0f2"]
                 },
                 {
                   "kind": "write",
                   "method": "run",
                   "sql": "DELETE FROM tasks WHERE id = ?",
-                  "args": ["55f5a0ec-7fc0-5671-917e-ef4046d0476f"]
+                  "args": ["23350856-2a84-54e7-ad97-1df5732dc0f2"]
                 }
               ],
               [
@@ -4602,7 +4602,7 @@
                   "method": "run",
                   "sql": "INSERT INTO events (task_id, seq, type, data, from_ref, created_at) VALUES (?, ?, ?, ?, ?, ?)",
                   "args": [
-                    "55f5a0ec-7fc0-5671-917e-ef4046d0476f",
+                    "23350856-2a84-54e7-ad97-1df5732dc0f2",
                     2,
                     "user_message",
                     "{\"text\":\"create leaf back on hub\",\"clientOpId\":\"00000000-0000-4000-8000-00000000000d\"}",
@@ -4617,7 +4617,7 @@
                   "method": "run",
                   "sql": "INSERT INTO events (task_id, seq, type, data, from_ref, created_at) VALUES (?, ?, ?, ?, ?, ?)",
                   "args": [
-                    "55f5a0ec-7fc0-5671-917e-ef4046d0476f",
+                    "23350856-2a84-54e7-ad97-1df5732dc0f2",
                     4,
                     "assistant_message",
                     "{\"text\":\"Created hop leaf.\",\"epoch\":\"00000000-0000-4000-8000-000000000002\",\"segmentId\":1}",
@@ -4632,7 +4632,7 @@
                   "method": "run",
                   "sql": "INSERT INTO events (task_id, seq, type, data, from_ref, created_at) VALUES (?, ?, ?, ?, ?, ?)",
                   "args": [
-                    "55f5a0ec-7fc0-5671-917e-ef4046d0476f",
+                    "23350856-2a84-54e7-ad97-1df5732dc0f2",
                     5,
                     "prompt_done",
                     "{\"stopReason\":\"end_turn\",\"promptId\":\"prompt-4\"}",
@@ -4647,7 +4647,7 @@
                   "method": "run",
                   "sql": "INSERT INTO events (task_id, seq, type, data, from_ref, created_at) VALUES (?, ?, ?, ?, ?, ?)",
                   "args": [
-                    "55f5a0ec-7fc0-5671-917e-ef4046d0476f",
+                    "23350856-2a84-54e7-ad97-1df5732dc0f2",
                     6,
                     "user_message",
                     "{\"text\":\"dispatch hop leaf busy\",\"clientOpId\":\"00000000-0000-4000-8000-00000000000f\"}",
@@ -4662,7 +4662,7 @@
                   "method": "run",
                   "sql": "INSERT INTO events (task_id, seq, type, data, from_ref, created_at) VALUES (?, ?, ?, ?, ?, ?)",
                   "args": [
-                    "55f5a0ec-7fc0-5671-917e-ef4046d0476f",
+                    "23350856-2a84-54e7-ad97-1df5732dc0f2",
                     8,
                     "assistant_message",
                     "{\"text\":\"Dispatched hop leaf.\",\"epoch\":\"00000000-0000-4000-8000-000000000002\",\"segmentId\":2}",
@@ -4677,7 +4677,7 @@
                   "method": "run",
                   "sql": "INSERT INTO events (task_id, seq, type, data, from_ref, created_at) VALUES (?, ?, ?, ?, ?, ?)",
                   "args": [
-                    "55f5a0ec-7fc0-5671-917e-ef4046d0476f",
+                    "23350856-2a84-54e7-ad97-1df5732dc0f2",
                     9,
                     "prompt_done",
                     "{\"stopReason\":\"end_turn\",\"promptId\":\"prompt-5\"}",
@@ -4693,8 +4693,8 @@
                   "sql": "INSERT INTO messages\n         (id, source_task_id, direct_target_task_id, source_actor, body, created_at)\n         VALUES (?, ?, ?, ?, ?, ?)",
                   "args": [
                     "00000000-0000-4000-8000-000000000010",
-                    "55f5a0ec-7fc0-5671-917e-ef4046d0476f",
-                    "3731e6a6-f28e-5c8b-864a-7ee53b9abb70",
+                    "23350856-2a84-54e7-ad97-1df5732dc0f2",
+                    "8fcbdd2d-2113-5ba1-85d0-efb54bc5d58f",
                     "agent",
                     "hold hop leaf",
                     1789333200000
@@ -4706,7 +4706,7 @@
                   "sql": "INSERT INTO message_projections\n           (message_id, task_id, role, created_at)\n           VALUES (?, ?, ?, ?)",
                   "args": [
                     "00000000-0000-4000-8000-000000000010",
-                    "55f5a0ec-7fc0-5671-917e-ef4046d0476f",
+                    "23350856-2a84-54e7-ad97-1df5732dc0f2",
                     "source",
                     1789333200000
                   ]
@@ -4718,8 +4718,8 @@
                   "args": [
                     "00000000-0000-4000-8000-000000000011",
                     "00000000-0000-4000-8000-000000000010",
-                    "3731e6a6-f28e-5c8b-864a-7ee53b9abb70",
-                    "00000000-0000-4000-8000-000000000010:3731e6a6-f28e-5c8b-864a-7ee53b9abb70",
+                    "8fcbdd2d-2113-5ba1-85d0-efb54bc5d58f",
+                    "00000000-0000-4000-8000-000000000010:8fcbdd2d-2113-5ba1-85d0-efb54bc5d58f",
                     "queued",
                     1789333200000,
                     null,
@@ -4737,10 +4737,10 @@
                   "method": "run",
                   "sql": "INSERT INTO events (task_id, seq, type, data, from_ref, created_at) VALUES (?, ?, ?, ?, ?, ?)",
                   "args": [
-                    "55f5a0ec-7fc0-5671-917e-ef4046d0476f",
+                    "23350856-2a84-54e7-ad97-1df5732dc0f2",
                     7,
                     "system_message",
-                    "{\"kind\":\"collaboration\",\"messageId\":\"00000000-0000-4000-8000-000000000010\",\"sourceTaskId\":\"55f5a0ec-7fc0-5671-917e-ef4046d0476f\",\"sourceLabel\":\"Hop Mid\",\"targetTaskId\":\"3731e6a6-f28e-5c8b-864a-7ee53b9abb70\",\"targetLabel\":\"Hop Leaf\",\"role\":\"source\",\"title\":\"@\\\"Hop Mid\\\" sent @\\\"Hop Leaf\\\"\",\"body\":\"hold hop leaf\",\"deliveryStatus\":\"queued\"}",
+                    "{\"kind\":\"collaboration\",\"messageId\":\"00000000-0000-4000-8000-000000000010\",\"sourceTaskId\":\"23350856-2a84-54e7-ad97-1df5732dc0f2\",\"sourceLabel\":\"Hop Mid\",\"targetTaskId\":\"8fcbdd2d-2113-5ba1-85d0-efb54bc5d58f\",\"targetLabel\":\"Hop Leaf\",\"role\":\"source\",\"title\":\"@\\\"Hop Mid\\\" sent @\\\"Hop Leaf\\\"\",\"body\":\"hold hop leaf\",\"deliveryStatus\":\"queued\"}",
                     "msg:00000000-0000-4000-8000-000000000010",
                     1789333200000
                   ]
@@ -4755,7 +4755,7 @@
                     "hub",
                     0,
                     "message",
-                    "{\"sourceTaskId\":\"55f5a0ec-7fc0-5671-917e-ef4046d0476f\",\"targetTaskId\":\"3731e6a6-f28e-5c8b-864a-7ee53b9abb70\",\"sourceLabel\":\"Hop Mid\",\"body\":\"hold hop leaf\"}",
+                    "{\"sourceTaskId\":\"23350856-2a84-54e7-ad97-1df5732dc0f2\",\"targetTaskId\":\"8fcbdd2d-2113-5ba1-85d0-efb54bc5d58f\",\"sourceLabel\":\"Hop Mid\",\"body\":\"hold hop leaf\"}",
                     "00000000-0000-4000-8000-000000000011",
                     1789333200000
                   ]
@@ -4791,8 +4791,8 @@
                   "method": "run",
                   "sql": "INSERT INTO remote_tasks\n           (local_task_id, remote_task_id, remote_role, remote_host)\n           VALUES (?, ?, 'child', ?)",
                   "args": [
-                    "55f5a0ec-7fc0-5671-917e-ef4046d0476f",
-                    "3731e6a6-f28e-5c8b-864a-7ee53b9abb70",
+                    "23350856-2a84-54e7-ad97-1df5732dc0f2",
+                    "8fcbdd2d-2113-5ba1-85d0-efb54bc5d58f",
                     "hub"
                   ]
                 },
@@ -4801,10 +4801,10 @@
                   "method": "run",
                   "sql": "INSERT INTO events (task_id, seq, type, data, from_ref, created_at) VALUES (?, ?, ?, ?, ?, ?)",
                   "args": [
-                    "55f5a0ec-7fc0-5671-917e-ef4046d0476f",
+                    "23350856-2a84-54e7-ad97-1df5732dc0f2",
                     3,
                     "system_message",
-                    "{\"kind\":\"task_created\",\"taskId\":\"3731e6a6-f28e-5c8b-864a-7ee53b9abb70\",\"taskTitle\":\"Hop Leaf\",\"agentId\":\"mock\",\"host\":\"hub\",\"cwd\":\"/\",\"model\":null,\"thinking\":null,\"title\":\"Created task @\\\"Hop Leaf\\\"\",\"body\":\"Task ID: 3731e6a6-f28e-5c8b-864a-7ee53b9abb70\\nagent: mock\\nhost: hub\\ncwd: /\\nmodel: inherited\\nthinking: inherited\"}",
+                    "{\"kind\":\"task_created\",\"taskId\":\"8fcbdd2d-2113-5ba1-85d0-efb54bc5d58f\",\"taskTitle\":\"Hop Leaf\",\"agentId\":\"mock\",\"host\":\"hub\",\"cwd\":\"/\",\"model\":null,\"thinking\":null,\"title\":\"Created task @\\\"Hop Leaf\\\"\",\"body\":\"Task ID: 8fcbdd2d-2113-5ba1-85d0-efb54bc5d58f\\nagent: mock\\nhost: hub\\ncwd: /\\nmodel: inherited\\nthinking: inherited\"}",
                     "agent",
                     1789333200000
                   ]
@@ -4816,7 +4816,7 @@
                   "method": "run",
                   "sql": "INSERT INTO tasks\n           (id, cwd, source, parent_id, title, workflow_status, created_at, last_active_at)\n           VALUES (?, ?, ?, NULL, ?, ?, ?, ?)",
                   "args": [
-                    "55f5a0ec-7fc0-5671-917e-ef4046d0476f",
+                    "23350856-2a84-54e7-ad97-1df5732dc0f2",
                     "/",
                     "agent",
                     "Hop Mid",
@@ -4831,8 +4831,8 @@
                   "sql": "INSERT INTO agent_sessions (agent_key, agent_session_id, task_id, created_at) VALUES (?, ?, ?, ?)",
                   "args": [
                     "mock",
-                    "no-execution:55f5a0ec-7fc0-5671-917e-ef4046d0476f",
-                    "55f5a0ec-7fc0-5671-917e-ef4046d0476f",
+                    "no-execution:23350856-2a84-54e7-ad97-1df5732dc0f2",
+                    "23350856-2a84-54e7-ad97-1df5732dc0f2",
                     1789333200000
                   ]
                 },
@@ -4841,7 +4841,7 @@
                   "method": "run",
                   "sql": "INSERT INTO remote_tasks\n             (local_task_id, remote_task_id, remote_role, remote_host)\n             VALUES (?, ?, 'parent', ?)",
                   "args": [
-                    "55f5a0ec-7fc0-5671-917e-ef4046d0476f",
+                    "23350856-2a84-54e7-ad97-1df5732dc0f2",
                     "00000000-0000-4000-8001-00000000001d",
                     "hub-connection"
                   ]
@@ -4851,10 +4851,10 @@
                   "method": "run",
                   "sql": "INSERT INTO events (task_id, seq, type, data, from_ref, created_at) VALUES (?, ?, ?, ?, ?, ?)",
                   "args": [
-                    "55f5a0ec-7fc0-5671-917e-ef4046d0476f",
+                    "23350856-2a84-54e7-ad97-1df5732dc0f2",
                     1,
                     "system_message",
-                    "{\"kind\":\"task_created\",\"taskId\":\"55f5a0ec-7fc0-5671-917e-ef4046d0476f\",\"taskTitle\":\"Hop Mid\",\"agentId\":\"mock\",\"cwd\":\"/\",\"model\":null,\"thinking\":null,\"title\":\"Created task @\\\"Hop Mid\\\"\",\"body\":\"Task ID: 55f5a0ec-7fc0-5671-917e-ef4046d0476f\\nagent: mock\\ncwd: /\\nmodel: inherited\\nthinking: inherited\"}",
+                    "{\"kind\":\"task_created\",\"taskId\":\"23350856-2a84-54e7-ad97-1df5732dc0f2\",\"taskTitle\":\"Hop Mid\",\"agentId\":\"mock\",\"cwd\":\"/\",\"model\":null,\"thinking\":null,\"title\":\"Created task @\\\"Hop Mid\\\"\",\"body\":\"Task ID: 23350856-2a84-54e7-ad97-1df5732dc0f2\\nagent: mock\\ncwd: /\\nmodel: inherited\\nthinking: inherited\"}",
                     "system",
                     1789333200000
                   ]
@@ -4866,8 +4866,8 @@
                   "method": "run",
                   "sql": "INSERT OR REPLACE INTO ops (key, fingerprint, status, headers, body, created_at)\n           VALUES (?, ?, NULL, NULL, NULL, ?)",
                   "args": [
-                    "07f694d0-fd33-5804-b483-d0a3219f63b5",
-                    "7fd66fce6289a0468a4ea7f5dbe7764533e303d1e7506dc74444c13c83de4bcd",
+                    "4aba2041-4958-5b5a-a808-2a0bd03a16f7",
+                    "03b7300b36a8efca2f780c1de99e28d3d0d2e01c64d13b99c3f353b799ec90c6",
                     1789333200000
                   ]
                 }
@@ -4878,8 +4878,8 @@
                   "method": "run",
                   "sql": "INSERT OR REPLACE INTO ops (key, fingerprint, status, headers, body, created_at)\n           VALUES (?, ?, NULL, NULL, NULL, ?)",
                   "args": [
-                    "bba14aad-4b2a-594b-b88a-12c2674b2c92",
-                    "7fd66fce6289a0468a4ea7f5dbe7764533e303d1e7506dc74444c13c83de4bcd",
+                    "4dd38ea8-9b6a-5be6-a7ac-99e80e450dba",
+                    "03b7300b36a8efca2f780c1de99e28d3d0d2e01c64d13b99c3f353b799ec90c6",
                     1789333200000
                   ]
                 }
@@ -4913,18 +4913,18 @@
                     {
                       "type": "Buffer",
                       "data": [
-                        123, 34, 116, 97, 115, 107, 73, 100, 34, 58, 34, 53, 53,
-                        102, 53, 97, 48, 101, 99, 45, 55, 102, 99, 48, 45, 53,
-                        54, 55, 49, 45, 57, 49, 55, 101, 45, 101, 102, 52, 48,
-                        52, 54, 100, 48, 52, 55, 54, 102, 34, 44, 34, 112, 97,
-                        114, 101, 110, 116, 73, 100, 34, 58, 110, 117, 108, 108,
-                        44, 34, 99, 108, 105, 101, 110, 116, 79, 112, 73, 100,
-                        34, 58, 34, 48, 48, 48, 48, 48, 48, 48, 48, 45, 48, 48,
-                        48, 48, 45, 52, 48, 48, 48, 45, 56, 48, 48, 49, 45, 48,
-                        48, 48, 48, 48, 48, 48, 48, 48, 48, 50, 50, 34, 125
+                        123, 34, 116, 97, 115, 107, 73, 100, 34, 58, 34, 50, 51,
+                        51, 53, 48, 56, 53, 54, 45, 50, 97, 56, 52, 45, 53, 52,
+                        101, 55, 45, 97, 100, 57, 55, 45, 49, 100, 102, 53, 55,
+                        51, 50, 100, 99, 48, 102, 50, 34, 44, 34, 112, 97, 114,
+                        101, 110, 116, 73, 100, 34, 58, 110, 117, 108, 108, 44,
+                        34, 99, 108, 105, 101, 110, 116, 79, 112, 73, 100, 34,
+                        58, 34, 48, 48, 48, 48, 48, 48, 48, 48, 45, 48, 48, 48,
+                        48, 45, 52, 48, 48, 48, 45, 56, 48, 48, 49, 45, 48, 48,
+                        48, 48, 48, 48, 48, 48, 48, 48, 50, 50, 34, 125
                       ]
                     },
-                    "07f694d0-fd33-5804-b483-d0a3219f63b5",
+                    "4aba2041-4958-5b5a-a808-2a0bd03a16f7",
                     1789333200000
                   ]
                 }
@@ -4941,33 +4941,40 @@
                       "type": "Buffer",
                       "data": [
                         123, 34, 101, 114, 114, 111, 114, 34, 58, 34, 84, 97,
-                        114, 103, 101, 116, 32, 116, 97, 115, 107, 32, 53, 53,
-                        102, 53, 97, 48, 101, 99, 45, 55, 102, 99, 48, 45, 53,
-                        54, 55, 49, 45, 57, 49, 55, 101, 45, 101, 102, 52, 48,
-                        52, 54, 100, 48, 52, 55, 54, 102, 32, 119, 97, 115, 32,
-                        112, 114, 101, 115, 101, 114, 118, 101, 100, 32, 98,
-                        101, 99, 97, 117, 115, 101, 32, 100, 101, 108, 101, 116,
-                        105, 110, 103, 32, 114, 101, 109, 111, 116, 101, 32, 99,
-                        104, 105, 108, 100, 32, 51, 55, 51, 49, 101, 54, 97, 54,
-                        45, 102, 50, 56, 101, 45, 53, 99, 56, 98, 45, 56, 54,
-                        52, 97, 45, 55, 101, 101, 53, 51, 98, 57, 97, 98, 98,
-                        55, 48, 32, 111, 110, 32, 104, 117, 98, 32, 102, 97,
-                        105, 108, 101, 100, 58, 32, 67, 97, 110, 99, 101, 108,
-                        32, 97, 99, 116, 105, 118, 101, 32, 119, 111, 114, 107,
-                        32, 105, 110, 32, 64, 47, 92, 34, 72, 111, 112, 32, 76,
-                        101, 97, 102, 92, 34, 32, 98, 101, 102, 111, 114, 101,
-                        32, 100, 101, 108, 101, 116, 105, 110, 103, 32, 116,
-                        104, 105, 115, 32, 116, 97, 115, 107, 46, 34, 44, 34,
-                        99, 111, 100, 101, 34, 58, 34, 114, 101, 109, 111, 116,
-                        101, 95, 100, 101, 108, 101, 116, 101, 95, 114, 101,
-                        106, 101, 99, 116, 101, 100, 34, 44, 34, 102, 97, 105,
-                        108, 101, 100, 84, 97, 115, 107, 73, 100, 34, 58, 34,
-                        51, 55, 51, 49, 101, 54, 97, 54, 45, 102, 50, 56, 101,
-                        45, 53, 99, 56, 98, 45, 56, 54, 52, 97, 45, 55, 101,
-                        101, 53, 51, 98, 57, 97, 98, 98, 55, 48, 34, 125
+                        114, 103, 101, 116, 32, 116, 97, 115, 107, 32, 50, 51,
+                        51, 53, 48, 56, 53, 54, 45, 50, 97, 56, 52, 45, 53, 52,
+                        101, 55, 45, 97, 100, 57, 55, 45, 49, 100, 102, 53, 55,
+                        51, 50, 100, 99, 48, 102, 50, 32, 119, 97, 115, 32, 112,
+                        114, 101, 115, 101, 114, 118, 101, 100, 32, 98, 101, 99,
+                        97, 117, 115, 101, 32, 100, 101, 108, 101, 116, 105,
+                        110, 103, 32, 114, 101, 109, 111, 116, 101, 32, 99, 104,
+                        105, 108, 100, 32, 56, 102, 99, 98, 100, 100, 50, 100,
+                        45, 50, 49, 49, 51, 45, 53, 98, 97, 49, 45, 56, 53, 100,
+                        48, 45, 101, 102, 98, 53, 52, 98, 99, 53, 100, 53, 56,
+                        102, 32, 111, 110, 32, 104, 117, 98, 32, 102, 97, 105,
+                        108, 101, 100, 58, 32, 67, 97, 110, 99, 101, 108, 32,
+                        97, 99, 116, 105, 118, 101, 32, 119, 111, 114, 107, 32,
+                        105, 110, 32, 64, 47, 92, 34, 72, 111, 112, 32, 76, 101,
+                        97, 102, 92, 34, 32, 98, 101, 102, 111, 114, 101, 32,
+                        100, 101, 108, 101, 116, 105, 110, 103, 32, 116, 104,
+                        105, 115, 32, 116, 97, 115, 107, 46, 34, 44, 34, 99,
+                        111, 100, 101, 34, 58, 34, 114, 101, 109, 111, 116, 101,
+                        95, 100, 101, 108, 101, 116, 101, 95, 114, 101, 106,
+                        101, 99, 116, 101, 100, 34, 44, 34, 104, 111, 115, 116,
+                        34, 58, 34, 104, 117, 98, 34, 44, 34, 102, 97, 105, 108,
+                        101, 100, 84, 97, 115, 107, 73, 100, 34, 58, 34, 56,
+                        102, 99, 98, 100, 100, 50, 100, 45, 50, 49, 49, 51, 45,
+                        53, 98, 97, 49, 45, 56, 53, 100, 48, 45, 101, 102, 98,
+                        53, 52, 98, 99, 53, 100, 53, 56, 102, 34, 44, 34, 114,
+                        101, 109, 111, 116, 101, 83, 116, 97, 116, 117, 115, 34,
+                        58, 52, 48, 57, 44, 34, 111, 117, 116, 99, 111, 109,
+                        101, 34, 58, 34, 114, 101, 106, 101, 99, 116, 101, 100,
+                        34, 44, 34, 100, 101, 108, 101, 116, 101, 100, 82, 101,
+                        109, 111, 116, 101, 84, 97, 115, 107, 115, 34, 58, 91,
+                        93, 125
                       ]
                     },
-                    "bba14aad-4b2a-594b-b88a-12c2674b2c92",
+                    "4dd38ea8-9b6a-5be6-a7ac-99e80e450dba",
                     1789333200000
                   ]
                 }
@@ -4977,13 +4984,13 @@
                   "kind": "write",
                   "method": "run",
                   "sql": "UPDATE tasks SET cwd = ? WHERE id = ?",
-                  "args": ["/", "55f5a0ec-7fc0-5671-917e-ef4046d0476f"]
+                  "args": ["/", "23350856-2a84-54e7-ad97-1df5732dc0f2"]
                 },
                 {
                   "kind": "write",
                   "method": "run",
                   "sql": "DELETE FROM agent_sessions WHERE task_id = ?",
-                  "args": ["55f5a0ec-7fc0-5671-917e-ef4046d0476f"]
+                  "args": ["23350856-2a84-54e7-ad97-1df5732dc0f2"]
                 },
                 {
                   "kind": "write",
@@ -4992,7 +4999,7 @@
                   "args": [
                     "mock",
                     "00000000-0000-4000-8000-000000000004",
-                    "55f5a0ec-7fc0-5671-917e-ef4046d0476f",
+                    "23350856-2a84-54e7-ad97-1df5732dc0f2",
                     1789333200000
                   ]
                 }
@@ -5004,7 +5011,7 @@
                   "sql": "UPDATE tasks SET last_active_at = ? WHERE id = ?",
                   "args": [
                     1789333200000,
-                    "55f5a0ec-7fc0-5671-917e-ef4046d0476f"
+                    "23350856-2a84-54e7-ad97-1df5732dc0f2"
                   ]
                 }
               ],
@@ -5015,7 +5022,7 @@
                   "sql": "UPDATE tasks SET last_active_at = ? WHERE id = ?",
                   "args": [
                     1789333200000,
-                    "55f5a0ec-7fc0-5671-917e-ef4046d0476f"
+                    "23350856-2a84-54e7-ad97-1df5732dc0f2"
                   ]
                 }
               ],
@@ -5024,7 +5031,7 @@
                   "kind": "write",
                   "method": "run",
                   "sql": "UPDATE tasks SET mode = ? WHERE id = ?",
-                  "args": ["agent", "55f5a0ec-7fc0-5671-917e-ef4046d0476f"]
+                  "args": ["agent", "23350856-2a84-54e7-ad97-1df5732dc0f2"]
                 }
               ],
               [
@@ -5032,7 +5039,7 @@
                   "kind": "write",
                   "method": "run",
                   "sql": "UPDATE tasks SET model = ? WHERE id = ?",
-                  "args": ["mock-model", "55f5a0ec-7fc0-5671-917e-ef4046d0476f"]
+                  "args": ["mock-model", "23350856-2a84-54e7-ad97-1df5732dc0f2"]
                 }
               ],
               [
@@ -5040,11 +5047,11 @@
                   "kind": "write",
                   "method": "run",
                   "sql": "UPDATE tasks SET reasoning_effort = ? WHERE id = ?",
-                  "args": ["medium", "55f5a0ec-7fc0-5671-917e-ef4046d0476f"]
+                  "args": ["medium", "23350856-2a84-54e7-ad97-1df5732dc0f2"]
                 }
               ]
             ],
-            "reads": 149
+            "reads": 151
           }
         },
         {
@@ -5294,11 +5301,23 @@
               ]
             },
             {
-              "taskId": "3731e6a6-f28e-5c8b-864a-7ee53b9abb70",
+              "taskId": "23350856-2a84-54e7-ad97-1df5732dc0f2",
+              "events": [
+                {
+                  "type": "collaboration_delivery",
+                  "taskId": "23350856-2a84-54e7-ad97-1df5732dc0f2",
+                  "messageId": "00000000-0000-4000-8000-000000000010",
+                  "status": "delivered",
+                  "deliveredAt": "2026-09-13T21:00:00.000Z"
+                }
+              ]
+            },
+            {
+              "taskId": "8fcbdd2d-2113-5ba1-85d0-efb54bc5d58f",
               "events": [
                 {
                   "type": "state_patch",
-                  "taskId": "3731e6a6-f28e-5c8b-864a-7ee53b9abb70",
+                  "taskId": "8fcbdd2d-2113-5ba1-85d0-efb54bc5d58f",
                   "seq": 1,
                   "patch": {
                     "runtime": {
@@ -5313,7 +5332,7 @@
                 },
                 {
                   "type": "state_patch",
-                  "taskId": "3731e6a6-f28e-5c8b-864a-7ee53b9abb70",
+                  "taskId": "8fcbdd2d-2113-5ba1-85d0-efb54bc5d58f",
                   "seq": 2,
                   "patch": {
                     "runtime": {
@@ -5326,7 +5345,7 @@
                 },
                 {
                   "type": "message_chunk",
-                  "taskId": "3731e6a6-f28e-5c8b-864a-7ee53b9abb70",
+                  "taskId": "8fcbdd2d-2113-5ba1-85d0-efb54bc5d58f",
                   "text": "REGRESSION_WAIT: hop-leaf",
                   "epoch": "00000000-0000-4000-8001-000000000002",
                   "segmentId": 1,
@@ -5335,7 +5354,7 @@
                 },
                 {
                   "type": "state_patch",
-                  "taskId": "3731e6a6-f28e-5c8b-864a-7ee53b9abb70",
+                  "taskId": "8fcbdd2d-2113-5ba1-85d0-efb54bc5d58f",
                   "seq": 3,
                   "patch": {
                     "runtime": {
@@ -5350,7 +5369,7 @@
                 },
                 {
                   "type": "state_patch",
-                  "taskId": "3731e6a6-f28e-5c8b-864a-7ee53b9abb70",
+                  "taskId": "8fcbdd2d-2113-5ba1-85d0-efb54bc5d58f",
                   "seq": 4,
                   "patch": {
                     "runtime": {
@@ -5360,7 +5379,7 @@
                 },
                 {
                   "type": "state_patch",
-                  "taskId": "3731e6a6-f28e-5c8b-864a-7ee53b9abb70",
+                  "taskId": "8fcbdd2d-2113-5ba1-85d0-efb54bc5d58f",
                   "seq": 5,
                   "patch": {
                     "runtime": {
@@ -5373,22 +5392,10 @@
                 },
                 {
                   "type": "task_deleted",
-                  "taskId": "3731e6a6-f28e-5c8b-864a-7ee53b9abb70",
+                  "taskId": "8fcbdd2d-2113-5ba1-85d0-efb54bc5d58f",
                   "agentId": "mock",
                   "parentId": null,
                   "clientOpId": "00000000-0000-4000-8000-000000000013"
-                }
-              ]
-            },
-            {
-              "taskId": "55f5a0ec-7fc0-5671-917e-ef4046d0476f",
-              "events": [
-                {
-                  "type": "collaboration_delivery",
-                  "taskId": "55f5a0ec-7fc0-5671-917e-ef4046d0476f",
-                  "messageId": "00000000-0000-4000-8000-000000000010",
-                  "status": "delivered",
-                  "deliveredAt": "2026-09-13T21:00:00.000Z"
                 }
               ]
             }
@@ -5454,7 +5461,7 @@
                       "content": [
                         {
                           "type": "text",
-                          "text": "{\"taskId\":\"55f5a0ec-7fc0-5671-917e-ef4046d0476f\"}"
+                          "text": "{\"taskId\":\"23350856-2a84-54e7-ad97-1df5732dc0f2\"}"
                         }
                       ]
                     },
@@ -5477,7 +5484,7 @@
                   "kind": "acp",
                   "method": "session/prompt",
                   "sessionId": "00000000-0000-4000-8001-000000000005",
-                  "text": "From \"Hop Mid\" (task id 55f5a0ec-7fc0-5671-917e-ef4046d0476f):\n---8<---\nhold hop leaf\n---8<---"
+                  "text": "From \"Hop Mid\" (task id 23350856-2a84-54e7-ad97-1df5732dc0f2):\n---8<---\nhold hop leaf\n---8<---"
                 },
                 {
                   "kind": "wait",
@@ -5523,7 +5530,7 @@
                   "kind": "write",
                   "method": "run",
                   "sql": "DELETE FROM shares WHERE task_id = ? AND shared_at IS NULL",
-                  "args": ["3731e6a6-f28e-5c8b-864a-7ee53b9abb70"]
+                  "args": ["8fcbdd2d-2113-5ba1-85d0-efb54bc5d58f"]
                 },
                 {
                   "kind": "write",
@@ -5535,7 +5542,7 @@
                     "owner-connection",
                     5,
                     "relation",
-                    "{\"kind\":\"child_left\",\"parentTaskId\":\"55f5a0ec-7fc0-5671-917e-ef4046d0476f\",\"childTaskId\":\"3731e6a6-f28e-5c8b-864a-7ee53b9abb70\",\"accountOpen\":true}",
+                    "{\"kind\":\"child_left\",\"parentTaskId\":\"23350856-2a84-54e7-ad97-1df5732dc0f2\",\"childTaskId\":\"8fcbdd2d-2113-5ba1-85d0-efb54bc5d58f\",\"accountOpen\":true}",
                     null,
                     1789333200000
                   ]
@@ -5544,13 +5551,13 @@
                   "kind": "write",
                   "method": "run",
                   "sql": "DELETE FROM events WHERE task_id = ?",
-                  "args": ["3731e6a6-f28e-5c8b-864a-7ee53b9abb70"]
+                  "args": ["8fcbdd2d-2113-5ba1-85d0-efb54bc5d58f"]
                 },
                 {
                   "kind": "write",
                   "method": "run",
                   "sql": "DELETE FROM tasks WHERE id = ?",
-                  "args": ["3731e6a6-f28e-5c8b-864a-7ee53b9abb70"]
+                  "args": ["8fcbdd2d-2113-5ba1-85d0-efb54bc5d58f"]
                 }
               ],
               [
@@ -5619,10 +5626,10 @@
                   "method": "run",
                   "sql": "INSERT INTO events (task_id, seq, type, data, from_ref, created_at) VALUES (?, ?, ?, ?, ?, ?)",
                   "args": [
-                    "3731e6a6-f28e-5c8b-864a-7ee53b9abb70",
+                    "8fcbdd2d-2113-5ba1-85d0-efb54bc5d58f",
                     2,
                     "system_message",
-                    "{\"kind\":\"collaboration\",\"messageId\":\"00000000-0000-4000-8000-000000000010\",\"sourceTaskId\":\"55f5a0ec-7fc0-5671-917e-ef4046d0476f\",\"sourceLabel\":\"Hop Mid\",\"targetTaskId\":\"3731e6a6-f28e-5c8b-864a-7ee53b9abb70\",\"targetLabel\":\"Hop Leaf\",\"role\":\"target\",\"title\":\"@\\\"Hop Mid\\\" sent @\\\"Hop Leaf\\\"\",\"body\":\"hold hop leaf\"}",
+                    "{\"kind\":\"collaboration\",\"messageId\":\"00000000-0000-4000-8000-000000000010\",\"sourceTaskId\":\"23350856-2a84-54e7-ad97-1df5732dc0f2\",\"sourceLabel\":\"Hop Mid\",\"targetTaskId\":\"8fcbdd2d-2113-5ba1-85d0-efb54bc5d58f\",\"targetLabel\":\"Hop Leaf\",\"role\":\"target\",\"title\":\"@\\\"Hop Mid\\\" sent @\\\"Hop Leaf\\\"\",\"body\":\"hold hop leaf\"}",
                     "msg:00000000-0000-4000-8000-000000000010",
                     1789333200000
                   ]
@@ -5634,10 +5641,10 @@
                   "method": "run",
                   "sql": "INSERT INTO events (task_id, seq, type, data, from_ref, created_at) VALUES (?, ?, ?, ?, ?, ?)",
                   "args": [
-                    "3731e6a6-f28e-5c8b-864a-7ee53b9abb70",
+                    "8fcbdd2d-2113-5ba1-85d0-efb54bc5d58f",
                     3,
                     "collaboration_prompt",
-                    "{\"messageIds\":[\"00000000-0000-4000-8000-000000000010\"],\"text\":\"From \\\"Hop Mid\\\" (task id 55f5a0ec-7fc0-5671-917e-ef4046d0476f):\\n---8<---\\nhold hop leaf\\n---8<---\",\"truncated\":false,\"rawSize\":94}",
+                    "{\"messageIds\":[\"00000000-0000-4000-8000-000000000010\"],\"text\":\"From \\\"Hop Mid\\\" (task id 23350856-2a84-54e7-ad97-1df5732dc0f2):\\n---8<---\\nhold hop leaf\\n---8<---\",\"truncated\":false,\"rawSize\":94}",
                     "system",
                     1789333200000
                   ]
@@ -5649,7 +5656,7 @@
                   "method": "run",
                   "sql": "INSERT INTO events (task_id, seq, type, data, from_ref, created_at) VALUES (?, ?, ?, ?, ?, ?)",
                   "args": [
-                    "3731e6a6-f28e-5c8b-864a-7ee53b9abb70",
+                    "8fcbdd2d-2113-5ba1-85d0-efb54bc5d58f",
                     4,
                     "assistant_message",
                     "{\"text\":\"REGRESSION_WAIT: hop-leaf\",\"epoch\":\"00000000-0000-4000-8001-000000000002\",\"segmentId\":1}",
@@ -5664,7 +5671,7 @@
                   "method": "run",
                   "sql": "INSERT INTO events (task_id, seq, type, data, from_ref, created_at) VALUES (?, ?, ?, ?, ?, ?)",
                   "args": [
-                    "3731e6a6-f28e-5c8b-864a-7ee53b9abb70",
+                    "8fcbdd2d-2113-5ba1-85d0-efb54bc5d58f",
                     5,
                     "prompt_done",
                     "{\"stopReason\":\"cancelled\",\"promptId\":\"prompt-9\"}",
@@ -5680,8 +5687,8 @@
                   "sql": "INSERT INTO messages\n         (id, source_task_id, direct_target_task_id, source_actor, body, created_at)\n         VALUES (?, ?, ?, ?, ?, ?)",
                   "args": [
                     "00000000-0000-4000-8000-000000000010",
-                    "55f5a0ec-7fc0-5671-917e-ef4046d0476f",
-                    "3731e6a6-f28e-5c8b-864a-7ee53b9abb70",
+                    "23350856-2a84-54e7-ad97-1df5732dc0f2",
+                    "8fcbdd2d-2113-5ba1-85d0-efb54bc5d58f",
                     "agent",
                     "hold hop leaf",
                     1789333200000
@@ -5693,7 +5700,7 @@
                   "sql": "INSERT INTO message_projections\n           (message_id, task_id, role, created_at)\n           VALUES (?, ?, ?, ?)",
                   "args": [
                     "00000000-0000-4000-8000-000000000010",
-                    "3731e6a6-f28e-5c8b-864a-7ee53b9abb70",
+                    "8fcbdd2d-2113-5ba1-85d0-efb54bc5d58f",
                     "target",
                     1789333200000
                   ]
@@ -5705,8 +5712,8 @@
                   "args": [
                     "00000000-0000-4000-8000-000000000010",
                     "00000000-0000-4000-8000-000000000010",
-                    "3731e6a6-f28e-5c8b-864a-7ee53b9abb70",
-                    "00000000-0000-4000-8000-000000000010:3731e6a6-f28e-5c8b-864a-7ee53b9abb70",
+                    "8fcbdd2d-2113-5ba1-85d0-efb54bc5d58f",
+                    "00000000-0000-4000-8000-000000000010:8fcbdd2d-2113-5ba1-85d0-efb54bc5d58f",
                     "queued",
                     1789333200000,
                     null,
@@ -5743,7 +5750,7 @@
                   "sql": "INSERT INTO remote_tasks\n           (local_task_id, remote_task_id, remote_role, remote_host)\n           VALUES (?, ?, 'child', ?)",
                   "args": [
                     "00000000-0000-4000-8001-00000000001d",
-                    "55f5a0ec-7fc0-5671-917e-ef4046d0476f",
+                    "23350856-2a84-54e7-ad97-1df5732dc0f2",
                     "owner"
                   ]
                 },
@@ -5755,7 +5762,7 @@
                     "00000000-0000-4000-8001-00000000001d",
                     2,
                     "system_message",
-                    "{\"kind\":\"task_created\",\"taskId\":\"55f5a0ec-7fc0-5671-917e-ef4046d0476f\",\"taskTitle\":\"Hop Mid\",\"agentId\":\"mock\",\"host\":\"owner\",\"cwd\":\"/\",\"model\":null,\"thinking\":null,\"title\":\"Created task @\\\"Hop Mid\\\"\",\"body\":\"Task ID: 55f5a0ec-7fc0-5671-917e-ef4046d0476f\\nagent: mock\\nhost: owner\\ncwd: /\\nmodel: inherited\\nthinking: inherited\"}",
+                    "{\"kind\":\"task_created\",\"taskId\":\"23350856-2a84-54e7-ad97-1df5732dc0f2\",\"taskTitle\":\"Hop Mid\",\"agentId\":\"mock\",\"host\":\"owner\",\"cwd\":\"/\",\"model\":null,\"thinking\":null,\"title\":\"Created task @\\\"Hop Mid\\\"\",\"body\":\"Task ID: 23350856-2a84-54e7-ad97-1df5732dc0f2\\nagent: mock\\nhost: owner\\ncwd: /\\nmodel: inherited\\nthinking: inherited\"}",
                     "agent",
                     1789333200000
                   ]
@@ -5795,7 +5802,7 @@
                   "method": "run",
                   "sql": "INSERT INTO tasks\n           (id, cwd, source, parent_id, title, workflow_status, created_at, last_active_at)\n           VALUES (?, ?, ?, NULL, ?, ?, ?, ?)",
                   "args": [
-                    "3731e6a6-f28e-5c8b-864a-7ee53b9abb70",
+                    "8fcbdd2d-2113-5ba1-85d0-efb54bc5d58f",
                     "/",
                     "agent",
                     "Hop Leaf",
@@ -5810,8 +5817,8 @@
                   "sql": "INSERT INTO agent_sessions (agent_key, agent_session_id, task_id, created_at) VALUES (?, ?, ?, ?)",
                   "args": [
                     "mock",
-                    "no-execution:3731e6a6-f28e-5c8b-864a-7ee53b9abb70",
-                    "3731e6a6-f28e-5c8b-864a-7ee53b9abb70",
+                    "no-execution:8fcbdd2d-2113-5ba1-85d0-efb54bc5d58f",
+                    "8fcbdd2d-2113-5ba1-85d0-efb54bc5d58f",
                     1789333200000
                   ]
                 },
@@ -5820,8 +5827,8 @@
                   "method": "run",
                   "sql": "INSERT INTO remote_tasks\n             (local_task_id, remote_task_id, remote_role, remote_host)\n             VALUES (?, ?, 'parent', ?)",
                   "args": [
-                    "3731e6a6-f28e-5c8b-864a-7ee53b9abb70",
-                    "55f5a0ec-7fc0-5671-917e-ef4046d0476f",
+                    "8fcbdd2d-2113-5ba1-85d0-efb54bc5d58f",
+                    "23350856-2a84-54e7-ad97-1df5732dc0f2",
                     "owner-connection"
                   ]
                 },
@@ -5830,10 +5837,10 @@
                   "method": "run",
                   "sql": "INSERT INTO events (task_id, seq, type, data, from_ref, created_at) VALUES (?, ?, ?, ?, ?, ?)",
                   "args": [
-                    "3731e6a6-f28e-5c8b-864a-7ee53b9abb70",
+                    "8fcbdd2d-2113-5ba1-85d0-efb54bc5d58f",
                     1,
                     "system_message",
-                    "{\"kind\":\"task_created\",\"taskId\":\"3731e6a6-f28e-5c8b-864a-7ee53b9abb70\",\"taskTitle\":\"Hop Leaf\",\"agentId\":\"mock\",\"cwd\":\"/\",\"model\":null,\"thinking\":null,\"title\":\"Created task @\\\"Hop Leaf\\\"\",\"body\":\"Task ID: 3731e6a6-f28e-5c8b-864a-7ee53b9abb70\\nagent: mock\\ncwd: /\\nmodel: inherited\\nthinking: inherited\"}",
+                    "{\"kind\":\"task_created\",\"taskId\":\"8fcbdd2d-2113-5ba1-85d0-efb54bc5d58f\",\"taskTitle\":\"Hop Leaf\",\"agentId\":\"mock\",\"cwd\":\"/\",\"model\":null,\"thinking\":null,\"title\":\"Created task @\\\"Hop Leaf\\\"\",\"body\":\"Task ID: 8fcbdd2d-2113-5ba1-85d0-efb54bc5d58f\\nagent: mock\\ncwd: /\\nmodel: inherited\\nthinking: inherited\"}",
                     "system",
                     1789333200000
                   ]
@@ -5845,8 +5852,8 @@
                   "method": "run",
                   "sql": "INSERT OR REPLACE INTO ops (key, fingerprint, status, headers, body, created_at)\n           VALUES (?, ?, NULL, NULL, NULL, ?)",
                   "args": [
-                    "c07fbd72-29eb-5c0c-aea4-0bbd44b248b6",
-                    "df39960a9b4ec86f1a64725ca7e4c055a4d07df07c3b7f8390222c95ce66c1c5",
+                    "16fbaf21-9358-5fa2-b2b0-2ac0185ebd0d",
+                    "3f320f9cd1a67672fd2806395c692456d8e12da32974418fb7c99ec0489fd3f3",
                     1789333200000
                   ]
                 }
@@ -5857,8 +5864,8 @@
                   "method": "run",
                   "sql": "INSERT OR REPLACE INTO ops (key, fingerprint, status, headers, body, created_at)\n           VALUES (?, ?, NULL, NULL, NULL, ?)",
                   "args": [
-                    "da4af725-4736-5ccc-82ec-fefc2f835e5b",
-                    "df39960a9b4ec86f1a64725ca7e4c055a4d07df07c3b7f8390222c95ce66c1c5",
+                    "88a94601-9641-5f53-8fbc-73e70b3d4063",
+                    "3f320f9cd1a67672fd2806395c692456d8e12da32974418fb7c99ec0489fd3f3",
                     1789333200000
                   ]
                 }
@@ -5901,18 +5908,18 @@
                     {
                       "type": "Buffer",
                       "data": [
-                        123, 34, 116, 97, 115, 107, 73, 100, 34, 58, 34, 51, 55,
-                        51, 49, 101, 54, 97, 54, 45, 102, 50, 56, 101, 45, 53,
-                        99, 56, 98, 45, 56, 54, 52, 97, 45, 55, 101, 101, 53,
-                        51, 98, 57, 97, 98, 98, 55, 48, 34, 44, 34, 112, 97,
-                        114, 101, 110, 116, 73, 100, 34, 58, 110, 117, 108, 108,
-                        44, 34, 99, 108, 105, 101, 110, 116, 79, 112, 73, 100,
-                        34, 58, 34, 48, 48, 48, 48, 48, 48, 48, 48, 45, 48, 48,
-                        48, 48, 45, 52, 48, 48, 48, 45, 56, 48, 48, 48, 45, 48,
-                        48, 48, 48, 48, 48, 48, 48, 48, 48, 49, 51, 34, 125
+                        123, 34, 116, 97, 115, 107, 73, 100, 34, 58, 34, 56,
+                        102, 99, 98, 100, 100, 50, 100, 45, 50, 49, 49, 51, 45,
+                        53, 98, 97, 49, 45, 56, 53, 100, 48, 45, 101, 102, 98,
+                        53, 52, 98, 99, 53, 100, 53, 56, 102, 34, 44, 34, 112,
+                        97, 114, 101, 110, 116, 73, 100, 34, 58, 110, 117, 108,
+                        108, 44, 34, 99, 108, 105, 101, 110, 116, 79, 112, 73,
+                        100, 34, 58, 34, 48, 48, 48, 48, 48, 48, 48, 48, 45, 48,
+                        48, 48, 48, 45, 52, 48, 48, 48, 45, 56, 48, 48, 48, 45,
+                        48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 49, 51, 34, 125
                       ]
                     },
-                    "c07fbd72-29eb-5c0c-aea4-0bbd44b248b6",
+                    "16fbaf21-9358-5fa2-b2b0-2ac0185ebd0d",
                     1789333200000
                   ]
                 }
@@ -5937,12 +5944,12 @@
                         34, 44, 34, 99, 111, 100, 101, 34, 58, 34, 116, 97, 115,
                         107, 95, 98, 117, 115, 121, 34, 44, 34, 102, 97, 105,
                         108, 101, 100, 84, 97, 115, 107, 73, 100, 34, 58, 34,
-                        51, 55, 51, 49, 101, 54, 97, 54, 45, 102, 50, 56, 101,
-                        45, 53, 99, 56, 98, 45, 56, 54, 52, 97, 45, 55, 101,
-                        101, 53, 51, 98, 57, 97, 98, 98, 55, 48, 34, 125
+                        56, 102, 99, 98, 100, 100, 50, 100, 45, 50, 49, 49, 51,
+                        45, 53, 98, 97, 49, 45, 56, 53, 100, 48, 45, 101, 102,
+                        98, 53, 52, 98, 99, 53, 100, 53, 56, 102, 34, 125
                       ]
                     },
-                    "da4af725-4736-5ccc-82ec-fefc2f835e5b",
+                    "88a94601-9641-5f53-8fbc-73e70b3d4063",
                     1789333200000
                   ]
                 }
@@ -5952,13 +5959,13 @@
                   "kind": "write",
                   "method": "run",
                   "sql": "UPDATE tasks SET cwd = ? WHERE id = ?",
-                  "args": ["/", "3731e6a6-f28e-5c8b-864a-7ee53b9abb70"]
+                  "args": ["/", "8fcbdd2d-2113-5ba1-85d0-efb54bc5d58f"]
                 },
                 {
                   "kind": "write",
                   "method": "run",
                   "sql": "DELETE FROM agent_sessions WHERE task_id = ?",
-                  "args": ["3731e6a6-f28e-5c8b-864a-7ee53b9abb70"]
+                  "args": ["8fcbdd2d-2113-5ba1-85d0-efb54bc5d58f"]
                 },
                 {
                   "kind": "write",
@@ -5967,7 +5974,7 @@
                   "args": [
                     "mock",
                     "00000000-0000-4000-8001-000000000005",
-                    "3731e6a6-f28e-5c8b-864a-7ee53b9abb70",
+                    "8fcbdd2d-2113-5ba1-85d0-efb54bc5d58f",
                     1789333200000
                   ]
                 }
@@ -5996,7 +6003,7 @@
                   "kind": "write",
                   "method": "run",
                   "sql": "UPDATE tasks SET mode = ? WHERE id = ?",
-                  "args": ["agent", "3731e6a6-f28e-5c8b-864a-7ee53b9abb70"]
+                  "args": ["agent", "8fcbdd2d-2113-5ba1-85d0-efb54bc5d58f"]
                 }
               ],
               [
@@ -6012,7 +6019,7 @@
                   "kind": "write",
                   "method": "run",
                   "sql": "UPDATE tasks SET model = ? WHERE id = ?",
-                  "args": ["mock-model", "3731e6a6-f28e-5c8b-864a-7ee53b9abb70"]
+                  "args": ["mock-model", "8fcbdd2d-2113-5ba1-85d0-efb54bc5d58f"]
                 }
               ],
               [
@@ -6028,7 +6035,7 @@
                   "kind": "write",
                   "method": "run",
                   "sql": "UPDATE tasks SET reasoning_effort = ? WHERE id = ?",
-                  "args": ["medium", "3731e6a6-f28e-5c8b-864a-7ee53b9abb70"]
+                  "args": ["medium", "8fcbdd2d-2113-5ba1-85d0-efb54bc5d58f"]
                 }
               ],
               [
@@ -6036,7 +6043,7 @@
                   "kind": "write",
                   "method": "run",
                   "sql": "UPDATE tasks SET workflow_status = ? WHERE id = ?",
-                  "args": ["idle", "3731e6a6-f28e-5c8b-864a-7ee53b9abb70"]
+                  "args": ["idle", "8fcbdd2d-2113-5ba1-85d0-efb54bc5d58f"]
                 }
               ],
               [
@@ -6044,11 +6051,11 @@
                   "kind": "write",
                   "method": "run",
                   "sql": "UPDATE tasks SET workflow_status = ? WHERE id = ?",
-                  "args": ["running", "3731e6a6-f28e-5c8b-864a-7ee53b9abb70"]
+                  "args": ["running", "8fcbdd2d-2113-5ba1-85d0-efb54bc5d58f"]
                 }
               ]
             ],
-            "reads": 196
+            "reads": 200
           }
         }
       ]
@@ -6068,11 +6075,11 @@
           "name": "owner",
           "sse": [
             {
-              "taskId": "a4d9e2fb-1ded-5938-abd7-9cc07a263af4",
+              "taskId": "36bf29bd-8404-5943-b64a-ca0c965fb032",
               "events": [
                 {
                   "type": "task_deleted",
-                  "taskId": "a4d9e2fb-1ded-5938-abd7-9cc07a263af4",
+                  "taskId": "36bf29bd-8404-5943-b64a-ca0c965fb032",
                   "agentId": "mock",
                   "parentId": null
                 }
@@ -6087,7 +6094,7 @@
                   "kind": "write",
                   "method": "run",
                   "sql": "DELETE FROM shares WHERE task_id = ? AND shared_at IS NULL",
-                  "args": ["a4d9e2fb-1ded-5938-abd7-9cc07a263af4"]
+                  "args": ["36bf29bd-8404-5943-b64a-ca0c965fb032"]
                 },
                 {
                   "kind": "write",
@@ -6099,7 +6106,7 @@
                     "hub-connection",
                     9,
                     "relation",
-                    "{\"kind\":\"child_left\",\"parentTaskId\":\"00000000-0000-4000-8001-000000000024\",\"childTaskId\":\"a4d9e2fb-1ded-5938-abd7-9cc07a263af4\",\"accountOpen\":false}",
+                    "{\"kind\":\"child_left\",\"parentTaskId\":\"00000000-0000-4000-8001-000000000024\",\"childTaskId\":\"36bf29bd-8404-5943-b64a-ca0c965fb032\",\"accountOpen\":false}",
                     null,
                     1789333200000
                   ]
@@ -6108,13 +6115,13 @@
                   "kind": "write",
                   "method": "run",
                   "sql": "DELETE FROM events WHERE task_id = ?",
-                  "args": ["a4d9e2fb-1ded-5938-abd7-9cc07a263af4"]
+                  "args": ["36bf29bd-8404-5943-b64a-ca0c965fb032"]
                 },
                 {
                   "kind": "write",
                   "method": "run",
                   "sql": "DELETE FROM tasks WHERE id = ?",
-                  "args": ["a4d9e2fb-1ded-5938-abd7-9cc07a263af4"]
+                  "args": ["36bf29bd-8404-5943-b64a-ca0c965fb032"]
                 }
               ],
               [
@@ -6123,7 +6130,7 @@
                   "method": "run",
                   "sql": "INSERT INTO tasks\n           (id, cwd, source, parent_id, title, workflow_status, created_at, last_active_at)\n           VALUES (?, ?, ?, NULL, ?, ?, ?, ?)",
                   "args": [
-                    "a4d9e2fb-1ded-5938-abd7-9cc07a263af4",
+                    "36bf29bd-8404-5943-b64a-ca0c965fb032",
                     "/",
                     "agent",
                     "Owner Deleted Child",
@@ -6138,8 +6145,8 @@
                   "sql": "INSERT INTO agent_sessions (agent_key, agent_session_id, task_id, created_at) VALUES (?, ?, ?, ?)",
                   "args": [
                     "mock",
-                    "no-execution:a4d9e2fb-1ded-5938-abd7-9cc07a263af4",
-                    "a4d9e2fb-1ded-5938-abd7-9cc07a263af4",
+                    "no-execution:36bf29bd-8404-5943-b64a-ca0c965fb032",
+                    "36bf29bd-8404-5943-b64a-ca0c965fb032",
                     1789333200000
                   ]
                 },
@@ -6148,7 +6155,7 @@
                   "method": "run",
                   "sql": "INSERT INTO remote_tasks\n             (local_task_id, remote_task_id, remote_role, remote_host)\n             VALUES (?, ?, 'parent', ?)",
                   "args": [
-                    "a4d9e2fb-1ded-5938-abd7-9cc07a263af4",
+                    "36bf29bd-8404-5943-b64a-ca0c965fb032",
                     "00000000-0000-4000-8001-000000000024",
                     "hub-connection"
                   ]
@@ -6158,17 +6165,17 @@
                   "method": "run",
                   "sql": "INSERT INTO events (task_id, seq, type, data, from_ref, created_at) VALUES (?, ?, ?, ?, ?, ?)",
                   "args": [
-                    "a4d9e2fb-1ded-5938-abd7-9cc07a263af4",
+                    "36bf29bd-8404-5943-b64a-ca0c965fb032",
                     1,
                     "system_message",
-                    "{\"kind\":\"task_created\",\"taskId\":\"a4d9e2fb-1ded-5938-abd7-9cc07a263af4\",\"taskTitle\":\"Owner Deleted Child\",\"agentId\":\"mock\",\"cwd\":\"/\",\"model\":null,\"thinking\":null,\"title\":\"Created task @\\\"Owner Deleted Child\\\"\",\"body\":\"Task ID: a4d9e2fb-1ded-5938-abd7-9cc07a263af4\\nagent: mock\\ncwd: /\\nmodel: inherited\\nthinking: inherited\"}",
+                    "{\"kind\":\"task_created\",\"taskId\":\"36bf29bd-8404-5943-b64a-ca0c965fb032\",\"taskTitle\":\"Owner Deleted Child\",\"agentId\":\"mock\",\"cwd\":\"/\",\"model\":null,\"thinking\":null,\"title\":\"Created task @\\\"Owner Deleted Child\\\"\",\"body\":\"Task ID: 36bf29bd-8404-5943-b64a-ca0c965fb032\\nagent: mock\\ncwd: /\\nmodel: inherited\\nthinking: inherited\"}",
                     "system",
                     1789333200000
                   ]
                 }
               ]
             ],
-            "reads": 30
+            "reads": 33
           }
         },
         {
@@ -6533,7 +6540,7 @@
                       "content": [
                         {
                           "type": "text",
-                          "text": "{\"taskId\":\"a4d9e2fb-1ded-5938-abd7-9cc07a263af4\"}"
+                          "text": "{\"taskId\":\"36bf29bd-8404-5943-b64a-ca0c965fb032\"}"
                         }
                       ]
                     },
@@ -6609,7 +6616,7 @@
                   "args": [
                     "owner",
                     "00000000-0000-4000-8001-000000000024",
-                    "a4d9e2fb-1ded-5938-abd7-9cc07a263af4"
+                    "36bf29bd-8404-5943-b64a-ca0c965fb032"
                   ]
                 },
                 {
@@ -6747,7 +6754,7 @@
                   "sql": "INSERT INTO remote_tasks\n           (local_task_id, remote_task_id, remote_role, remote_host)\n           VALUES (?, ?, 'child', ?)",
                   "args": [
                     "00000000-0000-4000-8001-000000000024",
-                    "a4d9e2fb-1ded-5938-abd7-9cc07a263af4",
+                    "36bf29bd-8404-5943-b64a-ca0c965fb032",
                     "owner"
                   ]
                 },
@@ -6759,7 +6766,7 @@
                     "00000000-0000-4000-8001-000000000024",
                     2,
                     "system_message",
-                    "{\"kind\":\"task_created\",\"taskId\":\"a4d9e2fb-1ded-5938-abd7-9cc07a263af4\",\"taskTitle\":\"Owner Deleted Child\",\"agentId\":\"mock\",\"host\":\"owner\",\"cwd\":\"/\",\"model\":null,\"thinking\":null,\"title\":\"Created task @\\\"Owner Deleted Child\\\"\",\"body\":\"Task ID: a4d9e2fb-1ded-5938-abd7-9cc07a263af4\\nagent: mock\\nhost: owner\\ncwd: /\\nmodel: inherited\\nthinking: inherited\"}",
+                    "{\"kind\":\"task_created\",\"taskId\":\"36bf29bd-8404-5943-b64a-ca0c965fb032\",\"taskTitle\":\"Owner Deleted Child\",\"agentId\":\"mock\",\"host\":\"owner\",\"cwd\":\"/\",\"model\":null,\"thinking\":null,\"title\":\"Created task @\\\"Owner Deleted Child\\\"\",\"body\":\"Task ID: 36bf29bd-8404-5943-b64a-ca0c965fb032\\nagent: mock\\nhost: owner\\ncwd: /\\nmodel: inherited\\nthinking: inherited\"}",
                     "agent",
                     1789333200000
                   ]
@@ -6873,7 +6880,7 @@
           {
             "id": "00000000-0000-4000-8001-000000000009",
             "source_task_id": "00000000-0000-4000-8001-000000000005",
-            "direct_target_task_id": "f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee",
+            "direct_target_task_id": "e0df3962-40eb-5b39-9063-f3b9ffbaccf2",
             "source_actor": "agent",
             "body": "hold busy worker",
             "created_at": 1789333200000
@@ -6881,14 +6888,14 @@
           {
             "id": "00000000-0000-4000-8001-000000000012",
             "source_task_id": "00000000-0000-4000-8001-00000000000d",
-            "direct_target_task_id": "321d8d03-5883-5887-9ec5-3018680a5fcb",
+            "direct_target_task_id": "05d0730e-1dc0-5746-8799-84937792ab2f",
             "source_actor": "agent",
             "body": "queue ordinary then stay armed",
             "created_at": 1789333200000
           },
           {
             "id": "00000000-0000-4000-8000-000000000008",
-            "source_task_id": "321d8d03-5883-5887-9ec5-3018680a5fcb",
+            "source_task_id": "05d0730e-1dc0-5746-8799-84937792ab2f",
             "direct_target_task_id": "00000000-0000-4000-8001-00000000000d",
             "source_actor": "agent",
             "body": "last note before delete",
@@ -6897,15 +6904,15 @@
           {
             "id": "00000000-0000-4000-8001-000000000015",
             "source_task_id": "00000000-0000-4000-8001-00000000000d",
-            "direct_target_task_id": "571c160a-2d18-546e-b626-f578a72c51eb",
+            "direct_target_task_id": "4ed11199-50f6-5283-8c41-64038601102b",
             "source_actor": "agent",
             "body": "hold partial second",
             "created_at": 1789333200000
           },
           {
             "id": "00000000-0000-4000-8000-000000000010",
-            "source_task_id": "55f5a0ec-7fc0-5671-917e-ef4046d0476f",
-            "direct_target_task_id": "3731e6a6-f28e-5c8b-864a-7ee53b9abb70",
+            "source_task_id": "23350856-2a84-54e7-ad97-1df5732dc0f2",
+            "direct_target_task_id": "8fcbdd2d-2113-5ba1-85d0-efb54bc5d58f",
             "source_actor": "agent",
             "body": "hold hop leaf",
             "created_at": 1789333200000
@@ -6916,8 +6923,8 @@
           {
             "id": "00000000-0000-4000-8001-000000000009",
             "message_id": "00000000-0000-4000-8001-000000000009",
-            "recipient_task_id": "f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee",
-            "idempotency_key": "00000000-0000-4000-8001-000000000009:f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee",
+            "recipient_task_id": "e0df3962-40eb-5b39-9063-f3b9ffbaccf2",
+            "idempotency_key": "00000000-0000-4000-8001-000000000009:e0df3962-40eb-5b39-9063-f3b9ffbaccf2",
             "status": "delivered",
             "queued_at": 1789333200000,
             "delivered_at": 1789333200000,
@@ -6932,8 +6939,8 @@
           {
             "id": "00000000-0000-4000-8001-000000000012",
             "message_id": "00000000-0000-4000-8001-000000000012",
-            "recipient_task_id": "321d8d03-5883-5887-9ec5-3018680a5fcb",
-            "idempotency_key": "00000000-0000-4000-8001-000000000012:321d8d03-5883-5887-9ec5-3018680a5fcb",
+            "recipient_task_id": "05d0730e-1dc0-5746-8799-84937792ab2f",
+            "idempotency_key": "00000000-0000-4000-8001-000000000012:05d0730e-1dc0-5746-8799-84937792ab2f",
             "status": "delivered",
             "queued_at": 1789333200000,
             "delivered_at": 1789333200000,
@@ -6964,8 +6971,8 @@
           {
             "id": "00000000-0000-4000-8001-000000000015",
             "message_id": "00000000-0000-4000-8001-000000000015",
-            "recipient_task_id": "571c160a-2d18-546e-b626-f578a72c51eb",
-            "idempotency_key": "00000000-0000-4000-8001-000000000015:571c160a-2d18-546e-b626-f578a72c51eb",
+            "recipient_task_id": "4ed11199-50f6-5283-8c41-64038601102b",
+            "idempotency_key": "00000000-0000-4000-8001-000000000015:4ed11199-50f6-5283-8c41-64038601102b",
             "status": "delivered",
             "queued_at": 1789333200000,
             "delivered_at": 1789333200000,
@@ -6980,8 +6987,8 @@
           {
             "id": "00000000-0000-4000-8000-000000000011",
             "message_id": "00000000-0000-4000-8000-000000000010",
-            "recipient_task_id": "3731e6a6-f28e-5c8b-864a-7ee53b9abb70",
-            "idempotency_key": "00000000-0000-4000-8000-000000000010:3731e6a6-f28e-5c8b-864a-7ee53b9abb70",
+            "recipient_task_id": "8fcbdd2d-2113-5ba1-85d0-efb54bc5d58f",
+            "idempotency_key": "00000000-0000-4000-8000-000000000010:8fcbdd2d-2113-5ba1-85d0-efb54bc5d58f",
             "status": "delivered",
             "queued_at": 1789333200000,
             "delivered_at": 1789333200000,
@@ -7102,7 +7109,7 @@
             "task_id": "00000000-0000-4000-8001-000000000024",
             "seq": 2,
             "type": "system_message",
-            "data": "{\"kind\":\"task_created\",\"taskId\":\"a4d9e2fb-1ded-5938-abd7-9cc07a263af4\",\"taskTitle\":\"Owner Deleted Child\",\"agentId\":\"mock\",\"host\":\"owner\",\"cwd\":\"/\",\"model\":null,\"thinking\":null,\"title\":\"Created task @\\\"Owner Deleted Child\\\"\",\"body\":\"Task ID: a4d9e2fb-1ded-5938-abd7-9cc07a263af4\\nagent: mock\\nhost: owner\\ncwd: /\\nmodel: inherited\\nthinking: inherited\"}",
+            "data": "{\"kind\":\"task_created\",\"taskId\":\"36bf29bd-8404-5943-b64a-ca0c965fb032\",\"taskTitle\":\"Owner Deleted Child\",\"agentId\":\"mock\",\"host\":\"owner\",\"cwd\":\"/\",\"model\":null,\"thinking\":null,\"title\":\"Created task @\\\"Owner Deleted Child\\\"\",\"body\":\"Task ID: 36bf29bd-8404-5943-b64a-ca0c965fb032\\nagent: mock\\nhost: owner\\ncwd: /\\nmodel: inherited\\nthinking: inherited\"}",
             "created_at": 1789333200000,
             "from_ref": "agent"
           },
@@ -7156,7 +7163,7 @@
           {
             "id": "00000000-0000-4000-8001-000000000009",
             "source_task_id": "00000000-0000-4000-8001-000000000005",
-            "direct_target_task_id": "f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee",
+            "direct_target_task_id": "e0df3962-40eb-5b39-9063-f3b9ffbaccf2",
             "source_actor": "agent",
             "body": "hold busy worker",
             "created_at": 1789333200000
@@ -7164,7 +7171,7 @@
           {
             "id": "00000000-0000-4000-8001-000000000012",
             "source_task_id": "00000000-0000-4000-8001-00000000000d",
-            "direct_target_task_id": "321d8d03-5883-5887-9ec5-3018680a5fcb",
+            "direct_target_task_id": "05d0730e-1dc0-5746-8799-84937792ab2f",
             "source_actor": "agent",
             "body": "queue ordinary then stay armed",
             "created_at": 1789333200000
@@ -7172,14 +7179,14 @@
           {
             "id": "00000000-0000-4000-8001-000000000015",
             "source_task_id": "00000000-0000-4000-8001-00000000000d",
-            "direct_target_task_id": "571c160a-2d18-546e-b626-f578a72c51eb",
+            "direct_target_task_id": "4ed11199-50f6-5283-8c41-64038601102b",
             "source_actor": "agent",
             "body": "hold partial second",
             "created_at": 1789333200000
           },
           {
             "id": "00000000-0000-4000-8000-000000000008",
-            "source_task_id": "321d8d03-5883-5887-9ec5-3018680a5fcb",
+            "source_task_id": "05d0730e-1dc0-5746-8799-84937792ab2f",
             "direct_target_task_id": "00000000-0000-4000-8001-00000000000d",
             "source_actor": "agent",
             "body": "last note before delete",
@@ -7187,16 +7194,16 @@
           },
           {
             "id": "00000000-0000-4000-8001-00000000001a",
-            "source_task_id": "321d8d03-5883-5887-9ec5-3018680a5fcb",
+            "source_task_id": "05d0730e-1dc0-5746-8799-84937792ab2f",
             "direct_target_task_id": "00000000-0000-4000-8001-00000000000d",
             "source_actor": "system",
-            "body": "target: Partial First (321d8d03-5883-5887-9ec5-3018680a5fcb)\nmessage: The target left this edge (deleted or archived); the account is gone.",
+            "body": "target: Partial Second (05d0730e-1dc0-5746-8799-84937792ab2f)\nmessage: The target left this edge (deleted or archived); the account is gone.",
             "created_at": 1789333200000
           },
           {
             "id": "00000000-0000-4000-8000-000000000010",
-            "source_task_id": "55f5a0ec-7fc0-5671-917e-ef4046d0476f",
-            "direct_target_task_id": "3731e6a6-f28e-5c8b-864a-7ee53b9abb70",
+            "source_task_id": "23350856-2a84-54e7-ad97-1df5732dc0f2",
+            "direct_target_task_id": "8fcbdd2d-2113-5ba1-85d0-efb54bc5d58f",
             "source_actor": "agent",
             "body": "hold hop leaf",
             "created_at": 1789333200000
@@ -7207,8 +7214,8 @@
           {
             "id": "00000000-0000-4000-8001-00000000000a",
             "message_id": "00000000-0000-4000-8001-000000000009",
-            "recipient_task_id": "f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee",
-            "idempotency_key": "00000000-0000-4000-8001-000000000009:f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee",
+            "recipient_task_id": "e0df3962-40eb-5b39-9063-f3b9ffbaccf2",
+            "idempotency_key": "00000000-0000-4000-8001-000000000009:e0df3962-40eb-5b39-9063-f3b9ffbaccf2",
             "status": "delivered",
             "queued_at": 1789333200000,
             "delivered_at": 1789333200000,
@@ -7223,8 +7230,8 @@
           {
             "id": "00000000-0000-4000-8001-000000000013",
             "message_id": "00000000-0000-4000-8001-000000000012",
-            "recipient_task_id": "321d8d03-5883-5887-9ec5-3018680a5fcb",
-            "idempotency_key": "00000000-0000-4000-8001-000000000012:321d8d03-5883-5887-9ec5-3018680a5fcb",
+            "recipient_task_id": "05d0730e-1dc0-5746-8799-84937792ab2f",
+            "idempotency_key": "00000000-0000-4000-8001-000000000012:05d0730e-1dc0-5746-8799-84937792ab2f",
             "status": "delivered",
             "queued_at": 1789333200000,
             "delivered_at": 1789333200000,
@@ -7239,8 +7246,8 @@
           {
             "id": "00000000-0000-4000-8001-000000000016",
             "message_id": "00000000-0000-4000-8001-000000000015",
-            "recipient_task_id": "571c160a-2d18-546e-b626-f578a72c51eb",
-            "idempotency_key": "00000000-0000-4000-8001-000000000015:571c160a-2d18-546e-b626-f578a72c51eb",
+            "recipient_task_id": "4ed11199-50f6-5283-8c41-64038601102b",
+            "idempotency_key": "00000000-0000-4000-8001-000000000015:4ed11199-50f6-5283-8c41-64038601102b",
             "status": "delivered",
             "queued_at": 1789333200000,
             "delivered_at": 1789333200000,
@@ -7265,7 +7272,7 @@
             "source_remote_role": "child",
             "source_remote_host": "owner",
             "source_entry_id": "00000000-0000-4000-8000-000000000008",
-            "source_label": "Partial First",
+            "source_label": "Partial Second",
             "source_category": "message"
           },
           {
@@ -7287,8 +7294,8 @@
           {
             "id": "00000000-0000-4000-8000-000000000010",
             "message_id": "00000000-0000-4000-8000-000000000010",
-            "recipient_task_id": "3731e6a6-f28e-5c8b-864a-7ee53b9abb70",
-            "idempotency_key": "00000000-0000-4000-8000-000000000010:3731e6a6-f28e-5c8b-864a-7ee53b9abb70",
+            "recipient_task_id": "8fcbdd2d-2113-5ba1-85d0-efb54bc5d58f",
+            "idempotency_key": "00000000-0000-4000-8000-000000000010:8fcbdd2d-2113-5ba1-85d0-efb54bc5d58f",
             "status": "delivered",
             "queued_at": 1789333200000,
             "delivered_at": 1789333200000,

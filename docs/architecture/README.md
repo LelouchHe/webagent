@@ -8,9 +8,9 @@ other, so a task may run on another machine and still be addressed the same way.
 ## Principle
 
 - **External interfaces stay stable.** Clients use the HTTP API (REST + SSE),
-  agents use MCP tools, and peer instances use a host-scoped slice of the same
-  HTTP API. Each surface is shaped for its caller, and none needs to know how
-  the server works inside.
+  agents use MCP tools, and peer instances use owner-issued `api` credentials
+  on the same HTTP API. Each surface is shaped for its caller, and none needs
+  to know how the server works inside.
 - **The server is neutral.** An entrypoint only parses input, authenticates the
   caller, and presents the result. The same capability behaves the same no
   matter which entrypoint reached it.
@@ -27,7 +27,7 @@ other, so a task may run on another machine and still be addressed the same way.
   Browser / REST clients        ACP agents (in a Task)         Peer WebAgent instance
           |                             |                     (hub or owner of a Task)
           | REST + SSE                  | MCP tools                     |
-          | bearer token                | per-execution capability     | host-scoped token
+          | bearer token                | per-execution capability     | api bearer token
           v                             v                               v
  +---------------------------------------------------------------------------------+
  | Entry          http/  (REST, SSE feed, auth gate, ops idempotency, static)      |
@@ -58,7 +58,7 @@ other, so a task may run on another machine and still be addressed the same way.
  | Egress   event-handler -> Store -> projection at commit -> SSE feed / link feed |  |
  +---------------------------------------------------------------------------------+  |
                                                                                       |
-            peer instance's Entry (same HTTP API, host scope)  <----------------------+
+            peer instance's Entry (same HTTP API, peer relation facts)  <-------------+
 ```
 
 `src/server.ts` is the only composition root: it builds each layer and injects
@@ -145,8 +145,8 @@ committed locally first and delivered in order. Everything else is one
 ## Caller rules
 
 Every `TaskOps` command declares the explicit subset of callers it supports
-(`user`, `agent`, `host`) rather than treating all callers interchangeably or
-fabricating a user fallback for host-scoped tokens. Commands with distinct
+(`user`, `agent`) rather than treating all callers interchangeably or
+fabricating a user fallback for peer credentials. Commands with distinct
 product semantics — REST vs MCP task listing, event/history reads, and
 collaboration message sending — remain separate commands on `TaskOps`; shared
 commands (`create`, `cancel`, `delete`, `getStatus`, `getDetail`, `getEvents`)

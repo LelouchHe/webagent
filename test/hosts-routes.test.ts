@@ -142,8 +142,8 @@ describe("task list egress with remote children", () => {
     authStore = new AuthStore(join(root, "auth.json"));
     await authStore.load();
     apiToken = (await authStore.addToken("hub", "api")).token;
-    hostToken = (await authStore.addToken("owner-hub", "host")).token;
-    otherHostToken = (await authStore.addToken("other-hub", "host")).token;
+    hostToken = (await authStore.addToken("owner-hub", "api")).token;
+    otherHostToken = (await authStore.addToken("other-hub", "api")).token;
     const handler = createRequestHandler({
       attachmentSecret: Buffer.alloc(32, 7),
       store,
@@ -225,11 +225,11 @@ describe("task list egress with remote children", () => {
     );
   });
 
-  it("limits host scope reads to the authenticated link", async () => {
-    assert.equal((await request(port, "/api/v1/tasks", hostToken)).status, 403);
+  it("allows api tokens to read tasks, details, events, and status without host-scope filtering", async () => {
+    assert.equal((await request(port, "/api/v1/tasks", hostToken)).status, 200);
     assert.equal(
       (await request(port, "/api/v1/tasks/remote-owned", hostToken)).status,
-      403,
+      200,
     );
     for (const suffix of ["/events", "/status"]) {
       assert.equal(
@@ -240,7 +240,7 @@ describe("task list egress with remote children", () => {
             hostToken,
           )
         ).status,
-        404,
+        200,
       );
       assert.equal(
         (await request(port, `/api/v1/tasks/remote-owned${suffix}`, hostToken))
@@ -255,7 +255,7 @@ describe("task list egress with remote children", () => {
             otherHostToken,
           )
         ).status,
-        404,
+        200,
       );
     }
   });

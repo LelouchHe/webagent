@@ -61,7 +61,7 @@ export default scenario<State>({
     },
   },
   async setup(context) {
-    const provisioned = await provisionHostToken(context, { scope: "host" });
+    const provisioned = await provisionHostToken(context, { scope: "api" });
     const bootstrapped = await context
       .instance("hub")
       .rest("POST", "/api/v1/tasks/bootstrap");
@@ -79,28 +79,31 @@ export default scenario<State>({
   steps(_client, state) {
     return [
       {
-        name: "ordinary-token-rejects-external-parent",
+        name: "api-token-accepts-external-parent",
         action: (client) =>
           client.instance("owner").rest("POST", "/api/v1/tasks", {
             agentId: "owner-only",
             parentId: "external-only-parent",
-            title: "Rejected child",
+            title: "API external child",
           }),
       },
       {
-        name: "host-token-requires-an-external-parent-and-cannot-relay",
-        action: (client) =>
-          Promise.all([
-            client.instance("owner").rest(
+        name: "api-token-keeps-root-default-and-cannot-relay",
+        action: async (client) => {
+          const responses = [];
+          responses.push(
+            await client.instance("owner").rest(
               "POST",
               "/api/v1/tasks",
               {
-                agentId: "owner-only",
+                agentId: "mock",
                 title: "Missing parent",
               },
               readHostToken(state.provisioned),
             ),
-            client.instance("owner").rest(
+          );
+          responses.push(
+            await client.instance("owner").rest(
               "POST",
               "/api/v1/tasks",
               {
@@ -110,7 +113,9 @@ export default scenario<State>({
               },
               readHostToken(state.provisioned),
             ),
-            client.instance("owner").rest(
+          );
+          responses.push(
+            await client.instance("owner").rest(
               "POST",
               "/api/v1/tasks",
               {
@@ -120,7 +125,9 @@ export default scenario<State>({
               },
               readHostToken(state.provisioned),
             ),
-            client.instance("owner").rest(
+          );
+          responses.push(
+            await client.instance("owner").rest(
               "POST",
               "/api/v1/tasks",
               {
@@ -131,7 +138,21 @@ export default scenario<State>({
               },
               readHostToken(state.provisioned),
             ),
-          ]),
+          );
+          responses.push(
+            await client.instance("owner").rest(
+              "POST",
+              "/api/v1/tasks",
+              {
+                agentId: "mock",
+                parentId: null,
+                title: "Null parent",
+              },
+              readHostToken(state.provisioned),
+            ),
+          );
+          return responses;
+        },
       },
       {
         name: "initiator-rejects-malformed-targets-before-dispatch",

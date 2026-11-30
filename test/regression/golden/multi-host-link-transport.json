@@ -5,7 +5,10 @@
       "response": {
         "parentId": "00000000-0000-4000-8001-000000000001",
         "ownerDb": "<INSTANCE:owner>/data/webagent.db",
-        "hubDb": "<INSTANCE:hub>/data/webagent.db"
+        "hubDb": "<INSTANCE:hub>/data/webagent.db",
+        "ownerAuth": "<INSTANCE:owner>/data/auth.json",
+        "hubAuth": "<INSTANCE:hub>/data/auth.json",
+        "tokenPath": "<INSTANCE:hub>/owner-token"
       },
       "instances": [
         {
@@ -148,7 +151,7 @@
                   "method": "run",
                   "sql": "INSERT INTO tasks\n           (id, cwd, source, parent_id, title, workflow_status, created_at, last_active_at)\n           VALUES (?, ?, ?, NULL, ?, ?, ?, ?)",
                   "args": [
-                    "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+                    "65be5181-7353-5694-9a12-8ab9ca31e613",
                     "/",
                     "agent",
                     "Child One",
@@ -163,8 +166,8 @@
                   "sql": "INSERT INTO agent_sessions (agent_key, agent_session_id, task_id, created_at) VALUES (?, ?, ?, ?)",
                   "args": [
                     "mock",
-                    "no-execution:9232ac44-e4e4-5a50-8e9a-b35107e387f4",
-                    "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+                    "no-execution:65be5181-7353-5694-9a12-8ab9ca31e613",
+                    "65be5181-7353-5694-9a12-8ab9ca31e613",
                     1789333200000
                   ]
                 },
@@ -173,7 +176,7 @@
                   "method": "run",
                   "sql": "INSERT INTO remote_tasks\n             (local_task_id, remote_task_id, remote_role, remote_host)\n             VALUES (?, ?, 'parent', ?)",
                   "args": [
-                    "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+                    "65be5181-7353-5694-9a12-8ab9ca31e613",
                     "00000000-0000-4000-8001-000000000001",
                     "hub-connection"
                   ]
@@ -183,10 +186,10 @@
                   "method": "run",
                   "sql": "INSERT INTO events (task_id, seq, type, data, from_ref, created_at) VALUES (?, ?, ?, ?, ?, ?)",
                   "args": [
-                    "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+                    "65be5181-7353-5694-9a12-8ab9ca31e613",
                     1,
                     "system_message",
-                    "{\"kind\":\"task_created\",\"taskId\":\"9232ac44-e4e4-5a50-8e9a-b35107e387f4\",\"taskTitle\":\"Child One\",\"agentId\":\"mock\",\"cwd\":\"/\",\"model\":null,\"thinking\":null,\"title\":\"Created task @\\\"Child One\\\"\",\"body\":\"Task ID: 9232ac44-e4e4-5a50-8e9a-b35107e387f4\\nagent: mock\\ncwd: /\\nmodel: inherited\\nthinking: inherited\"}",
+                    "{\"kind\":\"task_created\",\"taskId\":\"65be5181-7353-5694-9a12-8ab9ca31e613\",\"taskTitle\":\"Child One\",\"agentId\":\"mock\",\"cwd\":\"/\",\"model\":null,\"thinking\":null,\"title\":\"Created task @\\\"Child One\\\"\",\"body\":\"Task ID: 65be5181-7353-5694-9a12-8ab9ca31e613\\nagent: mock\\ncwd: /\\nmodel: inherited\\nthinking: inherited\"}",
                     "system",
                     1789333200000
                   ]
@@ -198,7 +201,7 @@
                   "method": "run",
                   "sql": "INSERT INTO tasks\n           (id, cwd, source, parent_id, title, workflow_status, created_at, last_active_at)\n           VALUES (?, ?, ?, NULL, ?, ?, ?, ?)",
                   "args": [
-                    "f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee",
+                    "e0df3962-40eb-5b39-9063-f3b9ffbaccf2",
                     "/",
                     "agent",
                     "Child Two",
@@ -213,8 +216,8 @@
                   "sql": "INSERT INTO agent_sessions (agent_key, agent_session_id, task_id, created_at) VALUES (?, ?, ?, ?)",
                   "args": [
                     "mock",
-                    "no-execution:f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee",
-                    "f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee",
+                    "no-execution:e0df3962-40eb-5b39-9063-f3b9ffbaccf2",
+                    "e0df3962-40eb-5b39-9063-f3b9ffbaccf2",
                     1789333200000
                   ]
                 },
@@ -223,7 +226,7 @@
                   "method": "run",
                   "sql": "INSERT INTO remote_tasks\n             (local_task_id, remote_task_id, remote_role, remote_host)\n             VALUES (?, ?, 'parent', ?)",
                   "args": [
-                    "f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee",
+                    "e0df3962-40eb-5b39-9063-f3b9ffbaccf2",
                     "00000000-0000-4000-8001-000000000001",
                     "hub-connection"
                   ]
@@ -233,17 +236,17 @@
                   "method": "run",
                   "sql": "INSERT INTO events (task_id, seq, type, data, from_ref, created_at) VALUES (?, ?, ?, ?, ?, ?)",
                   "args": [
-                    "f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee",
+                    "e0df3962-40eb-5b39-9063-f3b9ffbaccf2",
                     1,
                     "system_message",
-                    "{\"kind\":\"task_created\",\"taskId\":\"f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee\",\"taskTitle\":\"Child Two\",\"agentId\":\"mock\",\"cwd\":\"/\",\"model\":null,\"thinking\":null,\"title\":\"Created task @\\\"Child Two\\\"\",\"body\":\"Task ID: f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee\\nagent: mock\\ncwd: /\\nmodel: inherited\\nthinking: inherited\"}",
+                    "{\"kind\":\"task_created\",\"taskId\":\"e0df3962-40eb-5b39-9063-f3b9ffbaccf2\",\"taskTitle\":\"Child Two\",\"agentId\":\"mock\",\"cwd\":\"/\",\"model\":null,\"thinking\":null,\"title\":\"Created task @\\\"Child Two\\\"\",\"body\":\"Task ID: e0df3962-40eb-5b39-9063-f3b9ffbaccf2\\nagent: mock\\ncwd: /\\nmodel: inherited\\nthinking: inherited\"}",
                     "system",
                     1789333200000
                   ]
                 }
               ]
             ],
-            "reads": 18
+            "reads": 22
           }
         },
         {
@@ -370,7 +373,7 @@
                       "content": [
                         {
                           "type": "text",
-                          "text": "{\"taskId\":\"9232ac44-e4e4-5a50-8e9a-b35107e387f4\"}"
+                          "text": "{\"taskId\":\"65be5181-7353-5694-9a12-8ab9ca31e613\"}"
                         }
                       ]
                     },
@@ -393,7 +396,7 @@
                       "content": [
                         {
                           "type": "text",
-                          "text": "{\"taskId\":\"f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee\"}"
+                          "text": "{\"taskId\":\"e0df3962-40eb-5b39-9063-f3b9ffbaccf2\"}"
                         }
                       ]
                     },
@@ -466,7 +469,7 @@
                   "sql": "INSERT INTO remote_tasks\n           (local_task_id, remote_task_id, remote_role, remote_host)\n           VALUES (?, ?, 'child', ?)",
                   "args": [
                     "00000000-0000-4000-8001-000000000001",
-                    "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+                    "65be5181-7353-5694-9a12-8ab9ca31e613",
                     "owner"
                   ]
                 },
@@ -478,7 +481,7 @@
                     "00000000-0000-4000-8001-000000000001",
                     2,
                     "system_message",
-                    "{\"kind\":\"task_created\",\"taskId\":\"9232ac44-e4e4-5a50-8e9a-b35107e387f4\",\"taskTitle\":\"Child One\",\"agentId\":\"mock\",\"host\":\"owner\",\"cwd\":\"/\",\"model\":null,\"thinking\":null,\"title\":\"Created task @\\\"Child One\\\"\",\"body\":\"Task ID: 9232ac44-e4e4-5a50-8e9a-b35107e387f4\\nagent: mock\\nhost: owner\\ncwd: /\\nmodel: inherited\\nthinking: inherited\"}",
+                    "{\"kind\":\"task_created\",\"taskId\":\"65be5181-7353-5694-9a12-8ab9ca31e613\",\"taskTitle\":\"Child One\",\"agentId\":\"mock\",\"host\":\"owner\",\"cwd\":\"/\",\"model\":null,\"thinking\":null,\"title\":\"Created task @\\\"Child One\\\"\",\"body\":\"Task ID: 65be5181-7353-5694-9a12-8ab9ca31e613\\nagent: mock\\nhost: owner\\ncwd: /\\nmodel: inherited\\nthinking: inherited\"}",
                     "agent",
                     1789333200000
                   ]
@@ -491,7 +494,7 @@
                   "sql": "INSERT INTO remote_tasks\n           (local_task_id, remote_task_id, remote_role, remote_host)\n           VALUES (?, ?, 'child', ?)",
                   "args": [
                     "00000000-0000-4000-8001-000000000001",
-                    "f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee",
+                    "e0df3962-40eb-5b39-9063-f3b9ffbaccf2",
                     "owner"
                   ]
                 },
@@ -503,7 +506,7 @@
                     "00000000-0000-4000-8001-000000000001",
                     3,
                     "system_message",
-                    "{\"kind\":\"task_created\",\"taskId\":\"f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee\",\"taskTitle\":\"Child Two\",\"agentId\":\"mock\",\"host\":\"owner\",\"cwd\":\"/\",\"model\":null,\"thinking\":null,\"title\":\"Created task @\\\"Child Two\\\"\",\"body\":\"Task ID: f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee\\nagent: mock\\nhost: owner\\ncwd: /\\nmodel: inherited\\nthinking: inherited\"}",
+                    "{\"kind\":\"task_created\",\"taskId\":\"e0df3962-40eb-5b39-9063-f3b9ffbaccf2\",\"taskTitle\":\"Child Two\",\"agentId\":\"mock\",\"host\":\"owner\",\"cwd\":\"/\",\"model\":null,\"thinking\":null,\"title\":\"Created task @\\\"Child Two\\\"\",\"body\":\"Task ID: e0df3962-40eb-5b39-9063-f3b9ffbaccf2\\nagent: mock\\nhost: owner\\ncwd: /\\nmodel: inherited\\nthinking: inherited\"}",
                     "agent",
                     1789333200000
                   ]
@@ -580,11 +583,11 @@
               ]
             },
             {
-              "taskId": "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+              "taskId": "65be5181-7353-5694-9a12-8ab9ca31e613",
               "events": [
                 {
                   "type": "state_patch",
-                  "taskId": "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+                  "taskId": "65be5181-7353-5694-9a12-8ab9ca31e613",
                   "seq": 1,
                   "patch": {
                     "runtime": {
@@ -599,7 +602,7 @@
                 },
                 {
                   "type": "state_patch",
-                  "taskId": "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+                  "taskId": "65be5181-7353-5694-9a12-8ab9ca31e613",
                   "seq": 2,
                   "patch": {
                     "runtime": {
@@ -612,7 +615,7 @@
                 },
                 {
                   "type": "message_chunk",
-                  "taskId": "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+                  "taskId": "65be5181-7353-5694-9a12-8ab9ca31e613",
                   "text": "Post reconnect done.",
                   "epoch": "00000000-0000-4000-8000-000000000002",
                   "segmentId": 1,
@@ -621,7 +624,7 @@
                 },
                 {
                   "type": "state_patch",
-                  "taskId": "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+                  "taskId": "65be5181-7353-5694-9a12-8ab9ca31e613",
                   "seq": 3,
                   "patch": {
                     "runtime": {
@@ -631,7 +634,7 @@
                 },
                 {
                   "type": "state_patch",
-                  "taskId": "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+                  "taskId": "65be5181-7353-5694-9a12-8ab9ca31e613",
                   "seq": 4,
                   "patch": {
                     "runtime": {
@@ -644,7 +647,7 @@
                 },
                 {
                   "type": "collaboration_delivery",
-                  "taskId": "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+                  "taskId": "65be5181-7353-5694-9a12-8ab9ca31e613",
                   "messageId": "00000000-0000-4000-8000-000000000006",
                   "status": "delivered",
                   "deliveredAt": "2026-09-13T21:00:00.000Z"
@@ -740,10 +743,10 @@
                   "method": "run",
                   "sql": "INSERT INTO events (task_id, seq, type, data, from_ref, created_at) VALUES (?, ?, ?, ?, ?, ?)",
                   "args": [
-                    "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+                    "65be5181-7353-5694-9a12-8ab9ca31e613",
                     2,
                     "system_message",
-                    "{\"kind\":\"collaboration\",\"messageId\":\"00000000-0000-4000-8001-000000000009\",\"sourceTaskId\":\"00000000-0000-4000-8001-000000000001\",\"sourceLabel\":\"root\",\"targetTaskId\":\"9232ac44-e4e4-5a50-8e9a-b35107e387f4\",\"targetLabel\":\"Child One\",\"role\":\"target\",\"title\":\"@root sent @\\\"Child One\\\"\",\"body\":\"queued while post down\"}",
+                    "{\"kind\":\"collaboration\",\"messageId\":\"00000000-0000-4000-8001-000000000009\",\"sourceTaskId\":\"00000000-0000-4000-8001-000000000001\",\"sourceLabel\":\"root\",\"targetTaskId\":\"65be5181-7353-5694-9a12-8ab9ca31e613\",\"targetLabel\":\"Child One\",\"role\":\"target\",\"title\":\"@root sent @\\\"Child One\\\"\",\"body\":\"queued while post down\"}",
                     "msg:00000000-0000-4000-8001-000000000009",
                     1789333200000
                   ]
@@ -755,7 +758,7 @@
                   "method": "run",
                   "sql": "INSERT INTO events (task_id, seq, type, data, from_ref, created_at) VALUES (?, ?, ?, ?, ?, ?)",
                   "args": [
-                    "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+                    "65be5181-7353-5694-9a12-8ab9ca31e613",
                     3,
                     "collaboration_prompt",
                     "{\"messageIds\":[\"00000000-0000-4000-8001-000000000009\"],\"text\":\"From \\\"root\\\" (task id 00000000-0000-4000-8001-000000000001):\\n---8<---\\nqueued while post down\\n---8<---\",\"truncated\":false,\"rawSize\":100}",
@@ -770,7 +773,7 @@
                   "method": "run",
                   "sql": "INSERT INTO events (task_id, seq, type, data, from_ref, created_at) VALUES (?, ?, ?, ?, ?, ?)",
                   "args": [
-                    "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+                    "65be5181-7353-5694-9a12-8ab9ca31e613",
                     5,
                     "assistant_message",
                     "{\"text\":\"Post reconnect done.\",\"epoch\":\"00000000-0000-4000-8000-000000000002\",\"segmentId\":1}",
@@ -785,7 +788,7 @@
                   "method": "run",
                   "sql": "INSERT INTO events (task_id, seq, type, data, from_ref, created_at) VALUES (?, ?, ?, ?, ?, ?)",
                   "args": [
-                    "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+                    "65be5181-7353-5694-9a12-8ab9ca31e613",
                     6,
                     "prompt_done",
                     "{\"stopReason\":\"end_turn\",\"promptId\":\"prompt-1\"}",
@@ -802,7 +805,7 @@
                   "args": [
                     "00000000-0000-4000-8001-000000000009",
                     "00000000-0000-4000-8001-000000000001",
-                    "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+                    "65be5181-7353-5694-9a12-8ab9ca31e613",
                     "agent",
                     "queued while post down",
                     1789333200000
@@ -814,7 +817,7 @@
                   "sql": "INSERT INTO message_projections\n           (message_id, task_id, role, created_at)\n           VALUES (?, ?, ?, ?)",
                   "args": [
                     "00000000-0000-4000-8001-000000000009",
-                    "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+                    "65be5181-7353-5694-9a12-8ab9ca31e613",
                     "target",
                     1789333200000
                   ]
@@ -826,8 +829,8 @@
                   "args": [
                     "00000000-0000-4000-8001-000000000009",
                     "00000000-0000-4000-8001-000000000009",
-                    "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
-                    "00000000-0000-4000-8001-000000000009:9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+                    "65be5181-7353-5694-9a12-8ab9ca31e613",
+                    "00000000-0000-4000-8001-000000000009:65be5181-7353-5694-9a12-8ab9ca31e613",
                     "queued",
                     1789333200000,
                     null,
@@ -891,13 +894,13 @@
                   "kind": "write",
                   "method": "run",
                   "sql": "UPDATE tasks SET cwd = ? WHERE id = ?",
-                  "args": ["/", "9232ac44-e4e4-5a50-8e9a-b35107e387f4"]
+                  "args": ["/", "65be5181-7353-5694-9a12-8ab9ca31e613"]
                 },
                 {
                   "kind": "write",
                   "method": "run",
                   "sql": "DELETE FROM agent_sessions WHERE task_id = ?",
-                  "args": ["9232ac44-e4e4-5a50-8e9a-b35107e387f4"]
+                  "args": ["65be5181-7353-5694-9a12-8ab9ca31e613"]
                 },
                 {
                   "kind": "write",
@@ -906,7 +909,7 @@
                   "args": [
                     "mock",
                     "00000000-0000-4000-8000-000000000001",
-                    "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+                    "65be5181-7353-5694-9a12-8ab9ca31e613",
                     1789333200000
                   ]
                 }
@@ -916,7 +919,7 @@
                   "kind": "write",
                   "method": "run",
                   "sql": "UPDATE tasks SET mode = ? WHERE id = ?",
-                  "args": ["agent", "9232ac44-e4e4-5a50-8e9a-b35107e387f4"]
+                  "args": ["agent", "65be5181-7353-5694-9a12-8ab9ca31e613"]
                 }
               ],
               [
@@ -924,7 +927,7 @@
                   "kind": "write",
                   "method": "run",
                   "sql": "UPDATE tasks SET model = ? WHERE id = ?",
-                  "args": ["mock-model", "9232ac44-e4e4-5a50-8e9a-b35107e387f4"]
+                  "args": ["mock-model", "65be5181-7353-5694-9a12-8ab9ca31e613"]
                 }
               ],
               [
@@ -932,7 +935,7 @@
                   "kind": "write",
                   "method": "run",
                   "sql": "UPDATE tasks SET reasoning_effort = ? WHERE id = ?",
-                  "args": ["medium", "9232ac44-e4e4-5a50-8e9a-b35107e387f4"]
+                  "args": ["medium", "65be5181-7353-5694-9a12-8ab9ca31e613"]
                 }
               ],
               [
@@ -940,17 +943,17 @@
                   "kind": "write",
                   "method": "run",
                   "sql": "UPDATE tasks SET workflow_status = ? WHERE id = ?",
-                  "args": ["done", "9232ac44-e4e4-5a50-8e9a-b35107e387f4"]
+                  "args": ["done", "65be5181-7353-5694-9a12-8ab9ca31e613"]
                 },
                 {
                   "kind": "write",
                   "method": "run",
                   "sql": "INSERT INTO events (task_id, seq, type, data, from_ref, created_at) VALUES (?, ?, ?, ?, ?, ?)",
                   "args": [
-                    "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+                    "65be5181-7353-5694-9a12-8ab9ca31e613",
                     4,
                     "task_update",
-                    "{\"status\":\"done\",\"body\":\"Handled after post reconnect.\",\"reason\":\"settled\",\"sourceTaskId\":\"9232ac44-e4e4-5a50-8e9a-b35107e387f4\",\"targetTaskId\":\"00000000-0000-4000-8001-000000000001\"}",
+                    "{\"status\":\"done\",\"body\":\"Handled after post reconnect.\",\"reason\":\"settled\",\"sourceTaskId\":\"65be5181-7353-5694-9a12-8ab9ca31e613\",\"targetTaskId\":\"00000000-0000-4000-8001-000000000001\"}",
                     "agent",
                     1789333200000
                   ]
@@ -961,7 +964,7 @@
                   "sql": "INSERT INTO messages\n         (id, source_task_id, direct_target_task_id, source_actor, body, created_at)\n         VALUES (?, ?, ?, ?, ?, ?)",
                   "args": [
                     "00000000-0000-4000-8000-000000000006",
-                    "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+                    "65be5181-7353-5694-9a12-8ab9ca31e613",
                     "00000000-0000-4000-8001-000000000001",
                     "agent",
                     "Task status: done\nHandled after post reconnect.",
@@ -974,7 +977,7 @@
                   "sql": "INSERT INTO message_projections\n           (message_id, task_id, role, created_at)\n           VALUES (?, ?, ?, ?)",
                   "args": [
                     "00000000-0000-4000-8000-000000000006",
-                    "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+                    "65be5181-7353-5694-9a12-8ab9ca31e613",
                     "source",
                     1789333200000
                   ]
@@ -1010,7 +1013,7 @@
                     "hub-connection",
                     1,
                     "report",
-                    "{\"sourceTaskId\":\"9232ac44-e4e4-5a50-8e9a-b35107e387f4\",\"targetTaskId\":\"00000000-0000-4000-8001-000000000001\",\"sourceLabel\":\"Child One\",\"body\":\"Task status: done\\nHandled after post reconnect.\"}",
+                    "{\"sourceTaskId\":\"65be5181-7353-5694-9a12-8ab9ca31e613\",\"targetTaskId\":\"00000000-0000-4000-8001-000000000001\",\"sourceLabel\":\"Child One\",\"body\":\"Task status: done\\nHandled after post reconnect.\"}",
                     "00000000-0000-4000-8000-000000000007",
                     1789333200000
                   ]
@@ -1021,7 +1024,7 @@
                   "kind": "write",
                   "method": "run",
                   "sql": "UPDATE tasks SET workflow_status = ? WHERE id = ?",
-                  "args": ["running", "9232ac44-e4e4-5a50-8e9a-b35107e387f4"]
+                  "args": ["running", "65be5181-7353-5694-9a12-8ab9ca31e613"]
                 }
               ]
             ],
@@ -1164,11 +1167,11 @@
               ]
             },
             {
-              "taskId": "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+              "taskId": "65be5181-7353-5694-9a12-8ab9ca31e613",
               "events": [
                 {
                   "type": "collaboration_delivery",
-                  "taskId": "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+                  "taskId": "65be5181-7353-5694-9a12-8ab9ca31e613",
                   "messageId": "00000000-0000-4000-8000-000000000006",
                   "status": "delivered",
                   "deliveredAt": "2026-09-13T21:00:00.000Z"
@@ -1221,7 +1224,7 @@
                   "sessionId": "00000000-0000-4000-8001-000000000001",
                   "tool": "task_send",
                   "arguments": {
-                    "target": "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+                    "target": "65be5181-7353-5694-9a12-8ab9ca31e613",
                     "body": "queued while post down"
                   },
                   "status": 200,
@@ -1242,7 +1245,7 @@
                   "kind": "acp",
                   "method": "session/prompt",
                   "sessionId": "00000000-0000-4000-8001-000000000001",
-                  "text": "From \"Child One\" (task id 9232ac44-e4e4-5a50-8e9a-b35107e387f4):\n---8<---\nTask status: done\nHandled after post reconnect.\n---8<---"
+                  "text": "From \"Child One\" (task id 65be5181-7353-5694-9a12-8ab9ca31e613):\n---8<---\nTask status: done\nHandled after post reconnect.\n---8<---"
                 }
               ]
             }
@@ -1274,7 +1277,7 @@
                     "00000000-0000-4000-8001-000000000001",
                     10,
                     "system_message",
-                    "{\"kind\":\"collaboration\",\"messageId\":\"00000000-0000-4000-8000-000000000006\",\"sourceTaskId\":\"9232ac44-e4e4-5a50-8e9a-b35107e387f4\",\"sourceLabel\":\"Child One\",\"targetTaskId\":\"00000000-0000-4000-8001-000000000001\",\"targetLabel\":\"root\",\"role\":\"target\",\"title\":\"@\\\"Child One\\\" sent @root\",\"body\":\"Task status: done\\nHandled after post reconnect.\"}",
+                    "{\"kind\":\"collaboration\",\"messageId\":\"00000000-0000-4000-8000-000000000006\",\"sourceTaskId\":\"65be5181-7353-5694-9a12-8ab9ca31e613\",\"sourceLabel\":\"Child One\",\"targetTaskId\":\"00000000-0000-4000-8001-000000000001\",\"targetLabel\":\"root\",\"role\":\"target\",\"title\":\"@\\\"Child One\\\" sent @root\",\"body\":\"Task status: done\\nHandled after post reconnect.\"}",
                     "msg:00000000-0000-4000-8000-000000000006",
                     1789333200000
                   ]
@@ -1289,7 +1292,7 @@
                     "00000000-0000-4000-8001-000000000001",
                     11,
                     "collaboration_prompt",
-                    "{\"messageIds\":[\"00000000-0000-4000-8000-000000000006\"],\"text\":\"From \\\"Child One\\\" (task id 9232ac44-e4e4-5a50-8e9a-b35107e387f4):\\n---8<---\\nTask status: done\\nHandled after post reconnect.\\n---8<---\",\"truncated\":false,\"rawSize\":130}",
+                    "{\"messageIds\":[\"00000000-0000-4000-8000-000000000006\"],\"text\":\"From \\\"Child One\\\" (task id 65be5181-7353-5694-9a12-8ab9ca31e613):\\n---8<---\\nTask status: done\\nHandled after post reconnect.\\n---8<---\",\"truncated\":false,\"rawSize\":130}",
                     "system",
                     1789333200000
                   ]
@@ -1377,7 +1380,7 @@
                   "sql": "INSERT INTO messages\n         (id, source_task_id, direct_target_task_id, source_actor, body, created_at)\n         VALUES (?, ?, ?, ?, ?, ?)",
                   "args": [
                     "00000000-0000-4000-8000-000000000006",
-                    "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+                    "65be5181-7353-5694-9a12-8ab9ca31e613",
                     "00000000-0000-4000-8001-000000000001",
                     "agent",
                     "Task status: done\nHandled after post reconnect.",
@@ -1431,7 +1434,7 @@
                   "args": [
                     "00000000-0000-4000-8001-000000000009",
                     "00000000-0000-4000-8001-000000000001",
-                    "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+                    "65be5181-7353-5694-9a12-8ab9ca31e613",
                     "agent",
                     "queued while post down",
                     1789333200000
@@ -1455,8 +1458,8 @@
                   "args": [
                     "00000000-0000-4000-8001-00000000000a",
                     "00000000-0000-4000-8001-000000000009",
-                    "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
-                    "00000000-0000-4000-8001-000000000009:9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+                    "65be5181-7353-5694-9a12-8ab9ca31e613",
+                    "00000000-0000-4000-8001-000000000009:65be5181-7353-5694-9a12-8ab9ca31e613",
                     "queued",
                     1789333200000,
                     null,
@@ -1477,7 +1480,7 @@
                     "00000000-0000-4000-8001-000000000001",
                     7,
                     "system_message",
-                    "{\"kind\":\"collaboration\",\"messageId\":\"00000000-0000-4000-8001-000000000009\",\"sourceTaskId\":\"00000000-0000-4000-8001-000000000001\",\"sourceLabel\":\"root\",\"targetTaskId\":\"9232ac44-e4e4-5a50-8e9a-b35107e387f4\",\"targetLabel\":\"Child One\",\"role\":\"source\",\"title\":\"@root sent @\\\"Child One\\\"\",\"body\":\"queued while post down\",\"deliveryStatus\":\"queued\"}",
+                    "{\"kind\":\"collaboration\",\"messageId\":\"00000000-0000-4000-8001-000000000009\",\"sourceTaskId\":\"00000000-0000-4000-8001-000000000001\",\"sourceLabel\":\"root\",\"targetTaskId\":\"65be5181-7353-5694-9a12-8ab9ca31e613\",\"targetLabel\":\"Child One\",\"role\":\"source\",\"title\":\"@root sent @\\\"Child One\\\"\",\"body\":\"queued while post down\",\"deliveryStatus\":\"queued\"}",
                     "msg:00000000-0000-4000-8001-000000000009",
                     1789333200000
                   ]
@@ -1492,7 +1495,7 @@
                     "owner",
                     0,
                     "message",
-                    "{\"sourceTaskId\":\"00000000-0000-4000-8001-000000000001\",\"targetTaskId\":\"9232ac44-e4e4-5a50-8e9a-b35107e387f4\",\"sourceLabel\":\"root\",\"body\":\"queued while post down\"}",
+                    "{\"sourceTaskId\":\"00000000-0000-4000-8001-000000000001\",\"targetTaskId\":\"65be5181-7353-5694-9a12-8ab9ca31e613\",\"sourceLabel\":\"root\",\"body\":\"queued while post down\"}",
                     "00000000-0000-4000-8001-00000000000a",
                     1789333200000
                   ]
@@ -1610,11 +1613,11 @@
               ]
             },
             {
-              "taskId": "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+              "taskId": "65be5181-7353-5694-9a12-8ab9ca31e613",
               "events": [
                 {
                   "type": "state_patch",
-                  "taskId": "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+                  "taskId": "65be5181-7353-5694-9a12-8ab9ca31e613",
                   "seq": 5,
                   "patch": {
                     "runtime": {
@@ -1629,7 +1632,7 @@
                 },
                 {
                   "type": "state_patch",
-                  "taskId": "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+                  "taskId": "65be5181-7353-5694-9a12-8ab9ca31e613",
                   "seq": 6,
                   "patch": {
                     "runtime": {
@@ -1642,7 +1645,7 @@
                 },
                 {
                   "type": "message_chunk",
-                  "taskId": "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+                  "taskId": "65be5181-7353-5694-9a12-8ab9ca31e613",
                   "text": "Dropped 202 done.",
                   "epoch": "00000000-0000-4000-8000-000000000002",
                   "segmentId": 2,
@@ -1651,7 +1654,7 @@
                 },
                 {
                   "type": "state_patch",
-                  "taskId": "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+                  "taskId": "65be5181-7353-5694-9a12-8ab9ca31e613",
                   "seq": 7,
                   "patch": {
                     "runtime": {
@@ -1661,7 +1664,7 @@
                 },
                 {
                   "type": "state_patch",
-                  "taskId": "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+                  "taskId": "65be5181-7353-5694-9a12-8ab9ca31e613",
                   "seq": 8,
                   "patch": {
                     "runtime": {
@@ -1674,7 +1677,7 @@
                 },
                 {
                   "type": "collaboration_delivery",
-                  "taskId": "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+                  "taskId": "65be5181-7353-5694-9a12-8ab9ca31e613",
                   "messageId": "00000000-0000-4000-8000-000000000009",
                   "status": "delivered",
                   "deliveredAt": "2026-09-13T21:00:00.000Z"
@@ -1755,7 +1758,7 @@
                   "method": "run",
                   "sql": "INSERT INTO events (task_id, seq, type, data, from_ref, created_at) VALUES (?, ?, ?, ?, ?, ?)",
                   "args": [
-                    "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+                    "65be5181-7353-5694-9a12-8ab9ca31e613",
                     10,
                     "assistant_message",
                     "{\"text\":\"Dropped 202 done.\",\"epoch\":\"00000000-0000-4000-8000-000000000002\",\"segmentId\":2}",
@@ -1770,7 +1773,7 @@
                   "method": "run",
                   "sql": "INSERT INTO events (task_id, seq, type, data, from_ref, created_at) VALUES (?, ?, ?, ?, ?, ?)",
                   "args": [
-                    "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+                    "65be5181-7353-5694-9a12-8ab9ca31e613",
                     11,
                     "prompt_done",
                     "{\"stopReason\":\"end_turn\",\"promptId\":\"prompt-2\"}",
@@ -1785,10 +1788,10 @@
                   "method": "run",
                   "sql": "INSERT INTO events (task_id, seq, type, data, from_ref, created_at) VALUES (?, ?, ?, ?, ?, ?)",
                   "args": [
-                    "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+                    "65be5181-7353-5694-9a12-8ab9ca31e613",
                     7,
                     "system_message",
-                    "{\"kind\":\"collaboration\",\"messageId\":\"00000000-0000-4000-8001-00000000000d\",\"sourceTaskId\":\"00000000-0000-4000-8001-000000000001\",\"sourceLabel\":\"root\",\"targetTaskId\":\"9232ac44-e4e4-5a50-8e9a-b35107e387f4\",\"targetLabel\":\"Child One\",\"role\":\"target\",\"title\":\"@root sent @\\\"Child One\\\"\",\"body\":\"drop first 202\"}",
+                    "{\"kind\":\"collaboration\",\"messageId\":\"00000000-0000-4000-8001-00000000000d\",\"sourceTaskId\":\"00000000-0000-4000-8001-000000000001\",\"sourceLabel\":\"root\",\"targetTaskId\":\"65be5181-7353-5694-9a12-8ab9ca31e613\",\"targetLabel\":\"Child One\",\"role\":\"target\",\"title\":\"@root sent @\\\"Child One\\\"\",\"body\":\"drop first 202\"}",
                     "msg:00000000-0000-4000-8001-00000000000d",
                     1789333200000
                   ]
@@ -1800,7 +1803,7 @@
                   "method": "run",
                   "sql": "INSERT INTO events (task_id, seq, type, data, from_ref, created_at) VALUES (?, ?, ?, ?, ?, ?)",
                   "args": [
-                    "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+                    "65be5181-7353-5694-9a12-8ab9ca31e613",
                     8,
                     "collaboration_prompt",
                     "{\"messageIds\":[\"00000000-0000-4000-8001-00000000000d\"],\"text\":\"From \\\"root\\\" (task id 00000000-0000-4000-8001-000000000001):\\n---8<---\\ndrop first 202\\n---8<---\",\"truncated\":false,\"rawSize\":92}",
@@ -1817,7 +1820,7 @@
                   "args": [
                     "00000000-0000-4000-8001-00000000000d",
                     "00000000-0000-4000-8001-000000000001",
-                    "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+                    "65be5181-7353-5694-9a12-8ab9ca31e613",
                     "agent",
                     "drop first 202",
                     1789333200000
@@ -1829,7 +1832,7 @@
                   "sql": "INSERT INTO message_projections\n           (message_id, task_id, role, created_at)\n           VALUES (?, ?, ?, ?)",
                   "args": [
                     "00000000-0000-4000-8001-00000000000d",
-                    "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+                    "65be5181-7353-5694-9a12-8ab9ca31e613",
                     "target",
                     1789333200000
                   ]
@@ -1841,8 +1844,8 @@
                   "args": [
                     "00000000-0000-4000-8001-00000000000d",
                     "00000000-0000-4000-8001-00000000000d",
-                    "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
-                    "00000000-0000-4000-8001-00000000000d:9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+                    "65be5181-7353-5694-9a12-8ab9ca31e613",
+                    "00000000-0000-4000-8001-00000000000d:65be5181-7353-5694-9a12-8ab9ca31e613",
                     "queued",
                     1789333200000,
                     null,
@@ -1906,17 +1909,17 @@
                   "kind": "write",
                   "method": "run",
                   "sql": "UPDATE tasks SET workflow_status = ? WHERE id = ?",
-                  "args": ["done", "9232ac44-e4e4-5a50-8e9a-b35107e387f4"]
+                  "args": ["done", "65be5181-7353-5694-9a12-8ab9ca31e613"]
                 },
                 {
                   "kind": "write",
                   "method": "run",
                   "sql": "INSERT INTO events (task_id, seq, type, data, from_ref, created_at) VALUES (?, ?, ?, ?, ?, ?)",
                   "args": [
-                    "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+                    "65be5181-7353-5694-9a12-8ab9ca31e613",
                     9,
                     "task_update",
-                    "{\"status\":\"done\",\"body\":\"Handled after dropped 202.\",\"reason\":\"settled\",\"sourceTaskId\":\"9232ac44-e4e4-5a50-8e9a-b35107e387f4\",\"targetTaskId\":\"00000000-0000-4000-8001-000000000001\"}",
+                    "{\"status\":\"done\",\"body\":\"Handled after dropped 202.\",\"reason\":\"settled\",\"sourceTaskId\":\"65be5181-7353-5694-9a12-8ab9ca31e613\",\"targetTaskId\":\"00000000-0000-4000-8001-000000000001\"}",
                     "agent",
                     1789333200000
                   ]
@@ -1927,7 +1930,7 @@
                   "sql": "INSERT INTO messages\n         (id, source_task_id, direct_target_task_id, source_actor, body, created_at)\n         VALUES (?, ?, ?, ?, ?, ?)",
                   "args": [
                     "00000000-0000-4000-8000-000000000009",
-                    "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+                    "65be5181-7353-5694-9a12-8ab9ca31e613",
                     "00000000-0000-4000-8001-000000000001",
                     "agent",
                     "Task status: done\nHandled after dropped 202.",
@@ -1940,7 +1943,7 @@
                   "sql": "INSERT INTO message_projections\n           (message_id, task_id, role, created_at)\n           VALUES (?, ?, ?, ?)",
                   "args": [
                     "00000000-0000-4000-8000-000000000009",
-                    "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+                    "65be5181-7353-5694-9a12-8ab9ca31e613",
                     "source",
                     1789333200000
                   ]
@@ -1976,7 +1979,7 @@
                     "hub-connection",
                     3,
                     "report",
-                    "{\"sourceTaskId\":\"9232ac44-e4e4-5a50-8e9a-b35107e387f4\",\"targetTaskId\":\"00000000-0000-4000-8001-000000000001\",\"sourceLabel\":\"Child One\",\"body\":\"Task status: done\\nHandled after dropped 202.\"}",
+                    "{\"sourceTaskId\":\"65be5181-7353-5694-9a12-8ab9ca31e613\",\"targetTaskId\":\"00000000-0000-4000-8001-000000000001\",\"sourceLabel\":\"Child One\",\"body\":\"Task status: done\\nHandled after dropped 202.\"}",
                     "00000000-0000-4000-8000-00000000000a",
                     1789333200000
                   ]
@@ -1987,7 +1990,7 @@
                   "kind": "write",
                   "method": "run",
                   "sql": "UPDATE tasks SET workflow_status = ? WHERE id = ?",
-                  "args": ["running", "9232ac44-e4e4-5a50-8e9a-b35107e387f4"]
+                  "args": ["running", "65be5181-7353-5694-9a12-8ab9ca31e613"]
                 }
               ]
             ],
@@ -2130,11 +2133,11 @@
               ]
             },
             {
-              "taskId": "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+              "taskId": "65be5181-7353-5694-9a12-8ab9ca31e613",
               "events": [
                 {
                   "type": "collaboration_delivery",
-                  "taskId": "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+                  "taskId": "65be5181-7353-5694-9a12-8ab9ca31e613",
                   "messageId": "00000000-0000-4000-8000-000000000009",
                   "status": "delivered",
                   "deliveredAt": "2026-09-13T21:00:00.000Z"
@@ -2187,7 +2190,7 @@
                   "sessionId": "00000000-0000-4000-8001-000000000001",
                   "tool": "task_send",
                   "arguments": {
-                    "target": "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+                    "target": "65be5181-7353-5694-9a12-8ab9ca31e613",
                     "body": "drop first 202"
                   },
                   "status": 200,
@@ -2208,7 +2211,7 @@
                   "kind": "acp",
                   "method": "session/prompt",
                   "sessionId": "00000000-0000-4000-8001-000000000001",
-                  "text": "From \"Child One\" (task id 9232ac44-e4e4-5a50-8e9a-b35107e387f4):\n---8<---\nTask status: done\nHandled after dropped 202.\n---8<---"
+                  "text": "From \"Child One\" (task id 65be5181-7353-5694-9a12-8ab9ca31e613):\n---8<---\nTask status: done\nHandled after dropped 202.\n---8<---"
                 }
               ]
             }
@@ -2285,7 +2288,7 @@
                     "00000000-0000-4000-8001-000000000001",
                     18,
                     "system_message",
-                    "{\"kind\":\"collaboration\",\"messageId\":\"00000000-0000-4000-8000-000000000009\",\"sourceTaskId\":\"9232ac44-e4e4-5a50-8e9a-b35107e387f4\",\"sourceLabel\":\"Child One\",\"targetTaskId\":\"00000000-0000-4000-8001-000000000001\",\"targetLabel\":\"root\",\"role\":\"target\",\"title\":\"@\\\"Child One\\\" sent @root\",\"body\":\"Task status: done\\nHandled after dropped 202.\"}",
+                    "{\"kind\":\"collaboration\",\"messageId\":\"00000000-0000-4000-8000-000000000009\",\"sourceTaskId\":\"65be5181-7353-5694-9a12-8ab9ca31e613\",\"sourceLabel\":\"Child One\",\"targetTaskId\":\"00000000-0000-4000-8001-000000000001\",\"targetLabel\":\"root\",\"role\":\"target\",\"title\":\"@\\\"Child One\\\" sent @root\",\"body\":\"Task status: done\\nHandled after dropped 202.\"}",
                     "msg:00000000-0000-4000-8000-000000000009",
                     1789333200000
                   ]
@@ -2300,7 +2303,7 @@
                     "00000000-0000-4000-8001-000000000001",
                     19,
                     "collaboration_prompt",
-                    "{\"messageIds\":[\"00000000-0000-4000-8000-000000000009\"],\"text\":\"From \\\"Child One\\\" (task id 9232ac44-e4e4-5a50-8e9a-b35107e387f4):\\n---8<---\\nTask status: done\\nHandled after dropped 202.\\n---8<---\",\"truncated\":false,\"rawSize\":127}",
+                    "{\"messageIds\":[\"00000000-0000-4000-8000-000000000009\"],\"text\":\"From \\\"Child One\\\" (task id 65be5181-7353-5694-9a12-8ab9ca31e613):\\n---8<---\\nTask status: done\\nHandled after dropped 202.\\n---8<---\",\"truncated\":false,\"rawSize\":127}",
                     "system",
                     1789333200000
                   ]
@@ -2343,7 +2346,7 @@
                   "sql": "INSERT INTO messages\n         (id, source_task_id, direct_target_task_id, source_actor, body, created_at)\n         VALUES (?, ?, ?, ?, ?, ?)",
                   "args": [
                     "00000000-0000-4000-8000-000000000009",
-                    "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+                    "65be5181-7353-5694-9a12-8ab9ca31e613",
                     "00000000-0000-4000-8001-000000000001",
                     "agent",
                     "Task status: done\nHandled after dropped 202.",
@@ -2397,7 +2400,7 @@
                   "args": [
                     "00000000-0000-4000-8001-00000000000d",
                     "00000000-0000-4000-8001-000000000001",
-                    "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+                    "65be5181-7353-5694-9a12-8ab9ca31e613",
                     "agent",
                     "drop first 202",
                     1789333200000
@@ -2421,8 +2424,8 @@
                   "args": [
                     "00000000-0000-4000-8001-00000000000e",
                     "00000000-0000-4000-8001-00000000000d",
-                    "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
-                    "00000000-0000-4000-8001-00000000000d:9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+                    "65be5181-7353-5694-9a12-8ab9ca31e613",
+                    "00000000-0000-4000-8001-00000000000d:65be5181-7353-5694-9a12-8ab9ca31e613",
                     "queued",
                     1789333200000,
                     null,
@@ -2443,7 +2446,7 @@
                     "00000000-0000-4000-8001-000000000001",
                     15,
                     "system_message",
-                    "{\"kind\":\"collaboration\",\"messageId\":\"00000000-0000-4000-8001-00000000000d\",\"sourceTaskId\":\"00000000-0000-4000-8001-000000000001\",\"sourceLabel\":\"root\",\"targetTaskId\":\"9232ac44-e4e4-5a50-8e9a-b35107e387f4\",\"targetLabel\":\"Child One\",\"role\":\"source\",\"title\":\"@root sent @\\\"Child One\\\"\",\"body\":\"drop first 202\",\"deliveryStatus\":\"queued\"}",
+                    "{\"kind\":\"collaboration\",\"messageId\":\"00000000-0000-4000-8001-00000000000d\",\"sourceTaskId\":\"00000000-0000-4000-8001-000000000001\",\"sourceLabel\":\"root\",\"targetTaskId\":\"65be5181-7353-5694-9a12-8ab9ca31e613\",\"targetLabel\":\"Child One\",\"role\":\"source\",\"title\":\"@root sent @\\\"Child One\\\"\",\"body\":\"drop first 202\",\"deliveryStatus\":\"queued\"}",
                     "msg:00000000-0000-4000-8001-00000000000d",
                     1789333200000
                   ]
@@ -2458,7 +2461,7 @@
                     "owner",
                     2,
                     "message",
-                    "{\"sourceTaskId\":\"00000000-0000-4000-8001-000000000001\",\"targetTaskId\":\"9232ac44-e4e4-5a50-8e9a-b35107e387f4\",\"sourceLabel\":\"root\",\"body\":\"drop first 202\"}",
+                    "{\"sourceTaskId\":\"00000000-0000-4000-8001-000000000001\",\"targetTaskId\":\"65be5181-7353-5694-9a12-8ab9ca31e613\",\"sourceLabel\":\"root\",\"body\":\"drop first 202\"}",
                     "00000000-0000-4000-8001-00000000000e",
                     1789333200000
                   ]
@@ -2567,11 +2570,11 @@
           "name": "owner",
           "sse": [
             {
-              "taskId": "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+              "taskId": "65be5181-7353-5694-9a12-8ab9ca31e613",
               "events": [
                 {
                   "type": "state_patch",
-                  "taskId": "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+                  "taskId": "65be5181-7353-5694-9a12-8ab9ca31e613",
                   "seq": 9,
                   "patch": {
                     "runtime": {
@@ -2586,7 +2589,7 @@
                 },
                 {
                   "type": "state_patch",
-                  "taskId": "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+                  "taskId": "65be5181-7353-5694-9a12-8ab9ca31e613",
                   "seq": 10,
                   "patch": {
                     "runtime": {
@@ -2599,7 +2602,7 @@
                 },
                 {
                   "type": "message_chunk",
-                  "taskId": "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+                  "taskId": "65be5181-7353-5694-9a12-8ab9ca31e613",
                   "text": "Offline one done.",
                   "epoch": "00000000-0000-4000-8000-000000000002",
                   "segmentId": 3,
@@ -2608,7 +2611,7 @@
                 },
                 {
                   "type": "state_patch",
-                  "taskId": "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+                  "taskId": "65be5181-7353-5694-9a12-8ab9ca31e613",
                   "seq": 11,
                   "patch": {
                     "runtime": {
@@ -2618,7 +2621,7 @@
                 },
                 {
                   "type": "state_patch",
-                  "taskId": "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+                  "taskId": "65be5181-7353-5694-9a12-8ab9ca31e613",
                   "seq": 12,
                   "patch": {
                     "runtime": {
@@ -2631,7 +2634,7 @@
                 },
                 {
                   "type": "collaboration_delivery",
-                  "taskId": "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+                  "taskId": "65be5181-7353-5694-9a12-8ab9ca31e613",
                   "messageId": "00000000-0000-4000-8000-00000000000c",
                   "status": "delivered",
                   "deliveredAt": "2026-09-13T21:00:00.000Z"
@@ -2639,11 +2642,11 @@
               ]
             },
             {
-              "taskId": "f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee",
+              "taskId": "e0df3962-40eb-5b39-9063-f3b9ffbaccf2",
               "events": [
                 {
                   "type": "state_patch",
-                  "taskId": "f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee",
+                  "taskId": "e0df3962-40eb-5b39-9063-f3b9ffbaccf2",
                   "seq": 1,
                   "patch": {
                     "runtime": {
@@ -2658,7 +2661,7 @@
                 },
                 {
                   "type": "state_patch",
-                  "taskId": "f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee",
+                  "taskId": "e0df3962-40eb-5b39-9063-f3b9ffbaccf2",
                   "seq": 2,
                   "patch": {
                     "runtime": {
@@ -2671,7 +2674,7 @@
                 },
                 {
                   "type": "message_chunk",
-                  "taskId": "f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee",
+                  "taskId": "e0df3962-40eb-5b39-9063-f3b9ffbaccf2",
                   "text": "Offline two done.",
                   "epoch": "00000000-0000-4000-8000-000000000002",
                   "segmentId": 1,
@@ -2680,7 +2683,7 @@
                 },
                 {
                   "type": "state_patch",
-                  "taskId": "f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee",
+                  "taskId": "e0df3962-40eb-5b39-9063-f3b9ffbaccf2",
                   "seq": 3,
                   "patch": {
                     "runtime": {
@@ -2690,7 +2693,7 @@
                 },
                 {
                   "type": "state_patch",
-                  "taskId": "f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee",
+                  "taskId": "e0df3962-40eb-5b39-9063-f3b9ffbaccf2",
                   "seq": 4,
                   "patch": {
                     "runtime": {
@@ -2703,7 +2706,7 @@
                 },
                 {
                   "type": "collaboration_delivery",
-                  "taskId": "f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee",
+                  "taskId": "e0df3962-40eb-5b39-9063-f3b9ffbaccf2",
                   "messageId": "00000000-0000-4000-8000-00000000000f",
                   "status": "delivered",
                   "deliveredAt": "2026-09-13T21:00:00.000Z"
@@ -2853,7 +2856,7 @@
                   "method": "run",
                   "sql": "INSERT INTO events (task_id, seq, type, data, from_ref, created_at) VALUES (?, ?, ?, ?, ?, ?)",
                   "args": [
-                    "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+                    "65be5181-7353-5694-9a12-8ab9ca31e613",
                     12,
                     "user_message",
                     "{\"text\":\"finish offline watch one\",\"clientOpId\":\"00000000-0000-4000-8000-00000000000b\"}",
@@ -2868,7 +2871,7 @@
                   "method": "run",
                   "sql": "INSERT INTO events (task_id, seq, type, data, from_ref, created_at) VALUES (?, ?, ?, ?, ?, ?)",
                   "args": [
-                    "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+                    "65be5181-7353-5694-9a12-8ab9ca31e613",
                     14,
                     "assistant_message",
                     "{\"text\":\"Offline one done.\",\"epoch\":\"00000000-0000-4000-8000-000000000002\",\"segmentId\":3}",
@@ -2883,7 +2886,7 @@
                   "method": "run",
                   "sql": "INSERT INTO events (task_id, seq, type, data, from_ref, created_at) VALUES (?, ?, ?, ?, ?, ?)",
                   "args": [
-                    "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+                    "65be5181-7353-5694-9a12-8ab9ca31e613",
                     15,
                     "prompt_done",
                     "{\"stopReason\":\"end_turn\",\"promptId\":\"prompt-3\"}",
@@ -2898,7 +2901,7 @@
                   "method": "run",
                   "sql": "INSERT INTO events (task_id, seq, type, data, from_ref, created_at) VALUES (?, ?, ?, ?, ?, ?)",
                   "args": [
-                    "f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee",
+                    "e0df3962-40eb-5b39-9063-f3b9ffbaccf2",
                     2,
                     "user_message",
                     "{\"text\":\"finish offline watch two\",\"clientOpId\":\"00000000-0000-4000-8000-00000000000e\"}",
@@ -2913,7 +2916,7 @@
                   "method": "run",
                   "sql": "INSERT INTO events (task_id, seq, type, data, from_ref, created_at) VALUES (?, ?, ?, ?, ?, ?)",
                   "args": [
-                    "f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee",
+                    "e0df3962-40eb-5b39-9063-f3b9ffbaccf2",
                     4,
                     "assistant_message",
                     "{\"text\":\"Offline two done.\",\"epoch\":\"00000000-0000-4000-8000-000000000002\",\"segmentId\":1}",
@@ -2928,7 +2931,7 @@
                   "method": "run",
                   "sql": "INSERT INTO events (task_id, seq, type, data, from_ref, created_at) VALUES (?, ?, ?, ?, ?, ?)",
                   "args": [
-                    "f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee",
+                    "e0df3962-40eb-5b39-9063-f3b9ffbaccf2",
                     5,
                     "prompt_done",
                     "{\"stopReason\":\"end_turn\",\"promptId\":\"prompt-4\"}",
@@ -2994,13 +2997,13 @@
                   "kind": "write",
                   "method": "run",
                   "sql": "UPDATE tasks SET cwd = ? WHERE id = ?",
-                  "args": ["/", "f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee"]
+                  "args": ["/", "e0df3962-40eb-5b39-9063-f3b9ffbaccf2"]
                 },
                 {
                   "kind": "write",
                   "method": "run",
                   "sql": "DELETE FROM agent_sessions WHERE task_id = ?",
-                  "args": ["f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee"]
+                  "args": ["e0df3962-40eb-5b39-9063-f3b9ffbaccf2"]
                 },
                 {
                   "kind": "write",
@@ -3009,7 +3012,7 @@
                   "args": [
                     "mock",
                     "00000000-0000-4000-8000-000000000002",
-                    "f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee",
+                    "e0df3962-40eb-5b39-9063-f3b9ffbaccf2",
                     1789333200000
                   ]
                 }
@@ -3021,7 +3024,7 @@
                   "sql": "UPDATE tasks SET last_active_at = ? WHERE id = ?",
                   "args": [
                     1789333200000,
-                    "9232ac44-e4e4-5a50-8e9a-b35107e387f4"
+                    "65be5181-7353-5694-9a12-8ab9ca31e613"
                   ]
                 }
               ],
@@ -3032,7 +3035,7 @@
                   "sql": "UPDATE tasks SET last_active_at = ? WHERE id = ?",
                   "args": [
                     1789333200000,
-                    "f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee"
+                    "e0df3962-40eb-5b39-9063-f3b9ffbaccf2"
                   ]
                 }
               ],
@@ -3041,7 +3044,7 @@
                   "kind": "write",
                   "method": "run",
                   "sql": "UPDATE tasks SET mode = ? WHERE id = ?",
-                  "args": ["agent", "f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee"]
+                  "args": ["agent", "e0df3962-40eb-5b39-9063-f3b9ffbaccf2"]
                 }
               ],
               [
@@ -3049,7 +3052,7 @@
                   "kind": "write",
                   "method": "run",
                   "sql": "UPDATE tasks SET model = ? WHERE id = ?",
-                  "args": ["mock-model", "f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee"]
+                  "args": ["mock-model", "e0df3962-40eb-5b39-9063-f3b9ffbaccf2"]
                 }
               ],
               [
@@ -3057,7 +3060,7 @@
                   "kind": "write",
                   "method": "run",
                   "sql": "UPDATE tasks SET reasoning_effort = ? WHERE id = ?",
-                  "args": ["medium", "f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee"]
+                  "args": ["medium", "e0df3962-40eb-5b39-9063-f3b9ffbaccf2"]
                 }
               ],
               [
@@ -3065,17 +3068,17 @@
                   "kind": "write",
                   "method": "run",
                   "sql": "UPDATE tasks SET workflow_status = ? WHERE id = ?",
-                  "args": ["done", "9232ac44-e4e4-5a50-8e9a-b35107e387f4"]
+                  "args": ["done", "65be5181-7353-5694-9a12-8ab9ca31e613"]
                 },
                 {
                   "kind": "write",
                   "method": "run",
                   "sql": "INSERT INTO events (task_id, seq, type, data, from_ref, created_at) VALUES (?, ?, ?, ?, ?, ?)",
                   "args": [
-                    "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+                    "65be5181-7353-5694-9a12-8ab9ca31e613",
                     13,
                     "task_update",
-                    "{\"status\":\"done\",\"body\":\"Offline report one.\",\"reason\":\"fallback\",\"sourceTaskId\":\"9232ac44-e4e4-5a50-8e9a-b35107e387f4\",\"targetTaskId\":\"00000000-0000-4000-8001-000000000001\"}",
+                    "{\"status\":\"done\",\"body\":\"Offline report one.\",\"reason\":\"fallback\",\"sourceTaskId\":\"65be5181-7353-5694-9a12-8ab9ca31e613\",\"targetTaskId\":\"00000000-0000-4000-8001-000000000001\"}",
                     "agent",
                     1789333200000
                   ]
@@ -3086,7 +3089,7 @@
                   "sql": "INSERT INTO messages\n         (id, source_task_id, direct_target_task_id, source_actor, body, created_at)\n         VALUES (?, ?, ?, ?, ?, ?)",
                   "args": [
                     "00000000-0000-4000-8000-00000000000c",
-                    "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+                    "65be5181-7353-5694-9a12-8ab9ca31e613",
                     "00000000-0000-4000-8001-000000000001",
                     "agent",
                     "Task status: done\nOffline report one.",
@@ -3099,7 +3102,7 @@
                   "sql": "INSERT INTO message_projections\n           (message_id, task_id, role, created_at)\n           VALUES (?, ?, ?, ?)",
                   "args": [
                     "00000000-0000-4000-8000-00000000000c",
-                    "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+                    "65be5181-7353-5694-9a12-8ab9ca31e613",
                     "source",
                     1789333200000
                   ]
@@ -3135,7 +3138,7 @@
                     "hub-connection",
                     4,
                     "report",
-                    "{\"sourceTaskId\":\"9232ac44-e4e4-5a50-8e9a-b35107e387f4\",\"targetTaskId\":\"00000000-0000-4000-8001-000000000001\",\"sourceLabel\":\"Child One\",\"body\":\"Task status: done\\nOffline report one.\"}",
+                    "{\"sourceTaskId\":\"65be5181-7353-5694-9a12-8ab9ca31e613\",\"targetTaskId\":\"00000000-0000-4000-8001-000000000001\",\"sourceLabel\":\"Child One\",\"body\":\"Task status: done\\nOffline report one.\"}",
                     "00000000-0000-4000-8000-00000000000d",
                     1789333200000
                   ]
@@ -3146,17 +3149,17 @@
                   "kind": "write",
                   "method": "run",
                   "sql": "UPDATE tasks SET workflow_status = ? WHERE id = ?",
-                  "args": ["done", "f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee"]
+                  "args": ["done", "e0df3962-40eb-5b39-9063-f3b9ffbaccf2"]
                 },
                 {
                   "kind": "write",
                   "method": "run",
                   "sql": "INSERT INTO events (task_id, seq, type, data, from_ref, created_at) VALUES (?, ?, ?, ?, ?, ?)",
                   "args": [
-                    "f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee",
+                    "e0df3962-40eb-5b39-9063-f3b9ffbaccf2",
                     3,
                     "task_update",
-                    "{\"status\":\"done\",\"body\":\"Offline report two.\",\"reason\":\"fallback\",\"sourceTaskId\":\"f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee\",\"targetTaskId\":\"00000000-0000-4000-8001-000000000001\"}",
+                    "{\"status\":\"done\",\"body\":\"Offline report two.\",\"reason\":\"fallback\",\"sourceTaskId\":\"e0df3962-40eb-5b39-9063-f3b9ffbaccf2\",\"targetTaskId\":\"00000000-0000-4000-8001-000000000001\"}",
                     "agent",
                     1789333200000
                   ]
@@ -3167,7 +3170,7 @@
                   "sql": "INSERT INTO messages\n         (id, source_task_id, direct_target_task_id, source_actor, body, created_at)\n         VALUES (?, ?, ?, ?, ?, ?)",
                   "args": [
                     "00000000-0000-4000-8000-00000000000f",
-                    "f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee",
+                    "e0df3962-40eb-5b39-9063-f3b9ffbaccf2",
                     "00000000-0000-4000-8001-000000000001",
                     "agent",
                     "Task status: done\nOffline report two.",
@@ -3180,7 +3183,7 @@
                   "sql": "INSERT INTO message_projections\n           (message_id, task_id, role, created_at)\n           VALUES (?, ?, ?, ?)",
                   "args": [
                     "00000000-0000-4000-8000-00000000000f",
-                    "f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee",
+                    "e0df3962-40eb-5b39-9063-f3b9ffbaccf2",
                     "source",
                     1789333200000
                   ]
@@ -3216,7 +3219,7 @@
                     "hub-connection",
                     5,
                     "report",
-                    "{\"sourceTaskId\":\"f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee\",\"targetTaskId\":\"00000000-0000-4000-8001-000000000001\",\"sourceLabel\":\"Child Two\",\"body\":\"Task status: done\\nOffline report two.\"}",
+                    "{\"sourceTaskId\":\"e0df3962-40eb-5b39-9063-f3b9ffbaccf2\",\"targetTaskId\":\"00000000-0000-4000-8001-000000000001\",\"sourceLabel\":\"Child Two\",\"body\":\"Task status: done\\nOffline report two.\"}",
                     "00000000-0000-4000-8000-000000000010",
                     1789333200000
                   ]
@@ -3355,11 +3358,11 @@
               ]
             },
             {
-              "taskId": "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+              "taskId": "65be5181-7353-5694-9a12-8ab9ca31e613",
               "events": [
                 {
                   "type": "collaboration_delivery",
-                  "taskId": "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+                  "taskId": "65be5181-7353-5694-9a12-8ab9ca31e613",
                   "messageId": "00000000-0000-4000-8000-00000000000c",
                   "status": "delivered",
                   "deliveredAt": "2026-09-13T21:00:00.000Z"
@@ -3367,11 +3370,11 @@
               ]
             },
             {
-              "taskId": "f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee",
+              "taskId": "e0df3962-40eb-5b39-9063-f3b9ffbaccf2",
               "events": [
                 {
                   "type": "collaboration_delivery",
-                  "taskId": "f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee",
+                  "taskId": "e0df3962-40eb-5b39-9063-f3b9ffbaccf2",
                   "messageId": "00000000-0000-4000-8000-00000000000f",
                   "status": "delivered",
                   "deliveredAt": "2026-09-13T21:00:00.000Z"
@@ -3387,13 +3390,13 @@
                   "kind": "acp",
                   "method": "session/prompt",
                   "sessionId": "00000000-0000-4000-8001-000000000001",
-                  "text": "From \"Child One\" (task id 9232ac44-e4e4-5a50-8e9a-b35107e387f4):\n---8<---\nTask status: done\nOffline report one.\n---8<---"
+                  "text": "From \"Child One\" (task id 65be5181-7353-5694-9a12-8ab9ca31e613):\n---8<---\nTask status: done\nOffline report one.\n---8<---"
                 },
                 {
                   "kind": "acp",
                   "method": "session/prompt",
                   "sessionId": "00000000-0000-4000-8001-000000000001",
-                  "text": "From \"Child Two\" (task id f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee):\n---8<---\nTask status: done\nOffline report two.\n---8<---"
+                  "text": "From \"Child Two\" (task id e0df3962-40eb-5b39-9063-f3b9ffbaccf2):\n---8<---\nTask status: done\nOffline report two.\n---8<---"
                 }
               ]
             }
@@ -3425,7 +3428,7 @@
                     "00000000-0000-4000-8001-000000000001",
                     22,
                     "system_message",
-                    "{\"kind\":\"collaboration\",\"messageId\":\"00000000-0000-4000-8000-00000000000c\",\"sourceTaskId\":\"9232ac44-e4e4-5a50-8e9a-b35107e387f4\",\"sourceLabel\":\"Child One\",\"targetTaskId\":\"00000000-0000-4000-8001-000000000001\",\"targetLabel\":\"root\",\"role\":\"target\",\"title\":\"@\\\"Child One\\\" sent @root\",\"body\":\"Task status: done\\nOffline report one.\"}",
+                    "{\"kind\":\"collaboration\",\"messageId\":\"00000000-0000-4000-8000-00000000000c\",\"sourceTaskId\":\"65be5181-7353-5694-9a12-8ab9ca31e613\",\"sourceLabel\":\"Child One\",\"targetTaskId\":\"00000000-0000-4000-8001-000000000001\",\"targetLabel\":\"root\",\"role\":\"target\",\"title\":\"@\\\"Child One\\\" sent @root\",\"body\":\"Task status: done\\nOffline report one.\"}",
                     "msg:00000000-0000-4000-8000-00000000000c",
                     1789333200000
                   ]
@@ -3440,7 +3443,7 @@
                     "00000000-0000-4000-8001-000000000001",
                     23,
                     "collaboration_prompt",
-                    "{\"messageIds\":[\"00000000-0000-4000-8000-00000000000c\"],\"text\":\"From \\\"Child One\\\" (task id 9232ac44-e4e4-5a50-8e9a-b35107e387f4):\\n---8<---\\nTask status: done\\nOffline report one.\\n---8<---\",\"truncated\":false,\"rawSize\":120}",
+                    "{\"messageIds\":[\"00000000-0000-4000-8000-00000000000c\"],\"text\":\"From \\\"Child One\\\" (task id 65be5181-7353-5694-9a12-8ab9ca31e613):\\n---8<---\\nTask status: done\\nOffline report one.\\n---8<---\",\"truncated\":false,\"rawSize\":120}",
                     "system",
                     1789333200000
                   ]
@@ -3485,7 +3488,7 @@
                     "00000000-0000-4000-8001-000000000001",
                     26,
                     "system_message",
-                    "{\"kind\":\"collaboration\",\"messageId\":\"00000000-0000-4000-8000-00000000000f\",\"sourceTaskId\":\"f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee\",\"sourceLabel\":\"Child Two\",\"targetTaskId\":\"00000000-0000-4000-8001-000000000001\",\"targetLabel\":\"root\",\"role\":\"target\",\"title\":\"@\\\"Child Two\\\" sent @root\",\"body\":\"Task status: done\\nOffline report two.\"}",
+                    "{\"kind\":\"collaboration\",\"messageId\":\"00000000-0000-4000-8000-00000000000f\",\"sourceTaskId\":\"e0df3962-40eb-5b39-9063-f3b9ffbaccf2\",\"sourceLabel\":\"Child Two\",\"targetTaskId\":\"00000000-0000-4000-8001-000000000001\",\"targetLabel\":\"root\",\"role\":\"target\",\"title\":\"@\\\"Child Two\\\" sent @root\",\"body\":\"Task status: done\\nOffline report two.\"}",
                     "msg:00000000-0000-4000-8000-00000000000f",
                     1789333200000
                   ]
@@ -3500,7 +3503,7 @@
                     "00000000-0000-4000-8001-000000000001",
                     27,
                     "collaboration_prompt",
-                    "{\"messageIds\":[\"00000000-0000-4000-8000-00000000000f\"],\"text\":\"From \\\"Child Two\\\" (task id f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee):\\n---8<---\\nTask status: done\\nOffline report two.\\n---8<---\",\"truncated\":false,\"rawSize\":120}",
+                    "{\"messageIds\":[\"00000000-0000-4000-8000-00000000000f\"],\"text\":\"From \\\"Child Two\\\" (task id e0df3962-40eb-5b39-9063-f3b9ffbaccf2):\\n---8<---\\nTask status: done\\nOffline report two.\\n---8<---\",\"truncated\":false,\"rawSize\":120}",
                     "system",
                     1789333200000
                   ]
@@ -3543,7 +3546,7 @@
                   "sql": "INSERT INTO messages\n         (id, source_task_id, direct_target_task_id, source_actor, body, created_at)\n         VALUES (?, ?, ?, ?, ?, ?)",
                   "args": [
                     "00000000-0000-4000-8000-00000000000c",
-                    "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+                    "65be5181-7353-5694-9a12-8ab9ca31e613",
                     "00000000-0000-4000-8001-000000000001",
                     "agent",
                     "Task status: done\nOffline report one.",
@@ -3596,7 +3599,7 @@
                   "sql": "INSERT INTO messages\n         (id, source_task_id, direct_target_task_id, source_actor, body, created_at)\n         VALUES (?, ?, ?, ?, ?, ?)",
                   "args": [
                     "00000000-0000-4000-8000-00000000000f",
-                    "f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee",
+                    "e0df3962-40eb-5b39-9063-f3b9ffbaccf2",
                     "00000000-0000-4000-8001-000000000001",
                     "agent",
                     "Task status: done\nOffline report two.",
@@ -3767,11 +3770,11 @@
               ]
             },
             {
-              "taskId": "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+              "taskId": "65be5181-7353-5694-9a12-8ab9ca31e613",
               "events": [
                 {
                   "type": "state_patch",
-                  "taskId": "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+                  "taskId": "65be5181-7353-5694-9a12-8ab9ca31e613",
                   "seq": 13,
                   "patch": {
                     "runtime": {
@@ -3786,7 +3789,7 @@
                 },
                 {
                   "type": "state_patch",
-                  "taskId": "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+                  "taskId": "65be5181-7353-5694-9a12-8ab9ca31e613",
                   "seq": 14,
                   "patch": {
                     "runtime": {
@@ -3799,7 +3802,7 @@
                 },
                 {
                   "type": "message_chunk",
-                  "taskId": "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+                  "taskId": "65be5181-7353-5694-9a12-8ab9ca31e613",
                   "text": "Held first done.",
                   "epoch": "00000000-0000-4000-8000-000000000002",
                   "segmentId": 4,
@@ -3808,7 +3811,7 @@
                 },
                 {
                   "type": "state_patch",
-                  "taskId": "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+                  "taskId": "65be5181-7353-5694-9a12-8ab9ca31e613",
                   "seq": 15,
                   "patch": {
                     "runtime": {
@@ -3818,7 +3821,7 @@
                 },
                 {
                   "type": "state_patch",
-                  "taskId": "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+                  "taskId": "65be5181-7353-5694-9a12-8ab9ca31e613",
                   "seq": 16,
                   "patch": {
                     "runtime": {
@@ -3831,7 +3834,7 @@
                 },
                 {
                   "type": "state_patch",
-                  "taskId": "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+                  "taskId": "65be5181-7353-5694-9a12-8ab9ca31e613",
                   "seq": 17,
                   "patch": {
                     "runtime": {
@@ -3846,7 +3849,7 @@
                 },
                 {
                   "type": "state_patch",
-                  "taskId": "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+                  "taskId": "65be5181-7353-5694-9a12-8ab9ca31e613",
                   "seq": 18,
                   "patch": {
                     "runtime": {
@@ -3859,7 +3862,7 @@
                 },
                 {
                   "type": "message_chunk",
-                  "taskId": "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+                  "taskId": "65be5181-7353-5694-9a12-8ab9ca31e613",
                   "text": "Second after receipt done.",
                   "epoch": "00000000-0000-4000-8000-000000000002",
                   "segmentId": 5,
@@ -3868,7 +3871,7 @@
                 },
                 {
                   "type": "state_patch",
-                  "taskId": "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+                  "taskId": "65be5181-7353-5694-9a12-8ab9ca31e613",
                   "seq": 19,
                   "patch": {
                     "runtime": {
@@ -3878,7 +3881,7 @@
                 },
                 {
                   "type": "state_patch",
-                  "taskId": "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+                  "taskId": "65be5181-7353-5694-9a12-8ab9ca31e613",
                   "seq": 20,
                   "patch": {
                     "runtime": {
@@ -3891,7 +3894,7 @@
                 },
                 {
                   "type": "collaboration_delivery",
-                  "taskId": "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+                  "taskId": "65be5181-7353-5694-9a12-8ab9ca31e613",
                   "messageId": "00000000-0000-4000-8000-000000000013",
                   "status": "delivered",
                   "deliveredAt": "2026-09-13T21:00:00.000Z"
@@ -4030,10 +4033,10 @@
                   "method": "run",
                   "sql": "INSERT INTO events (task_id, seq, type, data, from_ref, created_at) VALUES (?, ?, ?, ?, ?, ?)",
                   "args": [
-                    "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+                    "65be5181-7353-5694-9a12-8ab9ca31e613",
                     16,
                     "system_message",
-                    "{\"kind\":\"collaboration\",\"messageId\":\"00000000-0000-4000-8001-000000000013\",\"sourceTaskId\":\"00000000-0000-4000-8001-000000000001\",\"sourceLabel\":\"root\",\"targetTaskId\":\"9232ac44-e4e4-5a50-8e9a-b35107e387f4\",\"targetLabel\":\"Child One\",\"role\":\"target\",\"title\":\"@root sent @\\\"Child One\\\"\",\"body\":\"held first\"}",
+                    "{\"kind\":\"collaboration\",\"messageId\":\"00000000-0000-4000-8001-000000000013\",\"sourceTaskId\":\"00000000-0000-4000-8001-000000000001\",\"sourceLabel\":\"root\",\"targetTaskId\":\"65be5181-7353-5694-9a12-8ab9ca31e613\",\"targetLabel\":\"Child One\",\"role\":\"target\",\"title\":\"@root sent @\\\"Child One\\\"\",\"body\":\"held first\"}",
                     "msg:00000000-0000-4000-8001-000000000013",
                     1789333200000
                   ]
@@ -4045,7 +4048,7 @@
                   "method": "run",
                   "sql": "INSERT INTO events (task_id, seq, type, data, from_ref, created_at) VALUES (?, ?, ?, ?, ?, ?)",
                   "args": [
-                    "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+                    "65be5181-7353-5694-9a12-8ab9ca31e613",
                     17,
                     "collaboration_prompt",
                     "{\"messageIds\":[\"00000000-0000-4000-8001-000000000013\"],\"text\":\"From \\\"root\\\" (task id 00000000-0000-4000-8001-000000000001):\\n---8<---\\nheld first\\n---8<---\",\"truncated\":false,\"rawSize\":88}",
@@ -4060,7 +4063,7 @@
                   "method": "run",
                   "sql": "INSERT INTO events (task_id, seq, type, data, from_ref, created_at) VALUES (?, ?, ?, ?, ?, ?)",
                   "args": [
-                    "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+                    "65be5181-7353-5694-9a12-8ab9ca31e613",
                     19,
                     "assistant_message",
                     "{\"text\":\"Held first done.\",\"epoch\":\"00000000-0000-4000-8000-000000000002\",\"segmentId\":4}",
@@ -4075,7 +4078,7 @@
                   "method": "run",
                   "sql": "INSERT INTO events (task_id, seq, type, data, from_ref, created_at) VALUES (?, ?, ?, ?, ?, ?)",
                   "args": [
-                    "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+                    "65be5181-7353-5694-9a12-8ab9ca31e613",
                     20,
                     "prompt_done",
                     "{\"stopReason\":\"end_turn\",\"promptId\":\"prompt-5\"}",
@@ -4090,10 +4093,10 @@
                   "method": "run",
                   "sql": "INSERT INTO events (task_id, seq, type, data, from_ref, created_at) VALUES (?, ?, ?, ?, ?, ?)",
                   "args": [
-                    "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+                    "65be5181-7353-5694-9a12-8ab9ca31e613",
                     21,
                     "system_message",
-                    "{\"kind\":\"collaboration\",\"messageId\":\"00000000-0000-4000-8001-000000000016\",\"sourceTaskId\":\"00000000-0000-4000-8001-000000000001\",\"sourceLabel\":\"root\",\"targetTaskId\":\"9232ac44-e4e4-5a50-8e9a-b35107e387f4\",\"targetLabel\":\"Child One\",\"role\":\"target\",\"title\":\"@root sent @\\\"Child One\\\"\",\"body\":\"second after receipt\"}",
+                    "{\"kind\":\"collaboration\",\"messageId\":\"00000000-0000-4000-8001-000000000016\",\"sourceTaskId\":\"00000000-0000-4000-8001-000000000001\",\"sourceLabel\":\"root\",\"targetTaskId\":\"65be5181-7353-5694-9a12-8ab9ca31e613\",\"targetLabel\":\"Child One\",\"role\":\"target\",\"title\":\"@root sent @\\\"Child One\\\"\",\"body\":\"second after receipt\"}",
                     "msg:00000000-0000-4000-8001-000000000016",
                     1789333200000
                   ]
@@ -4105,7 +4108,7 @@
                   "method": "run",
                   "sql": "INSERT INTO events (task_id, seq, type, data, from_ref, created_at) VALUES (?, ?, ?, ?, ?, ?)",
                   "args": [
-                    "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+                    "65be5181-7353-5694-9a12-8ab9ca31e613",
                     22,
                     "collaboration_prompt",
                     "{\"messageIds\":[\"00000000-0000-4000-8001-000000000016\"],\"text\":\"From \\\"root\\\" (task id 00000000-0000-4000-8001-000000000001):\\n---8<---\\nsecond after receipt\\n---8<---\",\"truncated\":false,\"rawSize\":98}",
@@ -4120,7 +4123,7 @@
                   "method": "run",
                   "sql": "INSERT INTO events (task_id, seq, type, data, from_ref, created_at) VALUES (?, ?, ?, ?, ?, ?)",
                   "args": [
-                    "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+                    "65be5181-7353-5694-9a12-8ab9ca31e613",
                     24,
                     "assistant_message",
                     "{\"text\":\"Second after receipt done.\",\"epoch\":\"00000000-0000-4000-8000-000000000002\",\"segmentId\":5}",
@@ -4135,7 +4138,7 @@
                   "method": "run",
                   "sql": "INSERT INTO events (task_id, seq, type, data, from_ref, created_at) VALUES (?, ?, ?, ?, ?, ?)",
                   "args": [
-                    "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+                    "65be5181-7353-5694-9a12-8ab9ca31e613",
                     25,
                     "prompt_done",
                     "{\"stopReason\":\"end_turn\",\"promptId\":\"prompt-6\"}",
@@ -4152,7 +4155,7 @@
                   "args": [
                     "00000000-0000-4000-8001-000000000013",
                     "00000000-0000-4000-8001-000000000001",
-                    "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+                    "65be5181-7353-5694-9a12-8ab9ca31e613",
                     "agent",
                     "held first",
                     1789333200000
@@ -4164,7 +4167,7 @@
                   "sql": "INSERT INTO message_projections\n           (message_id, task_id, role, created_at)\n           VALUES (?, ?, ?, ?)",
                   "args": [
                     "00000000-0000-4000-8001-000000000013",
-                    "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+                    "65be5181-7353-5694-9a12-8ab9ca31e613",
                     "target",
                     1789333200000
                   ]
@@ -4176,8 +4179,8 @@
                   "args": [
                     "00000000-0000-4000-8001-000000000013",
                     "00000000-0000-4000-8001-000000000013",
-                    "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
-                    "00000000-0000-4000-8001-000000000013:9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+                    "65be5181-7353-5694-9a12-8ab9ca31e613",
+                    "00000000-0000-4000-8001-000000000013:65be5181-7353-5694-9a12-8ab9ca31e613",
                     "queued",
                     1789333200000,
                     null,
@@ -4199,7 +4202,7 @@
                   "args": [
                     "00000000-0000-4000-8001-000000000016",
                     "00000000-0000-4000-8001-000000000001",
-                    "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+                    "65be5181-7353-5694-9a12-8ab9ca31e613",
                     "agent",
                     "second after receipt",
                     1789333200000
@@ -4211,7 +4214,7 @@
                   "sql": "INSERT INTO message_projections\n           (message_id, task_id, role, created_at)\n           VALUES (?, ?, ?, ?)",
                   "args": [
                     "00000000-0000-4000-8001-000000000016",
-                    "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+                    "65be5181-7353-5694-9a12-8ab9ca31e613",
                     "target",
                     1789333200000
                   ]
@@ -4223,8 +4226,8 @@
                   "args": [
                     "00000000-0000-4000-8001-000000000016",
                     "00000000-0000-4000-8001-000000000016",
-                    "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
-                    "00000000-0000-4000-8001-000000000016:9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+                    "65be5181-7353-5694-9a12-8ab9ca31e613",
+                    "00000000-0000-4000-8001-000000000016:65be5181-7353-5694-9a12-8ab9ca31e613",
                     "queued",
                     1789333200000,
                     null,
@@ -4315,17 +4318,17 @@
                   "kind": "write",
                   "method": "run",
                   "sql": "UPDATE tasks SET workflow_status = ? WHERE id = ?",
-                  "args": ["done", "9232ac44-e4e4-5a50-8e9a-b35107e387f4"]
+                  "args": ["done", "65be5181-7353-5694-9a12-8ab9ca31e613"]
                 },
                 {
                   "kind": "write",
                   "method": "run",
                   "sql": "INSERT INTO events (task_id, seq, type, data, from_ref, created_at) VALUES (?, ?, ?, ?, ?, ?)",
                   "args": [
-                    "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+                    "65be5181-7353-5694-9a12-8ab9ca31e613",
                     23,
                     "task_update",
-                    "{\"status\":\"done\",\"body\":\"Second after receipt done.\",\"reason\":\"settled\",\"sourceTaskId\":\"9232ac44-e4e4-5a50-8e9a-b35107e387f4\",\"targetTaskId\":\"00000000-0000-4000-8001-000000000001\"}",
+                    "{\"status\":\"done\",\"body\":\"Second after receipt done.\",\"reason\":\"settled\",\"sourceTaskId\":\"65be5181-7353-5694-9a12-8ab9ca31e613\",\"targetTaskId\":\"00000000-0000-4000-8001-000000000001\"}",
                     "agent",
                     1789333200000
                   ]
@@ -4336,7 +4339,7 @@
                   "sql": "INSERT INTO messages\n         (id, source_task_id, direct_target_task_id, source_actor, body, created_at)\n         VALUES (?, ?, ?, ?, ?, ?)",
                   "args": [
                     "00000000-0000-4000-8000-000000000013",
-                    "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+                    "65be5181-7353-5694-9a12-8ab9ca31e613",
                     "00000000-0000-4000-8001-000000000001",
                     "agent",
                     "Task status: done\nSecond after receipt done.",
@@ -4349,7 +4352,7 @@
                   "sql": "INSERT INTO message_projections\n           (message_id, task_id, role, created_at)\n           VALUES (?, ?, ?, ?)",
                   "args": [
                     "00000000-0000-4000-8000-000000000013",
-                    "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+                    "65be5181-7353-5694-9a12-8ab9ca31e613",
                     "source",
                     1789333200000
                   ]
@@ -4385,7 +4388,7 @@
                     "hub-connection",
                     8,
                     "report",
-                    "{\"sourceTaskId\":\"9232ac44-e4e4-5a50-8e9a-b35107e387f4\",\"targetTaskId\":\"00000000-0000-4000-8001-000000000001\",\"sourceLabel\":\"Child One\",\"body\":\"Task status: done\\nSecond after receipt done.\"}",
+                    "{\"sourceTaskId\":\"65be5181-7353-5694-9a12-8ab9ca31e613\",\"targetTaskId\":\"00000000-0000-4000-8001-000000000001\",\"sourceLabel\":\"Child One\",\"body\":\"Task status: done\\nSecond after receipt done.\"}",
                     "00000000-0000-4000-8000-000000000014",
                     1789333200000
                   ]
@@ -4396,7 +4399,7 @@
                   "kind": "write",
                   "method": "run",
                   "sql": "UPDATE tasks SET workflow_status = ? WHERE id = ?",
-                  "args": ["running", "9232ac44-e4e4-5a50-8e9a-b35107e387f4"]
+                  "args": ["running", "65be5181-7353-5694-9a12-8ab9ca31e613"]
                 }
               ],
               [
@@ -4404,7 +4407,7 @@
                   "kind": "write",
                   "method": "run",
                   "sql": "UPDATE tasks SET workflow_status = ? WHERE id = ?",
-                  "args": ["running", "9232ac44-e4e4-5a50-8e9a-b35107e387f4"]
+                  "args": ["running", "65be5181-7353-5694-9a12-8ab9ca31e613"]
                 }
               ],
               [
@@ -4412,17 +4415,17 @@
                   "kind": "write",
                   "method": "run",
                   "sql": "UPDATE tasks SET workflow_status = ? WHERE id = ?",
-                  "args": ["waiting", "9232ac44-e4e4-5a50-8e9a-b35107e387f4"]
+                  "args": ["waiting", "65be5181-7353-5694-9a12-8ab9ca31e613"]
                 },
                 {
                   "kind": "write",
                   "method": "run",
                   "sql": "INSERT INTO events (task_id, seq, type, data, from_ref, created_at) VALUES (?, ?, ?, ?, ?, ?)",
                   "args": [
-                    "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+                    "65be5181-7353-5694-9a12-8ab9ca31e613",
                     18,
                     "task_update",
-                    "{\"status\":\"waiting\",\"body\":\"First held claimed.\",\"reason\":\"waiting\",\"sourceTaskId\":\"9232ac44-e4e4-5a50-8e9a-b35107e387f4\",\"targetTaskId\":null}",
+                    "{\"status\":\"waiting\",\"body\":\"First held claimed.\",\"reason\":\"waiting\",\"sourceTaskId\":\"65be5181-7353-5694-9a12-8ab9ca31e613\",\"targetTaskId\":null}",
                     "agent",
                     1789333200000
                   ]
@@ -4635,11 +4638,11 @@
               ]
             },
             {
-              "taskId": "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+              "taskId": "65be5181-7353-5694-9a12-8ab9ca31e613",
               "events": [
                 {
                   "type": "collaboration_delivery",
-                  "taskId": "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+                  "taskId": "65be5181-7353-5694-9a12-8ab9ca31e613",
                   "messageId": "00000000-0000-4000-8000-000000000013",
                   "status": "delivered",
                   "deliveredAt": "2026-09-13T21:00:00.000Z"
@@ -4692,7 +4695,7 @@
                   "sessionId": "00000000-0000-4000-8001-000000000001",
                   "tool": "task_send",
                   "arguments": {
-                    "target": "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+                    "target": "65be5181-7353-5694-9a12-8ab9ca31e613",
                     "body": "held first"
                   },
                   "status": 200,
@@ -4750,7 +4753,7 @@
                   "sessionId": "00000000-0000-4000-8001-000000000001",
                   "tool": "task_send",
                   "arguments": {
-                    "target": "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+                    "target": "65be5181-7353-5694-9a12-8ab9ca31e613",
                     "body": "second after receipt"
                   },
                   "status": 200,
@@ -4771,7 +4774,7 @@
                   "kind": "acp",
                   "method": "session/prompt",
                   "sessionId": "00000000-0000-4000-8001-000000000001",
-                  "text": "From \"Child One\" (task id 9232ac44-e4e4-5a50-8e9a-b35107e387f4):\n---8<---\nTask status: done\nSecond after receipt done.\n---8<---"
+                  "text": "From \"Child One\" (task id 65be5181-7353-5694-9a12-8ab9ca31e613):\n---8<---\nTask status: done\nSecond after receipt done.\n---8<---"
                 }
               ]
             }
@@ -4893,7 +4896,7 @@
                     "00000000-0000-4000-8001-000000000001",
                     38,
                     "system_message",
-                    "{\"kind\":\"collaboration\",\"messageId\":\"00000000-0000-4000-8000-000000000013\",\"sourceTaskId\":\"9232ac44-e4e4-5a50-8e9a-b35107e387f4\",\"sourceLabel\":\"Child One\",\"targetTaskId\":\"00000000-0000-4000-8001-000000000001\",\"targetLabel\":\"root\",\"role\":\"target\",\"title\":\"@\\\"Child One\\\" sent @root\",\"body\":\"Task status: done\\nSecond after receipt done.\"}",
+                    "{\"kind\":\"collaboration\",\"messageId\":\"00000000-0000-4000-8000-000000000013\",\"sourceTaskId\":\"65be5181-7353-5694-9a12-8ab9ca31e613\",\"sourceLabel\":\"Child One\",\"targetTaskId\":\"00000000-0000-4000-8001-000000000001\",\"targetLabel\":\"root\",\"role\":\"target\",\"title\":\"@\\\"Child One\\\" sent @root\",\"body\":\"Task status: done\\nSecond after receipt done.\"}",
                     "msg:00000000-0000-4000-8000-000000000013",
                     1789333200000
                   ]
@@ -4908,7 +4911,7 @@
                     "00000000-0000-4000-8001-000000000001",
                     39,
                     "collaboration_prompt",
-                    "{\"messageIds\":[\"00000000-0000-4000-8000-000000000013\"],\"text\":\"From \\\"Child One\\\" (task id 9232ac44-e4e4-5a50-8e9a-b35107e387f4):\\n---8<---\\nTask status: done\\nSecond after receipt done.\\n---8<---\",\"truncated\":false,\"rawSize\":127}",
+                    "{\"messageIds\":[\"00000000-0000-4000-8000-000000000013\"],\"text\":\"From \\\"Child One\\\" (task id 65be5181-7353-5694-9a12-8ab9ca31e613):\\n---8<---\\nTask status: done\\nSecond after receipt done.\\n---8<---\",\"truncated\":false,\"rawSize\":127}",
                     "system",
                     1789333200000
                   ]
@@ -4951,7 +4954,7 @@
                   "sql": "INSERT INTO messages\n         (id, source_task_id, direct_target_task_id, source_actor, body, created_at)\n         VALUES (?, ?, ?, ?, ?, ?)",
                   "args": [
                     "00000000-0000-4000-8000-000000000013",
-                    "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+                    "65be5181-7353-5694-9a12-8ab9ca31e613",
                     "00000000-0000-4000-8001-000000000001",
                     "agent",
                     "Task status: done\nSecond after receipt done.",
@@ -5005,7 +5008,7 @@
                   "args": [
                     "00000000-0000-4000-8001-000000000013",
                     "00000000-0000-4000-8001-000000000001",
-                    "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+                    "65be5181-7353-5694-9a12-8ab9ca31e613",
                     "agent",
                     "held first",
                     1789333200000
@@ -5029,8 +5032,8 @@
                   "args": [
                     "00000000-0000-4000-8001-000000000014",
                     "00000000-0000-4000-8001-000000000013",
-                    "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
-                    "00000000-0000-4000-8001-000000000013:9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+                    "65be5181-7353-5694-9a12-8ab9ca31e613",
+                    "00000000-0000-4000-8001-000000000013:65be5181-7353-5694-9a12-8ab9ca31e613",
                     "queued",
                     1789333200000,
                     null,
@@ -5051,7 +5054,7 @@
                     "00000000-0000-4000-8001-000000000001",
                     31,
                     "system_message",
-                    "{\"kind\":\"collaboration\",\"messageId\":\"00000000-0000-4000-8001-000000000013\",\"sourceTaskId\":\"00000000-0000-4000-8001-000000000001\",\"sourceLabel\":\"root\",\"targetTaskId\":\"9232ac44-e4e4-5a50-8e9a-b35107e387f4\",\"targetLabel\":\"Child One\",\"role\":\"source\",\"title\":\"@root sent @\\\"Child One\\\"\",\"body\":\"held first\",\"deliveryStatus\":\"queued\"}",
+                    "{\"kind\":\"collaboration\",\"messageId\":\"00000000-0000-4000-8001-000000000013\",\"sourceTaskId\":\"00000000-0000-4000-8001-000000000001\",\"sourceLabel\":\"root\",\"targetTaskId\":\"65be5181-7353-5694-9a12-8ab9ca31e613\",\"targetLabel\":\"Child One\",\"role\":\"source\",\"title\":\"@root sent @\\\"Child One\\\"\",\"body\":\"held first\",\"deliveryStatus\":\"queued\"}",
                     "msg:00000000-0000-4000-8001-000000000013",
                     1789333200000
                   ]
@@ -5066,7 +5069,7 @@
                     "owner",
                     6,
                     "message",
-                    "{\"sourceTaskId\":\"00000000-0000-4000-8001-000000000001\",\"targetTaskId\":\"9232ac44-e4e4-5a50-8e9a-b35107e387f4\",\"sourceLabel\":\"root\",\"body\":\"held first\"}",
+                    "{\"sourceTaskId\":\"00000000-0000-4000-8001-000000000001\",\"targetTaskId\":\"65be5181-7353-5694-9a12-8ab9ca31e613\",\"sourceLabel\":\"root\",\"body\":\"held first\"}",
                     "00000000-0000-4000-8001-000000000014",
                     1789333200000
                   ]
@@ -5080,7 +5083,7 @@
                   "args": [
                     "00000000-0000-4000-8001-000000000016",
                     "00000000-0000-4000-8001-000000000001",
-                    "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+                    "65be5181-7353-5694-9a12-8ab9ca31e613",
                     "agent",
                     "second after receipt",
                     1789333200000
@@ -5104,8 +5107,8 @@
                   "args": [
                     "00000000-0000-4000-8001-000000000017",
                     "00000000-0000-4000-8001-000000000016",
-                    "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
-                    "00000000-0000-4000-8001-000000000016:9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+                    "65be5181-7353-5694-9a12-8ab9ca31e613",
+                    "00000000-0000-4000-8001-000000000016:65be5181-7353-5694-9a12-8ab9ca31e613",
                     "queued",
                     1789333200000,
                     null,
@@ -5126,7 +5129,7 @@
                     "00000000-0000-4000-8001-000000000001",
                     35,
                     "system_message",
-                    "{\"kind\":\"collaboration\",\"messageId\":\"00000000-0000-4000-8001-000000000016\",\"sourceTaskId\":\"00000000-0000-4000-8001-000000000001\",\"sourceLabel\":\"root\",\"targetTaskId\":\"9232ac44-e4e4-5a50-8e9a-b35107e387f4\",\"targetLabel\":\"Child One\",\"role\":\"source\",\"title\":\"@root sent @\\\"Child One\\\"\",\"body\":\"second after receipt\",\"deliveryStatus\":\"queued\"}",
+                    "{\"kind\":\"collaboration\",\"messageId\":\"00000000-0000-4000-8001-000000000016\",\"sourceTaskId\":\"00000000-0000-4000-8001-000000000001\",\"sourceLabel\":\"root\",\"targetTaskId\":\"65be5181-7353-5694-9a12-8ab9ca31e613\",\"targetLabel\":\"Child One\",\"role\":\"source\",\"title\":\"@root sent @\\\"Child One\\\"\",\"body\":\"second after receipt\",\"deliveryStatus\":\"queued\"}",
                     "msg:00000000-0000-4000-8001-000000000016",
                     1789333200000
                   ]
@@ -5141,7 +5144,7 @@
                     "owner",
                     7,
                     "message",
-                    "{\"sourceTaskId\":\"00000000-0000-4000-8001-000000000001\",\"targetTaskId\":\"9232ac44-e4e4-5a50-8e9a-b35107e387f4\",\"sourceLabel\":\"root\",\"body\":\"second after receipt\"}",
+                    "{\"sourceTaskId\":\"00000000-0000-4000-8001-000000000001\",\"targetTaskId\":\"65be5181-7353-5694-9a12-8ab9ca31e613\",\"sourceLabel\":\"root\",\"body\":\"second after receipt\"}",
                     "00000000-0000-4000-8001-000000000017",
                     1789333200000
                   ]
@@ -5517,6 +5520,336 @@
           }
         }
       ]
+    },
+    {
+      "name": "same-name-api-rotation-resumes-persisted-link-head-once [behavior proof]",
+      "response": {
+        "queuedStatus": 202,
+        "entryPos": 10,
+        "cursorBefore": 9,
+        "cursorAfter": 11,
+        "newAttempts": [
+          "00000000-0000-4000-8001-00000000001b",
+          "00000000-0000-4000-8001-0000000003ec"
+        ],
+        "ownerCount": [
+          {
+            "count": 1
+          }
+        ],
+        "hostScopes": {
+          "owner": 0,
+          "hub": 0
+        }
+      },
+      "instances": [
+        {
+          "name": "owner",
+          "sse": [
+            {
+              "taskId": "00000000-0000-4000-8001-000000000001",
+              "events": [
+                {
+                  "type": "collaboration_delivery",
+                  "taskId": "00000000-0000-4000-8001-000000000001",
+                  "messageId": "00000000-0000-4000-8001-00000000001b",
+                  "status": "delivered",
+                  "deliveredAt": "2026-09-13T21:00:00.000Z"
+                }
+              ]
+            },
+            {
+              "taskId": "65be5181-7353-5694-9a12-8ab9ca31e613",
+              "events": [
+                {
+                  "type": "state_patch",
+                  "taskId": "65be5181-7353-5694-9a12-8ab9ca31e613",
+                  "seq": 21,
+                  "patch": {
+                    "runtime": {
+                      "busy": {
+                        "kind": "agent",
+                        "since": "2026-09-13T21:00:00.000Z",
+                        "promptId": "prompt-7",
+                        "cancelStatus": null
+                      }
+                    }
+                  }
+                },
+                {
+                  "type": "state_patch",
+                  "taskId": "65be5181-7353-5694-9a12-8ab9ca31e613",
+                  "seq": 22,
+                  "patch": {
+                    "runtime": {
+                      "streaming": {
+                        "assistant": true,
+                        "thinking": false
+                      }
+                    }
+                  }
+                },
+                {
+                  "type": "message_chunk",
+                  "taskId": "65be5181-7353-5694-9a12-8ab9ca31e613",
+                  "text": "Rotation entry delivered.",
+                  "epoch": "00000000-0000-4000-8000-000000000002",
+                  "segmentId": 6,
+                  "offset": 0,
+                  "endOffset": 25
+                },
+                {
+                  "type": "state_patch",
+                  "taskId": "65be5181-7353-5694-9a12-8ab9ca31e613",
+                  "seq": 23,
+                  "patch": {
+                    "runtime": {
+                      "busy": null
+                    }
+                  }
+                },
+                {
+                  "type": "state_patch",
+                  "taskId": "65be5181-7353-5694-9a12-8ab9ca31e613",
+                  "seq": 24,
+                  "patch": {
+                    "runtime": {
+                      "streaming": {
+                        "assistant": false,
+                        "thinking": false
+                      }
+                    }
+                  }
+                },
+                {
+                  "type": "collaboration_delivery",
+                  "taskId": "65be5181-7353-5694-9a12-8ab9ca31e613",
+                  "messageId": "00000000-0000-4000-8000-000000000016",
+                  "status": "delivered",
+                  "deliveredAt": "2026-09-13T21:00:00.000Z"
+                }
+              ]
+            }
+          ],
+          "mock": [
+            {
+              "sessionId": "00000000-0000-4000-8000-000000000001",
+              "calls": [
+                {
+                  "kind": "acp",
+                  "method": "session/prompt",
+                  "sessionId": "00000000-0000-4000-8000-000000000001",
+                  "text": "From \"root\" (task id 00000000-0000-4000-8001-000000000001):\n---8<---\nqueued across same-name api rotation\n---8<---"
+                },
+                {
+                  "kind": "mcp",
+                  "method": "initialize",
+                  "sessionId": "00000000-0000-4000-8000-000000000001",
+                  "status": 200,
+                  "result": {
+                    "result": {
+                      "protocolVersion": "2025-06-18",
+                      "capabilities": {
+                        "tools": {
+                          "listChanged": true
+                        }
+                      },
+                      "serverInfo": {
+                        "name": "lelouchhe_webagent",
+                        "version": "0.1.0"
+                      },
+                      "instructions": "Tasks form a tree; these tools reach only the current Task, its parent, and its direct children.\nMessages are queued and delivered at the recipient's next turn boundary; delivery wakes the recipient.\nAn agent's task_send to a direct child opens one account for that edge when it is delivered; the child's task_update(done|blocked) settles it.\nWhile an account is open: a turn that ends without any task_update gets one reminder, and a second such turn notifies the requester (no_update); no agent activity for the configured silence period, during a running turn or after a waiting the runtime cannot see a wake source for, notifies the requester (no_activity); a removed target notifies the requester (target_removed).\nAn agent's message that cannot be delivered notifies its sender (target_removed).\nTask history is the event log; summaries and updates are self-reports."
+                    },
+                    "jsonrpc": "2.0",
+                    "id": 1
+                  }
+                },
+                {
+                  "kind": "mcp",
+                  "method": "notifications/initialized",
+                  "sessionId": "00000000-0000-4000-8000-000000000001",
+                  "status": 202,
+                  "result": null
+                },
+                {
+                  "kind": "mcp",
+                  "sessionId": "00000000-0000-4000-8000-000000000001",
+                  "tool": "task_update",
+                  "arguments": {
+                    "status": "done",
+                    "body": "Rotation entry delivered."
+                  },
+                  "status": 200,
+                  "result": {
+                    "result": {
+                      "content": [
+                        {
+                          "type": "text",
+                          "text": "{\"accepted\":true}"
+                        }
+                      ]
+                    },
+                    "jsonrpc": "2.0",
+                    "id": 2
+                  }
+                }
+              ]
+            }
+          ],
+          "sql": null
+        },
+        {
+          "name": "hub",
+          "sse": [
+            {
+              "taskId": "00000000-0000-4000-8001-000000000001",
+              "events": [
+                {
+                  "type": "state_patch",
+                  "taskId": "00000000-0000-4000-8001-000000000001",
+                  "seq": 45,
+                  "patch": {
+                    "runtime": {
+                      "busy": {
+                        "kind": "agent",
+                        "since": "2026-09-13T21:00:00.000Z",
+                        "promptId": "prompt-12",
+                        "cancelStatus": null
+                      }
+                    }
+                  }
+                },
+                {
+                  "type": "state_patch",
+                  "taskId": "00000000-0000-4000-8001-000000000001",
+                  "seq": 46,
+                  "patch": {
+                    "runtime": {
+                      "streaming": {
+                        "assistant": true,
+                        "thinking": false
+                      }
+                    }
+                  }
+                },
+                {
+                  "type": "message_chunk",
+                  "taskId": "00000000-0000-4000-8001-000000000001",
+                  "text": "Rotation entry queued.",
+                  "epoch": "00000000-0000-4000-8001-000000000002",
+                  "segmentId": 12,
+                  "offset": 0,
+                  "endOffset": 22
+                },
+                {
+                  "type": "state_patch",
+                  "taskId": "00000000-0000-4000-8001-000000000001",
+                  "seq": 47,
+                  "patch": {
+                    "runtime": {
+                      "busy": null
+                    }
+                  }
+                },
+                {
+                  "type": "state_patch",
+                  "taskId": "00000000-0000-4000-8001-000000000001",
+                  "seq": 48,
+                  "patch": {
+                    "runtime": {
+                      "streaming": {
+                        "assistant": false,
+                        "thinking": false
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          ],
+          "mock": [
+            {
+              "sessionId": "*",
+              "calls": [
+                {
+                  "kind": "acp",
+                  "method": "initialize"
+                }
+              ]
+            },
+            {
+              "sessionId": "00000000-0000-4000-8001-000000000001",
+              "calls": [
+                {
+                  "kind": "acp",
+                  "method": "session/prompt",
+                  "sessionId": "00000000-0000-4000-8001-000000000001",
+                  "text": "queue across rotation"
+                },
+                {
+                  "kind": "mcp",
+                  "method": "initialize",
+                  "sessionId": "00000000-0000-4000-8001-000000000001",
+                  "status": 200,
+                  "result": {
+                    "result": {
+                      "protocolVersion": "2025-06-18",
+                      "capabilities": {
+                        "tools": {
+                          "listChanged": true
+                        }
+                      },
+                      "serverInfo": {
+                        "name": "lelouchhe_webagent",
+                        "version": "0.1.0"
+                      },
+                      "instructions": "Tasks form a tree; these tools reach only the current Task, its parent, and its direct children.\nMessages are queued and delivered at the recipient's next turn boundary; delivery wakes the recipient.\nAn agent's task_send to a direct child opens one account for that edge when it is delivered; the child's task_update(done|blocked) settles it.\nWhile an account is open: a turn that ends without any task_update gets one reminder, and a second such turn notifies the requester (no_update); no agent activity for the configured silence period, during a running turn or after a waiting the runtime cannot see a wake source for, notifies the requester (no_activity); a removed target notifies the requester (target_removed).\nAn agent's message that cannot be delivered notifies its sender (target_removed).\nTask history is the event log; summaries and updates are self-reports."
+                    },
+                    "jsonrpc": "2.0",
+                    "id": 1
+                  }
+                },
+                {
+                  "kind": "mcp",
+                  "method": "notifications/initialized",
+                  "sessionId": "00000000-0000-4000-8001-000000000001",
+                  "status": 202,
+                  "result": null
+                },
+                {
+                  "kind": "mcp",
+                  "sessionId": "00000000-0000-4000-8001-000000000001",
+                  "tool": "task_send",
+                  "arguments": {
+                    "target": "65be5181-7353-5694-9a12-8ab9ca31e613",
+                    "body": "queued across same-name api rotation"
+                  },
+                  "status": 200,
+                  "result": {
+                    "result": {
+                      "content": [
+                        {
+                          "type": "text",
+                          "text": "{\"accepted\":true}"
+                        }
+                      ]
+                    },
+                    "jsonrpc": "2.0",
+                    "id": 2
+                  }
+                },
+                {
+                  "kind": "acp",
+                  "method": "session/prompt",
+                  "sessionId": "00000000-0000-4000-8001-000000000001",
+                  "text": "From \"Child One\" (task id 65be5181-7353-5694-9a12-8ab9ca31e613):\n---8<---\nTask status: done\nRotation entry delivered.\n---8<---"
+                }
+              ]
+            }
+          ],
+          "sql": null
+        }
+      ]
     }
   ],
   "snapshot": [
@@ -5540,7 +5873,7 @@
             "last_active_at": 1789333200000
           },
           {
-            "id": "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+            "id": "65be5181-7353-5694-9a12-8ab9ca31e613",
             "cwd": "/",
             "title": "Child One",
             "workflow_status": "done",
@@ -5555,7 +5888,7 @@
             "last_active_at": 1789333200000
           },
           {
-            "id": "f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee",
+            "id": "e0df3962-40eb-5b39-9063-f3b9ffbaccf2",
             "cwd": "/",
             "title": "Child Two",
             "workflow_status": "done",
@@ -5574,47 +5907,47 @@
           {
             "agent_key": "mock",
             "agent_session_id": "00000000-0000-4000-8000-000000000001",
-            "task_id": "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+            "task_id": "65be5181-7353-5694-9a12-8ab9ca31e613",
             "created_at": 1789333200000
           },
           {
             "agent_key": "mock",
             "agent_session_id": "00000000-0000-4000-8000-000000000002",
-            "task_id": "f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee",
+            "task_id": "e0df3962-40eb-5b39-9063-f3b9ffbaccf2",
             "created_at": 1789333200000
           }
         ],
         "events": [
           {
             "id": 1,
-            "task_id": "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+            "task_id": "65be5181-7353-5694-9a12-8ab9ca31e613",
             "seq": 1,
             "type": "system_message",
-            "data": "{\"kind\":\"task_created\",\"taskId\":\"9232ac44-e4e4-5a50-8e9a-b35107e387f4\",\"taskTitle\":\"Child One\",\"agentId\":\"mock\",\"cwd\":\"/\",\"model\":null,\"thinking\":null,\"title\":\"Created task @\\\"Child One\\\"\",\"body\":\"Task ID: 9232ac44-e4e4-5a50-8e9a-b35107e387f4\\nagent: mock\\ncwd: /\\nmodel: inherited\\nthinking: inherited\"}",
+            "data": "{\"kind\":\"task_created\",\"taskId\":\"65be5181-7353-5694-9a12-8ab9ca31e613\",\"taskTitle\":\"Child One\",\"agentId\":\"mock\",\"cwd\":\"/\",\"model\":null,\"thinking\":null,\"title\":\"Created task @\\\"Child One\\\"\",\"body\":\"Task ID: 65be5181-7353-5694-9a12-8ab9ca31e613\\nagent: mock\\ncwd: /\\nmodel: inherited\\nthinking: inherited\"}",
             "created_at": 1789333200000,
             "from_ref": "system"
           },
           {
             "id": 2,
-            "task_id": "f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee",
+            "task_id": "e0df3962-40eb-5b39-9063-f3b9ffbaccf2",
             "seq": 1,
             "type": "system_message",
-            "data": "{\"kind\":\"task_created\",\"taskId\":\"f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee\",\"taskTitle\":\"Child Two\",\"agentId\":\"mock\",\"cwd\":\"/\",\"model\":null,\"thinking\":null,\"title\":\"Created task @\\\"Child Two\\\"\",\"body\":\"Task ID: f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee\\nagent: mock\\ncwd: /\\nmodel: inherited\\nthinking: inherited\"}",
+            "data": "{\"kind\":\"task_created\",\"taskId\":\"e0df3962-40eb-5b39-9063-f3b9ffbaccf2\",\"taskTitle\":\"Child Two\",\"agentId\":\"mock\",\"cwd\":\"/\",\"model\":null,\"thinking\":null,\"title\":\"Created task @\\\"Child Two\\\"\",\"body\":\"Task ID: e0df3962-40eb-5b39-9063-f3b9ffbaccf2\\nagent: mock\\ncwd: /\\nmodel: inherited\\nthinking: inherited\"}",
             "created_at": 1789333200000,
             "from_ref": "system"
           },
           {
             "id": 3,
-            "task_id": "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+            "task_id": "65be5181-7353-5694-9a12-8ab9ca31e613",
             "seq": 2,
             "type": "system_message",
-            "data": "{\"kind\":\"collaboration\",\"messageId\":\"00000000-0000-4000-8001-000000000009\",\"sourceTaskId\":\"00000000-0000-4000-8001-000000000001\",\"sourceLabel\":\"root\",\"targetTaskId\":\"9232ac44-e4e4-5a50-8e9a-b35107e387f4\",\"targetLabel\":\"Child One\",\"role\":\"target\",\"title\":\"@root sent @\\\"Child One\\\"\",\"body\":\"queued while post down\"}",
+            "data": "{\"kind\":\"collaboration\",\"messageId\":\"00000000-0000-4000-8001-000000000009\",\"sourceTaskId\":\"00000000-0000-4000-8001-000000000001\",\"sourceLabel\":\"root\",\"targetTaskId\":\"65be5181-7353-5694-9a12-8ab9ca31e613\",\"targetLabel\":\"Child One\",\"role\":\"target\",\"title\":\"@root sent @\\\"Child One\\\"\",\"body\":\"queued while post down\"}",
             "created_at": 1789333200000,
             "from_ref": "msg:00000000-0000-4000-8001-000000000009"
           },
           {
             "id": 4,
-            "task_id": "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+            "task_id": "65be5181-7353-5694-9a12-8ab9ca31e613",
             "seq": 3,
             "type": "collaboration_prompt",
             "data": "{\"messageIds\":[\"00000000-0000-4000-8001-000000000009\"],\"text\":\"From \\\"root\\\" (task id 00000000-0000-4000-8001-000000000001):\\n---8<---\\nqueued while post down\\n---8<---\",\"truncated\":false,\"rawSize\":100}",
@@ -5623,16 +5956,16 @@
           },
           {
             "id": 5,
-            "task_id": "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+            "task_id": "65be5181-7353-5694-9a12-8ab9ca31e613",
             "seq": 4,
             "type": "task_update",
-            "data": "{\"status\":\"done\",\"body\":\"Handled after post reconnect.\",\"reason\":\"settled\",\"sourceTaskId\":\"9232ac44-e4e4-5a50-8e9a-b35107e387f4\",\"targetTaskId\":\"00000000-0000-4000-8001-000000000001\"}",
+            "data": "{\"status\":\"done\",\"body\":\"Handled after post reconnect.\",\"reason\":\"settled\",\"sourceTaskId\":\"65be5181-7353-5694-9a12-8ab9ca31e613\",\"targetTaskId\":\"00000000-0000-4000-8001-000000000001\"}",
             "created_at": 1789333200000,
             "from_ref": "agent"
           },
           {
             "id": 6,
-            "task_id": "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+            "task_id": "65be5181-7353-5694-9a12-8ab9ca31e613",
             "seq": 5,
             "type": "assistant_message",
             "data": "{\"text\":\"Post reconnect done.\",\"epoch\":\"00000000-0000-4000-8000-000000000002\",\"segmentId\":1}",
@@ -5641,7 +5974,7 @@
           },
           {
             "id": 7,
-            "task_id": "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+            "task_id": "65be5181-7353-5694-9a12-8ab9ca31e613",
             "seq": 6,
             "type": "prompt_done",
             "data": "{\"stopReason\":\"end_turn\",\"promptId\":\"prompt-1\"}",
@@ -5650,16 +5983,16 @@
           },
           {
             "id": 8,
-            "task_id": "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+            "task_id": "65be5181-7353-5694-9a12-8ab9ca31e613",
             "seq": 7,
             "type": "system_message",
-            "data": "{\"kind\":\"collaboration\",\"messageId\":\"00000000-0000-4000-8001-00000000000d\",\"sourceTaskId\":\"00000000-0000-4000-8001-000000000001\",\"sourceLabel\":\"root\",\"targetTaskId\":\"9232ac44-e4e4-5a50-8e9a-b35107e387f4\",\"targetLabel\":\"Child One\",\"role\":\"target\",\"title\":\"@root sent @\\\"Child One\\\"\",\"body\":\"drop first 202\"}",
+            "data": "{\"kind\":\"collaboration\",\"messageId\":\"00000000-0000-4000-8001-00000000000d\",\"sourceTaskId\":\"00000000-0000-4000-8001-000000000001\",\"sourceLabel\":\"root\",\"targetTaskId\":\"65be5181-7353-5694-9a12-8ab9ca31e613\",\"targetLabel\":\"Child One\",\"role\":\"target\",\"title\":\"@root sent @\\\"Child One\\\"\",\"body\":\"drop first 202\"}",
             "created_at": 1789333200000,
             "from_ref": "msg:00000000-0000-4000-8001-00000000000d"
           },
           {
             "id": 9,
-            "task_id": "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+            "task_id": "65be5181-7353-5694-9a12-8ab9ca31e613",
             "seq": 8,
             "type": "collaboration_prompt",
             "data": "{\"messageIds\":[\"00000000-0000-4000-8001-00000000000d\"],\"text\":\"From \\\"root\\\" (task id 00000000-0000-4000-8001-000000000001):\\n---8<---\\ndrop first 202\\n---8<---\",\"truncated\":false,\"rawSize\":92}",
@@ -5668,16 +6001,16 @@
           },
           {
             "id": 10,
-            "task_id": "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+            "task_id": "65be5181-7353-5694-9a12-8ab9ca31e613",
             "seq": 9,
             "type": "task_update",
-            "data": "{\"status\":\"done\",\"body\":\"Handled after dropped 202.\",\"reason\":\"settled\",\"sourceTaskId\":\"9232ac44-e4e4-5a50-8e9a-b35107e387f4\",\"targetTaskId\":\"00000000-0000-4000-8001-000000000001\"}",
+            "data": "{\"status\":\"done\",\"body\":\"Handled after dropped 202.\",\"reason\":\"settled\",\"sourceTaskId\":\"65be5181-7353-5694-9a12-8ab9ca31e613\",\"targetTaskId\":\"00000000-0000-4000-8001-000000000001\"}",
             "created_at": 1789333200000,
             "from_ref": "agent"
           },
           {
             "id": 11,
-            "task_id": "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+            "task_id": "65be5181-7353-5694-9a12-8ab9ca31e613",
             "seq": 10,
             "type": "assistant_message",
             "data": "{\"text\":\"Dropped 202 done.\",\"epoch\":\"00000000-0000-4000-8000-000000000002\",\"segmentId\":2}",
@@ -5686,7 +6019,7 @@
           },
           {
             "id": 12,
-            "task_id": "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+            "task_id": "65be5181-7353-5694-9a12-8ab9ca31e613",
             "seq": 11,
             "type": "prompt_done",
             "data": "{\"stopReason\":\"end_turn\",\"promptId\":\"prompt-2\"}",
@@ -5695,7 +6028,7 @@
           },
           {
             "id": 13,
-            "task_id": "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+            "task_id": "65be5181-7353-5694-9a12-8ab9ca31e613",
             "seq": 12,
             "type": "user_message",
             "data": "{\"text\":\"finish offline watch one\",\"clientOpId\":\"00000000-0000-4000-8000-00000000000b\"}",
@@ -5704,16 +6037,16 @@
           },
           {
             "id": 14,
-            "task_id": "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+            "task_id": "65be5181-7353-5694-9a12-8ab9ca31e613",
             "seq": 13,
             "type": "task_update",
-            "data": "{\"status\":\"done\",\"body\":\"Offline report one.\",\"reason\":\"fallback\",\"sourceTaskId\":\"9232ac44-e4e4-5a50-8e9a-b35107e387f4\",\"targetTaskId\":\"00000000-0000-4000-8001-000000000001\"}",
+            "data": "{\"status\":\"done\",\"body\":\"Offline report one.\",\"reason\":\"fallback\",\"sourceTaskId\":\"65be5181-7353-5694-9a12-8ab9ca31e613\",\"targetTaskId\":\"00000000-0000-4000-8001-000000000001\"}",
             "created_at": 1789333200000,
             "from_ref": "agent"
           },
           {
             "id": 15,
-            "task_id": "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+            "task_id": "65be5181-7353-5694-9a12-8ab9ca31e613",
             "seq": 14,
             "type": "assistant_message",
             "data": "{\"text\":\"Offline one done.\",\"epoch\":\"00000000-0000-4000-8000-000000000002\",\"segmentId\":3}",
@@ -5722,7 +6055,7 @@
           },
           {
             "id": 16,
-            "task_id": "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+            "task_id": "65be5181-7353-5694-9a12-8ab9ca31e613",
             "seq": 15,
             "type": "prompt_done",
             "data": "{\"stopReason\":\"end_turn\",\"promptId\":\"prompt-3\"}",
@@ -5731,7 +6064,7 @@
           },
           {
             "id": 17,
-            "task_id": "f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee",
+            "task_id": "e0df3962-40eb-5b39-9063-f3b9ffbaccf2",
             "seq": 2,
             "type": "user_message",
             "data": "{\"text\":\"finish offline watch two\",\"clientOpId\":\"00000000-0000-4000-8000-00000000000e\"}",
@@ -5740,16 +6073,16 @@
           },
           {
             "id": 18,
-            "task_id": "f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee",
+            "task_id": "e0df3962-40eb-5b39-9063-f3b9ffbaccf2",
             "seq": 3,
             "type": "task_update",
-            "data": "{\"status\":\"done\",\"body\":\"Offline report two.\",\"reason\":\"fallback\",\"sourceTaskId\":\"f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee\",\"targetTaskId\":\"00000000-0000-4000-8001-000000000001\"}",
+            "data": "{\"status\":\"done\",\"body\":\"Offline report two.\",\"reason\":\"fallback\",\"sourceTaskId\":\"e0df3962-40eb-5b39-9063-f3b9ffbaccf2\",\"targetTaskId\":\"00000000-0000-4000-8001-000000000001\"}",
             "created_at": 1789333200000,
             "from_ref": "agent"
           },
           {
             "id": 19,
-            "task_id": "f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee",
+            "task_id": "e0df3962-40eb-5b39-9063-f3b9ffbaccf2",
             "seq": 4,
             "type": "assistant_message",
             "data": "{\"text\":\"Offline two done.\",\"epoch\":\"00000000-0000-4000-8000-000000000002\",\"segmentId\":1}",
@@ -5758,7 +6091,7 @@
           },
           {
             "id": 20,
-            "task_id": "f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee",
+            "task_id": "e0df3962-40eb-5b39-9063-f3b9ffbaccf2",
             "seq": 5,
             "type": "prompt_done",
             "data": "{\"stopReason\":\"end_turn\",\"promptId\":\"prompt-4\"}",
@@ -5767,16 +6100,16 @@
           },
           {
             "id": 21,
-            "task_id": "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+            "task_id": "65be5181-7353-5694-9a12-8ab9ca31e613",
             "seq": 16,
             "type": "system_message",
-            "data": "{\"kind\":\"collaboration\",\"messageId\":\"00000000-0000-4000-8001-000000000013\",\"sourceTaskId\":\"00000000-0000-4000-8001-000000000001\",\"sourceLabel\":\"root\",\"targetTaskId\":\"9232ac44-e4e4-5a50-8e9a-b35107e387f4\",\"targetLabel\":\"Child One\",\"role\":\"target\",\"title\":\"@root sent @\\\"Child One\\\"\",\"body\":\"held first\"}",
+            "data": "{\"kind\":\"collaboration\",\"messageId\":\"00000000-0000-4000-8001-000000000013\",\"sourceTaskId\":\"00000000-0000-4000-8001-000000000001\",\"sourceLabel\":\"root\",\"targetTaskId\":\"65be5181-7353-5694-9a12-8ab9ca31e613\",\"targetLabel\":\"Child One\",\"role\":\"target\",\"title\":\"@root sent @\\\"Child One\\\"\",\"body\":\"held first\"}",
             "created_at": 1789333200000,
             "from_ref": "msg:00000000-0000-4000-8001-000000000013"
           },
           {
             "id": 22,
-            "task_id": "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+            "task_id": "65be5181-7353-5694-9a12-8ab9ca31e613",
             "seq": 17,
             "type": "collaboration_prompt",
             "data": "{\"messageIds\":[\"00000000-0000-4000-8001-000000000013\"],\"text\":\"From \\\"root\\\" (task id 00000000-0000-4000-8001-000000000001):\\n---8<---\\nheld first\\n---8<---\",\"truncated\":false,\"rawSize\":88}",
@@ -5785,16 +6118,16 @@
           },
           {
             "id": 23,
-            "task_id": "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+            "task_id": "65be5181-7353-5694-9a12-8ab9ca31e613",
             "seq": 18,
             "type": "task_update",
-            "data": "{\"status\":\"waiting\",\"body\":\"First held claimed.\",\"reason\":\"waiting\",\"sourceTaskId\":\"9232ac44-e4e4-5a50-8e9a-b35107e387f4\",\"targetTaskId\":null}",
+            "data": "{\"status\":\"waiting\",\"body\":\"First held claimed.\",\"reason\":\"waiting\",\"sourceTaskId\":\"65be5181-7353-5694-9a12-8ab9ca31e613\",\"targetTaskId\":null}",
             "created_at": 1789333200000,
             "from_ref": "agent"
           },
           {
             "id": 24,
-            "task_id": "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+            "task_id": "65be5181-7353-5694-9a12-8ab9ca31e613",
             "seq": 19,
             "type": "assistant_message",
             "data": "{\"text\":\"Held first done.\",\"epoch\":\"00000000-0000-4000-8000-000000000002\",\"segmentId\":4}",
@@ -5803,7 +6136,7 @@
           },
           {
             "id": 25,
-            "task_id": "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+            "task_id": "65be5181-7353-5694-9a12-8ab9ca31e613",
             "seq": 20,
             "type": "prompt_done",
             "data": "{\"stopReason\":\"end_turn\",\"promptId\":\"prompt-5\"}",
@@ -5812,16 +6145,16 @@
           },
           {
             "id": 26,
-            "task_id": "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+            "task_id": "65be5181-7353-5694-9a12-8ab9ca31e613",
             "seq": 21,
             "type": "system_message",
-            "data": "{\"kind\":\"collaboration\",\"messageId\":\"00000000-0000-4000-8001-000000000016\",\"sourceTaskId\":\"00000000-0000-4000-8001-000000000001\",\"sourceLabel\":\"root\",\"targetTaskId\":\"9232ac44-e4e4-5a50-8e9a-b35107e387f4\",\"targetLabel\":\"Child One\",\"role\":\"target\",\"title\":\"@root sent @\\\"Child One\\\"\",\"body\":\"second after receipt\"}",
+            "data": "{\"kind\":\"collaboration\",\"messageId\":\"00000000-0000-4000-8001-000000000016\",\"sourceTaskId\":\"00000000-0000-4000-8001-000000000001\",\"sourceLabel\":\"root\",\"targetTaskId\":\"65be5181-7353-5694-9a12-8ab9ca31e613\",\"targetLabel\":\"Child One\",\"role\":\"target\",\"title\":\"@root sent @\\\"Child One\\\"\",\"body\":\"second after receipt\"}",
             "created_at": 1789333200000,
             "from_ref": "msg:00000000-0000-4000-8001-000000000016"
           },
           {
             "id": 27,
-            "task_id": "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+            "task_id": "65be5181-7353-5694-9a12-8ab9ca31e613",
             "seq": 22,
             "type": "collaboration_prompt",
             "data": "{\"messageIds\":[\"00000000-0000-4000-8001-000000000016\"],\"text\":\"From \\\"root\\\" (task id 00000000-0000-4000-8001-000000000001):\\n---8<---\\nsecond after receipt\\n---8<---\",\"truncated\":false,\"rawSize\":98}",
@@ -5830,16 +6163,16 @@
           },
           {
             "id": 28,
-            "task_id": "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+            "task_id": "65be5181-7353-5694-9a12-8ab9ca31e613",
             "seq": 23,
             "type": "task_update",
-            "data": "{\"status\":\"done\",\"body\":\"Second after receipt done.\",\"reason\":\"settled\",\"sourceTaskId\":\"9232ac44-e4e4-5a50-8e9a-b35107e387f4\",\"targetTaskId\":\"00000000-0000-4000-8001-000000000001\"}",
+            "data": "{\"status\":\"done\",\"body\":\"Second after receipt done.\",\"reason\":\"settled\",\"sourceTaskId\":\"65be5181-7353-5694-9a12-8ab9ca31e613\",\"targetTaskId\":\"00000000-0000-4000-8001-000000000001\"}",
             "created_at": 1789333200000,
             "from_ref": "agent"
           },
           {
             "id": 29,
-            "task_id": "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+            "task_id": "65be5181-7353-5694-9a12-8ab9ca31e613",
             "seq": 24,
             "type": "assistant_message",
             "data": "{\"text\":\"Second after receipt done.\",\"epoch\":\"00000000-0000-4000-8000-000000000002\",\"segmentId\":5}",
@@ -5848,10 +6181,55 @@
           },
           {
             "id": 30,
-            "task_id": "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+            "task_id": "65be5181-7353-5694-9a12-8ab9ca31e613",
             "seq": 25,
             "type": "prompt_done",
             "data": "{\"stopReason\":\"end_turn\",\"promptId\":\"prompt-6\"}",
+            "created_at": 1789333200000,
+            "from_ref": "agent"
+          },
+          {
+            "id": 31,
+            "task_id": "65be5181-7353-5694-9a12-8ab9ca31e613",
+            "seq": 26,
+            "type": "system_message",
+            "data": "{\"kind\":\"collaboration\",\"messageId\":\"00000000-0000-4000-8001-00000000001b\",\"sourceTaskId\":\"00000000-0000-4000-8001-000000000001\",\"sourceLabel\":\"root\",\"targetTaskId\":\"65be5181-7353-5694-9a12-8ab9ca31e613\",\"targetLabel\":\"Child One\",\"role\":\"target\",\"title\":\"@root sent @\\\"Child One\\\"\",\"body\":\"queued across same-name api rotation\"}",
+            "created_at": 1789333200000,
+            "from_ref": "msg:00000000-0000-4000-8001-00000000001b"
+          },
+          {
+            "id": 32,
+            "task_id": "65be5181-7353-5694-9a12-8ab9ca31e613",
+            "seq": 27,
+            "type": "collaboration_prompt",
+            "data": "{\"messageIds\":[\"00000000-0000-4000-8001-00000000001b\"],\"text\":\"From \\\"root\\\" (task id 00000000-0000-4000-8001-000000000001):\\n---8<---\\nqueued across same-name api rotation\\n---8<---\",\"truncated\":false,\"rawSize\":114}",
+            "created_at": 1789333200000,
+            "from_ref": "system"
+          },
+          {
+            "id": 33,
+            "task_id": "65be5181-7353-5694-9a12-8ab9ca31e613",
+            "seq": 28,
+            "type": "task_update",
+            "data": "{\"status\":\"done\",\"body\":\"Rotation entry delivered.\",\"reason\":\"settled\",\"sourceTaskId\":\"65be5181-7353-5694-9a12-8ab9ca31e613\",\"targetTaskId\":\"00000000-0000-4000-8001-000000000001\"}",
+            "created_at": 1789333200000,
+            "from_ref": "agent"
+          },
+          {
+            "id": 34,
+            "task_id": "65be5181-7353-5694-9a12-8ab9ca31e613",
+            "seq": 29,
+            "type": "assistant_message",
+            "data": "{\"text\":\"Rotation entry delivered.\",\"epoch\":\"00000000-0000-4000-8000-000000000002\",\"segmentId\":6}",
+            "created_at": 1789333200000,
+            "from_ref": "agent"
+          },
+          {
+            "id": 35,
+            "task_id": "65be5181-7353-5694-9a12-8ab9ca31e613",
+            "seq": 30,
+            "type": "prompt_done",
+            "data": "{\"stopReason\":\"end_turn\",\"promptId\":\"prompt-7\"}",
             "created_at": 1789333200000,
             "from_ref": "agent"
           }
@@ -5860,14 +6238,14 @@
           {
             "id": "00000000-0000-4000-8001-000000000009",
             "source_task_id": "00000000-0000-4000-8001-000000000001",
-            "direct_target_task_id": "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+            "direct_target_task_id": "65be5181-7353-5694-9a12-8ab9ca31e613",
             "source_actor": "agent",
             "body": "queued while post down",
             "created_at": 1789333200000
           },
           {
             "id": "00000000-0000-4000-8000-000000000006",
-            "source_task_id": "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+            "source_task_id": "65be5181-7353-5694-9a12-8ab9ca31e613",
             "direct_target_task_id": "00000000-0000-4000-8001-000000000001",
             "source_actor": "agent",
             "body": "Task status: done\nHandled after post reconnect.",
@@ -5876,14 +6254,14 @@
           {
             "id": "00000000-0000-4000-8001-00000000000d",
             "source_task_id": "00000000-0000-4000-8001-000000000001",
-            "direct_target_task_id": "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+            "direct_target_task_id": "65be5181-7353-5694-9a12-8ab9ca31e613",
             "source_actor": "agent",
             "body": "drop first 202",
             "created_at": 1789333200000
           },
           {
             "id": "00000000-0000-4000-8000-000000000009",
-            "source_task_id": "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+            "source_task_id": "65be5181-7353-5694-9a12-8ab9ca31e613",
             "direct_target_task_id": "00000000-0000-4000-8001-000000000001",
             "source_actor": "agent",
             "body": "Task status: done\nHandled after dropped 202.",
@@ -5891,7 +6269,7 @@
           },
           {
             "id": "00000000-0000-4000-8000-00000000000c",
-            "source_task_id": "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+            "source_task_id": "65be5181-7353-5694-9a12-8ab9ca31e613",
             "direct_target_task_id": "00000000-0000-4000-8001-000000000001",
             "source_actor": "agent",
             "body": "Task status: done\nOffline report one.",
@@ -5899,7 +6277,7 @@
           },
           {
             "id": "00000000-0000-4000-8000-00000000000f",
-            "source_task_id": "f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee",
+            "source_task_id": "e0df3962-40eb-5b39-9063-f3b9ffbaccf2",
             "direct_target_task_id": "00000000-0000-4000-8001-000000000001",
             "source_actor": "agent",
             "body": "Task status: done\nOffline report two.",
@@ -5908,7 +6286,7 @@
           {
             "id": "00000000-0000-4000-8001-000000000013",
             "source_task_id": "00000000-0000-4000-8001-000000000001",
-            "direct_target_task_id": "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+            "direct_target_task_id": "65be5181-7353-5694-9a12-8ab9ca31e613",
             "source_actor": "agent",
             "body": "held first",
             "created_at": 1789333200000
@@ -5916,72 +6294,100 @@
           {
             "id": "00000000-0000-4000-8001-000000000016",
             "source_task_id": "00000000-0000-4000-8001-000000000001",
-            "direct_target_task_id": "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+            "direct_target_task_id": "65be5181-7353-5694-9a12-8ab9ca31e613",
             "source_actor": "agent",
             "body": "second after receipt",
             "created_at": 1789333200000
           },
           {
             "id": "00000000-0000-4000-8000-000000000013",
-            "source_task_id": "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+            "source_task_id": "65be5181-7353-5694-9a12-8ab9ca31e613",
             "direct_target_task_id": "00000000-0000-4000-8001-000000000001",
             "source_actor": "agent",
             "body": "Task status: done\nSecond after receipt done.",
+            "created_at": 1789333200000
+          },
+          {
+            "id": "00000000-0000-4000-8001-00000000001b",
+            "source_task_id": "00000000-0000-4000-8001-000000000001",
+            "direct_target_task_id": "65be5181-7353-5694-9a12-8ab9ca31e613",
+            "source_actor": "agent",
+            "body": "queued across same-name api rotation",
+            "created_at": 1789333200000
+          },
+          {
+            "id": "00000000-0000-4000-8000-000000000016",
+            "source_task_id": "65be5181-7353-5694-9a12-8ab9ca31e613",
+            "direct_target_task_id": "00000000-0000-4000-8001-000000000001",
+            "source_actor": "agent",
+            "body": "Task status: done\nRotation entry delivered.",
             "created_at": 1789333200000
           }
         ],
         "message_projections": [
           {
             "message_id": "00000000-0000-4000-8001-000000000009",
-            "task_id": "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+            "task_id": "65be5181-7353-5694-9a12-8ab9ca31e613",
             "role": "target",
             "created_at": 1789333200000
           },
           {
             "message_id": "00000000-0000-4000-8000-000000000006",
-            "task_id": "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+            "task_id": "65be5181-7353-5694-9a12-8ab9ca31e613",
             "role": "source",
             "created_at": 1789333200000
           },
           {
             "message_id": "00000000-0000-4000-8001-00000000000d",
-            "task_id": "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+            "task_id": "65be5181-7353-5694-9a12-8ab9ca31e613",
             "role": "target",
             "created_at": 1789333200000
           },
           {
             "message_id": "00000000-0000-4000-8000-000000000009",
-            "task_id": "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+            "task_id": "65be5181-7353-5694-9a12-8ab9ca31e613",
             "role": "source",
             "created_at": 1789333200000
           },
           {
             "message_id": "00000000-0000-4000-8000-00000000000c",
-            "task_id": "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+            "task_id": "65be5181-7353-5694-9a12-8ab9ca31e613",
             "role": "source",
             "created_at": 1789333200000
           },
           {
             "message_id": "00000000-0000-4000-8000-00000000000f",
-            "task_id": "f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee",
+            "task_id": "e0df3962-40eb-5b39-9063-f3b9ffbaccf2",
             "role": "source",
             "created_at": 1789333200000
           },
           {
             "message_id": "00000000-0000-4000-8001-000000000013",
-            "task_id": "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+            "task_id": "65be5181-7353-5694-9a12-8ab9ca31e613",
             "role": "target",
             "created_at": 1789333200000
           },
           {
             "message_id": "00000000-0000-4000-8001-000000000016",
-            "task_id": "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+            "task_id": "65be5181-7353-5694-9a12-8ab9ca31e613",
             "role": "target",
             "created_at": 1789333200000
           },
           {
             "message_id": "00000000-0000-4000-8000-000000000013",
-            "task_id": "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+            "task_id": "65be5181-7353-5694-9a12-8ab9ca31e613",
+            "role": "source",
+            "created_at": 1789333200000
+          },
+          {
+            "message_id": "00000000-0000-4000-8001-00000000001b",
+            "task_id": "65be5181-7353-5694-9a12-8ab9ca31e613",
+            "role": "target",
+            "created_at": 1789333200000
+          },
+          {
+            "message_id": "00000000-0000-4000-8000-000000000016",
+            "task_id": "65be5181-7353-5694-9a12-8ab9ca31e613",
             "role": "source",
             "created_at": 1789333200000
           }
@@ -5990,8 +6396,8 @@
           {
             "id": "00000000-0000-4000-8001-000000000009",
             "message_id": "00000000-0000-4000-8001-000000000009",
-            "recipient_task_id": "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
-            "idempotency_key": "00000000-0000-4000-8001-000000000009:9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+            "recipient_task_id": "65be5181-7353-5694-9a12-8ab9ca31e613",
+            "idempotency_key": "00000000-0000-4000-8001-000000000009:65be5181-7353-5694-9a12-8ab9ca31e613",
             "status": "delivered",
             "queued_at": 1789333200000,
             "delivered_at": 1789333200000,
@@ -6022,8 +6428,8 @@
           {
             "id": "00000000-0000-4000-8001-00000000000d",
             "message_id": "00000000-0000-4000-8001-00000000000d",
-            "recipient_task_id": "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
-            "idempotency_key": "00000000-0000-4000-8001-00000000000d:9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+            "recipient_task_id": "65be5181-7353-5694-9a12-8ab9ca31e613",
+            "idempotency_key": "00000000-0000-4000-8001-00000000000d:65be5181-7353-5694-9a12-8ab9ca31e613",
             "status": "delivered",
             "queued_at": 1789333200000,
             "delivered_at": 1789333200000,
@@ -6086,8 +6492,8 @@
           {
             "id": "00000000-0000-4000-8001-000000000013",
             "message_id": "00000000-0000-4000-8001-000000000013",
-            "recipient_task_id": "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
-            "idempotency_key": "00000000-0000-4000-8001-000000000013:9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+            "recipient_task_id": "65be5181-7353-5694-9a12-8ab9ca31e613",
+            "idempotency_key": "00000000-0000-4000-8001-000000000013:65be5181-7353-5694-9a12-8ab9ca31e613",
             "status": "delivered",
             "queued_at": 1789333200000,
             "delivered_at": 1789333200000,
@@ -6102,8 +6508,8 @@
           {
             "id": "00000000-0000-4000-8001-000000000016",
             "message_id": "00000000-0000-4000-8001-000000000016",
-            "recipient_task_id": "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
-            "idempotency_key": "00000000-0000-4000-8001-000000000016:9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+            "recipient_task_id": "65be5181-7353-5694-9a12-8ab9ca31e613",
+            "idempotency_key": "00000000-0000-4000-8001-000000000016:65be5181-7353-5694-9a12-8ab9ca31e613",
             "status": "delivered",
             "queued_at": 1789333200000,
             "delivered_at": 1789333200000,
@@ -6120,6 +6526,38 @@
             "message_id": "00000000-0000-4000-8000-000000000013",
             "recipient_task_id": "00000000-0000-4000-8001-000000000001",
             "idempotency_key": "00000000-0000-4000-8000-000000000013:00000000-0000-4000-8001-000000000001",
+            "status": "delivered",
+            "queued_at": 1789333200000,
+            "delivered_at": 1789333200000,
+            "failed_at": null,
+            "failure_reason": null,
+            "source_remote_role": null,
+            "source_remote_host": null,
+            "source_entry_id": null,
+            "source_label": null,
+            "source_category": null
+          },
+          {
+            "id": "00000000-0000-4000-8001-00000000001b",
+            "message_id": "00000000-0000-4000-8001-00000000001b",
+            "recipient_task_id": "65be5181-7353-5694-9a12-8ab9ca31e613",
+            "idempotency_key": "00000000-0000-4000-8001-00000000001b:65be5181-7353-5694-9a12-8ab9ca31e613",
+            "status": "delivered",
+            "queued_at": 1789333200000,
+            "delivered_at": 1789333200000,
+            "failed_at": null,
+            "failure_reason": null,
+            "source_remote_role": "parent",
+            "source_remote_host": "hub-connection",
+            "source_entry_id": "00000000-0000-4000-8001-00000000001b",
+            "source_label": "root",
+            "source_category": "message"
+          },
+          {
+            "id": "00000000-0000-4000-8000-000000000017",
+            "message_id": "00000000-0000-4000-8000-000000000016",
+            "recipient_task_id": "00000000-0000-4000-8001-000000000001",
+            "idempotency_key": "00000000-0000-4000-8000-000000000016:00000000-0000-4000-8001-000000000001",
             "status": "delivered",
             "queued_at": 1789333200000,
             "delivered_at": 1789333200000,
@@ -6148,7 +6586,7 @@
             "id": "00000000-0000-4000-8001-000000000001",
             "cwd": "/",
             "title": "root",
-            "workflow_status": "waiting",
+            "workflow_status": "idle",
             "parent_id": null,
             "pending_compact_summary": null,
             "model": null,
@@ -6183,7 +6621,7 @@
             "task_id": "00000000-0000-4000-8001-000000000001",
             "seq": 2,
             "type": "system_message",
-            "data": "{\"kind\":\"task_created\",\"taskId\":\"9232ac44-e4e4-5a50-8e9a-b35107e387f4\",\"taskTitle\":\"Child One\",\"agentId\":\"mock\",\"host\":\"owner\",\"cwd\":\"/\",\"model\":null,\"thinking\":null,\"title\":\"Created task @\\\"Child One\\\"\",\"body\":\"Task ID: 9232ac44-e4e4-5a50-8e9a-b35107e387f4\\nagent: mock\\nhost: owner\\ncwd: /\\nmodel: inherited\\nthinking: inherited\"}",
+            "data": "{\"kind\":\"task_created\",\"taskId\":\"65be5181-7353-5694-9a12-8ab9ca31e613\",\"taskTitle\":\"Child One\",\"agentId\":\"mock\",\"host\":\"owner\",\"cwd\":\"/\",\"model\":null,\"thinking\":null,\"title\":\"Created task @\\\"Child One\\\"\",\"body\":\"Task ID: 65be5181-7353-5694-9a12-8ab9ca31e613\\nagent: mock\\nhost: owner\\ncwd: /\\nmodel: inherited\\nthinking: inherited\"}",
             "created_at": 1789333200000,
             "from_ref": "agent"
           },
@@ -6192,7 +6630,7 @@
             "task_id": "00000000-0000-4000-8001-000000000001",
             "seq": 3,
             "type": "system_message",
-            "data": "{\"kind\":\"task_created\",\"taskId\":\"f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee\",\"taskTitle\":\"Child Two\",\"agentId\":\"mock\",\"host\":\"owner\",\"cwd\":\"/\",\"model\":null,\"thinking\":null,\"title\":\"Created task @\\\"Child Two\\\"\",\"body\":\"Task ID: f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee\\nagent: mock\\nhost: owner\\ncwd: /\\nmodel: inherited\\nthinking: inherited\"}",
+            "data": "{\"kind\":\"task_created\",\"taskId\":\"e0df3962-40eb-5b39-9063-f3b9ffbaccf2\",\"taskTitle\":\"Child Two\",\"agentId\":\"mock\",\"host\":\"owner\",\"cwd\":\"/\",\"model\":null,\"thinking\":null,\"title\":\"Created task @\\\"Child Two\\\"\",\"body\":\"Task ID: e0df3962-40eb-5b39-9063-f3b9ffbaccf2\\nagent: mock\\nhost: owner\\ncwd: /\\nmodel: inherited\\nthinking: inherited\"}",
             "created_at": 1789333200000,
             "from_ref": "agent"
           },
@@ -6228,7 +6666,7 @@
             "task_id": "00000000-0000-4000-8001-000000000001",
             "seq": 7,
             "type": "system_message",
-            "data": "{\"kind\":\"collaboration\",\"messageId\":\"00000000-0000-4000-8001-000000000009\",\"sourceTaskId\":\"00000000-0000-4000-8001-000000000001\",\"sourceLabel\":\"root\",\"targetTaskId\":\"9232ac44-e4e4-5a50-8e9a-b35107e387f4\",\"targetLabel\":\"Child One\",\"role\":\"source\",\"title\":\"@root sent @\\\"Child One\\\"\",\"body\":\"queued while post down\",\"deliveryStatus\":\"queued\"}",
+            "data": "{\"kind\":\"collaboration\",\"messageId\":\"00000000-0000-4000-8001-000000000009\",\"sourceTaskId\":\"00000000-0000-4000-8001-000000000001\",\"sourceLabel\":\"root\",\"targetTaskId\":\"65be5181-7353-5694-9a12-8ab9ca31e613\",\"targetLabel\":\"Child One\",\"role\":\"source\",\"title\":\"@root sent @\\\"Child One\\\"\",\"body\":\"queued while post down\",\"deliveryStatus\":\"queued\"}",
             "created_at": 1789333200000,
             "from_ref": "msg:00000000-0000-4000-8001-000000000009"
           },
@@ -6255,7 +6693,7 @@
             "task_id": "00000000-0000-4000-8001-000000000001",
             "seq": 10,
             "type": "system_message",
-            "data": "{\"kind\":\"collaboration\",\"messageId\":\"00000000-0000-4000-8000-000000000006\",\"sourceTaskId\":\"9232ac44-e4e4-5a50-8e9a-b35107e387f4\",\"sourceLabel\":\"Child One\",\"targetTaskId\":\"00000000-0000-4000-8001-000000000001\",\"targetLabel\":\"root\",\"role\":\"target\",\"title\":\"@\\\"Child One\\\" sent @root\",\"body\":\"Task status: done\\nHandled after post reconnect.\"}",
+            "data": "{\"kind\":\"collaboration\",\"messageId\":\"00000000-0000-4000-8000-000000000006\",\"sourceTaskId\":\"65be5181-7353-5694-9a12-8ab9ca31e613\",\"sourceLabel\":\"Child One\",\"targetTaskId\":\"00000000-0000-4000-8001-000000000001\",\"targetLabel\":\"root\",\"role\":\"target\",\"title\":\"@\\\"Child One\\\" sent @root\",\"body\":\"Task status: done\\nHandled after post reconnect.\"}",
             "created_at": 1789333200000,
             "from_ref": "msg:00000000-0000-4000-8000-000000000006"
           },
@@ -6264,7 +6702,7 @@
             "task_id": "00000000-0000-4000-8001-000000000001",
             "seq": 11,
             "type": "collaboration_prompt",
-            "data": "{\"messageIds\":[\"00000000-0000-4000-8000-000000000006\"],\"text\":\"From \\\"Child One\\\" (task id 9232ac44-e4e4-5a50-8e9a-b35107e387f4):\\n---8<---\\nTask status: done\\nHandled after post reconnect.\\n---8<---\",\"truncated\":false,\"rawSize\":130}",
+            "data": "{\"messageIds\":[\"00000000-0000-4000-8000-000000000006\"],\"text\":\"From \\\"Child One\\\" (task id 65be5181-7353-5694-9a12-8ab9ca31e613):\\n---8<---\\nTask status: done\\nHandled after post reconnect.\\n---8<---\",\"truncated\":false,\"rawSize\":130}",
             "created_at": 1789333200000,
             "from_ref": "system"
           },
@@ -6300,7 +6738,7 @@
             "task_id": "00000000-0000-4000-8001-000000000001",
             "seq": 15,
             "type": "system_message",
-            "data": "{\"kind\":\"collaboration\",\"messageId\":\"00000000-0000-4000-8001-00000000000d\",\"sourceTaskId\":\"00000000-0000-4000-8001-000000000001\",\"sourceLabel\":\"root\",\"targetTaskId\":\"9232ac44-e4e4-5a50-8e9a-b35107e387f4\",\"targetLabel\":\"Child One\",\"role\":\"source\",\"title\":\"@root sent @\\\"Child One\\\"\",\"body\":\"drop first 202\",\"deliveryStatus\":\"queued\"}",
+            "data": "{\"kind\":\"collaboration\",\"messageId\":\"00000000-0000-4000-8001-00000000000d\",\"sourceTaskId\":\"00000000-0000-4000-8001-000000000001\",\"sourceLabel\":\"root\",\"targetTaskId\":\"65be5181-7353-5694-9a12-8ab9ca31e613\",\"targetLabel\":\"Child One\",\"role\":\"source\",\"title\":\"@root sent @\\\"Child One\\\"\",\"body\":\"drop first 202\",\"deliveryStatus\":\"queued\"}",
             "created_at": 1789333200000,
             "from_ref": "msg:00000000-0000-4000-8001-00000000000d"
           },
@@ -6327,7 +6765,7 @@
             "task_id": "00000000-0000-4000-8001-000000000001",
             "seq": 18,
             "type": "system_message",
-            "data": "{\"kind\":\"collaboration\",\"messageId\":\"00000000-0000-4000-8000-000000000009\",\"sourceTaskId\":\"9232ac44-e4e4-5a50-8e9a-b35107e387f4\",\"sourceLabel\":\"Child One\",\"targetTaskId\":\"00000000-0000-4000-8001-000000000001\",\"targetLabel\":\"root\",\"role\":\"target\",\"title\":\"@\\\"Child One\\\" sent @root\",\"body\":\"Task status: done\\nHandled after dropped 202.\"}",
+            "data": "{\"kind\":\"collaboration\",\"messageId\":\"00000000-0000-4000-8000-000000000009\",\"sourceTaskId\":\"65be5181-7353-5694-9a12-8ab9ca31e613\",\"sourceLabel\":\"Child One\",\"targetTaskId\":\"00000000-0000-4000-8001-000000000001\",\"targetLabel\":\"root\",\"role\":\"target\",\"title\":\"@\\\"Child One\\\" sent @root\",\"body\":\"Task status: done\\nHandled after dropped 202.\"}",
             "created_at": 1789333200000,
             "from_ref": "msg:00000000-0000-4000-8000-000000000009"
           },
@@ -6336,7 +6774,7 @@
             "task_id": "00000000-0000-4000-8001-000000000001",
             "seq": 19,
             "type": "collaboration_prompt",
-            "data": "{\"messageIds\":[\"00000000-0000-4000-8000-000000000009\"],\"text\":\"From \\\"Child One\\\" (task id 9232ac44-e4e4-5a50-8e9a-b35107e387f4):\\n---8<---\\nTask status: done\\nHandled after dropped 202.\\n---8<---\",\"truncated\":false,\"rawSize\":127}",
+            "data": "{\"messageIds\":[\"00000000-0000-4000-8000-000000000009\"],\"text\":\"From \\\"Child One\\\" (task id 65be5181-7353-5694-9a12-8ab9ca31e613):\\n---8<---\\nTask status: done\\nHandled after dropped 202.\\n---8<---\",\"truncated\":false,\"rawSize\":127}",
             "created_at": 1789333200000,
             "from_ref": "system"
           },
@@ -6363,7 +6801,7 @@
             "task_id": "00000000-0000-4000-8001-000000000001",
             "seq": 22,
             "type": "system_message",
-            "data": "{\"kind\":\"collaboration\",\"messageId\":\"00000000-0000-4000-8000-00000000000c\",\"sourceTaskId\":\"9232ac44-e4e4-5a50-8e9a-b35107e387f4\",\"sourceLabel\":\"Child One\",\"targetTaskId\":\"00000000-0000-4000-8001-000000000001\",\"targetLabel\":\"root\",\"role\":\"target\",\"title\":\"@\\\"Child One\\\" sent @root\",\"body\":\"Task status: done\\nOffline report one.\"}",
+            "data": "{\"kind\":\"collaboration\",\"messageId\":\"00000000-0000-4000-8000-00000000000c\",\"sourceTaskId\":\"65be5181-7353-5694-9a12-8ab9ca31e613\",\"sourceLabel\":\"Child One\",\"targetTaskId\":\"00000000-0000-4000-8001-000000000001\",\"targetLabel\":\"root\",\"role\":\"target\",\"title\":\"@\\\"Child One\\\" sent @root\",\"body\":\"Task status: done\\nOffline report one.\"}",
             "created_at": 1789333200000,
             "from_ref": "msg:00000000-0000-4000-8000-00000000000c"
           },
@@ -6372,7 +6810,7 @@
             "task_id": "00000000-0000-4000-8001-000000000001",
             "seq": 23,
             "type": "collaboration_prompt",
-            "data": "{\"messageIds\":[\"00000000-0000-4000-8000-00000000000c\"],\"text\":\"From \\\"Child One\\\" (task id 9232ac44-e4e4-5a50-8e9a-b35107e387f4):\\n---8<---\\nTask status: done\\nOffline report one.\\n---8<---\",\"truncated\":false,\"rawSize\":120}",
+            "data": "{\"messageIds\":[\"00000000-0000-4000-8000-00000000000c\"],\"text\":\"From \\\"Child One\\\" (task id 65be5181-7353-5694-9a12-8ab9ca31e613):\\n---8<---\\nTask status: done\\nOffline report one.\\n---8<---\",\"truncated\":false,\"rawSize\":120}",
             "created_at": 1789333200000,
             "from_ref": "system"
           },
@@ -6399,7 +6837,7 @@
             "task_id": "00000000-0000-4000-8001-000000000001",
             "seq": 26,
             "type": "system_message",
-            "data": "{\"kind\":\"collaboration\",\"messageId\":\"00000000-0000-4000-8000-00000000000f\",\"sourceTaskId\":\"f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee\",\"sourceLabel\":\"Child Two\",\"targetTaskId\":\"00000000-0000-4000-8001-000000000001\",\"targetLabel\":\"root\",\"role\":\"target\",\"title\":\"@\\\"Child Two\\\" sent @root\",\"body\":\"Task status: done\\nOffline report two.\"}",
+            "data": "{\"kind\":\"collaboration\",\"messageId\":\"00000000-0000-4000-8000-00000000000f\",\"sourceTaskId\":\"e0df3962-40eb-5b39-9063-f3b9ffbaccf2\",\"sourceLabel\":\"Child Two\",\"targetTaskId\":\"00000000-0000-4000-8001-000000000001\",\"targetLabel\":\"root\",\"role\":\"target\",\"title\":\"@\\\"Child Two\\\" sent @root\",\"body\":\"Task status: done\\nOffline report two.\"}",
             "created_at": 1789333200000,
             "from_ref": "msg:00000000-0000-4000-8000-00000000000f"
           },
@@ -6408,7 +6846,7 @@
             "task_id": "00000000-0000-4000-8001-000000000001",
             "seq": 27,
             "type": "collaboration_prompt",
-            "data": "{\"messageIds\":[\"00000000-0000-4000-8000-00000000000f\"],\"text\":\"From \\\"Child Two\\\" (task id f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee):\\n---8<---\\nTask status: done\\nOffline report two.\\n---8<---\",\"truncated\":false,\"rawSize\":120}",
+            "data": "{\"messageIds\":[\"00000000-0000-4000-8000-00000000000f\"],\"text\":\"From \\\"Child Two\\\" (task id e0df3962-40eb-5b39-9063-f3b9ffbaccf2):\\n---8<---\\nTask status: done\\nOffline report two.\\n---8<---\",\"truncated\":false,\"rawSize\":120}",
             "created_at": 1789333200000,
             "from_ref": "system"
           },
@@ -6444,7 +6882,7 @@
             "task_id": "00000000-0000-4000-8001-000000000001",
             "seq": 31,
             "type": "system_message",
-            "data": "{\"kind\":\"collaboration\",\"messageId\":\"00000000-0000-4000-8001-000000000013\",\"sourceTaskId\":\"00000000-0000-4000-8001-000000000001\",\"sourceLabel\":\"root\",\"targetTaskId\":\"9232ac44-e4e4-5a50-8e9a-b35107e387f4\",\"targetLabel\":\"Child One\",\"role\":\"source\",\"title\":\"@root sent @\\\"Child One\\\"\",\"body\":\"held first\",\"deliveryStatus\":\"queued\"}",
+            "data": "{\"kind\":\"collaboration\",\"messageId\":\"00000000-0000-4000-8001-000000000013\",\"sourceTaskId\":\"00000000-0000-4000-8001-000000000001\",\"sourceLabel\":\"root\",\"targetTaskId\":\"65be5181-7353-5694-9a12-8ab9ca31e613\",\"targetLabel\":\"Child One\",\"role\":\"source\",\"title\":\"@root sent @\\\"Child One\\\"\",\"body\":\"held first\",\"deliveryStatus\":\"queued\"}",
             "created_at": 1789333200000,
             "from_ref": "msg:00000000-0000-4000-8001-000000000013"
           },
@@ -6480,7 +6918,7 @@
             "task_id": "00000000-0000-4000-8001-000000000001",
             "seq": 35,
             "type": "system_message",
-            "data": "{\"kind\":\"collaboration\",\"messageId\":\"00000000-0000-4000-8001-000000000016\",\"sourceTaskId\":\"00000000-0000-4000-8001-000000000001\",\"sourceLabel\":\"root\",\"targetTaskId\":\"9232ac44-e4e4-5a50-8e9a-b35107e387f4\",\"targetLabel\":\"Child One\",\"role\":\"source\",\"title\":\"@root sent @\\\"Child One\\\"\",\"body\":\"second after receipt\",\"deliveryStatus\":\"queued\"}",
+            "data": "{\"kind\":\"collaboration\",\"messageId\":\"00000000-0000-4000-8001-000000000016\",\"sourceTaskId\":\"00000000-0000-4000-8001-000000000001\",\"sourceLabel\":\"root\",\"targetTaskId\":\"65be5181-7353-5694-9a12-8ab9ca31e613\",\"targetLabel\":\"Child One\",\"role\":\"source\",\"title\":\"@root sent @\\\"Child One\\\"\",\"body\":\"second after receipt\",\"deliveryStatus\":\"queued\"}",
             "created_at": 1789333200000,
             "from_ref": "msg:00000000-0000-4000-8001-000000000016"
           },
@@ -6507,7 +6945,7 @@
             "task_id": "00000000-0000-4000-8001-000000000001",
             "seq": 38,
             "type": "system_message",
-            "data": "{\"kind\":\"collaboration\",\"messageId\":\"00000000-0000-4000-8000-000000000013\",\"sourceTaskId\":\"9232ac44-e4e4-5a50-8e9a-b35107e387f4\",\"sourceLabel\":\"Child One\",\"targetTaskId\":\"00000000-0000-4000-8001-000000000001\",\"targetLabel\":\"root\",\"role\":\"target\",\"title\":\"@\\\"Child One\\\" sent @root\",\"body\":\"Task status: done\\nSecond after receipt done.\"}",
+            "data": "{\"kind\":\"collaboration\",\"messageId\":\"00000000-0000-4000-8000-000000000013\",\"sourceTaskId\":\"65be5181-7353-5694-9a12-8ab9ca31e613\",\"sourceLabel\":\"Child One\",\"targetTaskId\":\"00000000-0000-4000-8001-000000000001\",\"targetLabel\":\"root\",\"role\":\"target\",\"title\":\"@\\\"Child One\\\" sent @root\",\"body\":\"Task status: done\\nSecond after receipt done.\"}",
             "created_at": 1789333200000,
             "from_ref": "msg:00000000-0000-4000-8000-000000000013"
           },
@@ -6516,7 +6954,7 @@
             "task_id": "00000000-0000-4000-8001-000000000001",
             "seq": 39,
             "type": "collaboration_prompt",
-            "data": "{\"messageIds\":[\"00000000-0000-4000-8000-000000000013\"],\"text\":\"From \\\"Child One\\\" (task id 9232ac44-e4e4-5a50-8e9a-b35107e387f4):\\n---8<---\\nTask status: done\\nSecond after receipt done.\\n---8<---\",\"truncated\":false,\"rawSize\":127}",
+            "data": "{\"messageIds\":[\"00000000-0000-4000-8000-000000000013\"],\"text\":\"From \\\"Child One\\\" (task id 65be5181-7353-5694-9a12-8ab9ca31e613):\\n---8<---\\nTask status: done\\nSecond after receipt done.\\n---8<---\",\"truncated\":false,\"rawSize\":127}",
             "created_at": 1789333200000,
             "from_ref": "system"
           },
@@ -6573,20 +7011,92 @@
             "data": "{\"stopReason\":\"end_turn\",\"promptId\":\"prompt-11\"}",
             "created_at": 1789333200000,
             "from_ref": "agent"
+          },
+          {
+            "id": 46,
+            "task_id": "00000000-0000-4000-8001-000000000001",
+            "seq": 46,
+            "type": "user_message",
+            "data": "{\"text\":\"queue across rotation\",\"clientOpId\":\"00000000-0000-4000-8001-00000000001a\"}",
+            "created_at": 1789333200000,
+            "from_ref": "user"
+          },
+          {
+            "id": 47,
+            "task_id": "00000000-0000-4000-8001-000000000001",
+            "seq": 47,
+            "type": "system_message",
+            "data": "{\"kind\":\"collaboration\",\"messageId\":\"00000000-0000-4000-8001-00000000001b\",\"sourceTaskId\":\"00000000-0000-4000-8001-000000000001\",\"sourceLabel\":\"root\",\"targetTaskId\":\"65be5181-7353-5694-9a12-8ab9ca31e613\",\"targetLabel\":\"Child One\",\"role\":\"source\",\"title\":\"@root sent @\\\"Child One\\\"\",\"body\":\"queued across same-name api rotation\",\"deliveryStatus\":\"queued\"}",
+            "created_at": 1789333200000,
+            "from_ref": "msg:00000000-0000-4000-8001-00000000001b"
+          },
+          {
+            "id": 48,
+            "task_id": "00000000-0000-4000-8001-000000000001",
+            "seq": 48,
+            "type": "assistant_message",
+            "data": "{\"text\":\"Rotation entry queued.\",\"epoch\":\"00000000-0000-4000-8001-000000000002\",\"segmentId\":12}",
+            "created_at": 1789333200000,
+            "from_ref": "agent"
+          },
+          {
+            "id": 49,
+            "task_id": "00000000-0000-4000-8001-000000000001",
+            "seq": 49,
+            "type": "prompt_done",
+            "data": "{\"stopReason\":\"end_turn\",\"promptId\":\"prompt-12\"}",
+            "created_at": 1789333200000,
+            "from_ref": "agent"
+          },
+          {
+            "id": 50,
+            "task_id": "00000000-0000-4000-8001-000000000001",
+            "seq": 50,
+            "type": "system_message",
+            "data": "{\"kind\":\"collaboration\",\"messageId\":\"00000000-0000-4000-8000-000000000016\",\"sourceTaskId\":\"65be5181-7353-5694-9a12-8ab9ca31e613\",\"sourceLabel\":\"Child One\",\"targetTaskId\":\"00000000-0000-4000-8001-000000000001\",\"targetLabel\":\"root\",\"role\":\"target\",\"title\":\"@\\\"Child One\\\" sent @root\",\"body\":\"Task status: done\\nRotation entry delivered.\"}",
+            "created_at": 1789333200000,
+            "from_ref": "msg:00000000-0000-4000-8000-000000000016"
+          },
+          {
+            "id": 51,
+            "task_id": "00000000-0000-4000-8001-000000000001",
+            "seq": 51,
+            "type": "collaboration_prompt",
+            "data": "{\"messageIds\":[\"00000000-0000-4000-8000-000000000016\"],\"text\":\"From \\\"Child One\\\" (task id 65be5181-7353-5694-9a12-8ab9ca31e613):\\n---8<---\\nTask status: done\\nRotation entry delivered.\\n---8<---\",\"truncated\":false,\"rawSize\":126}",
+            "created_at": 1789333200000,
+            "from_ref": "system"
+          },
+          {
+            "id": 52,
+            "task_id": "00000000-0000-4000-8001-000000000001",
+            "seq": 52,
+            "type": "assistant_message",
+            "data": "{\"text\":\"Report received.\",\"epoch\":\"00000000-0000-4000-8001-0000000003e9\",\"segmentId\":1}",
+            "created_at": 1789333200000,
+            "from_ref": "agent"
+          },
+          {
+            "id": 53,
+            "task_id": "00000000-0000-4000-8001-000000000001",
+            "seq": 53,
+            "type": "prompt_done",
+            "data": "{\"stopReason\":\"end_turn\",\"promptId\":\"prompt-1\"}",
+            "created_at": 1789333200000,
+            "from_ref": "agent"
           }
         ],
         "messages": [
           {
             "id": "00000000-0000-4000-8001-000000000009",
             "source_task_id": "00000000-0000-4000-8001-000000000001",
-            "direct_target_task_id": "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+            "direct_target_task_id": "65be5181-7353-5694-9a12-8ab9ca31e613",
             "source_actor": "agent",
             "body": "queued while post down",
             "created_at": 1789333200000
           },
           {
             "id": "00000000-0000-4000-8000-000000000006",
-            "source_task_id": "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+            "source_task_id": "65be5181-7353-5694-9a12-8ab9ca31e613",
             "direct_target_task_id": "00000000-0000-4000-8001-000000000001",
             "source_actor": "agent",
             "body": "Task status: done\nHandled after post reconnect.",
@@ -6595,14 +7105,14 @@
           {
             "id": "00000000-0000-4000-8001-00000000000d",
             "source_task_id": "00000000-0000-4000-8001-000000000001",
-            "direct_target_task_id": "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+            "direct_target_task_id": "65be5181-7353-5694-9a12-8ab9ca31e613",
             "source_actor": "agent",
             "body": "drop first 202",
             "created_at": 1789333200000
           },
           {
             "id": "00000000-0000-4000-8000-000000000009",
-            "source_task_id": "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+            "source_task_id": "65be5181-7353-5694-9a12-8ab9ca31e613",
             "direct_target_task_id": "00000000-0000-4000-8001-000000000001",
             "source_actor": "agent",
             "body": "Task status: done\nHandled after dropped 202.",
@@ -6610,7 +7120,7 @@
           },
           {
             "id": "00000000-0000-4000-8000-00000000000c",
-            "source_task_id": "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+            "source_task_id": "65be5181-7353-5694-9a12-8ab9ca31e613",
             "direct_target_task_id": "00000000-0000-4000-8001-000000000001",
             "source_actor": "agent",
             "body": "Task status: done\nOffline report one.",
@@ -6618,7 +7128,7 @@
           },
           {
             "id": "00000000-0000-4000-8000-00000000000f",
-            "source_task_id": "f5ddc61d-ee01-5065-b4d7-fd24c7ca29ee",
+            "source_task_id": "e0df3962-40eb-5b39-9063-f3b9ffbaccf2",
             "direct_target_task_id": "00000000-0000-4000-8001-000000000001",
             "source_actor": "agent",
             "body": "Task status: done\nOffline report two.",
@@ -6627,7 +7137,7 @@
           {
             "id": "00000000-0000-4000-8001-000000000013",
             "source_task_id": "00000000-0000-4000-8001-000000000001",
-            "direct_target_task_id": "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+            "direct_target_task_id": "65be5181-7353-5694-9a12-8ab9ca31e613",
             "source_actor": "agent",
             "body": "held first",
             "created_at": 1789333200000
@@ -6635,17 +7145,33 @@
           {
             "id": "00000000-0000-4000-8001-000000000016",
             "source_task_id": "00000000-0000-4000-8001-000000000001",
-            "direct_target_task_id": "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+            "direct_target_task_id": "65be5181-7353-5694-9a12-8ab9ca31e613",
             "source_actor": "agent",
             "body": "second after receipt",
             "created_at": 1789333200000
           },
           {
             "id": "00000000-0000-4000-8000-000000000013",
-            "source_task_id": "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+            "source_task_id": "65be5181-7353-5694-9a12-8ab9ca31e613",
             "direct_target_task_id": "00000000-0000-4000-8001-000000000001",
             "source_actor": "agent",
             "body": "Task status: done\nSecond after receipt done.",
+            "created_at": 1789333200000
+          },
+          {
+            "id": "00000000-0000-4000-8001-00000000001b",
+            "source_task_id": "00000000-0000-4000-8001-000000000001",
+            "direct_target_task_id": "65be5181-7353-5694-9a12-8ab9ca31e613",
+            "source_actor": "agent",
+            "body": "queued across same-name api rotation",
+            "created_at": 1789333200000
+          },
+          {
+            "id": "00000000-0000-4000-8000-000000000016",
+            "source_task_id": "65be5181-7353-5694-9a12-8ab9ca31e613",
+            "direct_target_task_id": "00000000-0000-4000-8001-000000000001",
+            "source_actor": "agent",
+            "body": "Task status: done\nRotation entry delivered.",
             "created_at": 1789333200000
           }
         ],
@@ -6703,14 +7229,26 @@
             "task_id": "00000000-0000-4000-8001-000000000001",
             "role": "target",
             "created_at": 1789333200000
+          },
+          {
+            "message_id": "00000000-0000-4000-8001-00000000001b",
+            "task_id": "00000000-0000-4000-8001-000000000001",
+            "role": "source",
+            "created_at": 1789333200000
+          },
+          {
+            "message_id": "00000000-0000-4000-8000-000000000016",
+            "task_id": "00000000-0000-4000-8001-000000000001",
+            "role": "target",
+            "created_at": 1789333200000
           }
         ],
         "deliveries": [
           {
             "id": "00000000-0000-4000-8001-00000000000a",
             "message_id": "00000000-0000-4000-8001-000000000009",
-            "recipient_task_id": "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
-            "idempotency_key": "00000000-0000-4000-8001-000000000009:9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+            "recipient_task_id": "65be5181-7353-5694-9a12-8ab9ca31e613",
+            "idempotency_key": "00000000-0000-4000-8001-000000000009:65be5181-7353-5694-9a12-8ab9ca31e613",
             "status": "delivered",
             "queued_at": 1789333200000,
             "delivered_at": 1789333200000,
@@ -6741,8 +7279,8 @@
           {
             "id": "00000000-0000-4000-8001-00000000000e",
             "message_id": "00000000-0000-4000-8001-00000000000d",
-            "recipient_task_id": "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
-            "idempotency_key": "00000000-0000-4000-8001-00000000000d:9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+            "recipient_task_id": "65be5181-7353-5694-9a12-8ab9ca31e613",
+            "idempotency_key": "00000000-0000-4000-8001-00000000000d:65be5181-7353-5694-9a12-8ab9ca31e613",
             "status": "delivered",
             "queued_at": 1789333200000,
             "delivered_at": 1789333200000,
@@ -6805,8 +7343,8 @@
           {
             "id": "00000000-0000-4000-8001-000000000014",
             "message_id": "00000000-0000-4000-8001-000000000013",
-            "recipient_task_id": "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
-            "idempotency_key": "00000000-0000-4000-8001-000000000013:9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+            "recipient_task_id": "65be5181-7353-5694-9a12-8ab9ca31e613",
+            "idempotency_key": "00000000-0000-4000-8001-000000000013:65be5181-7353-5694-9a12-8ab9ca31e613",
             "status": "delivered",
             "queued_at": 1789333200000,
             "delivered_at": 1789333200000,
@@ -6821,8 +7359,8 @@
           {
             "id": "00000000-0000-4000-8001-000000000017",
             "message_id": "00000000-0000-4000-8001-000000000016",
-            "recipient_task_id": "9232ac44-e4e4-5a50-8e9a-b35107e387f4",
-            "idempotency_key": "00000000-0000-4000-8001-000000000016:9232ac44-e4e4-5a50-8e9a-b35107e387f4",
+            "recipient_task_id": "65be5181-7353-5694-9a12-8ab9ca31e613",
+            "idempotency_key": "00000000-0000-4000-8001-000000000016:65be5181-7353-5694-9a12-8ab9ca31e613",
             "status": "delivered",
             "queued_at": 1789333200000,
             "delivered_at": 1789333200000,
@@ -6847,6 +7385,38 @@
             "source_remote_role": "child",
             "source_remote_host": "owner",
             "source_entry_id": "00000000-0000-4000-8000-000000000013",
+            "source_label": "Child One",
+            "source_category": "report"
+          },
+          {
+            "id": "00000000-0000-4000-8001-00000000001c",
+            "message_id": "00000000-0000-4000-8001-00000000001b",
+            "recipient_task_id": "65be5181-7353-5694-9a12-8ab9ca31e613",
+            "idempotency_key": "00000000-0000-4000-8001-00000000001b:65be5181-7353-5694-9a12-8ab9ca31e613",
+            "status": "delivered",
+            "queued_at": 1789333200000,
+            "delivered_at": 1789333200000,
+            "failed_at": null,
+            "failure_reason": null,
+            "source_remote_role": null,
+            "source_remote_host": null,
+            "source_entry_id": null,
+            "source_label": null,
+            "source_category": null
+          },
+          {
+            "id": "00000000-0000-4000-8000-000000000016",
+            "message_id": "00000000-0000-4000-8000-000000000016",
+            "recipient_task_id": "00000000-0000-4000-8001-000000000001",
+            "idempotency_key": "00000000-0000-4000-8000-000000000016:00000000-0000-4000-8001-000000000001",
+            "status": "delivered",
+            "queued_at": 1789333200000,
+            "delivered_at": 1789333200000,
+            "failed_at": null,
+            "failure_reason": null,
+            "source_remote_role": "child",
+            "source_remote_host": "owner",
+            "source_entry_id": "00000000-0000-4000-8000-000000000016",
             "source_label": "Child One",
             "source_category": "report"
           }

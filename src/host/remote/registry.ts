@@ -160,10 +160,11 @@ export class HostRegistry implements RemoteTaskCreateTransport {
   async create(
     host: string,
     input: RemoteTaskCreateInput,
+    beforeSend?: (attempt: number) => boolean | void,
   ): Promise<TaskCreateResult> {
     const connection = this.connections.get(host);
     if (!connection) throw new TaskHostNotConfiguredError(host);
-    const attempt = await connection.createTask(input);
+    const attempt = await connection.createTask(input, beforeSend);
     switch (attempt.kind) {
       case "success":
         return attempt.result;

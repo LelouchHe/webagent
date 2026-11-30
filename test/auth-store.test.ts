@@ -14,11 +14,38 @@ import { generateToken, hashToken } from "../src/auth.ts";
 
 describe("AuthStore", () => {
   it("defines the complete scope vocabulary in one place", () => {
-    assert.deepEqual(AUTH_SCOPES, ["admin", "api", "host"]);
-    assert.equal(isScope("host"), true);
+    assert.deepEqual(AUTH_SCOPES, ["admin", "api"]);
+    assert.equal(isScope("api"), true);
+    assert.equal(isScope("admin"), true);
+    assert.equal(isScope("host"), false);
     assert.equal(isScope("read"), false);
     assert.equal(isScope("write"), false);
     assert.equal(isScope(undefined), false);
+  });
+
+  it("rejects leftover host scope rows on load()", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "webagent-auth-legacy-host-"));
+    try {
+      const authPath = join(dir, "auth.json");
+      writeFileSync(
+        authPath,
+        JSON.stringify({
+          tokens: [
+            {
+              name: "hub-legacy",
+              scope: "host",
+              hash: hashToken(generateToken()),
+              createdAt: Date.now(),
+              lastUsedAt: null,
+            },
+          ],
+        }),
+      );
+      const legacyStore = new AuthStore(authPath);
+      await assert.rejects(() => legacyStore.load(), /scope invalid/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
   let tmpDir: string;
   let authPath: string;

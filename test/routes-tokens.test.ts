@@ -97,7 +97,20 @@ describe("tokens CRUD", () => {
       JSON.stringify({ name, scope: "read" }),
     );
     assert.equal(created.status, 400);
-    assert.match(JSON.parse(created.body).error, /'api' or 'host'/);
+    assert.match(JSON.parse(created.body).error, /'api'/);
+
+    const hostRejected = await req(
+      port,
+      "POST",
+      "/api/v1/tokens",
+      {
+        Authorization: `Bearer ${adminToken}`,
+        "Content-Type": "application/json",
+      },
+      JSON.stringify({ name: `legacy-host-${Date.now()}`, scope: "host" }),
+    );
+    assert.equal(hostRejected.status, 400);
+    assert.match(JSON.parse(hostRejected.body).error, /'api'/);
   });
 
   it("POST /tokens rejects admin scope", async () => {

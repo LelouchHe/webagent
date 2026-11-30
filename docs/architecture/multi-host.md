@@ -19,26 +19,73 @@ continues to address the created Task by its stable Task id.
 | Local Task | parent id | remote-created Task id |
 | Remote Task | child id | external parent id |
 | Role | `child` | `parent` |
-| Link name | configured host name | authenticated host token name |
+| Link name | configured host name | authenticated peer token name |
 
 The owner Task remains a parentless archived top in its local tree. Local
 `parent_id` structure is authoritative; the external relation is used when no
 local parent exists. Links are durable decisions. Reachability is in memory
 and never becomes a Task fact; there is no remote-child mirror.
 
-Every host call authenticates with an owner-issued `host`-scoped token. Host
-scope reaches only `auth/verify`, `GET /api/v1/agents`, `GET /api/v1/agents/:agentId`,
-`POST /api/v1/agents/:agentId/probe`, the three link routes, task create, task
-cancel, task delete, and the per-Task status and events reads; it has no task list,
-no `/api/v1/hosts`, no `POST /api/v1/agents/reload`, no browser SSE,
-and no `/tasks/:id/messages`. Per-Task reads, cancels, and deletes are further limited to Tasks whose
-`parent` row names the authenticated token.
+Every host call authenticates with an owner-issued `api` token. There is no
+separate host scope. The token has the owner's normal `api` capability; peer
+semantics come from explicit request facts, durable relation rows, and the
+authenticated token name. Per-Task protocol operations still verify the
+relevant external-parent/child fact rather than treating the Task id alone as
+authority.
 
-There is no multi-host protocol version. When upgrading across instances, update
-and restart owners before hubs so owner entry `ops` and new routes (such as
-`GET /api/v1/agents/:agentId` and `POST /api/v1/agents/:agentId/probe`) are
-active before hubs call them; malformed current-wire responses fail as invalid
-responses.
+There is no multi-host protocol version. The host-scope removal uses the
+explicit cutover below; mixing old and new binaries or credentials is
+unsupported.
+
+## Credential cutover
+
+This is an operator cutover, not an online rolling upgrade. Run it once for
+every configured edge, including any reverse edge.
+
+1. **While both old services still run**, stop initiating new cross-instance
+   writes and settle unknown synchronous writes. On the **owner (issuer)**,
+   revoke the old token and issue an `api` token with the same name:
+
+   ```bash
+   curl --fail-with-body -X DELETE \
+     -H "Authorization: Bearer $ISSUER_ADMIN_TOKEN" \
+     "$ISSUER_URL/api/v1/tokens/$PEER_NAME"
+   curl --fail-with-body -X POST \
+     -H "Authorization: Bearer $ISSUER_ADMIN_TOKEN" \
+     -H "Content-Type: application/json" \
+     -d "{\"name\":\"$PEER_NAME\",\"scope\":\"api\"}" \
+     "$ISSUER_URL/api/v1/tokens"
+   ```
+
+   On the **hub (caller)**, update the credential source that this host's
+   `[hosts.*].token` points to with the returned token. It may be a file,
+   keychain entry, or literal config value; use the form already configured.
+   Confirm no abandoned old host token remains on the owner. Repeat for every
+   live edge, including the reverse edge.
+
+2. On **both machines**, stop the service and install the complete new package
+   or full checkout build, not an individual file:
+
+   ```bash
+   systemctl --user stop webagent
+   npm install --global --force "$WEBAGENT_PACKAGE_TGZ"
+   ```
+
+3. On the **hub (caller)**, confirm each real credential source is updated. On
+   **both machines**, start the service, owner first. Then verify every edge
+   from the caller and confirm the issuer exposes no `host`-scoped rows:
+
+   ```bash
+   systemctl --user start webagent
+   curl --fail-with-body -H "Authorization: Bearer $CALLER_ADMIN_TOKEN" \
+     "$CALLER_URL/api/v1/hosts"
+   curl --fail-with-body -H "Authorization: Bearer $ISSUER_ADMIN_TOKEN" \
+     "$ISSUER_URL/api/v1/tokens"
+   ```
+
+The `systemctl` examples are for systemd; use the platform's equivalent service
+commands. The link queue does not need to drain. Persisted entries continue
+from their original cursors after the same-name credential rotation.
 
 ## Two paths for every remote call
 
@@ -124,12 +171,12 @@ For fact-based task creation, a created Task's id is derived from the op id:
 
 ```text
  taskId = opIdentity(TASK_CREATE_NAMESPACE, caller scope, opId)   UUIDv5, computed by the owner
- caller scope = host:<token name> | token:<token name> | agent:<parent Task id>
+ caller scope = token:<token name> | agent:<parent Task id>
 ```
 
 ```text
  hub                                              owner
-  |-- POST /tasks  X-Client-Op-Id: K ------------>|  id = opIdentity(TASK_CREATE_NAMESPACE, host:hubA, K)
+  |-- POST /tasks  X-Client-Op-Id: K ------------>|  id = opIdentity(TASK_CREATE_NAMESPACE, token:hubA, K)
   |      x  response lost (unknown)               |  writes Task id + parent row (one tx)
   |-- POST /tasks  X-Client-Op-Id: K (retry) ----->|  Task id exists, same parent edge + agent
   |<----------------------- 201, same Task id ----|  nothing written; current Task returned
@@ -139,7 +186,7 @@ For fact-based task creation, a created Task's id is derived from the op id:
 A replay compares the Task's current parent edge or link and its current
 agent binding with the request; it returns the Task as it is now, so a later
 rename does not turn a retry into a conflict, but a later move does, and so
-does a rebind when the request named its agent (host create always does). A different parent or agent under the same op id is
+does a rebind when the request named its agent (peer create always does). A different parent or agent under the same op id is
 `409 create_op_conflict`; a soft-deleted Task is `404 target_deleted`. A Task
 hard-deleted inside the retry window is recreated by a replay (see Known
 issues). Link pushes follow the same rule: the inbound delivery id is the
@@ -284,7 +331,7 @@ The hub's outbox pump sends the entries after `pushed_pos`, one at a time, in
 order. The operation id is the entry id. The owner handles a push in this
 order:
 
-1. The HTTP layer authenticates the host token; its name selects the link.
+1. The HTTP layer authenticates the peer's `api` token; its name selects the link.
 2. Parse and canonicalize the envelope. Invalid input is an explicit `400`.
 3. Look for the persisted fact. For a message or report, that is the inbound
    delivery with the same `(link, entry id)`: identical canonical content
@@ -608,11 +655,45 @@ it does not record the caller-side transcript row.
 
 The remote transport sends one request through `shared/sync/request` with an
 8-second timeout. An unknown result is retried up to twice with the same op id;
-a still-unknown result is returned to the caller. The owner accepts a Host
-create only with a non-empty opaque external `parentId`, derives the Task id
-from the op id (see Idempotent operations), creates a deferred Task with an
-empty execution slot, and commits the `parent` row in the same transaction. It
-does not start ACP. After a `201`, Core records the `child` row through a
+a still-unknown result is returned to the caller. The receiving instance
+classifies `parentId` by local fact: a live local Task is a local parent; a
+local tombstone is `404`; any id not present locally is the caller's external
+parent and records the caller's authenticated token name. Omitted/null
+`parentId` keeps the normal Root default.
+
+```text
+POST /api/v1/tasks {parentId: X}            (receiving instance, any caller)
+  X omitted / null ------------------------> local Root parent (unchanged)
+  X is a live local Task -------------------> local parent
+                                               ACP/session work, then under the
+                                               tree lock: X still alive? else reject
+  X is a local tombstone -------------------> parent not found (never external)
+  otherwise --------------------------------> external parent of the caller
+                                               remote_host = authenticated token name
+                                               one transaction: X still not local?
+                                                 insert Task + empty binding +
+                                                 creation anchor + parent relation
+                                               no ACP; reply parentId:null
+```
+
+On the normal path only a hub's `task_create host=<owner>` reaches the external
+branch: the parent lives on the hub, and the hub has checked it before every
+send. A browser `/new` on a remote task is a command on its parent and goes to
+the parent's instance, where the parent is local.
+
+Classification and commit share the corresponding write critical section. A
+live local parent is rechecked after ACP/session work and under the tree
+mutation lock: if it died meanwhile, creation is rejected and is never
+reclassified as external. The external branch rechecks that the parent id is
+still absent from local facts inside the same transaction that inserts the
+deferred Task, empty execution binding, creation anchor, and `parent` relation.
+It requires a bare explicit agent (there is no local parent to inherit one
+from) and never starts ACP. The response has the same shape as any create,
+including `model` and `thinking`. Replays check the surviving Task, external parent
+id, authenticated name, and agent. `POST /api/v1/tasks` remains fact-idempotent
+and bypasses the generic `ops` table.
+
+After a `201`, Core records the hub's symmetric `child` row through a
 caller-generation fence and writes the same `Created task` row as a local
 create; recording an edge that already exists is a no-op, a different edge is a
 conflict. A concurrent duplicate that loses the primary-key race simply fails,
@@ -643,7 +724,7 @@ existence fact, not a browsable local topology.
 and use the shared history projector, bounds, and MCP response shapes. These
 reads never start ACP. The hub restricts targets to its own `child` rows; the
 owner authorizes status and events reads by matching the target's `parent` row
-to the authenticated host token name. Search cold-reads the complete owner
+to the authenticated peer token name. Search cold-reads the complete owner
 history because the owner has no server-side search endpoint.
 
 ## Agent directory
@@ -822,9 +903,9 @@ local or remote.
    │                         │ resolve credential; U = randomUUID()    │                          │
    │                         │ each send (≤3 tries, same U):           │                          │
    │                         │   agent: generation fence (beforeSend)  │                          │
-   │                         ├── POST /tasks/R1/cancel (opId: U) ─────►│ ops (host:hub, U):       │
+   │                         ├── POST /tasks/R1/cancel (opId: U) ─────►│ ops (token:hub, U):      │
    │                         │   user: {}                              │  replay if already done  │
-   │                         │   agent: {reason, sourceLabel}          │  else read + parse body  │
+   │                         │   agent: {kind:"agent",reason,sourceLabel} │ else read + parse body │
    │                         │                                         │  R1 live & parent link   │
    │                         │                                         │  = token name? no → 404  │
    │                         │                                         │  yes → local cancel ────►│ turn stops
@@ -840,19 +921,15 @@ local or remote.
    │  budget exhausted · 409 op_aborted · post-unknown 4xx → unknown, no P source row             │
 ```
 
-On the owner, `POST /api/v1/tasks/:id/cancel` is in host scope and runs an
-owner-local branch that never forwards to another host, protected at the HTTP
-entry by the owner's `ops` table when `X-Client-Op-Id` is sent. The owner parses
-and validates the strict request body first (a
-user cancel with no source, or an agent cancel carrying `reason` and a bounded
-`sourceLabel` snapshot), then verifies that the target exists and its
-external-parent link matches the authenticated host token name, returning `404`
-otherwise.
+On the owner, every cancel runs the same path whoever sends it; the body never
+changes what is cancelled or which errors are possible. A body with `kind`
+(`{kind:"user"}` or `{kind:"agent", reason, sourceLabel}`) only describes who
+asked, for audit. `ops` protects the HTTP entry when `X-Client-Op-Id` is sent.
 
 Recording matches local rules: user cancels write no rows on either host. For an
 agent cancel, the hub checks the caller's execution generation before every
 HTTP send and after the remote call; the owner writes the `target`
-`task_cancel` row deriving `sourceTaskId` from the matched edge and taking the
+`task_cancel` row deriving `sourceTaskId` from the Task's external-parent edge and taking the
 target title locally, and the hub writes the `source` row after the response
 returns. A first-attempt `404` or other business `4xx` is returned as a
 definitive rejection; timeouts, `5xx`, and network errors trigger bounded
@@ -880,7 +957,7 @@ Hub: DELETE P                               Owner: R1
       recheck current subtree membership &
       child edge (skip on 1st try if gone;
       stop as unknown if retry fence fails)
-      DELETE /api/v1/tasks/R1 (opId: U_i) --> ops (host:hub, U_i):
+      DELETE /api/v1/tasks/R1 (opId: U_i) --> ops (token:hub, U_i):
                                                 replay 200 if already done
                                                 else authenticate parent link
                                                 delete descendants first
@@ -894,13 +971,38 @@ Hub: DELETE P                               Owner: R1
     commit P (replace it on Root exit)
 ```
 
-Only a matching `200` confirms deletion. Each remote child hop generates its
-own single-hop `X-Client-Op-Id` UUID and performs bounded retries (up to 2
+```text
+DELETE /api/v1/tasks/T                      (owner, at route entry)
+  T has a remote_tasks parent edge with
+  remote_host == authenticated token name ---> peer delete, fixed for the whole
+                                               operation: pre-check, before each
+                                               send/retry, final check under lock;
+                                               edge gone -> the same error a local
+                                               delete returns when its subtree
+                                               changed; T kept
+  otherwise --------------------------------> normal delete (owner user deleting
+                                               its own R1 included)
+```
+
+At route entry, a peer delete is fixed when R1 has an external-parent edge
+whose `remote_host` equals the authenticated token name. From that point the
+operation never downgrades: if the edge disappears before a send, retry, or
+final commit, R1 is kept. With no matching edge at entry, the request is a
+normal owner delete, including an owner user's ordinary deletion of R1. Both
+kinds return the same responses and errors as any local delete; only the stored
+edge decides which fences apply.
+
+A matching `200`, or a definite owner `404` whose body is exactly
+`{"error":"Task not found"}`, confirms that the child is gone, including when it
+arrives on a retry after an unknown attempt: the goal of delete is that the
+child no longer exists, as it is locally. Any other plain JSON `404` stays
+unknown. Each
+remote child hop generates its own single-hop `X-Client-Op-Id` UUID and performs bounded retries (up to 2
 retries) on unknown outcomes, re-checking the subtree membership and parent
 link fence before every HTTP send (stopping as `unknown` without sending again
 if a post-unknown fence fails). A first-attempt typed `4xx` rejection
 (including `404`) stops the command immediately as `rejected`, whereas `409
-op_aborted`, any `4xx` after a prior unknown attempt, or an exhausted retry
+op_aborted`, any other `4xx` after a prior unknown attempt, or an exhausted retry
 budget stops the command as `unknown` without further retries, compensation, or
 re-running the whole tree. The error reports any children already confirmed
 deleted; an unknown result means the last child may also have changed. A
@@ -959,11 +1061,12 @@ cross-cutting rules so individual features do not diverge:
    op_aborted`, or any `4xx` received after an earlier unknown attempt). HTTP
    handlers on the hub surface `unknown` remote outcomes as `502 Bad Gateway`
    with `outcome: "unknown"`, never disguised as a local `404` or `409`.
-3. **Link-scoped `host` authorization.** A `host`-scoped token reaches only the
-   explicit allowlist in `src/auth-middleware.ts`. Every per-Task read or
-   mutation under `host` scope verifies that the target Task's `remote_tasks`
-   `parent` row names the authenticated token (`remote_host === principal.name`),
-   never authorizing by bare `taskId` alone.
+3. **Link-scoped peer meaning.** Peers use ordinary `api` credentials. Each
+   protocol operation derives its peer meaning from request facts plus the
+   authenticated token name; Task reads and lifecycle mutations still verify
+   the relevant `remote_tasks` row
+   (`remote_host === principal.name`), never authorizing by bare `taskId`
+   alone.
 4. **Fan-out and merging stay above `HostConnection`.** Each `HostConnection`
    speaks to one configured peer. Multi-host aggregation (such as merging local
    Tasks with remote children on list reads) and multi-child orchestration (such

@@ -24,7 +24,7 @@ export interface ProvisionHostTokenOptions {
   transform?: (token: string) => string;
   write?: boolean;
   waitFor?: "connected" | null;
-  scope?: "api" | "host";
+  scope?: "api";
 }
 
 export function hostTokenPath(
@@ -51,7 +51,7 @@ export async function provisionHostToken(
     .instance("owner")
     .rest("POST", "/api/v1/tokens", {
       name: "hub-connection",
-      scope: options.scope ?? "host",
+      scope: options.scope ?? "api",
     });
   const body = response.body as JsonObject;
   if (
