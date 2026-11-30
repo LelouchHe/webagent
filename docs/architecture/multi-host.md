@@ -39,62 +39,116 @@ unsupported.
 
 ## Credential cutover
 
-This is an operator cutover, not an online rolling upgrade. Before running the
-first command, keep both old services up with the old credential still valid,
-stop initiating new cross-instance creates/cancels/deletes, and settle every
-old synchronous write whose result is unknown. In particular, an unknown
-create must be resolved (or explicitly abandoned) while the old
-`host:<name>` identity is still available: retrying its client op id in the new
-`token:<name>` namespace can derive a different Task id.
+This is an operator cutover, not an online rolling upgrade.
 
-For two instances named `hub` and `owner`, with the owner admin endpoint at
-`$OWNER_URL`, the old peer token named `$PEER_NAME`, and the hub credential file
-at `$HUB_TOKEN_FILE`, run this sequence in order:
+### 1. Rotate credentials while both old services still run
+
+Stop initiating new cross-instance creates/cancels/deletes and settle every
+old synchronous write whose result is unknown. Resolve an unknown create (or
+explicitly abandon it) while the old `host:<name>` identity still exists:
+retrying its client op id in the new `token:<name>` namespace can derive a
+different Task id.
+
+On every instance, list both configured outbound edges and the token rows that
+it issued:
 
 ```sh
-# 1. Gate passed above; old binaries and services are still running.
-curl --fail-with-body -X DELETE \
-  -H "Authorization: Bearer $OWNER_ADMIN_TOKEN" \
-  "$OWNER_URL/api/v1/tokens/$PEER_NAME"
-
-# Reuse exactly the same authenticated name, now with api scope.
-curl --fail-with-body -X POST \
-  -H "Authorization: Bearer $OWNER_ADMIN_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d "{\"name\":\"$PEER_NAME\",\"scope\":\"api\"}" \
-  "$OWNER_URL/api/v1/tokens" |
-  node -e 'let s=""; process.stdin.on("data",d=>s+=d); process.stdin.on("end",()=>process.stdout.write(JSON.parse(s).token))' \
-  > "$HUB_TOKEN_FILE"
-chmod 600 "$HUB_TOKEN_FILE"
-
-# 2. Stop both sides. Run each platform command on its respective instance.
-systemctl --user stop webagent          # hub
-systemctl --user stop webagent          # owner
-
-# 3. Install the new binaries and change both configs to use the api token
-#    (same peer name). No schema/data copy or queue purge is required.
-install -m 0755 "$NEW_WEBAGENT_BIN" "$WEBAGENT_BIN"   # each instance
-systemctl --user start webagent          # owner
-systemctl --user start webagent          # hub
-
-# 4. Verify. Neither auth.json may contain a host scope, and the link must
-#    reconnect under the same name.
-curl --fail-with-body -H "Authorization: Bearer $OWNER_ADMIN_TOKEN" \
-  "$OWNER_URL/api/v1/tokens"
-curl --fail-with-body -H "Authorization: Bearer $HUB_ADMIN_TOKEN" \
-  "$HUB_URL/api/v1/hosts"
+curl --fail-with-body -H "Authorization: Bearer $ADMIN_TOKEN" \
+  "$INSTANCE_URL/api/v1/hosts"
+curl --fail-with-body -H "Authorization: Bearer $ADMIN_TOKEN" \
+  "$INSTANCE_URL/api/v1/tokens"
+grep -n '^\\[hosts\\.' "$CONFIG_PATH"
 ```
 
-Repeat the revoke/issue token-file exchange in the reverse direction for
-every configured `[hosts.*]` edge on the other instance; never reuse the raw
-token from one direction as a name check on the other.
+Make an inventory of every outbound `[hosts.<name>]` edge and the instance that
+issued its credential. For each **live** edge on both directions, run the
+following on the issuing/target instance, with `$PEER_NAME` set to the edge's
+authenticated name and `$PEER_CREDENTIAL_SOURCE` set to the caller's real
+token source. If the config uses `token = "!command"`, update the file,
+keychain entry, or other value that command reads rather than editing only
+`config.toml`.
 
+The temporary response and token files are written before the credential
+source is replaced. A failed HTTP request or parse cannot truncate the old
+credential.
+
+```sh
+set -euo pipefail
+response_file="$(mktemp)"
+token_file="$(mktemp)"
+trap 'rm -f "$response_file" "$token_file"' EXIT
+
+curl --fail-with-body -X DELETE \
+  -H "Authorization: Bearer $ISSUER_ADMIN_TOKEN" \
+  "$ISSUER_URL/api/v1/tokens/$PEER_NAME"
+
+curl --fail-with-body -X POST \
+  -H "Authorization: Bearer $ISSUER_ADMIN_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d "{\"name\":\"$PEER_NAME\",\"scope\":\"api\"}" \
+  "$ISSUER_URL/api/v1/tokens" >"$response_file"
+
+PEER_NAME="$PEER_NAME" node -e 'const fs=require("fs"); const x=JSON.parse(fs.readFileSync(process.argv[1],"utf8")); if (x.name!==process.env.PEER_NAME || x.scope!=="api" || typeof x.token!=="string" || !x.token.startsWith("wat_")) process.exit(1); process.stdout.write(x.token)' \
+  "$response_file" >"$token_file"
+test -s "$token_file"
+install -m 600 "$token_file" "$PEER_CREDENTIAL_SOURCE"
+trap - EXIT
+rm -f "$response_file" "$token_file"
+```
+
+After processing every live edge, revoke any abandoned old `host` rows that do
+not correspond to a configured edge. Do this explicitly by name, after
+confirming it is not in use:
+
+```sh
+curl --fail-with-body -X DELETE \
+  -H "Authorization: Bearer $ISSUER_ADMIN_TOKEN" \
+  "$ISSUER_URL/api/v1/tokens/$ABANDONED_NAME"
+```
+
+Run the token-list command again on **both** instances. It must show no `host`
+scope and every configured edge must have exactly one matching `api` row.
+
+### 2. Stop and install both complete builds
+
+Stop every end first. Install the whole release package or a full checkout
+build on each side; replacing a single JavaScript file is not a complete
+upgrade. With the release tarball from `npm pack`:
+
+```sh
+systemctl --user stop webagent          # hub
+systemctl --user stop webagent          # owner
+npm install --global --force "$WEBAGENT_PACKAGE_TGZ"   # hub
+npm install --global --force "$WEBAGENT_PACKAGE_TGZ"   # owner
+```
+
+Update both real credential sources and their package/config paths, including
+the target of any `!command` used by `[hosts.*].token`. Then start and verify
+all directions:
+
+```sh
+systemctl --user start webagent          # owner
+systemctl --user start webagent          # hub
+curl --fail-with-body -H "Authorization: Bearer $HUB_ADMIN_TOKEN" \
+  "$HUB_URL/api/v1/hosts"
+curl --fail-with-body -H "Authorization: Bearer $OWNER_ADMIN_TOKEN" \
+  "$OWNER_URL/api/v1/hosts"
+curl --fail-with-body -H "Authorization: Bearer $HUB_ADMIN_TOKEN" \
+  "$HUB_URL/api/v1/tokens"
+curl --fail-with-body -H "Authorization: Bearer $OWNER_ADMIN_TOKEN" \
+  "$OWNER_URL/api/v1/tokens"
+```
+
+Every configured edge must be connected, every token list must be `api`/`admin`
+only, and the reverse edge is part of the same main flow rather than an
+optional postscript.
+
+The shown `systemctl` commands are the systemd form; use the equivalent
+stop/start commands from [Autostart](../autostart.md) for launchd or Windows.
 The link queue does **not** need to drain before token rotation or restart.
 Persisted entries resume from the original `pushed_pos`/`applied_pos` cursor
 under the same authenticated name; neither duplicate delivery nor queue reset
-is part of the cutover. The shown `systemctl` commands are the systemd form;
-use the equivalent stop/start commands from [Autostart](../autostart.md) when
-the service is managed by launchd or Windows Task Scheduler.
+is part of the cutover.
 
 ## Two paths for every remote call
 

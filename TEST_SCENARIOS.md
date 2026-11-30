@@ -26,7 +26,7 @@ spot gaps, and decide what still needs to be added without reading every spec.
   - Local file viewer (arbitrary paths, signed bytes, slash picker, responsive viewer)
   - cross-instance Task lifecycle over ordinary `api` credentials, explicit
     parent/cancel/delete classification, deferred ACP, durable links, and
-    same-name credential cutover
+    same-name credential rotation
 
 ### Multi-host collaboration
 
@@ -95,9 +95,9 @@ spot gaps, and decide what still needs to be added without reading every spec.
     `pushed_pos` and unblocks the second entry before the held response releases
   - E3: waiting parent with a linked remote child while watch is disconnected
     suppresses the `No visible wake source` note
-  - a same-name `api` credential cutover leaves a persisted, undelivered link
-    entry at its original cursor; restart sends that entry exactly once and
-    never replays ids before the saved `pushed_pos`
+  - a same-name `api` credential rotation guard leaves a persisted, undelivered
+    link entry at its original cursor; restart sends that entry exactly once
+    and never replays ids before the saved `pushed_pos`
 - `test/regression/scenarios/multi-host-delivery.ts` and `multi-host-delivery-failures.ts` (two real runtimes + forwarder)
   - deleted remote child notifies hub P once (`reason: target_removed`, delivery
     `target_deleted`)

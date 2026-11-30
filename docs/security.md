@@ -140,10 +140,13 @@ Anything else (chat history, prompt submission, model selection, bash, push subs
 
 For multi-host, an `api` token issued by an owner instance is usable by the
 configured peer with the same authority as any other `api` caller of that
-owner. Holding an instance's `api` credential therefore means holding the
-`api` capability of every peer connected with that credential; peer links do
-not provide a narrower trust boundary. Protect, rotate, and revoke these
-credentials accordingly.
+owner. Anyone holding an instance's `api` credential must therefore be treated
+as having the `api` capability of every peer that instance connects to: the
+trusted caller can use this instance as a full-API conduit to those peers.
+This trust statement does **not** mean the same bearer token authenticates
+directly on another instance; each connection still uses that instance's
+separately issued credential. Protect, rotate, and revoke every credential
+accordingly.
 
 ### Frontend wiring
 
