@@ -661,6 +661,27 @@ local tombstone is `404`; any id not present locally is the caller's external
 parent and records the caller's authenticated token name. Omitted/null
 `parentId` keeps the normal Root default.
 
+```text
+POST /api/v1/tasks {parentId: X}            (receiving instance, any caller)
+  X omitted / null ------------------------> local Root parent (unchanged)
+  X is a live local Task -------------------> local parent
+                                               ACP/session work, then under the
+                                               tree lock: X still alive? else reject
+  X is a local tombstone -------------------> 404 (never external)
+  otherwise --------------------------------> external parent of the caller
+                                               remote_host = authenticated token name
+                                               one transaction: X still not local?
+                                                 insert Task + empty binding +
+                                                 creation anchor + parent relation
+                                               no ACP; reply parentId:null,
+                                               model, thinking
+```
+
+On the normal path only a hub's `task_create host=<owner>` reaches the external
+branch: the parent lives on the hub, and the hub has checked it before every
+send. A browser `/new` on a remote task is a command on its parent and goes to
+the parent's instance, where the parent is local.
+
 Classification and commit share the corresponding write critical section. A
 live local parent is rechecked after ACP/session work and under the tree
 mutation lock: if it died meanwhile, creation is rejected and is never
@@ -953,6 +974,17 @@ Hub: DELETE P                               Owner: R1
     commit P (replace it on Root exit)
 ```
 
+```text
+DELETE /api/v1/tasks/T                      (owner, at route entry)
+  T has a remote_tasks parent edge with
+  remote_host == authenticated token name ---> peer delete, fixed for the whole
+                                               operation: pre-check, before each
+                                               send/retry, final check under lock;
+                                               edge gone -> typed 404/409, T kept
+  otherwise --------------------------------> normal delete (owner user deleting
+                                               its own R1 included)
+```
+
 At route entry, a peer delete is fixed when R1 has an external-parent edge
 whose `remote_host` equals the authenticated token name. From that point the
 operation never downgrades: if the edge disappears before a send, retry, or
@@ -960,14 +992,17 @@ final commit, the owner returns typed `404`/`409` and keeps R1. With no matching
 edge at entry, the request is a normal owner delete, including an owner user's
 ordinary deletion of R1.
 
-A matching `200`, or a definite owner `404` whose body is only `{error}`, confirms
-that the child is gone. A typed `404` with a `code` remains a rejection. Each
+A matching `200`, or a definite owner `404` whose body is exactly
+`{"error":"Task not found"}`, confirms that the child is gone, including when it
+arrives on a retry after an unknown attempt: the goal of delete is that the
+child no longer exists, as it is locally. Any other plain JSON `404` stays
+unknown. A typed `404` with a `code` remains a rejection. Each
 remote child hop generates its own single-hop `X-Client-Op-Id` UUID and performs bounded retries (up to 2
 retries) on unknown outcomes, re-checking the subtree membership and parent
 link fence before every HTTP send (stopping as `unknown` without sending again
 if a post-unknown fence fails). A first-attempt typed `4xx` rejection
 (including `404`) stops the command immediately as `rejected`, whereas `409
-op_aborted`, any `4xx` after a prior unknown attempt, or an exhausted retry
+op_aborted`, any other `4xx` after a prior unknown attempt, or an exhausted retry
 budget stops the command as `unknown` without further retries, compensation, or
 re-running the whole tree. The error reports any children already confirmed
 deleted; an unknown result means the last child may also have changed. A
