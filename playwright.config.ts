@@ -27,6 +27,10 @@ export default defineConfig({
     headless: true,
     channel: process.env.PLAYWRIGHT_CHROME_CHANNEL,
     storageState: run.storageStatePath,
+    // Keep a trace only for failed tests (no cost on green runs), so a flake
+    // that will not reproduce on demand still leaves its evidence behind in
+    // this run's test-results directory.
+    trace: "retain-on-failure",
     extraHTTPHeaders: {
       Authorization: `Bearer ${token}`,
     },

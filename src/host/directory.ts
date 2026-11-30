@@ -4,10 +4,17 @@ import {
   type AgentDetailResponse,
   type AgentDirectoryResponse,
   type AgentProbeResponse,
-  type DirectoryOps,
   type HostStatusEntry,
 } from "../api/index.ts";
-import type { HostStatusReader, LocalAgentDirectory } from "./api.ts";
+import {
+  assertAgentCallerGeneration,
+  type ExecutionAuthority,
+} from "../execution-authority.ts";
+import type {
+  DirectoryHost,
+  HostStatusReader,
+  LocalAgentDirectory,
+} from "./api.ts";
 
 export interface RemoteDirectoryRegistry extends HostStatusReader {
   listAgents(host: string): Promise<AgentDirectoryResponse>;
@@ -15,10 +22,10 @@ export interface RemoteDirectoryRegistry extends HostStatusReader {
   probeAgent(host: string, agentId: string): Promise<AgentProbeResponse>;
 }
 
-export interface DirectoryOpsDeps {
+export interface DirectoryHostDeps {
   local: LocalAgentDirectory;
   remote?: RemoteDirectoryRegistry;
-  authorizeCaller: (caller: AgentCaller) => void;
+  authority: Pick<ExecutionAuthority, "accepts">;
 }
 
 function unconfiguredHost(host: string): never {
@@ -29,47 +36,51 @@ function unconfiguredHost(host: string): never {
 }
 
 /**
- * Directory entrypoint for MCP: enforces caller generation authority and
- * dispatches local vs remote host directory operations in one layer.
+ * Routed Host implementation for `DirectoryHost`: enforces caller generation
+ * authority via `ExecutionAuthority` (same source as `LocalTaskHost`) and
+ * dispatches local vs remote host directory operations.
  */
-export function createDirectoryOps(deps: DirectoryOpsDeps): DirectoryOps {
-  const { local, remote, authorizeCaller } = deps;
+export function createDirectoryHost(deps: DirectoryHostDeps): DirectoryHost {
+  const { local, remote, authority } = deps;
+  const assertAgentCaller = (principal: AgentCaller): void => {
+    assertAgentCallerGeneration(authority, principal);
+  };
 
   return {
     async listAgents(
-      caller: AgentCaller,
+      principal: AgentCaller,
       host?: string,
     ): Promise<AgentDirectoryResponse> {
-      authorizeCaller(caller);
+      assertAgentCaller(principal);
       if (host === undefined) return local.list();
       if (!remote) unconfiguredHost(host);
       return remote.listAgents(host);
     },
 
     async getAgent(
-      caller: AgentCaller,
+      principal: AgentCaller,
       agentId: string,
       host?: string,
     ): Promise<AgentDetailResponse> {
-      authorizeCaller(caller);
+      assertAgentCaller(principal);
       if (host === undefined) return local.get(agentId);
       if (!remote) unconfiguredHost(host);
       return remote.getAgent(host, agentId);
     },
 
     async probeAgent(
-      caller: AgentCaller,
+      principal: AgentCaller,
       agentId: string,
       host?: string,
     ): Promise<AgentProbeResponse> {
-      authorizeCaller(caller);
+      assertAgentCaller(principal);
       if (host === undefined) return local.probe(agentId);
       if (!remote) unconfiguredHost(host);
       return remote.probeAgent(host, agentId);
     },
 
-    async listHosts(caller: AgentCaller): Promise<HostStatusEntry[]> {
-      authorizeCaller(caller);
+    async listHosts(principal: AgentCaller): Promise<HostStatusEntry[]> {
+      assertAgentCaller(principal);
       return remote?.listHostStatus() ?? [];
     },
   };

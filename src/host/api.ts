@@ -58,6 +58,31 @@ export interface HostStatusReader {
   listHostStatus(): HostStatusEntry[];
 }
 
+/**
+ * Neutral Host port for agent directory operations consumed by Core
+ * (`src/commands/directory.ts`).
+ *
+ * Core never chooses between local and remote execution: `src/host/directory.ts`
+ * enforces agent caller generation authority and routes local vs remote.
+ */
+export interface DirectoryHost {
+  listAgents(
+    principal: AgentCaller,
+    host?: string,
+  ): Promise<AgentDirectoryResponse>;
+  getAgent(
+    principal: AgentCaller,
+    agentId: string,
+    host?: string,
+  ): Promise<AgentDetailResponse>;
+  probeAgent(
+    principal: AgentCaller,
+    agentId: string,
+    host?: string,
+  ): Promise<AgentProbeResponse>;
+  listHosts(principal: AgentCaller): Promise<HostStatusEntry[]>;
+}
+
 export type RemoteTaskDeleteAttempt =
   | { kind: "deleted" }
   | { kind: "skipped" }

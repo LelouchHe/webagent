@@ -69,7 +69,7 @@ with zero exceptions; see [Module boundaries](server.md#module-boundaries).
 | --- | --- | --- |
 | Entry (`http/`, `mcp/`) | Parse, authenticate, map errors to the wire, HTTP idempotency (`ops`), MCP capability/init checks | Import Core commands, Host, Store, or Task code; decide domain policy |
 | Neutral API (`api/`, `contracts/`) | Define `TaskOps` / `DirectoryOps` / `SystemService` interfaces, DTOs, and the wire schema once | Hold behavior or import implementations |
-| Core task commands (`commands/`) | Authorize caller-level rules, apply pure domain decisions, normalize recognized failures at the command boundary, delegate each command to one routed `TaskHost` call | Import `store/`, `task/`, concrete `host/` implementations, or arbitrary top-level modules (ESLint closed allowlist) |
+| Core commands (`commands/`) | Authorize caller-level rules, apply pure domain decisions, normalize recognized failures at the command boundary, delegate each command to one routed `TaskHost` or `DirectoryHost` call | Import `store/`, `task/`, concrete `host/` implementations, or arbitrary top-level modules (ESLint closed allowlist) |
 | Host (`host/`) | Run an operation here (`local/`) or on a peer (`remote/`) and return the fact | Choose policy; `local/` and `remote/` never import each other; `remote/` never touches Store or TaskManager |
 | Execution & storage | Run ACP processes, persist raw events and facts | Know which entrypoint asked |
 | Egress | Project stored events at commit time and publish them | Rewrite stored events (security-sensitive fields stay raw) |
@@ -101,11 +101,14 @@ Both REST task routes and MCP task tools reach Core through the single `TaskOps`
 command surface (`src/commands/`), and each command executes through exactly one
 routed `TaskHost` port call (`src/host/api.ts`) whose local implementation lives
 in `src/host/local/` and whose existing remote branches live in `src/host/tasks.ts`
-and `src/host/remote/`. Non-task capabilities (inbox, share, uploads/downloads,
-file viewer, link sync, SSE/ticket, `SystemService`) remain outside `TaskOps`.
-The agent directory (`DirectoryOps`) is the Host-layer entry in
-`host/directory.ts`, which routes local or remote and runs the injected Core
-authority gate. See [Request paths](server.md#request-paths).
+and `src/host/remote/`. The MCP agent directory (`DirectoryOps`) follows the
+same two-layer pattern: `src/commands/directory.ts` delegates each method to the
+neutral `DirectoryHost` port (`src/host/api.ts`), and `src/host/directory.ts`
+enforces caller generation authority before routing local or remote. REST agent
+list/get/probe routes go through `SystemService`, alongside other non-task
+capabilities (inbox, share, uploads/downloads, file viewer, link sync,
+SSE/ticket) outside `src/commands/`. See
+[Request paths](server.md#request-paths).
 
 **An event** (agent output):
 

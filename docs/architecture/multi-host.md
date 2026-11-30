@@ -661,9 +661,19 @@ environment, not to any Task; it lives in memory and dies with the process.
           |                                 |                   |
           |                                 v                   |
           |        +------------------------------------------+ |
-          |        | host/directory.ts  (createDirectoryOps)  | |
-          |        |   authorizeCaller (same gate as TaskOps) | |
-          |        |   host omitted -> local, named -> remote | |
+          |        | commands/directory.ts createDirectoryOps | |
+          |        |   one routed call per command            | |
+          |        +--------------------+---------------------+ |
+          |                             | DirectoryHost port    |
+          |                             v                       |
+          |        +------------------------------------------+ |
+          |        | host/directory.ts  (createDirectoryHost) | |
+          |        |   caller generation gate (same           | |
+          |        |     ExecutionAuthority as TaskHost)      | |
+          |        |   agents: host omitted -> local,         | |
+          |        |           named -> remote                | |
+          |        |   host_list: this instance's in-memory   | |
+          |        |     HostRegistry status; no backend call | |
           |        +------------------------------------------+ |
           |                 | local               | remote      |
           v                 v                     v             |
@@ -708,7 +718,7 @@ when the cache is unobserved.
 Remote `agent_get` on a cold owner agent:
 
 ```text
- hub agent      hub MCP / DirectoryOps      HostConnection          owner REST / directory
+ hub agent      hub MCP / DirectoryHost     HostConnection          owner REST / directory
     |                  |                          |                          |
     | agent_get(x,h)   |                          |                          |
     |----------------->| authorize, route remote  |                          |

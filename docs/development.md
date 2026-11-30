@@ -63,6 +63,12 @@ worktree and a machine:
   token, storage state, generated server config, and Playwright output. Nothing
   removes the parent directory, so a concurrent run keeps its files. Spec
   servers keep their data under `<runId>/specs/`.
+- **Failure evidence.** Playwright keeps a trace for every failed test
+  (`trace: "retain-on-failure"`) in `<runId>/test-results/`; open it with
+  `npx playwright show-trace <trace.zip>`. Green runs keep nothing. The
+  regression runner names each failed scenario and prints its stack, after the
+  `ok` lines of the scenarios that passed. A failure that does not reproduce on
+  demand is diagnosed from these artifacts, not re-run until it passes.
 - **Heartbeat watchdog.** The runner touches `<runId>/heartbeat` every second
   while it is alive. A server started with `E2E_RUN_DIR` set checks the file
   every 2 seconds and shuts down normally (killing the agents it spawned) when

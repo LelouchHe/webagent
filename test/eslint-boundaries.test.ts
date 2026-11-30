@@ -201,6 +201,7 @@ describe("ESLint architecture dependency boundary matrix", () => {
       "./local/adapter.ts",
       "./remote/registry.ts",
       "./tasks.ts",
+      "./directory.ts",
       "./link-sync.ts",
       "../store/index.ts",
       "../store/ops.ts",
@@ -867,21 +868,25 @@ describe("ESLint architecture dependency boundary matrix", () => {
     }
 
     // Old entrypoint & Host bans still fire inside src/commands/
-    for (const specifier of [
-      "../http/index.ts",
-      "../mcp/index.ts",
-      "../host/index.ts",
-      "../host/tasks.ts",
-      "../host/local/adapter.ts",
-      "../host/remote/registry.ts",
-    ]) {
+    for (const [file, specifier] of [
+      ["src/commands/reads.ts", "../http/index.ts"],
+      ["src/commands/reads.ts", "../mcp/index.ts"],
+      ["src/commands/reads.ts", "../host/index.ts"],
+      ["src/commands/reads.ts", "../host/tasks.ts"],
+      ["src/commands/reads.ts", "../host/local/adapter.ts"],
+      ["src/commands/reads.ts", "../host/remote/registry.ts"],
+      ["src/commands/directory.ts", "../host/directory.ts"],
+      ["src/commands/directory.ts", "../host/local/directory.ts"],
+      ["src/commands/directory.ts", "../store/index.ts"],
+      ["src/commands/directory.ts", "../task/index.ts"],
+    ] as const) {
       const errors = await boundaryErrors(
-        "src/commands/reads.ts",
+        file,
         `import type * as x from "${specifier}";\nexport type X = typeof x;\n`,
       );
       assert.ok(
         errors.length > 0,
-        `src/commands/reads.ts must preserve entrypoint/Host ban on ${specifier}`,
+        `${file} must preserve entrypoint/Host/store/task ban on ${specifier}`,
       );
     }
 

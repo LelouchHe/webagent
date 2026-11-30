@@ -112,13 +112,18 @@ async function main(): Promise<void> {
   const outcomes = await Promise.allSettled(
     names.map(async (name) => runScenarioPair(name)),
   );
-  const failures = outcomes
-    .filter((outcome) => outcome.status === "rejected")
-    .map((outcome) =>
-      outcome.reason instanceof Error
-        ? outcome.reason.message
-        : String(outcome.reason),
-    );
+  // Name every failure: an error thrown inside a scenario (a timeout, an
+  // assertion) does not carry the scenario name the way a golden diff does,
+  // and a flake that cannot be attributed cannot be reproduced.
+  const failures = outcomes.flatMap((outcome, index) => {
+    if (outcome.status !== "rejected") return [];
+    const reason = outcome.reason;
+    const detail =
+      reason instanceof Error
+        ? (reason.stack ?? reason.message)
+        : String(reason);
+    return [`[regression] ${names[index]}: FAILED\n${detail}`];
+  });
   const results = outcomes
     .filter(
       (
@@ -129,14 +134,14 @@ async function main(): Promise<void> {
       }> => outcome.status === "fulfilled",
     )
     .map((outcome) => outcome.value);
-  if (failures.length > 0) {
-    throw new Error(
-      `${failures.length} regression scenario(s) failed after cleanup:\n\n${failures.join("\n\n")}`,
-    );
-  }
   for (const result of results) {
     console.log(
       `[regression] ${result.name}: ok (${formatDuration(result.durationMs)})`,
+    );
+  }
+  if (failures.length > 0) {
+    throw new Error(
+      `${failures.length} regression scenario(s) failed after cleanup:\n\n${failures.join("\n\n")}`,
     );
   }
   const slowest = [...results]

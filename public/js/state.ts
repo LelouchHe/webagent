@@ -15,6 +15,10 @@ import {
   shouldShowModePill,
   formatModeLabel,
 } from "../../src/mode-bucket.ts";
+import {
+  findSelectConfigOption,
+  findThinkingConfigOption,
+} from "../../src/shared/config-option-select.ts";
 import * as api from "./api.ts";
 import type { StatePatchPayload, TaskSnapshot } from "./preview-reconciler.ts";
 export type { StatePatchPayload, TaskSnapshot };
@@ -247,20 +251,11 @@ export function applyAgentDirectory(
 export function getConfigOption(id: string) {
   return state.configOptions.find((o) => o.id === id);
 }
-export function getSelectConfigOption(id: string) {
-  const opt = getConfigOption(id);
-  return opt && "options" in opt ? opt : null;
+export function getSelectConfigOption(id: string): ConfigSelectOption | null {
+  return findSelectConfigOption(state.configOptions, id);
 }
 export function getThinkingConfigOption(): ConfigSelectOption | null {
-  const exact =
-    getSelectConfigOption("reasoning_effort") ??
-    getSelectConfigOption("thought_level");
-  if (exact) return exact;
-  const opt = state.configOptions.find(
-    (option): option is ConfigSelectOption =>
-      option.category === "thought_level" && "options" in option,
-  );
-  return opt ?? null;
+  return findThinkingConfigOption(state.configOptions);
 }
 export function getConfigValue(id: string) {
   return getConfigOption(id)?.currentValue ?? null;
