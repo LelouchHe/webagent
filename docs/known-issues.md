@@ -165,12 +165,13 @@ time. An entry without a "closing condition" is a wish, not an issue.
   `beforeSend` caller-generation fence into `HostConnection.createTask()`
   before every packet send (matching `HostConnection.cancelTask()`) and add a
   rotation-during-credential-resolution test.
-- **Agent create/cancel tail and local send drain continuation timing.** An
-  agent create/cancel tail (generation recheck + caller-side record) and the
-  local send drain now run in the continuation right after the downstream
-  effect; a concurrent binding replacement queued in that window linearizes
-  after them (baseline linearized it before). *Closing:* an observed wrong
-  caller-side record or delivery attempt traced to this window.
+- **Agent create/cancel tail and local send drain timing.** An agent
+  create/cancel tail (generation recheck + caller-side record) now runs in the
+  continuation right after the downstream effect, and local `task_send` kicks
+  the drain synchronously after commit (rather than in a later awaited
+  continuation); a concurrent binding replacement queued in that window
+  linearizes after them (baseline linearized it before). *Closing:* an observed
+  wrong caller-side record or delivery attempt traced to this window.
 
 ## Permission and turn lifecycle
 

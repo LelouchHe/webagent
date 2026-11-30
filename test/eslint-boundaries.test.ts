@@ -800,6 +800,48 @@ describe("ESLint architecture dependency boundary matrix", () => {
       );
     }
 
+    // Negative proof 2d: node:http is type-only and scoped strictly to src/api/ports.ts
+    // so runtime HTTP APIs cannot leak into src/commands/** through api/index.ts.
+    assert.deepEqual(
+      await boundaryErrors(
+        "src/api/ports.ts",
+        'import type { IncomingMessage, ServerResponse } from "node:http";\nexport type Pair = [IncomingMessage, ServerResponse];\n',
+      ),
+      [],
+      "src/api/ports.ts should allow type-only imports from node:http",
+    );
+    for (const [file, code] of [
+      [
+        "src/api/ports.ts",
+        'import http from "node:http";\nexport const leak = http;\n',
+      ],
+      [
+        "src/api/ports.ts",
+        'import { request } from "node:http";\nexport const leak = request;\n',
+      ],
+      [
+        "src/api/ports.ts",
+        'import { type IncomingMessage, request } from "node:http";\nexport type Req = IncomingMessage;\nexport const leak = request;\n',
+      ],
+      ["src/api/ports.ts", 'export * from "node:http";\n'],
+      ["src/api/ports.ts", 'export { request } from "node:http";\n'],
+      ["src/api/index.ts", 'export * from "node:http";\n'],
+      [
+        "src/api/tasks.ts",
+        'import type { IncomingMessage } from "node:http";\nexport type Req = IncomingMessage;\n',
+      ],
+      [
+        "src/api/tasks.ts",
+        'import http from "node:http";\nexport const leak = http;\n',
+      ],
+    ] as const) {
+      const errors = await boundaryErrors(file, code);
+      assert.ok(
+        errors.length > 0,
+        `${file} must forbid non-type or out-of-scope node:http dependency: ${code.trim()}`,
+      );
+    }
+
     // Negative proof 3: any new file added inside src/commands/** (including nested subdirs)
     // resolves the exact same closed C3 rule block as existing command files.
     const existingConfig = (await eslint.calculateConfigForFile(

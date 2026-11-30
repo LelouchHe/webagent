@@ -493,6 +493,36 @@ export default tseslint.config(
 
   {
     files: ["src/api/**/*.ts"],
+    ignores: ["src/api/ports.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            noEntrypointDependency,
+            noCommandsDependency,
+            {
+              group: ["**/host/**", "**/store/**", "**/task/**"],
+              message:
+                "api/** is a thin contract layer and cannot depend on entrypoints, Host implementations, or local persistence/runtime services.",
+            },
+            noOwnPackageIndex("api"),
+            ...entrypointsFor(["shared/sync", "contracts"]),
+            {
+              regex:
+                "^(?!\\./[^/\\\\]+\\.ts$|\\.\\./contracts/index\\.ts$|\\.\\./http-status\\.ts$|\\.\\./shared/workflow-status\\.ts$).*",
+              message:
+                "api/** is transitively closed for src/commands/ and may only import sibling './*.ts' modules, '../contracts/index.ts', '../http-status.ts', or '../shared/workflow-status.ts'.",
+            },
+          ],
+        },
+      ],
+      "no-restricted-syntax": ["error", ...noDynamicImportSyntax],
+    },
+  },
+
+  {
+    files: ["src/api/ports.ts"],
     rules: {
       "no-restricted-imports": [
         "error",
@@ -511,12 +541,31 @@ export default tseslint.config(
               regex:
                 "^(?!\\./[^/\\\\]+\\.ts$|node:http$|\\.\\./contracts/index\\.ts$|\\.\\./http-status\\.ts$|\\.\\./shared/workflow-status\\.ts$).*",
               message:
-                "api/** is transitively closed for src/commands/ and may only import sibling './*.ts' modules, 'node:http', '../contracts/index.ts', '../http-status.ts', or '../shared/workflow-status.ts'.",
+                "src/api/ports.ts is transitively closed for src/commands/ and may only import sibling './*.ts' modules, type-only 'node:http', '../contracts/index.ts', '../http-status.ts', or '../shared/workflow-status.ts'.",
             },
           ],
         },
       ],
-      "no-restricted-syntax": ["error", ...noDynamicImportSyntax],
+      "no-restricted-syntax": [
+        "error",
+        ...noDynamicImportSyntax,
+        {
+          selector:
+            "ImportDeclaration[source.value='node:http'][importKind!='type']",
+          message:
+            "src/api/ports.ts may only use type-only imports from 'node:http' (no runtime value imports).",
+        },
+        {
+          selector: "ExportNamedDeclaration[source.value='node:http']",
+          message:
+            "src/api/ports.ts cannot re-export from 'node:http'; use 'import type' for local port types only.",
+        },
+        {
+          selector: "ExportAllDeclaration[source.value='node:http']",
+          message:
+            "src/api/ports.ts cannot re-export from 'node:http'; use 'import type' for local port types only.",
+        },
+      ],
     },
   },
 

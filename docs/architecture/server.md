@@ -451,7 +451,10 @@ dependency boundaries with zero exceptions:
   Store or TaskManager; browser code in `public/js/**` cannot import `http/`,
   `mcp/`, `host/`, `store/`, `task/`, or `commands/`.
 
-The rules cover nested paths and static value, type, and re-export imports. See
+The rules cover nested paths and static value, type, and re-export imports. The
+`src/commands/` lint boundary guards against accidental architectural drift, not
+deliberate evasion (e.g. reaching a loader via `process`, or URL syntax
+`?`/`#`/`%` in relative specifiers); those are out of scope. See
 `eslint.config.js` for the exact rule definitions.
 
 ## Caller rules
@@ -476,7 +479,7 @@ caller or falling back from `host` scope to `user`:
 | `cancel` | `user \| agent \| host` | Shared routed cancel: `user` checks local then linked remote child (no audit); `host` checks external-parent ownership and records target audit only when `actor.kind === "agent"`; `agent` enforces generation fence and direct-child scope and records source/target audit. |
 | `sendCollaborationMessage` | `user` | REST user collaboration message: arbitrary two live local tasks, deterministic id from `(token, opId)`, replay/conflict semantics, one-shot post-202 drain hook. |
 | `send` | `agent` | MCP agent send: generation-fenced, direct family or linked remote child/external-parent targets only; local targets commit atomically and trigger local drain, whereas linked remote targets enqueue onto the link outbox without a local drain. |
-| `update` | `agent` | MCP typed status update (`waiting`/`done`/`blocked`): generation-fenced, atomic `settleAgentUpdate`; `done` and `blocked` deliver a report (local drain or outbox enqueue), whereas `waiting` only records status and delivers no report. |
+| `update` | `agent` | MCP typed status update (`waiting`/`done`/`blocked`): generation-fenced, atomic `settleAgentUpdate`; `done` and `blocked` deliver a report (local drain or outbox enqueue) only when an account source or fallback parent exists, whereas `waiting` only records status and delivers no report. |
 
 Non-task subsystems remain explicitly outside `TaskOps`: inbox ingress and
 consume, task share and public share viewer, streaming attachment uploads and
@@ -496,8 +499,8 @@ Protocol-specific mechanics remain intentionally in `src/http/**` and
 - **HTTP `ops` idempotency vs MCP retries**: raw-body buffering, request
   fingerprinting, in-flight coalescing, and 24-hour response replay run in
   `src/http/ops-adapter.ts` before route dispatch. MCP has no HTTP-style
-  idempotency layer — each tool call mints a fresh op id (for example,
-  `task_create` generates a new UUID per invocation), so an agent retrying the
+  response replay — a repeated admitted invocation is evaluated anew (for
+  example, `task_create` mints a fresh UUID per call), so an agent retrying the
   same tool call executes twice (an intentional entry-level difference).
 - **Input parsing & lazy body reads**: JSON/Zod parsing stays in the HTTP and
   MCP entrypoints. The seven REST writes whose status-code precedence or race
