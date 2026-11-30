@@ -15,7 +15,7 @@ import {
   TaskCreateInputError,
 } from "../src/api/index.ts";
 import type { TaskHost } from "../src/host/api.ts";
-import { createTaskOpsCore } from "../src/task-ops.ts";
+import { createTaskOps } from "../src/commands/index.ts";
 import {
   createTaskHost,
   type RemoteTaskCreateTransport,
@@ -162,6 +162,18 @@ describe("MCP Task tool host", () => {
       async respondPermission() {
         assert.fail("unexpected host.respondPermission");
       },
+      archive() {
+        assert.fail("unexpected host.archive");
+      },
+      unarchive() {
+        assert.fail("unexpected host.unarchive");
+      },
+      async delete() {
+        assert.fail("unexpected host.delete");
+      },
+      sendCollaborationMessage() {
+        assert.fail("unexpected host.sendCollaborationMessage");
+      },
       async create() {
         assert.fail("unexpected host.create");
       },
@@ -171,8 +183,8 @@ describe("MCP Task tool host", () => {
       async send() {
         assert.fail("unexpected host.send");
       },
-      deliverReport() {
-        assert.fail("unexpected host.deliverReport");
+      async update() {
+        assert.fail("unexpected host.update");
       },
       ...overrides,
     };
@@ -183,7 +195,7 @@ describe("MCP Task tool host", () => {
     const host = stubTaskHost({
       async create(command) {
         targets.push(command.target);
-        const result = {
+        return {
           task: {
             id: "created-on-selected-host",
             title: command.input.title ?? null,
@@ -196,17 +208,9 @@ describe("MCP Task tool host", () => {
             source: "agent",
           },
         };
-        if (command.target.host !== undefined) {
-          return {
-            kind: "remote",
-            host: command.target.host,
-            result,
-          };
-        }
-        return { kind: "local", replayed: false, result };
       },
     });
-    const create = createTaskOpsCore({ host, store, tasks });
+    const create = createTaskOps(host);
 
     await create.create(principal(), {
       opId: null,
@@ -274,15 +278,13 @@ describe("MCP Task tool host", () => {
   });
 
   it("rejects a combined agent coordinate", async () => {
-    const create = createTaskOpsCore({
-      host: stubTaskHost({
+    const create = createTaskOps(
+      stubTaskHost({
         async create() {
           assert.fail("invalid coordinate must not reach the Host");
         },
       }),
-      store,
-      tasks,
-    });
+    );
     await assert.rejects(
       create.create(principal(), {
         opId: null,
@@ -1702,9 +1704,12 @@ describe("MCP Task tool host", () => {
         reason: "No longer needed",
       }),
       {
-        accepted: true,
-        taskId: "alpha-child",
-        status: "cancelling",
+        kind: "ok",
+        outcome: {
+          accepted: true,
+          taskId: "alpha-child",
+          status: "cancelling",
+        },
       },
     );
     assert.equal(cancelCalls, 1);
@@ -1712,15 +1717,14 @@ describe("MCP Task tool host", () => {
       store.getEvents("alpha-child").at(-1)?.data ?? "",
       /No longer needed/,
     );
-    await assert.rejects(
-      () =>
-        host.cancel({
-          kind: "agent",
-          principal: principal(),
-          targetTaskId: "beta",
-          reason: "wrong scope",
-        }),
-      /target_not_allowed/,
+    assert.deepEqual(
+      await host.cancel({
+        kind: "agent",
+        principal: principal(),
+        targetTaskId: "beta",
+        reason: "wrong scope",
+      }),
+      { kind: "target_not_allowed" },
     );
   });
 
@@ -1795,9 +1799,12 @@ describe("MCP Task tool host", () => {
         reason: "stop before start",
       }),
       {
-        accepted: true,
-        taskId: "alpha-child",
-        status: "idle",
+        kind: "ok",
+        outcome: {
+          accepted: true,
+          taskId: "alpha-child",
+          status: "idle",
+        },
       },
     );
   });
@@ -1849,8 +1856,8 @@ describe("MCP Task tool host", () => {
       store,
       tasks: fakeTasks,
     });
-    const host = createTaskOpsCore({
-      host: createTaskHost({
+    const host = createTaskOps(
+      createTaskHost({
         local,
         remote: {
           create: async () => ({
@@ -1869,9 +1876,7 @@ describe("MCP Task tool host", () => {
         },
         store,
       }),
-      store,
-      tasks,
-    });
+    );
     assert.deepEqual(
       (
         await host.create(principal(), {

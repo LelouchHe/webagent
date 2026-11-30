@@ -9,8 +9,7 @@ import type {
 } from "./api/index.ts";
 import type { InboxService } from "./api/index.ts";
 import type { SystemService } from "./api/index.ts";
-import type { TaskMutationService } from "./api/index.ts";
-import type { TaskListItem, TaskOps } from "./api/index.ts";
+import type { TaskOps } from "./api/index.ts";
 import type { ClientRegistry } from "./client-registry.ts";
 import type { Config } from "./config.ts";
 import { projectStoredEvents, toEventFeedEntries } from "./event-egress.ts";
@@ -23,17 +22,10 @@ import { createSystemService } from "./system-ops.ts";
 import type { TaskManager } from "./task/index.ts";
 import type { AgentEvent } from "./types.ts";
 
-export interface HostStatusRegistryLike extends HostStatusReader {
-  listRemoteChildrenOf(
-    parentTaskIds: ReadonlySet<string>,
-  ): Promise<Array<TaskListItem & { parentTaskId: string }>>;
-}
-
 export interface CoreServicesDeps {
   store: Store;
   tasks?: TaskManager;
   taskOps: TaskOps;
-  taskMutations: TaskMutationService;
   linkSyncOwner?: LinkSyncOwnerPort;
   sseManager: SseManager;
   clientRegistry?: ClientRegistry;
@@ -50,13 +42,12 @@ export interface CoreServicesDeps {
   pushService?: PushService;
   serverVersion?: string;
   shareConfig?: Config["share"];
-  hostRegistry?: HostStatusRegistryLike;
+  hostRegistry?: HostStatusReader;
   attachmentSecret: Buffer;
 }
 
 export interface CoreServices {
   taskOps: TaskOps;
-  taskMutations: TaskMutationService;
   inbox: InboxService;
   system: SystemService;
   ops: OpsPersistencePort;
@@ -94,7 +85,6 @@ export function createCoreServices(deps: CoreServicesDeps): CoreServices {
     sseManager.broadcast(event);
   };
 
-  const { taskMutations } = deps;
   const inbox = createInboxService({
     store,
     tasks,
@@ -185,7 +175,6 @@ export function createCoreServices(deps: CoreServicesDeps): CoreServices {
 
   return {
     taskOps: deps.taskOps,
-    taskMutations,
     inbox,
     system,
     ops: store.ops,

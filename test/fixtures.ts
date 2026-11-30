@@ -14,19 +14,12 @@ import type { AgentEvent } from "../src/types.ts";
 import {
   createLocalAgentDirectory,
   createLocalTaskHost,
-  createLocalTaskServices,
   createTaskHost,
   type LocalAgentDirectory,
-  type LocalTaskServices,
   type RoutedRemoteHost,
 } from "../src/host/index.ts";
 import type { PushService } from "../src/push-service.ts";
-import {
-  createTaskPhasedCommands,
-  createTaskReadCommands,
-  createTaskWriteCommands,
-} from "../src/commands/index.ts";
-import { createTaskOpsCore } from "../src/task-ops.ts";
+import { createTaskOps } from "../src/commands/index.ts";
 import {
   createCoreServices,
   type CoreServicesDeps,
@@ -136,6 +129,15 @@ export function createLocalTaskOps(deps: {
     event: Extract<AgentEvent, { type: "config_option_update" }>,
   ) => void;
 }): TaskOps {
+  const broadcast =
+    deps.broadcast ??
+    (deps.broadcastConfigUpdate
+      ? (event: AgentEvent) => {
+          if (event.type === "config_option_update") {
+            deps.broadcastConfigUpdate!(event);
+          }
+        }
+      : undefined);
   const host = createTaskHost({
     local: createLocalTaskHost({
       store: deps.store,
@@ -144,34 +146,24 @@ export function createLocalTaskOps(deps: {
       bashOutputLimit: deps.bashOutputLimit,
       agentIds: deps.agentIds,
       pushService: deps.pushService,
-      broadcast: deps.broadcast,
+      broadcast,
       cancelTimeoutMs: deps.cancelTimeoutMs,
     }),
     remote: deps.remote,
     store: deps.store,
   });
-  return {
-    ...createTaskReadCommands(host),
-    ...createTaskWriteCommands(host),
-    ...createTaskPhasedCommands(host),
-    ...createTaskOpsCore({
-      host,
-      store: deps.store,
-      tasks: deps.tasks,
-      broadcastConfigUpdate: deps.broadcastConfigUpdate,
-    }),
-  };
+  return createTaskOps(host);
 }
 
 export type TestRequestHandlerDeps = Omit<
   CoreServicesDeps,
-  "agentDirectory" | "taskOps" | keyof LocalTaskServices
-> &
-  Partial<LocalTaskServices> & {
-    taskOps?: TaskOps;
-    agentIds?: string[];
-    agentDirectory?: LocalAgentDirectory;
-  } & Pick<
+  "agentDirectory" | "taskOps" | "hostRegistry"
+> & {
+  taskOps?: TaskOps;
+  agentIds?: string[];
+  agentDirectory?: LocalAgentDirectory;
+  hostRegistry?: CoreServicesDeps["hostRegistry"] & RoutedRemoteHost;
+} & Pick<
     RequestHandlerDeps,
     | "debugLevel"
     | "authStore"
@@ -210,18 +202,8 @@ export function createTestRequestHandler(
       broadcast,
       cancelTimeoutMs: deps.limits.cancel_timeout,
       remote: deps.hostRegistry,
-      broadcastConfigUpdate: broadcast,
     });
-  const localTaskServices = createLocalTaskServices({
-    store: deps.store,
-    tasks: deps.tasks,
-    taskOps,
-    agentDirectory,
-    hostRegistry: deps.hostRegistry,
-    broadcast,
-  });
   const coreServices = createCoreServices({
-    ...localTaskServices,
     ...coreDeps,
     taskOps,
     agentDirectory,

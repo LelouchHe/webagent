@@ -10,12 +10,7 @@ import type {
 } from "../api/index.ts";
 import type { InboxService } from "../api/index.ts";
 import type { SystemService } from "../api/index.ts";
-import type {
-  HostCaller,
-  TaskMutationService,
-  UserCaller,
-} from "../api/index.ts";
-import type { TaskOps } from "../api/index.ts";
+import type { HostCaller, TaskOps, UserCaller } from "../api/index.ts";
 import type { TokenRecord } from "../auth-store.ts";
 import type { Config } from "../config.ts";
 import type { SseManager } from "../sse-manager.ts";
@@ -41,7 +36,6 @@ export const MIME: Record<string, string> = {
 
 export interface RequestHandlerDeps {
   taskOps: TaskOps;
-  taskMutations: TaskMutationService;
   inbox: InboxService;
   system: SystemService;
   ops: OpsPersistencePort;

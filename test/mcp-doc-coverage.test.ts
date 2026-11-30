@@ -70,9 +70,12 @@ function registeredTools(
     }),
     read: async () => ({ taskId: "current", rows: [] }),
     cancel: async () => ({
-      accepted: true as const,
-      taskId: "child",
-      status: "idle" as const,
+      kind: "ok" as const,
+      outcome: {
+        accepted: true as const,
+        taskId: "child",
+        status: "idle" as const,
+      },
     }),
     create: async () => ({
       task: {

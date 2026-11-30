@@ -31,7 +31,7 @@ describe("ESLint architecture dependency boundary matrix", () => {
   it("allows Core modules to import the neutral host/api.ts port", async () => {
     for (const [file, code] of [
       [
-        "src/task-ops.ts",
+        "src/core-services.ts",
         'import type { TaskHost } from "./host/api.ts";\nexport type X = TaskHost;\n',
       ],
       [
@@ -66,11 +66,11 @@ describe("ESLint architecture dependency boundary matrix", () => {
 
   it("forbids Core modules from importing host/index.ts or concrete host implementations", async () => {
     for (const [file, specifier] of [
-      ["src/task-ops.ts", "./host/index.ts"],
-      ["src/task-ops.ts", "./host/local/adapter.ts"],
-      ["src/task-ops.ts", "./host/remote/registry.ts"],
-      ["src/task-ops.ts", "./host/tasks.ts"],
-      ["src/task-ops.ts", "./host/link-sync.ts"],
+      ["src/core-services.ts", "./host/index.ts"],
+      ["src/core-services.ts", "./host/local/adapter.ts"],
+      ["src/core-services.ts", "./host/remote/registry.ts"],
+      ["src/core-services.ts", "./host/tasks.ts"],
+      ["src/core-services.ts", "./host/link-sync.ts"],
       ["src/task/index.ts", "../host/index.ts"],
       ["src/task/index.ts", "../host/local/adapter.ts"],
       ["src/task/index.ts", "../host/tasks.ts"],
@@ -281,10 +281,10 @@ describe("ESLint architecture dependency boundary matrix", () => {
 
   it("enforces package index.ts entrypoints across store, task, api, http, mcp, host, and shared/sync", async () => {
     for (const [file, specifier] of [
-      ["src/task-ops.ts", "./store/index.ts"],
-      ["src/task-ops.ts", "./task/index.ts"],
-      ["src/task-ops.ts", "./api/index.ts"],
-      ["src/task-ops.ts", "./shared/sync/index.ts"],
+      ["src/core-services.ts", "./store/index.ts"],
+      ["src/core-services.ts", "./task/index.ts"],
+      ["src/core-services.ts", "./api/index.ts"],
+      ["src/core-services.ts", "./shared/sync/index.ts"],
       ["src/http/tasks.ts", "../api/index.ts"],
       ["src/http/tasks.ts", "../shared/sync/index.ts"],
       ["src/mcp/tools.ts", "../api/index.ts"],
@@ -330,10 +330,10 @@ describe("ESLint architecture dependency boundary matrix", () => {
     }
 
     for (const [file, specifier] of [
-      ["src/task-ops.ts", "./store/tasks.ts"],
-      ["src/task-ops.ts", "./task/turns.ts"],
-      ["src/task-ops.ts", "./api/tasks.ts"],
-      ["src/task-ops.ts", "./shared/sync/request.ts"],
+      ["src/core-services.ts", "./store/tasks.ts"],
+      ["src/core-services.ts", "./task/turns.ts"],
+      ["src/core-services.ts", "./api/tasks.ts"],
+      ["src/core-services.ts", "./shared/sync/request.ts"],
       ["src/http/tasks.ts", "../api/tasks.ts"],
       ["src/http/tasks.ts", "../shared/sync/request.ts"],
       ["src/mcp/tools.ts", "../api/tasks.ts"],
@@ -386,7 +386,7 @@ describe("ESLint architecture dependency boundary matrix", () => {
       ["src/store/tasks.ts", "../task/index.ts"],
       ["src/task/turns.ts", "./types.ts"],
       ["src/task/turns.ts", "../store/index.ts"],
-      ["src/api/task-services.ts", "./tasks.ts"],
+      ["src/api/task-commands.ts", "./tasks.ts"],
       ["src/http/tasks.ts", "./shared.ts"],
       ["src/mcp/tools.ts", "./capability.ts"],
       ["src/shared/sync/feed.ts", "./request.ts"],
@@ -409,8 +409,8 @@ describe("ESLint architecture dependency boundary matrix", () => {
       ["src/task/turns.ts", "./index.ts"],
       ["src/task/turns.ts", "../task/index.ts"],
       ["src/task/turns.ts", "../store/tasks.ts"],
-      ["src/api/task-services.ts", "./index.ts"],
-      ["src/api/task-services.ts", "../api/index.ts"],
+      ["src/api/task-commands.ts", "./index.ts"],
+      ["src/api/task-commands.ts", "../api/index.ts"],
       ["src/http/tasks.ts", "./index.ts"],
       ["src/http/tasks.ts", "../http/index.ts"],
       ["src/mcp/tools.ts", "./index.ts"],
@@ -540,7 +540,7 @@ describe("ESLint architecture dependency boundary matrix", () => {
     for (const [file, specifier] of [
       ["src/types.ts", "./contracts/index.ts"],
       ["src/http/task-writes.ts", "../contracts/index.ts"],
-      ["src/api/task-services.ts", "../contracts/index.ts"],
+      ["src/api/task-commands.ts", "../contracts/index.ts"],
       ["src/host/remote/connection.ts", "../../contracts/index.ts"],
       ["public/js/api.ts", "../../src/contracts/index.ts"],
       ["test/contracts-codegen.test.ts", "../src/contracts/index.ts"],
@@ -567,7 +567,7 @@ describe("ESLint architecture dependency boundary matrix", () => {
     for (const [file, specifier] of [
       ["src/types.ts", "./contracts/generated/common.ts"],
       ["src/http/task-writes.ts", "../contracts/generated/tasks.ts"],
-      ["src/api/task-services.ts", "../contracts/generated/tasks.ts"],
+      ["src/api/task-commands.ts", "../contracts/generated/tasks.ts"],
       ["src/host/remote/connection.ts", "../../contracts/generated/link.ts"],
       ["public/js/api.ts", "../../src/contracts/generated/tasks.ts"],
       [

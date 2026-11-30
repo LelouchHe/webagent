@@ -1,6 +1,6 @@
-import { formatFieldBlock } from "./shared/field-block.ts";
-import { formatTaskReference } from "./shared/task-reference.ts";
-import type { Store } from "./store/index.ts";
+import { formatFieldBlock } from "../../shared/field-block.ts";
+import { formatTaskReference } from "../../shared/task-reference.ts";
+import type { Store } from "../../store/index.ts";
 export function recordTaskCancelEvent(input: {
   store: Store;
   role: "source" | "target";

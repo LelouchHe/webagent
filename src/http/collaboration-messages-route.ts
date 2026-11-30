@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import type { TaskMutationService } from "../api/index.ts";
+import type { TaskOps } from "../api/index.ts";
 import type { TokenRecord } from "../auth-store.ts";
 import { HTTP_STATUS } from "../http-status.ts";
 import { parseClientOpIdHeader } from "./ops-adapter.ts";
@@ -15,10 +15,7 @@ export interface CollaborationMessageRouteContext {
   res: ServerResponse;
   sourceTaskId: string;
   principal?: TokenRecord;
-  taskMutations: Pick<
-    TaskMutationService,
-    "isTaskManagerAvailable" | "sendCollaborationMessage"
-  >;
+  taskOps: Pick<TaskOps, "executionAvailable" | "sendCollaborationMessage">;
   readBody: (req: IncomingMessage) => Promise<string>;
   json: (
     res: ServerResponse,
@@ -61,15 +58,14 @@ function buildAcceptedResponse(
 export async function handleCollaborationMessageRoute(
   ctx: CollaborationMessageRouteContext,
 ): Promise<void> {
-  const { req, res, sourceTaskId, principal, taskMutations, readBody, json } =
-    ctx;
+  const { req, res, sourceTaskId, principal, taskOps, readBody, json } = ctx;
 
   if (principal?.scope === "host") {
     json(res, HTTP_STATUS.FORBIDDEN, { error: "Forbidden" });
     return;
   }
 
-  if (!taskMutations.isTaskManagerAvailable()) {
+  if (!taskOps.executionAvailable) {
     json(res, HTTP_STATUS.SERVICE_UNAVAILABLE, {
       error: "Task manager not available",
     });
@@ -96,13 +92,15 @@ export async function handleCollaborationMessageRoute(
   }
   const body = parsedBody.data;
 
-  const outcome = taskMutations.sendCollaborationMessage({
-    sourceTaskId,
-    targetTaskId: body.targetTaskId,
-    body: body.body,
-    opId,
-    callerTokenName: principal?.name,
-  });
+  const outcome = taskOps.sendCollaborationMessage(
+    { kind: "user", tokenName: principal?.name },
+    {
+      sourceTaskId,
+      targetTaskId: body.targetTaskId,
+      body: body.body,
+      opId,
+    },
+  );
 
   switch (outcome.kind) {
     case "manager_unavailable":

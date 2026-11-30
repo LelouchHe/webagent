@@ -377,14 +377,32 @@ export function registerMcpTools(
     },
     async ({ target, reason }) => {
       guard();
-      return jsonContent(
-        await host!.cancel({
-          kind: "agent",
-          principal: principal.caller,
-          targetTaskId: target,
-          reason,
-        }),
-      );
+      const result = await host!.cancel({
+        kind: "agent",
+        principal: principal.caller,
+        targetTaskId: target,
+        reason,
+      });
+      switch (result.kind) {
+        case "ok":
+          return jsonContent(result.outcome);
+        case "not_found":
+          throw new Error("task_not_found");
+        case "target_not_allowed":
+          throw new Error("target_not_allowed");
+        case "execution_replaced":
+          throw new Error("execution_replaced");
+        case "agent_not_ready":
+          throw new Error(`Agent is not ready for task ${result.taskId}`);
+        case "remote_rejected":
+          throw new Error(
+            `Remote task cancel rejected by ${result.host}: ${result.reason}`,
+          );
+        case "remote_unknown":
+          throw new Error(
+            `Remote task cancel result is unknown for ${result.host}: ${result.reason}`,
+          );
+      }
     },
   );
 

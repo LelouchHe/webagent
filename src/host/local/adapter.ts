@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import { isAbsolute, resolve } from "node:path";
 import { AgentUnavailableError } from "../../agent-registry.ts";
 import { assertAgentCallerGeneration } from "../../execution-authority.ts";
@@ -15,6 +14,7 @@ import { errorMessage, type AgentEvent } from "../../types.ts";
 import { isoFromMillis, isoFromMillisOrNull } from "../../shared/time.ts";
 import type {
   AgentCaller,
+  ArchiveResult,
   BashBodyReadResult,
   BootstrapResult,
   Caller,
@@ -23,6 +23,7 @@ import type {
   ClearResult,
   CompactBodyReadResult,
   CompactResult,
+  DeleteTaskResult,
   GetTaskDetailResult,
   GetTaskEventsInput,
   GetTaskEventsResult,
@@ -33,6 +34,8 @@ import type {
   PublicPendingPermission,
   RespondPermissionResult,
   RestTaskListInput,
+  SendCollaborationMessageInput,
+  SendCollaborationMessageResult,
   SetConfigBodyReadResult,
   SetConfigResult,
   SetTitleBodyReadResult,
@@ -48,6 +51,7 @@ import type {
   TaskCreateInput,
   TaskCreateResult,
   TaskSendResult,
+  UnarchiveResult,
   UserCaller,
 } from "../../api/index.ts";
 import {
@@ -62,8 +66,7 @@ import type {
   LocalTaskRelationFact,
   SendLabels,
   TaskHistoryHostCommand,
-  TaskReportDelivery,
-  TaskReportDeliveryResult,
+  TaskUpdateHostCommand,
 } from "../api.ts";
 import { opIdentity, TASK_CREATE_NAMESPACE } from "../../op-identity.ts";
 import {
@@ -74,6 +77,7 @@ import {
 } from "../../task-history.ts";
 import { createLocalTaskBash } from "./task-bash.ts";
 import { createLocalTaskCompact } from "./task-compact.ts";
+import { createLocalTaskLifecycle } from "./task-lifecycle.ts";
 import { createLocalTaskPermissions } from "./task-permissions.ts";
 import { createLocalTaskPrompt } from "./task-prompt.ts";
 import { createLocalTaskReads, type LocalRestTaskList } from "./task-reads.ts";
@@ -82,6 +86,9 @@ import { createLocalTaskWrites } from "./task-writes.ts";
 export interface LocalTaskHost {
   readonly executionAvailable: boolean;
   assertAgentCaller(principal: AgentCaller): void;
+  broadcastConfigUpdate(
+    event: Extract<AgentEvent, { type: "config_option_update" }>,
+  ): void;
   list(principal: AgentCaller): Promise<TaskListItem[]>;
   query(
     command: TaskHistoryHostCommand<TaskQueryInput>,
@@ -132,6 +139,16 @@ export interface LocalTaskHost {
     requestId: string,
     readInput: () => Promise<PermissionResponseBodyReadResult>,
   ): Promise<RespondPermissionResult>;
+  archive(taskId: string): ArchiveResult;
+  unarchive(taskId: string): UnarchiveResult;
+  delete(
+    caller: UserCaller | HostCaller,
+    input: { taskId: string; clientOpId: string | null },
+  ): Promise<DeleteTaskResult>;
+  sendCollaborationMessage(
+    caller: UserCaller,
+    options: SendCollaborationMessageInput,
+  ): SendCollaborationMessageResult;
   create(
     caller: Caller,
     input: TaskCreateInput,
@@ -146,9 +163,8 @@ export interface LocalTaskHost {
       source: LocalTaskRelationFact | undefined,
       target: LocalTaskRelationFact | undefined,
     ) => SendLabels,
-    record: (performed: TaskSendResult) => void,
   ): Promise<TaskSendResult>;
-  deliverReport(report: TaskReportDelivery): TaskReportDeliveryResult;
+  update(command: TaskUpdateHostCommand): Promise<{ note?: string }>;
 }
 
 function toRelationFact(
@@ -185,6 +201,9 @@ export function createLocalTaskHost(deps: {
 }): LocalTaskHost {
   const { store, tasks } = deps;
   const broadcast = deps.broadcast ?? (() => {});
+  const assertAgentCaller = (principal: AgentCaller): void => {
+    assertAgentCallerGeneration(requireTasks().authority, principal);
+  };
   const reads = createLocalTaskReads({
     store,
     tasks,
@@ -208,6 +227,12 @@ export function createLocalTaskHost(deps: {
     store,
     tasks,
     pushService: deps.pushService,
+  });
+  const lifecycle = createLocalTaskLifecycle({
+    store,
+    tasks,
+    broadcast,
+    assertAgentCaller,
   });
 
   function requireTasks(): TaskManager {
@@ -236,8 +261,10 @@ export function createLocalTaskHost(deps: {
   return {
     executionAvailable: Boolean(tasks),
 
-    assertAgentCaller(principal) {
-      assertAgentCallerGeneration(requireTasks().authority, principal);
+    assertAgentCaller,
+
+    broadcastConfigUpdate(event) {
+      broadcast(event);
     },
 
     listRestTasksLocal(input) {
@@ -298,6 +325,22 @@ export function createLocalTaskHost(deps: {
 
     respondPermission(taskId, requestId, readInput) {
       return permissions.respondPermission(taskId, requestId, readInput);
+    },
+
+    archive(taskId) {
+      return lifecycle.archive(taskId);
+    },
+
+    unarchive(taskId) {
+      return lifecycle.unarchive(taskId);
+    },
+
+    delete(caller, input) {
+      return lifecycle.delete(caller, input);
+    },
+
+    sendCollaborationMessage(caller, options) {
+      return lifecycle.sendCollaborationMessage(caller, options);
     },
 
     async list(principal) {
@@ -694,7 +737,7 @@ export function createLocalTaskHost(deps: {
       return result.status;
     },
 
-    async send(principal, targetTaskId, body, prepareLocalSend, record) {
+    async send(principal, targetTaskId, body, prepareLocalSend) {
       const sourceTaskId = principal.taskId;
       const source = store.getTask(sourceTaskId);
       const target = store.getTask(targetTaskId);
@@ -719,31 +762,26 @@ export function createLocalTaskHost(deps: {
         ({ messageId, deliveryId }) => {
           result.messageId = messageId;
           result.deliveryId = deliveryId;
-          record(result);
+          assertAgentCaller(principal);
+          store.recordCallerSend({
+            id: result.messageId,
+            sourceTaskId: principal.taskId,
+            directTargetTaskId: result.targetTaskId,
+            sourceLabel: result.sourceLabel,
+            targetLabel: result.targetLabel,
+            body,
+            deliveryId: result.deliveryId,
+          });
         },
       );
       result.messageId = created.messageId;
       result.deliveryId = created.deliveryId;
+      void requireTasks().drainCollaborationDeliveries(result.targetTaskId);
       return result;
     },
 
-    deliverReport(report) {
-      const messageId = randomUUID();
-      const deliveryId = randomUUID();
-      if (
-        !store.enqueueReportDelivery({
-          id: messageId,
-          deliveryId,
-          idempotencyKey: `${messageId}:${report.targetTaskId}`,
-          sourceTaskId: report.sourceTaskId,
-          targetTaskId: report.targetTaskId,
-          body: report.body,
-        })
-      ) {
-        return {};
-      }
-      report.recordLocalReport({ messageId, deliveryId });
-      return { drainLocalTargetTaskId: report.targetTaskId };
+    update(command) {
+      return lifecycle.update(command);
     },
   };
 }

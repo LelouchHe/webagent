@@ -22,7 +22,6 @@ import {
   createDirectoryOps,
   createLocalAgentDirectory,
   createLocalTaskHost,
-  createLocalTaskServices,
 } from "./host/index.ts";
 import { createTaskHost } from "./host/index.ts";
 import {
@@ -36,12 +35,7 @@ import {
   SSE_HEARTBEAT_INTERVAL_MS,
   STREAM_STALL_TIMEOUT_MS,
 } from "./shared/stream-supervisor.ts";
-import {
-  createTaskPhasedCommands,
-  createTaskReadCommands,
-  createTaskWriteCommands,
-} from "./commands/index.ts";
-import { createTaskOpsCore } from "./task-ops.ts";
+import { createTaskOps } from "./commands/index.ts";
 import { createCoreServices } from "./core-services.ts";
 import { createRequestHandler } from "./http/index.ts";
 import { withRequestErrorBoundary } from "./request-boundary.ts";
@@ -342,19 +336,7 @@ const taskHost = createTaskHost({
   remote: hostRegistry,
   store,
 });
-const taskOps: TaskOps = {
-  ...createTaskReadCommands(taskHost),
-  ...createTaskWriteCommands(taskHost),
-  ...createTaskPhasedCommands(taskHost),
-  ...createTaskOpsCore({
-    host: taskHost,
-    store,
-    tasks,
-    broadcastConfigUpdate: (event) => {
-      sseManager.broadcast(event);
-    },
-  }),
-};
+const taskOps: TaskOps = createTaskOps(taskHost);
 const directoryOps: DirectoryOps = createDirectoryOps({
   local: localAgentDirectory,
   remote: hostRegistry,
@@ -375,19 +357,7 @@ let sharePreviewCleanup: SharePreviewCleanupHandle | null = null;
 
 // --- HTTP server ---
 
-const localTaskServices = createLocalTaskServices({
-  store,
-  tasks,
-  taskOps,
-  agentDirectory: localAgentDirectory,
-  hostRegistry,
-  broadcast: (event) => {
-    sseManager.broadcast(event);
-  },
-});
-
 const coreServices = createCoreServices({
-  ...localTaskServices,
   store,
   tasks,
   taskOps,

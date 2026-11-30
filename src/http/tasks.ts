@@ -1,6 +1,10 @@
 import type { ServerResponse } from "node:http";
-import type { TaskServiceCaller } from "../api/index.ts";
-import { isTaskCreateError, type TaskCreateError } from "../api/index.ts";
+import {
+  isTaskCreateError,
+  type HostCaller,
+  type TaskCreateError,
+  type UserCaller,
+} from "../api/index.ts";
 import {
   CreateTaskRequestSchema,
   PermissionActionRequestSchema,
@@ -251,9 +255,14 @@ async function handleBootstrap(ctx: RouteContext): Promise<void> {
 }
 
 function handleArchive(ctx: RouteContext, rawTaskId: string): void {
-  const { res, deps } = ctx;
+  const { req, res, deps } = ctx;
+  const caller = toUserCaller(principalByRequest.get(req));
+  if (!caller) {
+    json(res, HTTP_STATUS.FORBIDDEN, { error: "Forbidden" });
+    return;
+  }
   const taskId = decodeURIComponent(rawTaskId);
-  const result = deps.taskMutations.archive(taskId);
+  const result = deps.taskOps.archive(caller, taskId);
   switch (result.kind) {
     case "not_found":
       json(res, HTTP_STATUS.NOT_FOUND, { error: "Task not found" });
@@ -281,9 +290,14 @@ function handleArchive(ctx: RouteContext, rawTaskId: string): void {
 }
 
 function handleUnarchive(ctx: RouteContext, rawTaskId: string): void {
-  const { res, deps } = ctx;
+  const { req, res, deps } = ctx;
+  const caller = toUserCaller(principalByRequest.get(req));
+  if (!caller) {
+    json(res, HTTP_STATUS.FORBIDDEN, { error: "Forbidden" });
+    return;
+  }
   const taskId = decodeURIComponent(rawTaskId);
-  const result = deps.taskMutations.unarchive(taskId);
+  const result = deps.taskOps.unarchive(caller, taskId);
   switch (result.kind) {
     case "not_found":
       json(res, HTTP_STATUS.NOT_FOUND, { error: "Task not found" });
@@ -373,12 +387,12 @@ async function handleCreateTask(ctx: RouteContext): Promise<void> {
     return;
   }
   const body = parsedBody.body;
-  const caller: TaskServiceCaller =
+  const caller: UserCaller | HostCaller =
     requestPrincipal?.scope === "host"
       ? { kind: "host", name: requestPrincipal.name }
       : { kind: "user", tokenName: requestPrincipal?.name };
   try {
-    const outcome = await deps.taskMutations.createFromRest(caller, {
+    const outcome = await deps.taskOps.createFromRest(caller, {
       cwd: body.cwd,
       inheritFromTaskId: body.inheritFromTaskId ?? undefined,
       source: body.source,
@@ -461,7 +475,7 @@ function handleTaskSubroutes(ctx: RouteContext): RouteDispatchResult {
       res,
       taskId: decodeURIComponent(cancelMatch[1]),
       principal: principalByRequest.get(req),
-      taskMutations: deps.taskMutations,
+      taskOps: deps.taskOps,
       readBody,
       json,
     });
@@ -475,7 +489,7 @@ function handleTaskSubroutes(ctx: RouteContext): RouteDispatchResult {
       res,
       sourceTaskId: decodeURIComponent(collaborationMessageMatch[1]),
       principal: principalByRequest.get(req),
-      taskMutations: deps.taskMutations,
+      taskOps: deps.taskOps,
       readBody,
       json,
     });
@@ -550,7 +564,7 @@ export function handleTaskRoutes(ctx: RouteContext): RouteDispatchResult {
         taskId,
         principal: getPrincipal(req),
         clientOpId: getValidatedClientOpId(req),
-        taskMutations: deps.taskMutations,
+        taskOps: deps.taskOps,
         json,
       });
     }

@@ -248,9 +248,12 @@ describe("createMcpEndpoint", () => {
     cancel: async (...args: unknown[]) => {
       calls.push({ kind: "cancel", args });
       return {
-        accepted: true as const,
-        taskId: "task-2",
-        status: "idle" as const,
+        kind: "ok" as const,
+        outcome: {
+          accepted: true as const,
+          taskId: "task-2",
+          status: "idle" as const,
+        },
       };
     },
     create: async (...args: unknown[]) => {

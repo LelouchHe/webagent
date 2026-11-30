@@ -3,6 +3,7 @@ import type {
   AgentDetailResponse,
   AgentDirectoryResponse,
   AgentProbeResponse,
+  ArchiveResult,
   BashBodyReadResult,
   BootstrapResult,
   Caller,
@@ -11,24 +12,28 @@ import type {
   ClearResult,
   CompactBodyReadResult,
   CompactResult,
+  DeleteTaskResult,
   GetTaskDetailResult,
   GetTaskEventsInput,
   GetTaskEventsResult,
   GetTaskSnapshotResult,
   GetTaskStatusResult,
+  HostCancelActorInput,
   HostCaller,
   HostStatusEntry,
   PermissionResponseBodyReadResult,
   PublicPendingPermission,
   RespondPermissionResult,
   RestTaskListInput,
+  SendCollaborationMessageInput,
+  SendCollaborationMessageResult,
   SetConfigBodyReadResult,
   SetConfigResult,
   SetTitleBodyReadResult,
   SetTitleResult,
   StartBashResult,
   SubmitPromptOptions,
-  TaskCancelOutcome,
+  TaskCancelResult,
   TaskCreateInput,
   TaskCreateResult,
   TaskListEntry,
@@ -38,6 +43,8 @@ import type {
   TaskReadInput,
   TaskReadResult,
   TaskSendResult,
+  TaskUpdateStatus,
+  UnarchiveResult,
   UserCaller,
 } from "../api/index.ts";
 
@@ -66,22 +73,7 @@ export interface TaskCreateHostCommand {
   caller: Caller;
   input: TaskCreateInput;
   target: TaskCreateTarget;
-  parentId?: string;
-  assertCaller: () => void;
-  assertRemoteCaller: () => void;
 }
-
-export type TaskCreateHostOutcome =
-  | {
-      kind: "local";
-      replayed: boolean;
-      result: TaskCreateResult;
-    }
-  | {
-      kind: "remote";
-      host: string;
-      result: TaskCreateResult;
-    };
 
 export type TaskCancelHostCommand =
   | {
@@ -90,23 +82,22 @@ export type TaskCancelHostCommand =
     }
   | {
       kind: "host";
+      hostName: string;
       taskId: string;
+      actor: HostCancelActorInput;
     }
   | {
       kind: "agent";
-      sourceTaskId: string;
+      principal: AgentCaller;
       targetTaskId: string;
       reason: string;
-      prepareLocal: () => void;
-      prepareRemote: () => { sourceLabel: string };
-      beforeSend: () => void;
+      formatRemoteSourceLabel: (
+        sourceTitle: string | null,
+        sourceTaskId: string,
+      ) => string;
     };
 
-export interface TaskCancelHostOutcome {
-  kind: "local" | "remote";
-  taskId: string;
-  status: TaskCancelOutcome["status"];
-}
+export type TaskCancelHostResult = TaskCancelResult;
 
 export interface LocalTaskRelationFact {
   id: string;
@@ -151,42 +142,20 @@ export interface TaskSendHostCommand {
     source: LocalTaskRelationFact | undefined,
     target: LocalTaskRelationFact | undefined,
   ) => SendLabels;
-  /** Synchronous audit + authorization callback invoked inside local's transaction. */
-  recordLocalSend: (performed: TaskSendResult) => void;
 }
 
-export interface TaskSendHostOutcome {
-  kind: "local" | "remote";
-  result: TaskSendResult;
-}
-
-export interface TaskReportDelivery {
-  sourceTaskId: string;
-  targetTaskId: string;
-  targetIsLocal: boolean;
-  sourceLabel: string;
-  targetLabel: string;
+export interface TaskUpdateHostCommand {
+  principal: AgentCaller;
+  status: TaskUpdateStatus;
   body: string;
-  /**
-   * Synchronous Core audit callback invoked inside the outer update transaction
-   * when a local report delivery is enqueued.
-   */
-  recordLocalReport: (delivered: {
-    messageId: string;
-    deliveryId: string;
-  }) => void;
-}
-
-export interface TaskReportDeliveryResult {
-  drainLocalTargetTaskId?: string;
 }
 
 /**
- * Unified Host port consumed by Core (`src/task-ops.ts`).
+ * Unified Host port consumed by Core (`src/commands/`).
  *
  * Core never chooses between local and remote execution: it passes structured
- * commands and synchronous policy/audit callbacks to `TaskHost`, and
- * `src/host/` internally routes between `src/host/local/` and `src/host/remote/`.
+ * commands and pure policy callbacks to `TaskHost`, and `src/host/` internally
+ * routes between `src/host/local/` and `src/host/remote/`.
  */
 export interface TaskHost {
   readonly executionAvailable: boolean;
@@ -255,10 +224,20 @@ export interface TaskHost {
     requestId: string,
     readInput: () => Promise<PermissionResponseBodyReadResult>,
   ): Promise<RespondPermissionResult>;
-  create(command: TaskCreateHostCommand): Promise<TaskCreateHostOutcome>;
-  cancel(command: TaskCancelHostCommand): Promise<TaskCancelHostOutcome>;
-  send(command: TaskSendHostCommand): Promise<TaskSendHostOutcome>;
-  deliverReport(report: TaskReportDelivery): TaskReportDeliveryResult;
+  archive(caller: UserCaller, taskId: string): ArchiveResult;
+  unarchive(caller: UserCaller, taskId: string): UnarchiveResult;
+  delete(
+    caller: UserCaller | HostCaller,
+    input: { taskId: string; clientOpId: string | null },
+  ): Promise<DeleteTaskResult>;
+  sendCollaborationMessage(
+    caller: UserCaller,
+    options: SendCollaborationMessageInput,
+  ): SendCollaborationMessageResult;
+  create(command: TaskCreateHostCommand): Promise<TaskCreateResult>;
+  cancel(command: TaskCancelHostCommand): Promise<TaskCancelHostResult>;
+  send(command: TaskSendHostCommand): Promise<TaskSendResult>;
+  update(command: TaskUpdateHostCommand): Promise<{ note?: string }>;
   /**
    * Present only when remote host connections are configured (`hasConnections()`).
    * Absent when no remote hosts are configured so synchronized delete skips

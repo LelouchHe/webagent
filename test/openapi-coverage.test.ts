@@ -22,11 +22,7 @@ import {
 } from "../src/contracts/index.ts";
 import { createLocalTaskOps } from "./fixtures.ts";
 import { createCoreServices } from "../src/core-services.ts";
-import {
-  createLocalAgentDirectory,
-  createLocalTaskServices,
-  LinkSyncOwner,
-} from "../src/host/index.ts";
+import { createLocalAgentDirectory, LinkSyncOwner } from "../src/host/index.ts";
 import {
   AGENT_PROBE_PATH_RE,
   ATTACHMENT_UPLOAD_ROUTE_RE,
@@ -483,14 +479,6 @@ describe("OpenAPI bidirectional route coverage", () => {
       },
     });
     const core = createCoreServices({
-      ...createLocalTaskServices({
-        store,
-        taskOps,
-        agentDirectory,
-        broadcast: (event) => {
-          sseManager.broadcast(event);
-        },
-      }),
       store,
       taskOps,
       sseManager,

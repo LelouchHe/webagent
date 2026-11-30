@@ -4,6 +4,7 @@ import type {
   WorkflowStatus,
 } from "../shared/workflow-status.ts";
 import type {
+  ArchiveResult,
   BashBodyReadResult,
   BootstrapResult,
   CancelBashResult,
@@ -11,22 +12,30 @@ import type {
   ClearResult,
   CompactBodyReadResult,
   CompactResult,
+  DeleteTaskResult,
   GetTaskDetailResult,
   GetTaskEventsInput,
   GetTaskEventsResult,
   GetTaskSnapshotResult,
   GetTaskStatusResult,
+  HostCancelActorInput,
   PermissionResponseBodyReadResult,
   PublicPendingPermission,
   RespondPermissionResult,
+  RestTaskCreateInput,
+  RestTaskCreateResult,
   RestTaskListInput,
+  SendCollaborationMessageInput,
+  SendCollaborationMessageResult,
   SetConfigBodyReadResult,
   SetConfigResult,
   SetTitleBodyReadResult,
   SetTitleResult,
   StartBashResult,
   SubmitPromptOptions,
+  TaskCancelResult,
   TaskListEntry,
+  UnarchiveResult,
 } from "./task-commands.ts";
 
 export type { TaskUpdateStatus };
@@ -137,15 +146,9 @@ export type TaskCancelCommand =
     }
   | {
       kind: "host";
+      hostName: string;
       taskId: string;
-      actor:
-        | { kind: "user" }
-        | {
-            kind: "agent";
-            sourceTaskId: string;
-            sourceLabel: string;
-            reason: string;
-          };
+      actor: HostCancelActorInput;
     };
 
 export type TaskRemoteCancelErrorDetail =
@@ -494,7 +497,21 @@ export interface TaskOps {
     requestId: string,
     readInput: () => Promise<PermissionResponseBodyReadResult>,
   ): Promise<RespondPermissionResult>;
-  cancel(command: TaskCancelCommand): Promise<TaskCancelOutcome>;
+  archive(caller: UserCaller, taskId: string): ArchiveResult;
+  unarchive(caller: UserCaller, taskId: string): UnarchiveResult;
+  delete(
+    caller: UserCaller | HostCaller,
+    input: { taskId: string; clientOpId: string | null },
+  ): Promise<DeleteTaskResult>;
+  createFromRest(
+    caller: UserCaller | HostCaller,
+    input: RestTaskCreateInput,
+  ): Promise<RestTaskCreateResult>;
+  sendCollaborationMessage(
+    caller: UserCaller,
+    options: SendCollaborationMessageInput,
+  ): SendCollaborationMessageResult;
+  cancel(command: TaskCancelCommand): Promise<TaskCancelResult>;
   create(caller: Caller, input: TaskCreateInput): Promise<TaskCreateResult>;
   send(
     caller: AgentCaller,

@@ -1,30 +1,23 @@
+import { randomUUID } from "node:crypto";
 import { AgentUnavailableError } from "../../agent-registry.ts";
 import type {
+  AgentCaller,
   ArchiveResult,
   DeleteTaskResult,
-  CancelTaskCommand,
-  CancelTaskResult,
-  TaskServiceCaller,
-  RestTaskCreateInput,
-  RestTaskCreateResult,
-  SendCollaborationMessageOptions,
+  HostCaller,
+  SendCollaborationMessageInput,
   SendCollaborationMessageResult,
-  TaskMutationService,
+  TaskUpdateStatus,
   UnarchiveResult,
+  UserCaller,
 } from "../../api/index.ts";
-import {
-  TaskRemoteCancelError,
-  type TaskCancelCommand,
-  type TaskOps,
-} from "../../api/index.ts";
+import { formatSilence } from "../../obligation-controller.ts";
 import {
   COLLABORATION_MESSAGE_NAMESPACE,
   opIdentity,
 } from "../../op-identity.ts";
-import { validateTaskTitle } from "../../shared/task-title.ts";
 import type { Store } from "../../store/index.ts";
 import {
-  AgentNotReadyError,
   TaskBusyError,
   TaskNotFoundError,
   type TaskManager,
@@ -33,16 +26,15 @@ import {
   TaskDeleteStateChangedError,
   TaskRemoteDeleteError,
 } from "../../task-delete.ts";
-import { buildActivationFields } from "./task-reads.ts";
+import { formatTaskReport } from "../../task-report.ts";
 import { errorMessage, type AgentEvent } from "../../types.ts";
+import { buildActivationFields } from "./task-reads.ts";
 
-export interface TaskMutationServiceDeps {
+export interface LocalTaskLifecycleDeps {
   store: Store;
   tasks?: TaskManager;
-  taskOps?: TaskOps;
-  agentIds?: readonly string[];
-  hasConfiguredHosts?: () => boolean;
   broadcast: (event: AgentEvent) => void;
+  assertAgentCaller: (principal: AgentCaller) => void;
 }
 
 function classifyDeleteError(
@@ -94,10 +86,13 @@ function classifyDeleteError(
   return { kind: "invalid", message };
 }
 
-export function createTaskMutationService(
-  deps: TaskMutationServiceDeps,
-): TaskMutationService {
-  const { store, tasks, taskOps, hasConfiguredHosts, broadcast } = deps;
+export function createLocalTaskLifecycle(deps: LocalTaskLifecycleDeps) {
+  const { store, tasks, broadcast, assertAgentCaller } = deps;
+
+  function requireTasks(): TaskManager {
+    if (!tasks) throw new Error("Task manager not available");
+    return tasks;
+  }
 
   async function handleExitRootDelete(
     taskId: string,
@@ -136,38 +131,56 @@ export function createTaskMutationService(
     }
   }
 
-  return {
-    async createFromRest(
-      caller: TaskServiceCaller,
-      input: RestTaskCreateInput,
-    ): Promise<RestTaskCreateResult> {
-      if (!tasks || !taskOps) return { kind: "manager_unavailable" };
-      const source = input.source ?? "auto";
-      const title =
-        input.title !== undefined ? validateTaskTitle(input.title) : undefined;
-      if (
-        title !== undefined &&
-        (title === null || (!input.parentId && caller.kind !== "host"))
-      ) {
-        return {
-          kind: "invalid_input",
-          message: "a named child needs a non-empty title and a parent",
-        };
+  function deliverReportSync(report: {
+    sourceTaskId: string;
+    targetTaskId: string;
+    targetIsLocal: boolean;
+    sourceLabel: string;
+    targetLabel: string;
+    body: string;
+  }): { drainLocalTargetTaskId?: string } {
+    if (!report.targetIsLocal) {
+      const link = store.getExternalParentLink(report.sourceTaskId);
+      if (link?.remote_task_id !== report.targetTaskId) {
+        throw new Error("external_parent_link_missing");
       }
-      const created = await taskOps.create(caller, {
-        cwd: input.cwd,
-        inheritFromTaskId: input.inheritFromTaskId,
-        source,
-        parentId: input.parentId,
-        title: title ?? undefined,
-        workflowStatus: title ? "idle" : undefined,
-        agentId: input.agentId,
-        host: input.host,
-        opId: input.opId,
+      store.enqueueLinkReport({
+        remoteRole: "parent",
+        remoteHost: link.remote_host,
+        sourceTaskId: report.sourceTaskId,
+        targetTaskId: report.targetTaskId,
+        sourceLabel: report.sourceLabel,
+        body: report.body,
       });
-      return { kind: "created", result: created };
-    },
+      return {};
+    }
+    const messageId = randomUUID();
+    const deliveryId = randomUUID();
+    if (
+      !store.enqueueReportDelivery({
+        id: messageId,
+        deliveryId,
+        idempotencyKey: `${messageId}:${report.targetTaskId}`,
+        sourceTaskId: report.sourceTaskId,
+        targetTaskId: report.targetTaskId,
+        body: report.body,
+      })
+    ) {
+      return {};
+    }
+    store.recordCallerSend({
+      id: messageId,
+      sourceTaskId: report.sourceTaskId,
+      directTargetTaskId: report.targetTaskId,
+      sourceLabel: report.sourceLabel,
+      targetLabel: report.targetLabel,
+      body: report.body,
+      deliveryId,
+    });
+    return { drainLocalTargetTaskId: report.targetTaskId };
+  }
 
+  return {
     archive(taskId: string): ArchiveResult {
       const task = store.getTask(taskId);
       if (!task) return { kind: "not_found" };
@@ -235,82 +248,12 @@ export function createTaskMutationService(
       };
     },
 
-    async cancel(command: CancelTaskCommand): Promise<CancelTaskResult> {
-      let resolved: TaskCancelCommand;
-      if (command.kind === "host") {
-        const task = store.getTask(command.taskId);
-        const externalParent = store.getExternalParentLink(command.taskId);
-        if (!task || externalParent?.remote_host !== command.hostName) {
-          return { kind: "not_found" };
-        }
-        if (!tasks) {
-          return { kind: "ok", status: "idle" };
-        }
-        resolved = {
-          kind: "host",
-          taskId: command.taskId,
-          actor:
-            command.actor.kind === "agent"
-              ? {
-                  kind: "agent",
-                  sourceTaskId: externalParent.remote_task_id,
-                  sourceLabel: command.actor.sourceLabel,
-                  reason: command.actor.reason,
-                }
-              : { kind: "user" },
-        };
-      } else if (store.getTask(command.taskId)) {
-        if (!tasks) {
-          return { kind: "ok", status: "idle" };
-        }
-        resolved = { kind: "user", taskId: command.taskId };
-      } else {
-        if (!tasks || !taskOps || !hasConfiguredHosts?.()) {
-          return { kind: "not_found" };
-        }
-        resolved = { kind: "user", taskId: command.taskId };
-      }
-
-      if (!taskOps) {
-        throw new Error("Task operations are not configured");
-      }
-
-      try {
-        const outcome = await taskOps.cancel(resolved);
-        return { kind: "ok", status: outcome.status };
-      } catch (error) {
-        if (error instanceof AgentNotReadyError) {
-          return { kind: "agent_not_ready" };
-        }
-        if (error instanceof TaskNotFoundError) {
-          return { kind: "not_found" };
-        }
-        if (error instanceof TaskRemoteCancelError) {
-          if (error.detail.kind === "rejected") {
-            return {
-              kind: "remote_rejected",
-              host: error.host,
-              remoteStatus: error.detail.status,
-              reason: error.detail.reason,
-            };
-          }
-          return {
-            kind: "remote_unknown",
-            host: error.host,
-            reason: error.detail.reason,
-          };
-        }
-        throw error;
-      }
-    },
-
-    async delete(input: {
-      caller?: TaskServiceCaller;
-      taskId: string;
-      clientOpId: string | null;
-    }): Promise<DeleteTaskResult> {
-      const { caller, taskId, clientOpId } = input;
-      const isHostScope = caller?.kind === "host";
+    async delete(
+      caller: UserCaller | HostCaller,
+      input: { taskId: string; clientOpId: string | null },
+    ): Promise<DeleteTaskResult> {
+      const { taskId, clientOpId } = input;
+      const isHostScope = caller.kind === "host";
       const task = store.getTask(taskId);
       if (isHostScope) {
         const externalParent = store.getExternalParentLink(taskId);
@@ -356,16 +299,13 @@ export function createTaskMutationService(
       };
     },
 
-    isTaskManagerAvailable(): boolean {
-      return Boolean(tasks);
-    },
-
     sendCollaborationMessage(
-      options: SendCollaborationMessageOptions,
+      caller: UserCaller,
+      options: SendCollaborationMessageInput,
     ): SendCollaborationMessageResult {
       if (!tasks) return { kind: "manager_unavailable" };
 
-      const callerScope = `token:${options.callerTokenName ?? "anonymous"}`;
+      const callerScope = `token:${caller.tokenName ?? "anonymous"}`;
       const deterministicMessageId =
         options.opId !== null
           ? opIdentity(
@@ -427,6 +367,54 @@ export function createTaskMutationService(
           };
         }
       }
+    },
+
+    async update(command: {
+      principal: AgentCaller;
+      status: TaskUpdateStatus;
+      body: string;
+    }): Promise<{ note?: string }> {
+      const { principal, status, body } = command;
+      assertAgentCaller(principal);
+      const taskManager = requireTasks();
+      const sourceTaskId = principal.taskId;
+      let drainTargetTaskId: string | undefined;
+      // `waiting` only records the status. `done` and `blocked` settle the
+      // target's open account and are delivered to its source, or fall back to
+      // the current parent when no account is open.
+      const { silenceWatchMs } = taskManager.settleAgentUpdate(
+        sourceTaskId,
+        status,
+        body,
+        ({ targetTaskId, targetIsLocal }) => {
+          if (status === "waiting") return;
+          assertAgentCaller(principal);
+          const text = formatTaskReport(status, body);
+          const sourceLabel =
+            store.getTask(sourceTaskId)?.title ?? sourceTaskId.slice(0, 8);
+          const targetLabel = targetIsLocal
+            ? (store.getTask(targetTaskId)?.title ?? targetTaskId.slice(0, 8))
+            : targetTaskId.slice(0, 8);
+          const delivered = deliverReportSync({
+            sourceTaskId,
+            targetTaskId,
+            targetIsLocal,
+            sourceLabel,
+            targetLabel,
+            body: text,
+          });
+          if (delivered.drainLocalTargetTaskId) {
+            drainTargetTaskId = delivered.drainLocalTargetTaskId;
+          }
+        },
+      );
+      if (drainTargetTaskId) {
+        void taskManager.drainCollaborationDeliveries(drainTargetTaskId);
+      }
+      if (silenceWatchMs === undefined) return {};
+      return {
+        note: `No visible wake source; the requester is notified after ${formatSilence(silenceWatchMs)} without agent activity.`,
+      };
     },
   };
 }
