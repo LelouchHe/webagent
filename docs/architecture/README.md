@@ -34,18 +34,19 @@ other, so a task may run on another machine and still be addressed the same way.
  |                mcp/   (capability -> caller, tool registration)                 |
  |                       parse, authenticate, present -- no business logic         |
  +---------------------------------------------------------------------------------+
- | Neutral API    api/        service interfaces and DTOs (TaskOps, DirectoryOps,  |
- |                            Task*Service, SystemService, ports)                  |
+ | Neutral API    api/        TaskOps (every task command), DirectoryOps,          |
+ |                            SystemService, ports, DTOs                           |
  |                contracts/  OpenAPI 3.1 + JSON Schema -> generated Zod / TS      |
  +---------------------------------------------------------------------------------+
- | Core           task-ops, task-mutations / task-reads / task-prompt / task-bash, |
- |                system-ops, inbox-ops, obligations, execution authority          |
- |                       authorize, decide, record caller-side facts               |
+ | Core           commands/   TaskOps: authorize, decide, normalize results;       |
+ |                            one routed TaskHost call per command (lint-closed)   |
+ |                system-ops, inbox-ops, share, obligations, execution authority   |
  +---------------------------------------------------------------------------------+
- | Host ports     host/api.ts   neutral ports; Core never sees which side runs it  |
+ | Host ports     host/api.ts   TaskHost port; host/tasks.ts routes local | remote |
  |        +-------------------------------+   +-----------------------------------+|
  |        | host/local/                   |   | host/remote/                      ||
- |        |   run here                    |   |   HostConnection: request + link  ||--+
+ |        |   task-reads / writes /       |   |   HostConnection: request + link  ||--+
+ |        |   lifecycle / prompt / ...    |   |                                   ||  |
  |        +---------------+---------------+   +-----------------------------------+|  |
  +------------------------|--------------------------------------------------------+  |
  | Execution & storage    v                                                        |  |

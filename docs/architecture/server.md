@@ -24,37 +24,42 @@ The entrypoint contracts live in [Client Architecture](client.md) and
           v                                          v
  +-------------------------------+     +----------------------------------+
  | HTTP router (http/index.ts)   |     | MCP entry  (mcp/index.ts)        |
- |  auth, REST, SSE, static      |     |                                  |
- |  request boundary             |     |  capability token -> TaskCaller  |
- |  auth gate + /tokens admin    |     |  tool registration (mcp/tools.ts)|
- |  ops adapter (ops-adapter.ts) |     +----------------+-----------------+
- |  share / files sub-routers    |                      |
- |  /api/v1 & /api/beta handlers |                      |
- +---------------+---------------+                      v
-                 |                      |
-                 +----------+-----------+
-                            |
-                            v
-                  TaskOps port (api/tasks.ts)
-                            |
-              +-------------+-------------+
-              |                           |
-              v                           v
-      Local Task operations      Core create command
-              |               (task-ops.ts)
-              |                           |
-              |                           v
-              |                 one Host create port
-              |                    (host selection)
-              |                      /         \
-              |                     v           v
-              +----------------> LocalHost   RemoteHost
-                                      |           |
-                                      v           v
+ |  request boundary, auth gate  |     |  capability token -> AgentCaller |
+ |  ops adapter (ops-adapter.ts) |     |  tool registration (mcp/tools.ts)|
+ |  share / files sub-routers    |     +----------------+-----------------+
+ |  task routes -> UserCaller    |                      |
+ +---------------+---------------+                      |
+                 |   task routes          task tools    |
+                 +----------------+---------------------+
+                                  v
+                 TaskOps (api/tasks.ts, api/task-commands.ts)
+                                  |
+                                  v
  +--------------------------------------------------------------------------+
- | Domain core                                                              |
- |  TaskManager (task/): tasks, prompts, buffers, deliveries,               |
- |    bash processes, rotation, deletion                                    |
+ | commands/  (createTaskOps(host: TaskHost); ESLint-closed: only siblings, |
+ |             api/index.ts, host/api.ts, audited pure leaves)              |
+ |   reads, writes, phased, lifecycle, collaboration, relations             |
+ |   caller rules, pure decisions, result normalization                     |
+ +------------------------------------+-------------------------------------+
+                                      | one routed call per command
+                                      v
+                     TaskHost port (host/api.ts)
+                     routed by host/tasks.ts
+                       /                         \
+                      v                           v
+ +-----------------------------------+   +-------------------------------+
+ | host/local/                       |   | host/remote/ (existing        |
+ |  adapter.ts composes task-reads,  |   |  branches only): create,      |
+ |  task-writes, task-lifecycle,     |   |  cancel, history reads, link  |
+ |  task-prompt, task-compact,       |   |  send, list status, delete    |
+ |  task-permissions, task-bash,     |   |  cascade                      |
+ |  task-cancel-record               |   +-------------------------------+
+ +-----------------+-----------------+
+                   |
+                   v
+ +--------------------------------------------------------------------------+
+ | Domain runtime                                                           |
+ |  TaskManager (task/): tasks, turns, buffers, deliveries, rotation        |
  |  Store (store/): SQLite persistence of tasks and raw ACP events          |
  |  ExecutionAuthority, TaskState, ObligationController, TaskTreeLock       |
  +------------------------------------+-------------------------------------+
@@ -71,7 +76,8 @@ The entrypoint contracts live in [Client Architecture](client.md) and
  |         -> SseManager (sse-manager.ts) -> clients; PushService           |
  +--------------------------------------------------------------------------+
 
- Host layer (src/host/remote/): outbound connections to other instances
+ Outside TaskOps: inbox, share, uploads / signed downloads, file viewer, link
+ sync, SSE and tickets, SystemService; DirectoryOps (host/directory.ts).
 ```
 
 All REST task routes and all MCP task tools reach the domain core through the
@@ -236,7 +242,7 @@ General `/api/**` writes with `X-Client-Op-Id` pass through `createOpsAdapter()`
 ```
 
 The REST collaboration message route has its own handler and collaborator.
-Store keeps a thin delegate; the route never imports `src/store/`. Unlike the
+Store keeps a thin delegate; the route reaches it only through `TaskOps` → `TaskHost` → `host/local/`. Unlike the
 multi-host collaborators above, `CollaborationMessagesStore` opens its own
 transaction:
 
@@ -247,7 +253,11 @@ transaction:
  http/collaboration-messages-route.ts
    host-scope token → 403; X-Client-Op-Id present but invalid → 400; body shape → 400
    messageId = opIdentity(fixed ns, token:<authenticated name>, opId) | random if no header
-        │ store.createOrReplayCollaborationMessage
+        │ TaskOps.sendCollaborationMessage(UserCaller, …)
+        ▼
+ commands/collaboration.ts ──► TaskHost.sendCollaborationMessage (host/tasks.ts, local only)
+        ▼
+ host/local/task-lifecycle.ts ──► store.createOrReplayCollaborationMessage
         ▼
  Store (delegate) ──► CollaborationMessagesStore (store/collaboration-messages.ts), one tx:
    source live? ─ no ─────────────────────────────► source_not_found ─► 404
