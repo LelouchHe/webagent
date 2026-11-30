@@ -36,6 +36,7 @@ import {
   SSE_HEARTBEAT_INTERVAL_MS,
   STREAM_STALL_TIMEOUT_MS,
 } from "./shared/stream-supervisor.ts";
+import { createTaskReadCommands } from "./commands/index.ts";
 import { createTaskOpsCore } from "./task-ops.ts";
 import { createCoreServices } from "./core-services.ts";
 import { createRequestHandler } from "./http/index.ts";
@@ -321,19 +322,23 @@ const taskHost = createTaskHost({
   local: createLocalTaskHost({
     store,
     tasks,
+    attachmentSecret,
     cancelTimeoutMs: config.limits.cancel_timeout,
   }),
   remote: hostRegistry,
   store,
 });
-const taskOps: TaskOps = createTaskOpsCore({
-  host: taskHost,
-  store,
-  tasks,
-  broadcastConfigUpdate: (event) => {
-    sseManager.broadcast(event);
-  },
-});
+const taskOps: TaskOps = {
+  ...createTaskReadCommands(taskHost),
+  ...createTaskOpsCore({
+    host: taskHost,
+    store,
+    tasks,
+    broadcastConfigUpdate: (event) => {
+      sseManager.broadcast(event);
+    },
+  }),
+};
 const localAgentDirectory = createLocalAgentDirectory({
   agentIds: Object.keys(config.agents),
   agents: agentRegistry,
@@ -366,7 +371,6 @@ const localTaskServices = createLocalTaskServices({
   limits: config.limits,
   pushService,
   hostRegistry,
-  attachmentSecret,
   broadcast: (event) => {
     sseManager.broadcast(event);
   },

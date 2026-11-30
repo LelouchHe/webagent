@@ -626,4 +626,199 @@ describe("ESLint architecture dependency boundary matrix", () => {
       );
     }
   });
+
+  it("enforces C3 closed dependency boundary on src/commands/** and audited pure leaf src/shared/task-title.ts", async () => {
+    async function boundaryErrors(
+      relPath: string,
+      code: string,
+    ): Promise<string[]> {
+      const [result] = await eslint.lintText(code, {
+        filePath: resolve(ROOT, relPath),
+      });
+      assert.equal(
+        result.fatalErrorCount,
+        0,
+        `fatal lint error while checking ${relPath}: ${result.messages
+          .filter((m) => m.fatal)
+          .map((m) => m.message)
+          .join("; ")}`,
+      );
+      return result.messages
+        .filter(
+          (message) =>
+            message.ruleId === "no-restricted-imports" ||
+            message.ruleId === "no-restricted-syntax",
+        )
+        .map((message) => `${message.ruleId}: ${message.message}`);
+    }
+
+    // Allowed in src/commands/: sibling './*.ts', '../api/index.ts', '../host/api.ts', '../shared/task-title.ts'
+    for (const [file, specifier] of [
+      ["src/commands/reads.ts", "./relations.ts"],
+      ["src/commands/reads.ts", "../api/index.ts"],
+      ["src/commands/reads.ts", "../host/api.ts"],
+      ["src/commands/reads.ts", "../shared/task-title.ts"],
+    ] as const) {
+      const errors = await boundaryErrors(
+        file,
+        `import type * as x from "${specifier}";\nexport type X = typeof x;\n`,
+      );
+      assert.deepEqual(
+        errors,
+        [],
+        `${file} should be allowed to import ${specifier}`,
+      );
+    }
+
+    // Negative proof 1: direct store/ and task/ imports & re-exports
+    for (const specifier of [
+      "../store/index.ts",
+      "../store/tasks.ts",
+      "../task/index.ts",
+      "../task/turns.ts",
+    ]) {
+      const impErrors = await boundaryErrors(
+        "src/commands/reads.ts",
+        `import type * as x from "${specifier}";\nexport type X = typeof x;\n`,
+      );
+      assert.ok(
+        impErrors.length > 0,
+        `src/commands/reads.ts must not import ${specifier}`,
+      );
+      const reexportErrors = await boundaryErrors(
+        "src/commands/reads.ts",
+        `export type * from "${specifier}";\n`,
+      );
+      assert.ok(
+        reexportErrors.length > 0,
+        `src/commands/reads.ts must not re-export ${specifier}`,
+      );
+    }
+
+    // Negative proof 2: unscoped helper / re-export / non-audited shared/** / Node modules
+    for (const specifier of [
+      "../core-services.ts",
+      "../task-collaboration.ts",
+      "../obligation-controller.ts",
+      "../shared/time.ts",
+      "../shared/sync/index.ts",
+      "../contracts/index.ts",
+      "node:fs",
+      "node:crypto",
+      "zod",
+      "./index.ts",
+      "../commands/index.ts",
+    ]) {
+      const errors = await boundaryErrors(
+        "src/commands/reads.ts",
+        `import type * as x from "${specifier}";\nexport type X = typeof x;\n`,
+      );
+      assert.ok(
+        errors.length > 0,
+        `src/commands/reads.ts must not import unscoped module ${specifier}`,
+      );
+    }
+
+    // Negative proof 3: any new file added inside src/commands/** (including nested subdirs)
+    // resolves the exact same closed C3 rule block as existing command files.
+    const existingConfig = (await eslint.calculateConfigForFile(
+      resolve(ROOT, "src/commands/reads.ts"),
+    )) as { rules?: Record<string, unknown> };
+    for (const relPath of [
+      "src/commands/brand-new-command.ts",
+      "src/commands/nested/escape.ts",
+    ]) {
+      const virtualConfig = (await eslint.calculateConfigForFile(
+        resolve(ROOT, relPath),
+      )) as { rules?: Record<string, unknown> };
+      assert.deepEqual(
+        virtualConfig.rules?.["no-restricted-imports"],
+        existingConfig.rules?.["no-restricted-imports"],
+        `new file ${relPath} must inherit the exact C3 no-restricted-imports rule`,
+      );
+      assert.deepEqual(
+        virtualConfig.rules?.["no-restricted-syntax"],
+        existingConfig.rules?.["no-restricted-syntax"],
+        `new file ${relPath} must inherit the exact C3 no-restricted-syntax rule`,
+      );
+    }
+
+    // Old entrypoint & Host bans still fire inside src/commands/
+    for (const specifier of [
+      "../http/index.ts",
+      "../mcp/index.ts",
+      "../host/index.ts",
+      "../host/tasks.ts",
+      "../host/local/adapter.ts",
+      "../host/remote/registry.ts",
+    ]) {
+      const errors = await boundaryErrors(
+        "src/commands/reads.ts",
+        `import type * as x from "${specifier}";\nexport type X = typeof x;\n`,
+      );
+      assert.ok(
+        errors.length > 0,
+        `src/commands/reads.ts must preserve entrypoint/Host ban on ${specifier}`,
+      );
+    }
+
+    // Dynamic import(), require(), and inline import() types are forbidden
+    for (const code of [
+      'export async function f() { return import("../store/index.ts"); }\n',
+      'declare function require(id: string): unknown;\nexport const s = require("../store/index.ts");\n',
+      'export type S = import("../store/index.ts").Store;\n',
+    ]) {
+      const errors = await boundaryErrors("src/commands/reads.ts", code);
+      assert.ok(
+        errors.length > 0,
+        `src/commands/reads.ts must forbid dynamic/inline import syntax: ${code.trim()}`,
+      );
+    }
+
+    // Audited pure leaf src/shared/task-title.ts is transitively locked to zero imports
+    for (const specifier of ["../store/index.ts", "./time.ts", "node:path"]) {
+      const errors = await boundaryErrors(
+        "src/shared/task-title.ts",
+        `import type * as x from "${specifier}";\nexport type X = typeof x;\n`,
+      );
+      assert.ok(
+        errors.length > 0,
+        `audited pure leaf src/shared/task-title.ts must not import ${specifier}`,
+      );
+    }
+
+    // Only server.ts (composition root) may import commands/index.ts; no deep imports anywhere
+    const serverAllowed = await restrictedImportErrors(
+      "src/server.ts",
+      'import type * as c from "./commands/index.ts";\nexport type X = typeof c;\n',
+    );
+    assert.deepEqual(serverAllowed, []);
+    const serverDeep = await restrictedImportErrors(
+      "src/server.ts",
+      'import type * as c from "./commands/reads.ts";\nexport type X = typeof c;\n',
+    );
+    assert.ok(serverDeep.length > 0);
+
+    for (const [file, specifier] of [
+      ["src/http/tasks.ts", "../commands/index.ts"],
+      ["src/mcp/tools.ts", "../commands/index.ts"],
+      ["src/api/tasks.ts", "../commands/index.ts"],
+      ["src/core-services.ts", "./commands/index.ts"],
+      ["src/host/tasks.ts", "../commands/index.ts"],
+      ["src/host/local/adapter.ts", "../../commands/index.ts"],
+      ["src/host/remote/registry.ts", "../../commands/index.ts"],
+      ["src/store/tasks.ts", "../commands/index.ts"],
+      ["src/task/turns.ts", "../commands/index.ts"],
+      ["public/js/state.ts", "../../src/commands/index.ts"],
+    ] as const) {
+      const errors = await restrictedImportErrors(
+        file,
+        `import type * as x from "${specifier}";\nexport type X = typeof x;\n`,
+      );
+      assert.ok(
+        errors.length > 0,
+        `${file} must not be allowed to import ${specifier}`,
+      );
+    }
+  });
 });

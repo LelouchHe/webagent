@@ -16,6 +16,7 @@ import {
 } from "../src/agent-registry.ts";
 import { DirectoryError, type DirectoryErrorCode } from "../src/api/index.ts";
 import { AuthStore } from "../src/auth-store.ts";
+import { createLocalTaskOps } from "./fixtures.ts";
 import { createCoreServices } from "../src/core-services.ts";
 import { handleAgentEvent } from "../src/event-handler.ts";
 import { ExecutionAdapter } from "../src/execution-adapter.ts";
@@ -633,25 +634,32 @@ describe("REST /api/v1/agents directory, ops rejection, host-token auth, and rea
         broadcasts.push(ev);
       },
     });
+    const attachmentSecret = Buffer.alloc(32, 3);
+    const taskOps = createLocalTaskOps({
+      store,
+      tasks,
+      attachmentSecret,
+    });
     const core = createCoreServices({
       ...createLocalTaskServices({
         store,
         tasks,
+        taskOps,
         agentDirectory: localDirectory,
         limits: { bash_output: 1024 },
-        attachmentSecret: Buffer.alloc(32, 3),
         broadcast: (event) => {
           sseManager.broadcast(event);
         },
       }),
       store,
       tasks,
+      taskOps,
       sseManager,
       publicDir: join(dir, "public"),
       dataDir: dir,
       limits: { bash_output: 1024, image_upload: 1024 },
       agentDirectory: localDirectory,
-      attachmentSecret: Buffer.alloc(32, 3),
+      attachmentSecret,
     });
     const handler = createRequestHandler({
       ...core,

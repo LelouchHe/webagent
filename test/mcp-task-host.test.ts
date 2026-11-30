@@ -107,6 +107,7 @@ describe("MCP Task tool host", () => {
 
   function stubTaskHost(overrides: Partial<TaskHost>): TaskHost {
     return {
+      executionAvailable: true,
       async list() {
         assert.fail("unexpected host.list");
       },
@@ -115,6 +116,21 @@ describe("MCP Task tool host", () => {
       },
       async read() {
         assert.fail("unexpected host.read");
+      },
+      async listRestTasks() {
+        assert.fail("unexpected host.listRestTasks");
+      },
+      getStatus() {
+        assert.fail("unexpected host.getStatus");
+      },
+      getDetail() {
+        assert.fail("unexpected host.getDetail");
+      },
+      getSnapshot() {
+        assert.fail("unexpected host.getSnapshot");
+      },
+      getEvents() {
+        assert.fail("unexpected host.getEvents");
       },
       async create() {
         assert.fail("unexpected host.create");

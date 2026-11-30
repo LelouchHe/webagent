@@ -13,12 +13,12 @@ import { tmpdir } from "node:os";
 import { Store } from "../src/store/index.ts";
 import type { TaskManager } from "../src/task/index.ts";
 import { createTaskManager } from "../src/task/index.ts";
-import { createTestRequestHandler as createRequestHandler } from "./fixtures.ts";
-import { createLocalTaskHost } from "../src/host/index.ts";
-import { createTaskHost } from "../src/host/index.ts";
-import { createTaskOpsCore } from "../src/task-ops.ts";
+import {
+  createLocalTaskOps,
+  createTestRequestHandler as createRequestHandler,
+  mockBridgeStubs,
+} from "./fixtures.ts";
 import type { ConfigOption, AgentEvent } from "../src/types.ts";
-import { mockBridgeStubs } from "./fixtures.ts";
 
 function makeRequest(
   port: number,
@@ -145,25 +145,23 @@ describe("Task REST API", () => {
     bodyReadStarted = new Promise<string>((resolve) => {
       markBodyReadStarted = resolve;
     });
-    const taskOps = createTaskOpsCore({
-      host: createTaskHost({
-        local: createLocalTaskHost({ store, tasks }),
-        remote: {
-          async create() {
-            throw new Error("unexpected remote create");
-          },
-        },
-        store,
-      }),
+    const attachmentSecret = Buffer.alloc(32, 7);
+    const taskOps = createLocalTaskOps({
       store,
       tasks,
+      attachmentSecret,
+      remote: {
+        async create() {
+          throw new Error("unexpected remote create");
+        },
+      },
       broadcastConfigUpdate: (event) => {
         broadcastEvents.push(event);
       },
     });
 
     const handler = createRequestHandler({
-      attachmentSecret: Buffer.alloc(32, 7),
+      attachmentSecret,
       store,
       tasks,
       taskOps,

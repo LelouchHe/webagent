@@ -18,6 +18,7 @@ import {
   parseJsonBody,
   principalByRequest,
   toHttpCaller,
+  toUserCaller,
   type RouteContext,
   type RouteDispatchResult,
 } from "./shared.ts";
@@ -131,7 +132,12 @@ function respondCreateTaskError(res: ServerResponse, err: unknown): void {
 }
 
 async function handleListTasks(ctx: RouteContext): Promise<void> {
-  const { res, url, deps } = ctx;
+  const { req, res, url, deps } = ctx;
+  const caller = toUserCaller(principalByRequest.get(req));
+  if (!caller) {
+    json(res, HTTP_STATUS.FORBIDDEN, { error: "Forbidden" });
+    return;
+  }
   const params = new URLSearchParams(url.split("?")[1] ?? "");
   const source = params.get("source") ?? undefined;
   const agentFilter = params.get("agent") ?? undefined;
@@ -146,7 +152,7 @@ async function handleListTasks(ctx: RouteContext): Promise<void> {
       return;
     }
   }
-  const items = await deps.taskReads.listRestTasks({
+  const items = await deps.taskOps.listRestTasks(caller, {
     source,
     agentId: agentFilter,
     archived: archivedFilter,
@@ -340,7 +346,7 @@ function parseCreateTaskBody(
 async function handleCreateTask(ctx: RouteContext): Promise<void> {
   const { req, res, deps, readBody } = ctx;
   const clientOpId = getValidatedClientOpId(req);
-  if (!deps.taskOps) {
+  if (!deps.taskOps.executionAvailable) {
     json(res, HTTP_STATUS.SERVICE_UNAVAILABLE, {
       error: "Task manager not available",
     });
@@ -508,11 +514,10 @@ export function handleTaskRoutes(ctx: RouteContext): RouteDispatchResult {
     // GET /api/v1/tasks/:id
     if (req.method === "GET") {
       const warm = requestParams.get("warm") === "1";
-      const result = deps.taskReads.getDetail({
-        caller: toHttpCaller(principalByRequest.get(req)),
-        taskId,
-        warm,
-      });
+      const result = deps.taskOps.getDetail(
+        toHttpCaller(principalByRequest.get(req)),
+        { taskId, warm },
+      );
       if (result.kind === "not_found") {
         json(res, HTTP_STATUS.NOT_FOUND, { error: "Task not found" });
         return true;

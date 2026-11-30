@@ -6,7 +6,6 @@ import type {
   TaskOps,
   TaskPermissionService,
   TaskPromptService,
-  TaskReadService,
 } from "../../api/index.ts";
 import type { HostStatusReader, LocalAgentDirectory } from "../api.ts";
 import type { Config } from "../../config.ts";
@@ -19,7 +18,6 @@ import { createTaskCompactService } from "./task-compact.ts";
 import { createTaskMutationService } from "./task-mutations.ts";
 import { createTaskPermissionService } from "./task-permissions.ts";
 import { createTaskPromptService } from "./task-prompt.ts";
-import { createTaskReadService } from "./task-reads.ts";
 
 export interface LocalTaskServicesHostRegistry extends HostStatusReader {
   listRemoteChildrenOf(
@@ -35,7 +33,6 @@ export interface LocalTaskServicesDeps {
   limits: Pick<Config["limits"], "bash_output">;
   pushService?: PushService;
   hostRegistry?: LocalTaskServicesHostRegistry;
-  attachmentSecret: Buffer;
   broadcast: (event: AgentEvent) => void;
 }
 
@@ -45,7 +42,6 @@ export interface LocalTaskServices {
   taskCompact: TaskCompactService;
   taskPermissions: TaskPermissionService;
   taskMutations: TaskMutationService;
-  taskReads: TaskReadService;
 }
 
 export function createLocalTaskServices(
@@ -75,12 +71,6 @@ export function createLocalTaskServices(
         ? () => deps.hostRegistry!.listHostStatus().length > 0
         : undefined,
       broadcast,
-    }),
-    taskReads: createTaskReadService({
-      store,
-      tasks,
-      attachmentSecret: deps.attachmentSecret,
-      hostChildrenReader: deps.hostRegistry,
     }),
   };
 }

@@ -11,13 +11,13 @@ import type {
 import type { InboxService } from "../api/index.ts";
 import type { SystemService } from "../api/index.ts";
 import type {
-  TaskServiceCaller,
+  HostCaller,
   TaskBashService,
   TaskCompactService,
   TaskMutationService,
   TaskPermissionService,
   TaskPromptService,
-  TaskReadService,
+  UserCaller,
 } from "../api/index.ts";
 import type { TaskOps } from "../api/index.ts";
 import type { TokenRecord } from "../auth-store.ts";
@@ -44,13 +44,12 @@ export const MIME: Record<string, string> = {
 };
 
 export interface RequestHandlerDeps {
-  taskOps?: TaskOps;
+  taskOps: TaskOps;
   taskPrompt: TaskPromptService;
   taskBash: TaskBashService;
   taskCompact: TaskCompactService;
   taskPermissions: TaskPermissionService;
   taskMutations: TaskMutationService;
-  taskReads: TaskReadService;
   inbox: InboxService;
   system: SystemService;
   ops: OpsPersistencePort;
@@ -149,9 +148,15 @@ export function getPrincipal(req: IncomingMessage): TokenRecord | undefined {
 
 export function toHttpCaller(
   principal: TokenRecord | undefined,
-): TaskServiceCaller | undefined {
-  if (!principal) return undefined;
-  return principal.scope === "host"
+): UserCaller | HostCaller {
+  return principal?.scope === "host"
     ? { kind: "host", name: principal.name }
-    : { kind: "user", tokenName: principal.name };
+    : { kind: "user", tokenName: principal?.name };
+}
+
+export function toUserCaller(
+  principal: TokenRecord | undefined,
+): UserCaller | null {
+  if (principal?.scope === "host") return null;
+  return { kind: "user", tokenName: principal?.name };
 }

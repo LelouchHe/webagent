@@ -80,11 +80,17 @@ export interface McpToolPrincipal {
   readonly initializing: boolean;
 }
 
+/** The subset of `TaskOps` commands registered as MCP tools. */
+export type McpTaskOps = Pick<
+  TaskOps,
+  "list" | "query" | "read" | "cancel" | "create" | "send" | "update"
+>;
+
 /** Register the Agent-facing Task control-plane tools. */
 export function registerMcpTools(
   server: McpServer,
   principal: McpToolPrincipal,
-  host?: TaskOps,
+  host?: McpTaskOps,
   options: McpToolRegistrationOptions = {},
 ): void {
   /**

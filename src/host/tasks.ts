@@ -5,7 +5,11 @@ import type {
   TaskCreateHostOutcome,
   TaskHost,
 } from "./api.ts";
-import type { TaskCreateResult, TaskListItem } from "../api/index.ts";
+import type {
+  TaskCreateResult,
+  TaskListEntry,
+  TaskListItem,
+} from "../api/index.ts";
 import {
   TaskCreateInputError,
   TaskHostNotConfiguredError,
@@ -13,6 +17,7 @@ import {
 } from "../api/index.ts";
 import type { Store } from "../store/index.ts";
 import { TaskNotFoundError } from "../task/index.ts";
+import type { RemoteChildTaskSummary } from "../types.ts";
 import type { LocalTaskHost } from "./local/adapter.ts";
 import type { HostRegistry, RemoteTaskTarget } from "./remote/registry.ts";
 
@@ -33,6 +38,7 @@ export interface RoutedRemoteHost {
   create?: RemoteTaskCreateTransport["create"];
   hasConnections?: () => boolean;
   listRemoteChildren?: (taskId: string) => Promise<TaskListItem[]>;
+  listRemoteChildrenOf?: HostRegistry["listRemoteChildrenOf"];
   resolveRemoteChild?: HostRegistry["resolveRemoteChild"];
   resolveRemoteChildByTaskId?: HostRegistry["resolveRemoteChildByTaskId"];
   cancelRemote?: HostRegistry["cancelRemote"];
@@ -94,8 +100,10 @@ export function createTaskHost(deps: {
       : undefined;
 
   return {
+    executionAvailable: local.executionAvailable,
     ...(deleteRemote ? { deleteRemote } : {}),
     async list(principal) {
+      local.assertAgentCaller(principal);
       const [localItems, remoteItems] = await Promise.all([
         local.list(principal),
         remote?.listRemoteChildren?.(principal.taskId) ?? Promise.resolve([]),
@@ -104,6 +112,7 @@ export function createTaskHost(deps: {
     },
 
     async query(command) {
+      local.assertAgentCaller(command.principal);
       const { principal, input } = command;
       const target = remote?.resolveRemoteChild?.(
         principal.taskId,
@@ -116,6 +125,7 @@ export function createTaskHost(deps: {
     },
 
     async read(command) {
+      local.assertAgentCaller(command.principal);
       const { principal, input } = command;
       const target = remote?.resolveRemoteChild?.(
         principal.taskId,
@@ -125,6 +135,46 @@ export function createTaskHost(deps: {
         return remote.readRemote(target, input);
       }
       return local.read(command);
+    },
+
+    async listRestTasks(_caller, input): Promise<TaskListEntry[]> {
+      const { publicTasks, externalParents } = local.listRestTasksLocal(input);
+      const remoteTasks: RemoteChildTaskSummary[] = (
+        (await remote?.listRemoteChildrenOf?.(
+          new Set(publicTasks.map((task) => task.id)),
+        )) ?? []
+      )
+        .filter(
+          (item): item is typeof item & { host: string } =>
+            typeof item.host === "string",
+        )
+        .map((item) => ({
+          id: item.id,
+          host: item.host,
+          parentId: item.parentTaskId,
+          title: item.title ?? null,
+          ...(item.workflowStatus !== undefined
+            ? { workflowStatus: item.workflowStatus }
+            : {}),
+          ...(item.unreachable ? { unreachable: true } : {}),
+        }));
+      return [...publicTasks, ...remoteTasks, ...externalParents];
+    },
+
+    getStatus(caller, input) {
+      return local.getStatus(caller, input);
+    },
+
+    getDetail(caller, input) {
+      return local.getDetail(caller, input);
+    },
+
+    getSnapshot(_caller, input) {
+      return local.getSnapshot(input);
+    },
+
+    getEvents(caller, input) {
+      return local.getEvents(caller, input);
     },
 
     async create(

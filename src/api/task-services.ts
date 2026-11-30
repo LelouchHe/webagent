@@ -5,17 +5,8 @@ import type {
   PromptAttachmentRef,
   PromptRequest,
   PublicPendingPermission,
-  TaskEventsResponse,
-  TaskListEntry,
-  TaskSnapshotResponse,
-  TaskStatusResponse,
 } from "../contracts/index.ts";
-import type {
-  HostCaller,
-  TaskCancelOutcome,
-  TaskWorkflowStatus,
-  UserCaller,
-} from "./tasks.ts";
+import type { HostCaller, TaskCancelOutcome, UserCaller } from "./tasks.ts";
 
 export type { PromptAttachmentRef, PublicPendingPermission };
 
@@ -351,57 +342,6 @@ export type RestTaskCreateResult =
   | { kind: "manager_unavailable" }
   | { kind: "invalid_input"; message: string };
 
-// --- Reads ---
-
-export interface RestTaskListInput {
-  source?: string;
-  agentId?: string;
-  archived: boolean;
-}
-
-export type TaskStatusResult = TaskStatusResponse;
-
-export type GetTaskStatusResult =
-  { kind: "ok"; data: TaskStatusResult } | { kind: "not_found" };
-
-export interface TaskDetailResult {
-  id: string;
-  cwd: string | undefined;
-  cwdDisplay: string | undefined;
-  parentId: string | null;
-  parentAgentId: string | null;
-  agentId: string | null;
-  title: string | null;
-  source: string;
-  model: string | null;
-  mode: string | null;
-  workflowStatus: TaskWorkflowStatus;
-  archived: boolean;
-  configOptions: ConfigOption[];
-}
-
-export type GetTaskDetailResult =
-  { kind: "ok"; data: TaskDetailResult } | { kind: "not_found" };
-
-export type GetTaskSnapshotResult =
-  | { kind: "ok"; data: TaskSnapshotResponse }
-  | { kind: "not_found" }
-  | { kind: "manager_unavailable" };
-
-export interface GetTaskEventsInput {
-  caller?: TaskServiceCaller;
-  taskId: string;
-  excludeThinking: boolean;
-  afterSeq?: number;
-  beforeSeq?: number;
-  upToSeq?: number;
-  text?: string;
-  limit?: number;
-}
-
-export type GetTaskEventsResult =
-  { kind: "ok"; data: TaskEventsResponse } | { kind: "not_found" };
-
 // --- Service ports ---
 
 export interface TaskPromptService {
@@ -468,19 +408,4 @@ export interface TaskMutationService {
   sendCollaborationMessage(
     options: SendCollaborationMessageOptions,
   ): SendCollaborationMessageResult;
-}
-
-export interface TaskReadService {
-  listRestTasks(input: RestTaskListInput): Promise<TaskListEntry[]>;
-  getStatus(input: {
-    caller?: TaskServiceCaller;
-    taskId: string;
-  }): GetTaskStatusResult;
-  getDetail(input: {
-    caller?: TaskServiceCaller;
-    taskId: string;
-    warm: boolean;
-  }): GetTaskDetailResult;
-  getSnapshot(input: { taskId: string; warm: boolean }): GetTaskSnapshotResult;
-  getEvents(input: GetTaskEventsInput): GetTaskEventsResult;
 }

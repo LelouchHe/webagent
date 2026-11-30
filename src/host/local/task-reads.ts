@@ -4,11 +4,10 @@ import type {
   GetTaskEventsResult,
   GetTaskSnapshotResult,
   GetTaskStatusResult,
-  TaskServiceCaller,
+  HostCaller,
   RestTaskListInput,
-  TaskReadService,
+  UserCaller,
 } from "../../api/index.ts";
-import type { TaskListItem } from "../../api/index.ts";
 import {
   projectImageReferences,
   projectStoredEvents,
@@ -18,18 +17,7 @@ import { abbreviateHomePath } from "../../home-path.ts";
 import { isoFromMillis, isoFromMillisOrNull } from "../../shared/time.ts";
 import type { Store } from "../../store/index.ts";
 import type { TaskManager } from "../../task/index.ts";
-import type {
-  ExternalParentTaskSummary,
-  RemoteChildTaskSummary,
-  TaskListEntry,
-  TaskSummary,
-} from "../../types.ts";
-
-export interface HostChildrenReader {
-  listRemoteChildrenOf(
-    parentTaskIds: ReadonlySet<string>,
-  ): Promise<Array<TaskListItem & { parentTaskId: string }>>;
-}
+import type { ExternalParentTaskSummary, TaskSummary } from "../../types.ts";
 
 export function buildActivationFields(
   store: Store,
@@ -65,23 +53,25 @@ export function buildActivationFields(
 function canCallerReadTask(
   store: Store,
   taskId: string,
-  caller: TaskServiceCaller | undefined,
+  caller: UserCaller | HostCaller,
 ): boolean {
-  if (caller?.kind !== "host") return true;
+  if (caller.kind !== "host") return true;
   return store.getExternalParentLink(taskId)?.remote_host === caller.name;
 }
 
-export interface TaskReadServiceDeps {
+export interface LocalTaskReadsDeps {
   store: Store;
   tasks?: TaskManager;
   attachmentSecret: Buffer;
-  hostChildrenReader?: HostChildrenReader;
 }
 
-export function createTaskReadService(
-  deps: TaskReadServiceDeps,
-): TaskReadService {
-  const { store, tasks, attachmentSecret, hostChildrenReader } = deps;
+export interface LocalRestTaskList {
+  publicTasks: TaskSummary[];
+  externalParents: ExternalParentTaskSummary[];
+}
+
+export function createLocalTaskReads(deps: LocalTaskReadsDeps) {
+  const { store, tasks, attachmentSecret } = deps;
 
   function fetchProjectedEvents(input: GetTaskEventsInput) {
     const isForwardCatchUp =
@@ -133,7 +123,7 @@ export function createTaskReadService(
   }
 
   return {
-    async listRestTasks(input: RestTaskListInput): Promise<TaskListEntry[]> {
+    listRestTasksLocal(input: RestTaskListInput): LocalRestTaskList {
       const archivedIds = store.listArchivedTaskIds();
       const listedTasks = store.listTasks({
         ...(input.source ? { source: input.source } : {}),
@@ -171,34 +161,15 @@ export function createTaskReadService(
         parentId: null,
         title: null,
       }));
-      const remoteTasks: RemoteChildTaskSummary[] = (
-        (await hostChildrenReader?.listRemoteChildrenOf(
-          new Set(publicTasks.map((task) => task.id)),
-        )) ?? []
-      )
-        .filter(
-          (item): item is typeof item & { host: string } =>
-            typeof item.host === "string",
-        )
-        .map((item) => ({
-          id: item.id,
-          host: item.host,
-          parentId: item.parentTaskId,
-          title: item.title ?? null,
-          ...(item.workflowStatus !== undefined
-            ? { workflowStatus: item.workflowStatus }
-            : {}),
-          ...(item.unreachable ? { unreachable: true } : {}),
-        }));
-      return [...publicTasks, ...remoteTasks, ...externalParents];
+      return { publicTasks, externalParents };
     },
 
-    getStatus(input: {
-      caller?: TaskServiceCaller;
-      taskId: string;
-    }): GetTaskStatusResult {
+    getStatus(
+      caller: UserCaller | HostCaller,
+      input: { taskId: string },
+    ): GetTaskStatusResult {
       const task = store.getTask(input.taskId);
-      if (!task || !canCallerReadTask(store, input.taskId, input.caller)) {
+      if (!task || !canCallerReadTask(store, input.taskId, caller)) {
         return { kind: "not_found" };
       }
       const busyKind = tasks?.getBusyKind(input.taskId) ?? null;
@@ -222,13 +193,12 @@ export function createTaskReadService(
       };
     },
 
-    getDetail(input: {
-      caller?: TaskServiceCaller;
-      taskId: string;
-      warm: boolean;
-    }): GetTaskDetailResult {
+    getDetail(
+      caller: UserCaller | HostCaller,
+      input: { taskId: string; warm: boolean },
+    ): GetTaskDetailResult {
       const task = store.getTask(input.taskId);
-      if (!task || !canCallerReadTask(store, input.taskId, input.caller)) {
+      if (!task || !canCallerReadTask(store, input.taskId, caller)) {
         return { kind: "not_found" };
       }
       const wasLive = tasks?.liveTasks.has(input.taskId) ?? true;
@@ -304,9 +274,12 @@ export function createTaskReadService(
       };
     },
 
-    getEvents(input: GetTaskEventsInput): GetTaskEventsResult {
+    getEvents(
+      caller: UserCaller | HostCaller,
+      input: GetTaskEventsInput,
+    ): GetTaskEventsResult {
       const task = store.getTask(input.taskId);
-      if (!task || !canCallerReadTask(store, input.taskId, input.caller)) {
+      if (!task || !canCallerReadTask(store, input.taskId, caller)) {
         return { kind: "not_found" };
       }
       return {

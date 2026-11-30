@@ -5,6 +5,7 @@ import {
   json,
   principalByRequest,
   toHttpCaller,
+  toUserCaller,
   type RouteContext,
 } from "./shared.ts";
 
@@ -96,16 +97,18 @@ function handleTaskEvents(ctx: RouteContext, rawTaskId: string): void {
     limitRaw != null
       ? Math.max(1, Math.min(10000, Number(limitRaw)))
       : undefined;
-  const result = deps.taskReads.getEvents({
-    caller: toHttpCaller(principalByRequest.get(req)),
-    taskId,
-    excludeThinking,
-    afterSeq,
-    beforeSeq,
-    upToSeq,
-    text,
-    limit,
-  });
+  const result = deps.taskOps.getEvents(
+    toHttpCaller(principalByRequest.get(req)),
+    {
+      taskId,
+      excludeThinking,
+      afterSeq,
+      beforeSeq,
+      upToSeq,
+      text,
+      limit,
+    },
+  );
   if (result.kind === "not_found") {
     json(res, HTTP_STATUS.NOT_FOUND, { error: "Task not found" });
     return;
@@ -126,10 +129,10 @@ export function handleEventRoutes(ctx: RouteContext): boolean {
   const statusMatch = url.match(/^\/api\/v1\/tasks\/([^/]+)\/status\/?$/);
   if (statusMatch && req.method === "GET") {
     const taskId = decodeURIComponent(statusMatch[1]);
-    const result = deps.taskReads.getStatus({
-      caller: toHttpCaller(principalByRequest.get(req)),
-      taskId,
-    });
+    const result = deps.taskOps.getStatus(
+      toHttpCaller(principalByRequest.get(req)),
+      { taskId },
+    );
     if (result.kind === "not_found") {
       json(res, HTTP_STATUS.NOT_FOUND, { error: "Task not found" });
       return true;
@@ -141,9 +144,14 @@ export function handleEventRoutes(ctx: RouteContext): boolean {
   // GET /api/v1/tasks/:id/snapshot
   const snapshotMatch = path.match(/^\/api\/v1\/tasks\/([^/]+)\/snapshot\/?$/);
   if (snapshotMatch && req.method === "GET") {
+    const caller = toUserCaller(principalByRequest.get(req));
+    if (!caller) {
+      json(res, HTTP_STATUS.FORBIDDEN, { error: "Forbidden" });
+      return true;
+    }
     const taskId = decodeURIComponent(snapshotMatch[1]);
     const warm = requestParams.get("warm") === "1";
-    const result = deps.taskReads.getSnapshot({ taskId, warm });
+    const result = deps.taskOps.getSnapshot(caller, { taskId, warm });
     switch (result.kind) {
       case "not_found":
         json(res, HTTP_STATUS.NOT_FOUND, { error: "Task not found" });

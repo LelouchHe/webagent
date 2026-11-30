@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { isAbsolute, resolve } from "node:path";
 import { AgentUnavailableError } from "../../agent-registry.ts";
+import { assertAgentCallerGeneration } from "../../execution-authority.ts";
 import type { Store, TaskRow } from "../../store/index.ts";
 import { collaborationRelation } from "../../task-collaboration.ts";
 import {
@@ -14,6 +15,13 @@ import { isoFromMillis, isoFromMillisOrNull } from "../../shared/time.ts";
 import type {
   AgentCaller,
   Caller,
+  GetTaskDetailResult,
+  GetTaskEventsInput,
+  GetTaskEventsResult,
+  GetTaskSnapshotResult,
+  GetTaskStatusResult,
+  HostCaller,
+  RestTaskListInput,
   TaskCancelOutcome,
   TaskQueryInput,
   TaskQueryResult,
@@ -23,6 +31,7 @@ import type {
   TaskCreateInput,
   TaskCreateResult,
   TaskSendResult,
+  UserCaller,
 } from "../../api/index.ts";
 import {
   TaskAgentNotConfiguredError,
@@ -46,13 +55,30 @@ import {
   normalizeTaskHistoryRange,
   uniqueTaskHistorySeqs,
 } from "../../task-history.ts";
+import { createLocalTaskReads, type LocalRestTaskList } from "./task-reads.ts";
 
 export interface LocalTaskHost {
+  readonly executionAvailable: boolean;
+  assertAgentCaller(principal: AgentCaller): void;
   list(principal: AgentCaller): Promise<TaskListItem[]>;
   query(
     command: TaskHistoryHostCommand<TaskQueryInput>,
   ): Promise<TaskQueryResult>;
   read(command: TaskHistoryHostCommand<TaskReadInput>): Promise<TaskReadResult>;
+  listRestTasksLocal(input: RestTaskListInput): LocalRestTaskList;
+  getStatus(
+    caller: UserCaller | HostCaller,
+    input: { taskId: string },
+  ): GetTaskStatusResult;
+  getDetail(
+    caller: UserCaller | HostCaller,
+    input: { taskId: string; warm: boolean },
+  ): GetTaskDetailResult;
+  getSnapshot(input: { taskId: string; warm: boolean }): GetTaskSnapshotResult;
+  getEvents(
+    caller: UserCaller | HostCaller,
+    input: GetTaskEventsInput,
+  ): GetTaskEventsResult;
   create(
     caller: Caller,
     input: TaskCreateInput,
@@ -96,10 +122,21 @@ function canonicalHistoryEvent(event: {
 
 export function createLocalTaskHost(deps: {
   store: Store;
-  tasks: TaskManager;
+  tasks?: TaskManager;
+  attachmentSecret?: Buffer;
   cancelTimeoutMs?: number;
 }): LocalTaskHost {
   const { store, tasks } = deps;
+  const reads = createLocalTaskReads({
+    store,
+    tasks,
+    attachmentSecret: deps.attachmentSecret ?? Buffer.alloc(0),
+  });
+
+  function requireTasks(): TaskManager {
+    if (!tasks) throw new Error("Task manager not available");
+    return tasks;
+  }
 
   function requireTask(taskId: string) {
     const task = store.getTask(taskId);
@@ -108,14 +145,46 @@ export function createLocalTaskHost(deps: {
   }
 
   async function cancelExecution(taskId: string) {
-    const bridge = tasks.hasAgentTurn(taskId)
-      ? (tasks.existingTaskExecution(taskId)?.bridge ?? null)
+    const taskManager = requireTasks();
+    const bridge = taskManager.hasAgentTurn(taskId)
+      ? (taskManager.existingTaskExecution(taskId)?.bridge ?? null)
       : null;
-    return tasks.cancelTaskExecution(taskId, bridge, deps.cancelTimeoutMs ?? 0);
+    return taskManager.cancelTaskExecution(
+      taskId,
+      bridge,
+      deps.cancelTimeoutMs ?? 0,
+    );
   }
 
   return {
+    executionAvailable: Boolean(tasks),
+
+    assertAgentCaller(principal) {
+      assertAgentCallerGeneration(requireTasks().authority, principal);
+    },
+
+    listRestTasksLocal(input) {
+      return reads.listRestTasksLocal(input);
+    },
+
+    getStatus(caller, input) {
+      return reads.getStatus(caller, input);
+    },
+
+    getDetail(caller, input) {
+      return reads.getDetail(caller, input);
+    },
+
+    getSnapshot(input) {
+      return reads.getSnapshot(input);
+    },
+
+    getEvents(caller, input) {
+      return reads.getEvents(caller, input);
+    },
+
     async list(principal) {
+      const taskManager = requireTasks();
       const source = requireTask(principal.taskId);
       // A task in an archived tree still needs its own row (relation: self)
       // and its local relatives, so both the active and archived reads are used.
@@ -142,8 +211,8 @@ export function createLocalTaskHost(deps: {
         title: task.title ?? task.id,
         relation,
         workflowStatus: task.workflow_status,
-        executionState: tasks.getExecutionState(task.id),
-        lastAgentActivityAt: tasks.getLastAgentActivityAt(task.id),
+        executionState: taskManager.getExecutionState(task.id),
+        lastAgentActivityAt: taskManager.getLastAgentActivityAt(task.id),
         lastEventAt: isoFromMillisOrNull(lastEventTimes.get(task.id)),
       }));
     },
@@ -203,12 +272,13 @@ export function createLocalTaskHost(deps: {
       input: TaskCreateInput,
       assertCaller?: () => void,
     ): Promise<{ replayed: boolean; result: TaskCreateResult }> {
+      const taskManager = requireTasks();
       if (caller.kind === "host") {
         const requestedAgent = input.agentId;
         if (requestedAgent === undefined) {
           throw new TaskAgentNotConfiguredError("");
         }
-        if (!tasks.isAgentConfigured(requestedAgent)) {
+        if (!taskManager.isAgentConfigured(requestedAgent)) {
           throw new TaskAgentNotConfiguredError(requestedAgent);
         }
         if (
@@ -237,7 +307,7 @@ export function createLocalTaskHost(deps: {
             cwdDisplay: abbreviateHomePath(task.cwd),
             parentAgentId: null,
             configOptions: [],
-            agentCommands: tasks.getAgentCommands(task.id),
+            agentCommands: taskManager.getAgentCommands(task.id),
           },
         });
         const verifyReplay = (existing: TaskRow): TaskCreateResult => {
@@ -270,7 +340,7 @@ export function createLocalTaskHost(deps: {
           }
         }
         try {
-          const created = await tasks.createDeferredRemoteTask({
+          const created = await taskManager.createDeferredRemoteTask({
             id: deterministicId,
             agentId: requestedAgent,
             cwd: input.cwd,
@@ -328,7 +398,7 @@ export function createLocalTaskHost(deps: {
           throw new TaskCreateDeletedError();
         }
         const existingAgent =
-          store.getBindingAgent(existing.id) ?? tasks.defaultAgentId;
+          store.getBindingAgent(existing.id) ?? taskManager.defaultAgentId;
         if (
           existing.parent_id !== expectedLocalParentId ||
           (input.agentId !== undefined && existingAgent !== input.agentId)
@@ -356,8 +426,8 @@ export function createLocalTaskHost(deps: {
             session: {
               cwdDisplay: abbreviateHomePath(existing.cwd),
               parentAgentId,
-              configOptions: tasks.configOptionsForTask(existing.id),
-              agentCommands: tasks.getAgentCommands(existing.id),
+              configOptions: taskManager.configOptionsForTask(existing.id),
+              agentCommands: taskManager.getAgentCommands(existing.id),
             },
           },
         };
@@ -370,11 +440,12 @@ export function createLocalTaskHost(deps: {
       let targetAgentId: string;
       let targetBridge: DeliveryBridge;
       if (requestedAgent !== undefined) {
-        if (!tasks.isAgentConfigured(requestedAgent)) {
+        if (!taskManager.isAgentConfigured(requestedAgent)) {
           throw new TaskAgentNotConfiguredError(requestedAgent);
         }
         try {
-          targetBridge = await tasks.resolveAgentTransport(requestedAgent);
+          targetBridge =
+            await taskManager.resolveAgentTransport(requestedAgent);
         } catch (error) {
           throw new TaskAgentStartError(
             requestedAgent,
@@ -387,7 +458,7 @@ export function createLocalTaskHost(deps: {
         }
         targetAgentId = requestedAgent;
       } else if (source && agentCaller) {
-        const execution = await tasks.resolveTaskExecution(source.id);
+        const execution = await taskManager.resolveTaskExecution(source.id);
         targetBridge = execution.bridge;
         targetAgentId = execution.agentId;
       } else {
@@ -395,11 +466,11 @@ export function createLocalTaskHost(deps: {
           ? store.getBindingAgent(effectiveParentId)
           : undefined;
         targetAgentId =
-          parentAgent && tasks.isAgentConfigured(parentAgent)
+          parentAgent && taskManager.isAgentConfigured(parentAgent)
             ? parentAgent
-            : tasks.defaultAgentId;
+            : taskManager.defaultAgentId;
         try {
-          targetBridge = await tasks.resolveAgentTransport(targetAgentId);
+          targetBridge = await taskManager.resolveAgentTransport(targetAgentId);
         } catch (error) {
           throw new TaskAgentStartError(
             targetAgentId,
@@ -425,7 +496,7 @@ export function createLocalTaskHost(deps: {
           : input.cwd;
       let created: Awaited<ReturnType<TaskManager["createTask"]>>;
       try {
-        created = await tasks.createTask(
+        created = await taskManager.createTask(
           targetBridge,
           cwd,
           input.inheritFromTaskId,
@@ -493,7 +564,7 @@ export function createLocalTaskHost(deps: {
                       ? (store.getBindingAgent(taskFacts.parentId) ?? null)
                       : null,
                   configOptions: created.configOptions,
-                  agentCommands: tasks.getAgentCommands(created.taskId),
+                  agentCommands: taskManager.getAgentCommands(created.taskId),
                 },
               }
             : {}),

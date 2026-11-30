@@ -4,16 +4,25 @@ import type {
   AgentDirectoryResponse,
   AgentProbeResponse,
   Caller,
+  GetTaskDetailResult,
+  GetTaskEventsInput,
+  GetTaskEventsResult,
+  GetTaskSnapshotResult,
+  GetTaskStatusResult,
+  HostCaller,
   HostStatusEntry,
+  RestTaskListInput,
   TaskCancelOutcome,
   TaskCreateInput,
   TaskCreateResult,
+  TaskListEntry,
   TaskListItem,
   TaskQueryInput,
   TaskQueryResult,
   TaskReadInput,
   TaskReadResult,
   TaskSendResult,
+  UserCaller,
 } from "../api/index.ts";
 
 export interface LocalAgentDirectory {
@@ -164,11 +173,32 @@ export interface TaskReportDeliveryResult {
  * `src/host/` internally routes between `src/host/local/` and `src/host/remote/`.
  */
 export interface TaskHost {
+  readonly executionAvailable: boolean;
   list(principal: AgentCaller): Promise<TaskListItem[]>;
   query(
     command: TaskHistoryHostCommand<TaskQueryInput>,
   ): Promise<TaskQueryResult>;
   read(command: TaskHistoryHostCommand<TaskReadInput>): Promise<TaskReadResult>;
+  listRestTasks(
+    caller: UserCaller,
+    input: RestTaskListInput,
+  ): Promise<TaskListEntry[]>;
+  getStatus(
+    caller: UserCaller | HostCaller,
+    input: { taskId: string },
+  ): GetTaskStatusResult;
+  getDetail(
+    caller: UserCaller | HostCaller,
+    input: { taskId: string; warm: boolean },
+  ): GetTaskDetailResult;
+  getSnapshot(
+    caller: UserCaller,
+    input: { taskId: string; warm: boolean },
+  ): GetTaskSnapshotResult;
+  getEvents(
+    caller: UserCaller | HostCaller,
+    input: GetTaskEventsInput,
+  ): GetTaskEventsResult;
   create(command: TaskCreateHostCommand): Promise<TaskCreateHostOutcome>;
   cancel(command: TaskCancelHostCommand): Promise<TaskCancelHostOutcome>;
   send(command: TaskSendHostCommand): Promise<TaskSendHostOutcome>;

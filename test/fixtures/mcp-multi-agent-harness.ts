@@ -10,9 +10,6 @@ import {
   createMcpEndpoint,
   createMcpSessionCapabilities,
 } from "../../src/mcp/index.ts";
-import { createLocalTaskHost } from "../../src/host/index.ts";
-import { createTaskOpsCore } from "../../src/task-ops.ts";
-import { createTaskHost } from "../../src/host/index.ts";
 import { HostRegistry } from "../../src/host/index.ts";
 import type { TaskOps } from "../../src/api/index.ts";
 import { TaskManager, type DeliveryBridge } from "../../src/task/index.ts";
@@ -24,7 +21,10 @@ import {
 import { ExecutionAuthority } from "../../src/execution-authority.ts";
 import { Store } from "../../src/store/index.ts";
 import { SseManager } from "../../src/sse-manager.ts";
-import { createTestRequestHandler as createRequestHandler } from "../fixtures.ts";
+import {
+  createLocalTaskOps,
+  createTestRequestHandler as createRequestHandler,
+} from "../fixtures.ts";
 import { handleAgentEvent } from "../../src/event-handler.ts";
 import type { AgentBridge } from "../../src/bridge.ts";
 import type { ConfigOption } from "../../src/types.ts";
@@ -204,14 +204,10 @@ export async function startHarness(options: HarnessOptions): Promise<Harness> {
 
   const createCalls: Array<"user" | "agent" | "host"> = [];
   const emptyRemote = new HostRegistry({}, { listLinks: () => [] });
-  const core = createTaskOpsCore({
-    host: createTaskHost({
-      local: createLocalTaskHost({ store, tasks }),
-      remote: emptyRemote,
-      store,
-    }),
+  const core = createLocalTaskOps({
     store,
     tasks,
+    remote: emptyRemote,
   });
   const host: TaskOps = {
     ...core,

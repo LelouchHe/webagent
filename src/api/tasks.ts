@@ -3,7 +3,17 @@ import type {
   TaskUpdateStatus,
   WorkflowStatus,
 } from "../shared/workflow-status.ts";
+import type {
+  GetTaskDetailResult,
+  GetTaskEventsInput,
+  GetTaskEventsResult,
+  GetTaskSnapshotResult,
+  GetTaskStatusResult,
+  RestTaskListInput,
+  TaskListEntry,
+} from "./task-commands.ts";
 
+export type { TaskUpdateStatus };
 export type TaskWorkflowStatus = WorkflowStatus;
 
 export interface TaskHistoryRow {
@@ -404,9 +414,30 @@ export function isTaskCreateError(error: unknown): error is TaskCreateError {
  * rotation that lands while a request is in flight cannot be written through.
  */
 export interface TaskOps {
+  readonly executionAvailable: boolean;
   list(caller: AgentCaller): Promise<TaskListItem[]>;
   query(caller: AgentCaller, input: TaskQueryInput): Promise<TaskQueryResult>;
   read(caller: AgentCaller, input: TaskReadInput): Promise<TaskReadResult>;
+  listRestTasks(
+    caller: UserCaller,
+    input: RestTaskListInput,
+  ): Promise<TaskListEntry[]>;
+  getStatus(
+    caller: UserCaller | HostCaller,
+    input: { taskId: string },
+  ): GetTaskStatusResult;
+  getDetail(
+    caller: UserCaller | HostCaller,
+    input: { taskId: string; warm: boolean },
+  ): GetTaskDetailResult;
+  getSnapshot(
+    caller: UserCaller,
+    input: { taskId: string; warm: boolean },
+  ): GetTaskSnapshotResult;
+  getEvents(
+    caller: UserCaller | HostCaller,
+    input: GetTaskEventsInput,
+  ): GetTaskEventsResult;
   cancel(command: TaskCancelCommand): Promise<TaskCancelOutcome>;
   create(caller: Caller, input: TaskCreateInput): Promise<TaskCreateResult>;
   send(

@@ -20,6 +20,7 @@ import {
   type LocalTaskServices,
   type RoutedRemoteHost,
 } from "../src/host/index.ts";
+import { createTaskReadCommands } from "../src/commands/index.ts";
 import { createTaskOpsCore } from "../src/task-ops.ts";
 import {
   createCoreServices,
@@ -118,34 +119,41 @@ export function mockBridgeStubs(): MockBridge {
  */
 export function createLocalTaskOps(deps: {
   store: Store;
-  tasks: TaskManager;
+  tasks?: TaskManager;
+  attachmentSecret?: Buffer;
   cancelTimeoutMs?: number;
   remote?: RoutedRemoteHost;
   broadcastConfigUpdate?: (
     event: Extract<AgentEvent, { type: "config_option_update" }>,
   ) => void;
 }): TaskOps {
-  return createTaskOpsCore({
-    host: createTaskHost({
-      local: createLocalTaskHost({
-        store: deps.store,
-        tasks: deps.tasks,
-        cancelTimeoutMs: deps.cancelTimeoutMs,
-      }),
-      remote: deps.remote,
+  const host = createTaskHost({
+    local: createLocalTaskHost({
       store: deps.store,
+      tasks: deps.tasks,
+      attachmentSecret: deps.attachmentSecret,
+      cancelTimeoutMs: deps.cancelTimeoutMs,
     }),
+    remote: deps.remote,
     store: deps.store,
-    tasks: deps.tasks,
-    broadcastConfigUpdate: deps.broadcastConfigUpdate,
   });
+  return {
+    ...createTaskReadCommands(host),
+    ...createTaskOpsCore({
+      host,
+      store: deps.store,
+      tasks: deps.tasks,
+      broadcastConfigUpdate: deps.broadcastConfigUpdate,
+    }),
+  };
 }
 
 export type TestRequestHandlerDeps = Omit<
   CoreServicesDeps,
-  "agentDirectory" | keyof LocalTaskServices
+  "agentDirectory" | "taskOps" | keyof LocalTaskServices
 > &
   Partial<LocalTaskServices> & {
+    taskOps?: TaskOps;
     agentIds?: string[];
     agentDirectory?: LocalAgentDirectory;
   } & Pick<
@@ -172,15 +180,26 @@ export function createTestRequestHandler(
       agentIds: agentIds ?? [],
       agents: deps.tasks?.agents,
     });
+  const taskOps =
+    deps.taskOps ??
+    createLocalTaskOps({
+      store: deps.store,
+      tasks: deps.tasks,
+      attachmentSecret: deps.attachmentSecret,
+      cancelTimeoutMs: deps.limits.cancel_timeout,
+      remote: deps.hostRegistry,
+      broadcastConfigUpdate: (event) => {
+        deps.sseManager.broadcast(event);
+      },
+    });
   const localTaskServices = createLocalTaskServices({
     store: deps.store,
     tasks: deps.tasks,
-    taskOps: deps.taskOps,
+    taskOps,
     agentDirectory,
     limits: deps.limits,
     pushService: deps.pushService,
     hostRegistry: deps.hostRegistry,
-    attachmentSecret: deps.attachmentSecret,
     broadcast: (event) => {
       deps.sseManager.broadcast(event);
     },
@@ -188,6 +207,7 @@ export function createTestRequestHandler(
   const coreServices = createCoreServices({
     ...localTaskServices,
     ...coreDeps,
+    taskOps,
     agentDirectory,
   });
   return createRequestHandler({

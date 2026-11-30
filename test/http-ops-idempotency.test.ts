@@ -11,9 +11,11 @@ import { AgentRegistry } from "../src/agent-registry.ts";
 import { AuthStore } from "../src/auth-store.ts";
 import { ExecutionAuthority } from "../src/execution-authority.ts";
 import { LinkSyncOwner } from "../src/host/index.ts";
-import { createLocalTaskHost } from "../src/host/index.ts";
-import { createTaskHost } from "../src/host/index.ts";
-import { createTestRequestHandler as createRequestHandler } from "./fixtures.ts";
+import {
+  createLocalTaskOps,
+  createTestRequestHandler as createRequestHandler,
+  mockBridgeStubs,
+} from "./fixtures.ts";
 import { CapabilityStore } from "../src/mcp/index.ts";
 import { createMcpSessionCapabilities } from "../src/mcp/index.ts";
 import {
@@ -27,10 +29,8 @@ import type { SseManager } from "../src/sse-manager.ts";
 import { TicketStore } from "../src/sse-ticket.ts";
 import { OPS_TTL_MS, Store } from "../src/store/index.ts";
 import { TaskManager } from "../src/task/index.ts";
-import { createTaskOpsCore } from "../src/task-ops.ts";
 import { TaskStateManager } from "../src/task-state.ts";
 import type { AgentEvent, PendingPermission } from "../src/types.ts";
-import { mockBridgeStubs } from "./fixtures.ts";
 
 interface Harness {
   dir: string;
@@ -139,18 +139,15 @@ async function createHarness(
     return origEnsureResumed(bridge, taskId);
   };
 
-  const taskOps = createTaskOpsCore({
-    host: createTaskHost({
-      local: createLocalTaskHost({ store, tasks }),
-      remote: {
-        async create() {
-          throw new Error("no remote relay");
-        },
-      },
-      store,
-    }),
+  const taskOps = createLocalTaskOps({
     store,
     tasks,
+    attachmentSecret: Buffer.alloc(32, 7),
+    remote: {
+      async create() {
+        throw new Error("no remote relay");
+      },
+    },
   });
 
   const authStore = new AuthStore(join(dir, "auth.json"));

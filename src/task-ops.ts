@@ -13,11 +13,7 @@ import {
   TaskCreateInputError,
   TaskRemoteCreatePartialSuccessError,
 } from "./api/index.ts";
-import type {
-  LocalTaskRelationFact,
-  TaskCreateTarget,
-  TaskHost,
-} from "./host/api.ts";
+import type { TaskCreateTarget, TaskHost } from "./host/api.ts";
 import { formatSilence } from "./obligation-controller.ts";
 import { isLocalCollaborationTarget } from "./task-collaboration.ts";
 import { recordTaskCancelEvent } from "./task-cancel-record.ts";
@@ -55,12 +51,17 @@ function buildTarget(caller: Caller, input: TaskCreateInput) {
 export function createTaskOpsCore(deps: {
   host: TaskHost;
   store: Store;
-  tasks: TaskManager;
+  tasks?: TaskManager;
   broadcastConfigUpdate?: (
     event: Extract<AgentEvent, { type: "config_option_update" }>,
   ) => void;
-}): TaskOps {
+}): Pick<TaskOps, "create" | "cancel" | "send" | "update"> {
   const { host, store, tasks } = deps;
+
+  function requireTasks(): TaskManager {
+    if (!tasks) throw new Error("Task manager not available");
+    return tasks;
+  }
 
   /**
    * The single authority check for one agent-originated Task operation.
@@ -70,7 +71,7 @@ export function createTaskOpsCore(deps: {
    * binding is refused by `accepts`. Fail closed on missing or stale generation.
    */
   function authorizeAgent(principal: AgentCaller): void {
-    assertAgentCallerGeneration(tasks.authority, principal);
+    assertAgentCallerGeneration(requireTasks().authority, principal);
   }
 
   function authorizeCreateCaller(caller: Caller): void {
@@ -84,53 +85,7 @@ export function createTaskOpsCore(deps: {
     return task;
   }
 
-  function assertLocalHistoryTarget(
-    source: LocalTaskRelationFact | undefined,
-    target: LocalTaskRelationFact | undefined,
-  ): void {
-    if (
-      !source ||
-      !target ||
-      (source.id !== target.id &&
-        !isLocalCollaborationTarget(
-          { id: source.id, parent_id: source.parentId },
-          { id: target.id, parent_id: target.parentId },
-        ))
-    ) {
-      throw new Error("target_not_allowed");
-    }
-  }
-
   return {
-    async list(principal) {
-      authorizeAgent(principal);
-      const order = { self: 0, parent: 1, child: 2 } as const;
-      const items = await host.list(principal);
-      return [...items].sort(
-        (left, right) =>
-          order[left.relation] - order[right.relation] ||
-          left.id.localeCompare(right.id),
-      );
-    },
-
-    async query(principal, input) {
-      authorizeAgent(principal);
-      return host.query({
-        principal,
-        input,
-        assertLocalTarget: assertLocalHistoryTarget,
-      });
-    },
-
-    async read(principal, input) {
-      authorizeAgent(principal);
-      return host.read({
-        principal,
-        input,
-        assertLocalTarget: assertLocalHistoryTarget,
-      });
-    },
-
     // eslint-disable-next-line complexity -- one command authorizes, creates, links, and records one operation.
     async create(
       caller: Caller,
@@ -413,19 +368,22 @@ export function createTaskOpsCore(deps: {
         },
       });
       if (outcome.kind === "local") {
-        void tasks.drainCollaborationDeliveries(outcome.result.targetTaskId);
+        void requireTasks().drainCollaborationDeliveries(
+          outcome.result.targetTaskId,
+        );
       }
       return outcome.result;
     },
 
     async update(principal, status, body) {
       authorizeAgent(principal);
+      const taskManager = requireTasks();
       const sourceTaskId = principal.taskId;
       let drainTargetTaskId: string | undefined;
       // `waiting` only records the status. `done` and `blocked` settle the
       // target's open account and are delivered to its source, or fall back to
       // the current parent when no account is open.
-      const { silenceWatchMs } = tasks.settleAgentUpdate(
+      const { silenceWatchMs } = taskManager.settleAgentUpdate(
         sourceTaskId,
         status,
         body,
@@ -463,7 +421,7 @@ export function createTaskOpsCore(deps: {
         },
       );
       if (drainTargetTaskId) {
-        void tasks.drainCollaborationDeliveries(drainTargetTaskId);
+        void taskManager.drainCollaborationDeliveries(drainTargetTaskId);
       }
       if (silenceWatchMs === undefined) return {};
       return {
