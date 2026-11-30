@@ -87,13 +87,17 @@ to the neutral `TaskHost` port (`src/host/api.ts`), and ESLint enforces that
 `src/commands/**` cannot import `store/`, `task/`, concrete `host/` modules, or
 arbitrary helpers. The routed `TaskHost` (`src/host/tasks.ts`) delegates local
 execution to `src/host/local/` (`adapter.ts` and `task-{reads,writes,lifecycle,prompt,compact,permissions,bash,cancel-record}.ts`)
-and preserves the existing remote branches (`host/remote/`). Non-task
-capabilities (inbox, share, uploads/downloads, file viewer, link sync, SSE and
-tickets, `SystemService`) remain outside `TaskOps`. The agent directory is
-served by `DirectoryOps` (`host/directory.ts`), which routes local or remote
-and runs the injected Core authority gate. Shared and caller-specific commands
-keep each entrypoint's request parsing, authorization rules, audit attribution,
-and wire presentation.
+and preserves the existing remote branches (`host/remote/`). The agent directory
+follows the same two-layer pattern: `DirectoryOps` (`src/api/directory.ts`,
+implemented in `src/commands/directory.ts`) makes one routed call per command to
+the neutral `DirectoryHost` port (`src/host/api.ts`), and the routed
+`DirectoryHost` (`src/host/directory.ts`) enforces caller generation authority
+via `ExecutionAuthority` before dispatching local (`src/host/local/directory.ts`)
+or remote (`HostRegistry`). Other non-task capabilities (inbox, share,
+uploads/downloads, file viewer, link sync, SSE and tickets, `SystemService`)
+remain outside `src/commands/`. Shared and caller-specific commands keep each
+entrypoint's request parsing, authorization rules, audit attribution, and wire
+presentation.
 
 ## Entrypoints
 
@@ -155,10 +159,13 @@ configuration, constructs the Store, TaskManager, AgentRegistry, SseManager,
 PushService, ClientRegistry, AuthStore, TicketStore, and HostRegistry, wires the
 broadcast callbacks, builds the routed `TaskHost` (`createTaskHost` over
 `createLocalTaskHost` and `HostRegistry`) and the sole `TaskOps` instance via
-`createTaskOps(host)` (`src/commands/index.ts`), injects that same `TaskOps`
-instance into `CoreServices` (HTTP router) and the MCP entry factory, builds
-the request handler, and creates one transport per agent with its event
-listener. It also owns graceful shutdown. `src/startup-checks.ts` and
+`createTaskOps(host)` (`src/commands/index.ts`), builds the routed
+`DirectoryHost` (`createDirectoryHost` over `createLocalAgentDirectory`,
+`HostRegistry`, and `tasks.authority`) and `DirectoryOps` via
+`createDirectoryOps(directoryHost)` (`src/commands/index.ts`), injects `TaskOps`
+into `CoreServices` (HTTP router) and both `TaskOps` and `DirectoryOps` into the
+MCP entry factory, builds the request handler, and creates one transport per
+agent with its event listener. It also owns graceful shutdown. `src/startup-checks.ts` and
 `src/preflight.ts` run before any of this on every launch path, and
 `src/daemon.ts` implements the background service commands
 ([Configuration & Operations](../configuration.md)).
@@ -440,13 +447,14 @@ dependency boundaries with zero exceptions:
   depend on `src/api/index.ts`, `src/contracts/index.ts`, and pure shared
   helpers; `src/mcp/tools.ts` also imports the pure history wire formatters
   (`toTaskQueryWire`, `toTaskReadWire`) from `src/task-history.ts`.
-- **Task commands (`src/commands/**`)**: closed allowlist directory. Files in
-  `src/commands/` may only import sibling `./*.ts` files, `../api/index.ts`,
-  `../host/api.ts`, and the audited zero-import leaf `../shared/task-title.ts`
-  (itself locked to zero imports). `store/`, `task/`, concrete `host/` modules,
-  entrypoints, dynamic `import()`, `require()`, and `TSImportType` are all
-  banned. Only `src/server.ts` (and tests) may import `src/commands/index.ts`,
-  which exposes the single factory `createTaskOps(host: TaskHost)`.
+- **Commands (`src/commands/**`)**: closed allowlist directory covering both
+  `TaskOps` and `DirectoryOps`. Files in `src/commands/` may only import sibling
+  `./*.ts` files, `../api/index.ts`, `../host/api.ts`, and the audited
+  zero-import leaf `../shared/task-title.ts` (itself locked to zero imports).
+  `store/`, `task/`, concrete `host/` modules, entrypoints, dynamic `import()`,
+  `require()`, and `TSImportType` are all banned. Only `src/server.ts` (and
+  tests) may import `src/commands/index.ts`, which exposes
+  `createTaskOps(host: TaskHost)` and `createDirectoryOps(host: DirectoryHost)`.
 - **Other Core modules (`src/*.ts`)**: receive only the neutral
   `src/host/api.ts` port and cannot import `src/host/index.ts` or concrete Host
   implementations, nor either entrypoint (except `src/server.ts`). Non-task
@@ -491,10 +499,14 @@ caller or falling back from `host` scope to `user`:
 | `send` | `agent` | MCP agent send: generation-fenced, direct family or linked remote child/external-parent targets only; local targets commit atomically and trigger local drain, whereas linked remote targets enqueue onto the link outbox without a local drain. |
 | `update` | `agent` | MCP typed status update (`waiting`/`done`/`blocked`): generation-fenced, atomic `settleAgentUpdate`; `done` and `blocked` deliver a report (local drain or outbox enqueue) only when an account source or fallback parent exists, whereas `waiting` only records status and delivers no report. |
 
-Non-task subsystems remain explicitly outside `TaskOps`: inbox ingress and
-consume, task share and public share viewer, streaming attachment uploads and
-signed downloads, file viewer, link outbox/watch/apply, SSE and tickets,
-`DirectoryOps`, `SystemService`, agent reload, and egress projection.
+`DirectoryOps` lives alongside `TaskOps` in `src/commands/directory.ts` over the
+neutral `DirectoryHost` port (`src/host/api.ts` → `src/host/directory.ts`); all
+four MCP directory commands (`listAgents`, `getAgent`, `probeAgent`,
+`listHosts`) accept `AgentCaller` and are generation-fenced in `DirectoryHost`.
+Other non-task subsystems remain explicitly outside `src/commands/`: inbox
+ingress and consume, task share and public share viewer, streaming attachment
+uploads and signed downloads, file viewer, link outbox/watch/apply, SSE and
+tickets, `SystemService`, agent reload, and egress projection.
 
 ## Entry mechanisms
 
