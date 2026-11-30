@@ -300,7 +300,8 @@ keeps its normal contrast.
 collaboration row. A user-initiated cancel writes neither row.
 
 For a linked remote child, `task_cancel` issues a synchronous
-`POST /api/v1/tasks/:id/cancel` to the owner (in host scope, with a per-call
+`POST /api/v1/tasks/:id/cancel` to the owner (using an owner-issued `api`
+credential, with a per-call
 single-hop `X-Client-Op-Id` and up to 2 bounded retries on unknown outcomes)
 and checks the caller's execution generation before every HTTP send and after
 the round trip. If the generation rotates after an initial unknown attempt, the

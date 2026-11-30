@@ -268,7 +268,7 @@ transaction:
         │ dispatch
         ▼
  http/collaboration-messages-route.ts
-   host-scope token → 403; X-Client-Op-Id present but invalid → 400; body shape → 400
+   X-Client-Op-Id present but invalid → 400; body shape → 400
    messageId = opIdentity(fixed ns, token:<authenticated name>, opId) | random if no header
         │ TaskOps.sendCollaborationMessage(UserCaller, …)
         ▼
@@ -488,23 +488,23 @@ deliberate evasion (e.g. reaching a loader via `process`, or URL syntax
 ## Caller rules
 
 Every method on `TaskOps` declares the exact caller subset it accepts
-(`UserCaller`, `AgentCaller`, `HostCaller`) rather than accepting an untyped
-caller or falling back from `host` scope to `user`:
+(`UserCaller`, `AgentCaller`) rather than accepting an untyped caller or
+inferring peer meaning from a token scope:
 
 | Command | Supported callers | Notes |
 | --- | --- | --- |
 | `listRestTasks` | `user` | REST bare array: active or archived, `source`/`agent` filters, recent-first, merges remote children of filtered local parents plus external-parent placeholders. |
 | `list` | `agent` | MCP family view: generation-fenced, returns self/parent/direct children (including linked remote children), sorted by relation then id, no external-parent placeholders. |
-| `getStatus`, `getDetail`, `getEvents` | `user \| host` | Local-only REST reads; `host` scope enforces external-parent ownership (`remote_host === caller.name`) and returns 404 otherwise. On public HTTP, the `host`-scope allowlist (`src/auth-middleware.ts`) exposes only `/status` and `/events`; `getDetail` accepts `HostCaller` internally while remaining unavailable to host-scoped HTTP tokens. `getDetail` keeps cold vs `warm=1` distinct; `getEvents` serves projected feed events. |
+| `getStatus`, `getDetail`, `getEvents` | `user` | Local REST reads. `getDetail` keeps cold vs `warm=1` distinct; `getEvents` serves projected feed events. Peer-specific relation authorization, where applicable to the lifecycle protocol, is explicit in that command rather than inferred from scope. |
 | `getSnapshot` | `user` | Local-only cold/warm snapshot with streaming watermark and active buffers. |
 | `query`, `read` | `agent` | MCP history index and raw seq read (includes thinking, enforces MCP wire byte budgets, routes linked remote children via owner event reconstruction). |
 | `listPermissions`, `respondPermission` | `user` | Local-only pending permissions list and response through captured transport. |
 | `setTitle`, `startBash`, `cancelBash`, `clear`, `compact`, `setConfig`, `submitPrompt`, `bootstrap` | `user` | Local-only interactive/lifecycle operations (including single-flight `bootstrap` Root ensure). |
 | `archive`, `unarchive` | `user` | Local-only archive/unarchive (`unarchive` atomically detaches any external parent link and enqueues `child_left`). |
-| `delete` | `user \| host` | Local delete (with cascade remote-child delete when local task owns remote children); `host` scope enforces external-parent ownership and never exits Root. |
-| `createFromRest` | `user \| host` | REST task creation wrapper: validates REST title/parent rules, defaults `source` to `"auto"`, delegates to routed `TaskHost.create()`. |
-| `create` | `agent \| user \| host` | Shared routed create: `agent` is generation-fenced and inherits from self; `user` defaults parent to Root; `host` requires non-empty `parentId` and cannot relay to another host. |
-| `cancel` | `user \| agent \| host` | Shared routed cancel: `user` checks local then linked remote child (no audit); `host` checks external-parent ownership and records target audit only when `actor.kind === "agent"`; `agent` enforces generation fence and direct-child scope and records source/target audit. |
+| `delete` | `user` | Local delete (with cascade remote-child delete when local task owns remote children). At entry, a matching external-parent edge plus authenticated token name fixes the request as a peer delete; otherwise it is a normal delete. |
+| `createFromRest` | `user` | REST task creation wrapper: validates REST title/parent rules, defaults `source` to `"auto"`, delegates to routed `TaskHost.create()`. |
+| `create` | `agent \| user` | Shared routed create: `agent` is generation-fenced and inherits from self; `user` defaults omitted/null parent to Root and classifies an explicit id by local live/tombstone/not-local facts. |
+| `cancel` | `user \| agent` | Shared routed cancel: a normal user body cancels as the ordinary user; an explicit external actor body is matched to the external-parent edge and authenticated name. Agent cancellation enforces generation fence and direct-child scope and records source/target audit. |
 | `sendCollaborationMessage` | `user` | REST user collaboration message: arbitrary two live local tasks, deterministic id from `(token, opId)`, replay/conflict semantics, one-shot post-202 drain hook. |
 | `send` | `agent` | MCP agent send: generation-fenced, direct family or linked remote child/external-parent targets only; local targets commit atomically and trigger local drain, whereas linked remote targets enqueue onto the link outbox without a local drain. |
 | `update` | `agent` | MCP typed status update (`waiting`/`done`/`blocked`): generation-fenced, atomic `settleAgentUpdate`; `done` and `blocked` deliver a report (local drain or outbox enqueue) only when an account source or fallback parent exists, whereas `waiting` only records status and delivers no report. |
@@ -526,8 +526,8 @@ REST agent directory routes), agent reload, and egress projection.
 Protocol-specific mechanics remain intentionally in `src/http/**` and
 `src/mcp/**` rather than inside `TaskOps`:
 
-- **Authentication & scope allowlists**: HTTP Bearer auth, `host`-scope path
-  allowlist, and `/api/v1/tokens` `admin` checks run in `src/http/index.ts` and
+- **Authentication & scope gates**: HTTP Bearer auth and `/api/v1/tokens`
+  `admin` checks run in `src/http/index.ts` and
   `src/auth-middleware.ts`. MCP capability lookup, active-task check, and
   initialization-window refusal run in `src/mcp/server.ts` and
   `src/mcp/tools.ts`.

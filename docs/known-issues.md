@@ -23,7 +23,7 @@ time. An entry without a "closing condition" is a wish, not an issue.
   unsupported. *Closing:* introduce protocol versioning at 1.0 if needed.
 - **A hard-deleted remote child can be recreated if a create retry lands after
   deletion.** Remote `POST /api/v1/tasks` derives its task id from
-  `opIdentity(TASK_CREATE_NAMESPACE, host:<authenticated token name>, opId)`. A soft-deleted
+  `opIdentity(TASK_CREATE_NAMESPACE, token:<authenticated token name>, opId)`. A soft-deleted
   (shared) task still exists in `tasks` and returns `404 target_deleted` on
   replay, but a hard-deleted task removes the row so a late retry inside the
   hub's retry window would insert it again (requires create response loss,
@@ -44,7 +44,7 @@ time. An entry without a "closing condition" is a wish, not an issue.
   can produce partial side effects before returning `5xx`. After fixing the
   underlying fault, retry with a new `X-Client-Op-Id`. *Closing:* accepted
   at-most-once invariant.
-- **Revoking and re-issuing a non-`host` token with the same name continues
+- **Revoking and re-issuing an `api` token with the same name continues
   the same `token:<name>` op scope, and fact-based routes do not cross-check
   keys against `ops`.** Static `401`/`403` checks (including `/api/v1/tokens`
   `admin` checks) always run before replay, so a demoted token cannot replay
@@ -60,14 +60,28 @@ time. An entry without a "closing condition" is a wish, not an issue.
   (`op_id_not_supported`).** One-time plaintext secrets, short-lived SSE
   tickets, and streaming multipart uploads do not buffer or replay responses.
   *Closing:* explicit contract exclusion.
-- **Multi-host upgrades must restart the owner before the hub, and deeper
-  three-hop cascade deletes (A→B→C) retain existing intermediate mapping.**
-  Upgrading a hub before its owner would let hub `DELETE` retries hit an owner
-  without `ops` and turn a duplicate into `404`. *Closing:* pre-1.0 upgrade
-  order convention; multi-hop chaining beyond two hosts is out of scope.
-- **Owner entries stay queued indefinitely if a hub never reconnects.** The
-  pull-side outbox does not expire entries when a hub stops dialing. *Closing:*
-  add an explicit host/link removal operation.
+- **A dangling external parent can combine a stale create request with durable
+  link state.** A caller can present a parent id that is neither a live local
+  fact nor a local tombstone at the owner but has ceased to be usable on the
+  caller; the owner then persists an external-parent edge to the caller's
+  authenticated name. The same state occurs when a peer permanently
+  disconnects and leaves R1 owner-side, and owner entries for that link stay
+  queued indefinitely because the pull-side outbox does not expire. On the
+  owner, ordinary delete or unarchive detaches such an R1. *Closing:* add an
+  explicit host/link removal and stale-parent decision primitive.
+- **A peer delete whose edge is removed before the request arrives can run as
+  a normal delete.** Peer classification happens at the owner route boundary.
+  If the hub's authenticated name no longer has a matching external-parent
+  edge when the DELETE first arrives, the request cannot be distinguished from
+  an ordinary owner delete. This needs a concurrent unarchive/delete window on
+  both instances. *Closing:* accepted boundary of the unchanged wire format; no
+  in-band delete marker is allowed.
+- **Client operation ids must be globally unique across instances for a given
+  protocol caller.** Two instances using the same token name and the same
+  `X-Client-Op-Id` for `POST /api/v1/tasks` derive the same id in each local
+  database and can create different tasks with the same global address.
+  WebAgent-generated clients use random UUIDs. *Closing:* require a caller-wide
+  unique op-id source if cross-instance clients ever become shared.
 - **Owner-to-hub messages have no offline handoff timeout.** Timeout T runs
   only on the hub pusher. While the hub is offline, an R1 → P `task_send` stays
   queued on the owner with no failure notice to R1, unlike P → R1 (exception E1 in
@@ -87,7 +101,7 @@ time. An entry without a "closing condition" is a wish, not an issue.
   Relationship mismatches or unknown envelopes stop automatic reconnect for
   that link without advancing `applied_pos`; other links continue normally.
   *Closing:* operator fixes the configuration/data and restarts the process.
-- **Re-issuing a revoked host token name to a different hub inherits the old
+- **Re-issuing a revoked peer token name to a different hub inherits the old
   link's outbox and cursor.** Links are identified by `(remote_role,
   remote_host)` using the token name; reuse a token name only when rotating
   credentials for the same hub. *Closing:* operational convention.
@@ -335,7 +349,7 @@ time. An entry without a "closing condition" is a wish, not an issue.
 
 ## Protocol and agent compatibility
 
-- **A host token command can ignore cancellation or leave descendants holding
+- **A credential-resolution shell command can ignore cancellation or leave descendants holding
   its stdout pipe.** The command receives SIGTERM on stop/timeout, and the
   connection waits for the child `close` event, so a replacement command is not
   started early. A shell that ignores SIGTERM or a descendant that retains the
