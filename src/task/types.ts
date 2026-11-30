@@ -12,6 +12,10 @@ import type {
 } from "../obligation-controller.ts";
 import type { Store } from "../store/index.ts";
 import type { TaskStateManager } from "../task-state.ts";
+import {
+  selectLogicalConfigOption,
+  type LogicalConfigOptionId,
+} from "../shared/config-option-select.ts";
 import type { ConfigOption } from "../types.ts";
 
 export type SessionBridge = Pick<
@@ -41,20 +45,10 @@ export type DeliveryBridge = SessionBridge &
   Partial<Pick<AgentBridge, "promptForText">>;
 
 export function configOptionId(
-  configOptions: ConfigOption[],
-  logicalId: "model" | "mode" | "thinking",
+  configOptions: readonly ConfigOption[],
+  logicalId: LogicalConfigOptionId,
 ): string | undefined {
-  const selectable = configOptions.filter((option) => "options" in option);
-  if (logicalId === "thinking") {
-    return (
-      selectable.find((option) => option.id === "reasoning_effort")?.id ??
-      selectable.find(
-        (option) =>
-          option.id === "thought_level" || option.category === "thought_level",
-      )?.id
-    );
-  }
-  return selectable.find((option) => option.id === logicalId)?.id;
+  return selectLogicalConfigOption(configOptions, logicalId)?.id;
 }
 
 /** The task columns a replacement can adopt from a session's own report. */
@@ -67,20 +61,16 @@ export type ExecutionConfigColumn = "model" | "mode" | "reasoning_effort";
  * options the task has no column for are not read.
  */
 export function reportedExecutionConfig(
-  configOptions: ConfigOption[],
+  configOptions: readonly ConfigOption[],
 ): Partial<Record<ExecutionConfigColumn, string>> {
   const reported: Partial<Record<ExecutionConfigColumn, string>> = {};
-  const columns: Array<[ExecutionConfigColumn, "model" | "mode" | "thinking"]> =
-    [
-      ["model", "model"],
-      ["mode", "mode"],
-      ["reasoning_effort", "thinking"],
-    ];
+  const columns: Array<[ExecutionConfigColumn, LogicalConfigOptionId]> = [
+    ["model", "model"],
+    ["mode", "mode"],
+    ["reasoning_effort", "thinking"],
+  ];
   for (const [column, logicalId] of columns) {
-    const optionId = configOptionId(configOptions, logicalId);
-    const option = optionId
-      ? configOptions.find((entry) => entry.id === optionId)
-      : undefined;
+    const option = selectLogicalConfigOption(configOptions, logicalId);
     if (typeof option?.currentValue === "string") {
       reported[column] = option.currentValue;
     }

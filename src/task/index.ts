@@ -68,6 +68,7 @@ export {
   TaskConfigOverrideError,
   TaskNotFoundError,
   TaskTreeBusyError,
+  configOptionId,
   reportedExecutionConfig,
   turnOriginForDeliveryBatch,
   type ConsumeMessageResult,
