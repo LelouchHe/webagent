@@ -40,9 +40,7 @@ function classifyDeleteError(
   store: Store,
   taskId: string,
   err: unknown,
-  isPeerDelete: boolean,
 ): DeleteTaskResult {
-  const peerFlag = isPeerDelete ? ({ peerDelete: true } as const) : {};
   const message =
     err instanceof TaskBusyError
       ? `Cancel active work in ${store.getTaskPath(err.taskId) ?? err.taskId} before deleting this task`
@@ -51,10 +49,10 @@ function classifyDeleteError(
         : String(err);
 
   if (err instanceof TaskNotFoundError) {
-    return { kind: "not_found", taskId, ...peerFlag };
+    return { kind: "not_found", taskId };
   }
   if (err instanceof TaskBusyError) {
-    return { kind: "busy", failedTaskId: err.taskId, message, ...peerFlag };
+    return { kind: "busy", failedTaskId: err.taskId, message };
   }
   if (err instanceof TaskRemoteDeleteError) {
     return {
@@ -66,7 +64,6 @@ function classifyDeleteError(
       remoteStatus: err.remoteStatus,
       deletedRemoteTasks: err.deletedRemoteTasks,
       message,
-      ...peerFlag,
     };
   }
   if (err instanceof TaskDeleteStateChangedError) {
@@ -76,11 +73,7 @@ function classifyDeleteError(
       failedTaskId: err.failedTaskId,
       deletedRemoteTasks: err.deletedRemoteTasks,
       message,
-      ...peerFlag,
     };
-  }
-  if (isPeerDelete) {
-    throw err;
   }
   if (err instanceof AgentUnavailableError) {
     return { kind: "agent_unavailable", message };
@@ -129,7 +122,7 @@ export function createLocalTaskLifecycle(deps: LocalTaskLifecycleDeps) {
       }
       return { kind: "root_replaced", taskId, replacedBy };
     } catch (err) {
-      return classifyDeleteError(store, taskId, err, false);
+      return classifyDeleteError(store, taskId, err);
     }
   }
 
@@ -266,9 +259,8 @@ export function createLocalTaskLifecycle(deps: LocalTaskLifecycleDeps) {
         externalParent?.remote_host === caller.tokenName
           ? caller.tokenName
           : undefined;
-      const isPeerDelete = peerHostName !== undefined;
-
-      if (!isPeerDelete && taskId === store.rootTaskId) {
+      // Root has no external-parent edge, so a peer delete never reaches it.
+      if (taskId === store.rootTaskId) {
         return handleExitRootDelete(taskId, clientOpId);
       }
 
@@ -284,7 +276,7 @@ export function createLocalTaskLifecycle(deps: LocalTaskLifecycleDeps) {
             })
           : store.deleteTask(taskId);
       } catch (err) {
-        return classifyDeleteError(store, taskId, err, isPeerDelete);
+        return classifyDeleteError(store, taskId, err);
       }
 
       for (const entry of affectedStore.affected) {

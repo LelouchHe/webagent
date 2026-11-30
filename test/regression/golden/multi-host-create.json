@@ -244,6 +244,8 @@
             "parentAgentId": null,
             "agentId": "mock",
             "title": "Missing parent",
+            "model": "mock-model",
+            "thinking": "medium",
             "workflowStatus": "idle",
             "source": "auto",
             "configOptions": [
@@ -356,6 +358,8 @@
             "parentAgentId": null,
             "agentId": "mock",
             "title": "Null parent",
+            "model": "mock-model",
+            "thinking": "medium",
             "workflowStatus": "idle",
             "source": "auto",
             "configOptions": [
@@ -1056,6 +1060,8 @@
           "parentAgentId": "mock",
           "agentId": "owner-only",
           "title": "REST remote child",
+          "model": null,
+          "thinking": null,
           "workflowStatus": "idle",
           "source": "auto",
           "configOptions": [],

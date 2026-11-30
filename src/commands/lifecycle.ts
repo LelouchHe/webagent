@@ -118,9 +118,6 @@ function normalizeCreateFailure(error: unknown): TaskCreateFailure | null {
     if (error.message === "parent_not_found") {
       return { kind: "parent_not_found" };
     }
-    if (error.message === "parent_deleted") {
-      return { kind: "parent_deleted" };
-    }
     if (error.message === "execution_replaced") {
       return { kind: "execution_replaced" };
     }

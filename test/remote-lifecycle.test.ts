@@ -289,7 +289,7 @@ describe("remote lifecycle: cancel resolver, auth, and routing", () => {
           opId: "tombstone-create",
         },
       );
-      assert.deepEqual(tombstone, { kind: "parent_deleted" });
+      assert.deepEqual(tombstone, { kind: "parent_not_found" });
       assert.equal(owner.sessionStarts, tombstoneBefore);
 
       hub.store.createTask(
@@ -326,7 +326,7 @@ describe("remote lifecycle: cancel resolver, auth, and routing", () => {
           title: "Tombstone HTTP classification",
         }),
       });
-      assert.equal(tombstoneHttp.status, 404);
+      assert.equal(tombstoneHttp.status, 400);
       assert.deepEqual(await tombstoneHttp.json(), {
         error: "Parent task not found",
       });
@@ -357,11 +357,6 @@ describe("remote lifecycle: cancel resolver, auth, and routing", () => {
       );
       assert.equal(external.kind, "ok");
       const remoteId = external.result.task.id;
-      assert.equal(
-        external.result.externalParent,
-        undefined,
-        "sender strips owner activation metadata from its host result",
-      );
       const remoteRow = owner.store.getTask(remoteId);
       assert.equal(remoteRow?.parent_id, null);
       assert.deepEqual(owner.store.getExternalParentLink(remoteId), {
@@ -680,20 +675,13 @@ describe("remote lifecycle: cancel resolver, auth, and routing", () => {
         ).kind,
         "local",
       );
-
-      // Regression guard: host cancel never forwards
-      assert.equal(
-        resolveCancelTarget({ kind: "host", taskId: "r1" }, store, registry)
-          .kind,
-        "local",
-      );
     } finally {
       store.close();
       rmSync(dir, { recursive: true, force: true });
     }
   });
 
-  it("enforces peer edge auth, normal-versus-external bodies, and cancel records [behavior proof]", async () => {
+  it("cancels the same way for every caller and records peer agent audit [behavior proof]", async () => {
     const ownerDir = mkdtempSync(join(tmpdir(), "webagent-cancel-owner-"));
     const hubDir = mkdtempSync(join(tmpdir(), "webagent-cancel-hub-"));
     const owner = await createTestHost(ownerDir);
@@ -775,7 +763,9 @@ describe("remote lifecycle: cancel resolver, auth, and routing", () => {
           body: JSON.stringify({ kind: "user" }),
         },
       );
-      assert.equal(explicitExternalCancel.status, 404);
+      // A peer's actor body is audit data only; the cancel itself is the
+      // same for every caller.
+      assert.equal(explicitExternalCancel.status, 200);
 
       const stats = { cancelPosts: 0 };
       let dropCancelResponsesRemaining = 0;
@@ -838,7 +828,7 @@ describe("remote lifecycle: cancel resolver, auth, and routing", () => {
         }),
       );
 
-      // 1. Wrong host token -> 404
+      // 1. A token with no matching edge cancels like any api caller
       const wrongRes = await fetch(
         `${ownerServer.origin}/api/v1/tasks/r1/cancel`,
         {
@@ -851,7 +841,7 @@ describe("remote lifecycle: cancel resolver, auth, and routing", () => {
           body: JSON.stringify({ kind: "user" }),
         },
       );
-      assert.equal(wrongRes.status, 404);
+      assert.equal(wrongRes.status, 200);
 
       // 2. Valid host token -> executes live (status "idle")
       const liveHostRes = await fetch(

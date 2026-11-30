@@ -663,7 +663,8 @@ describe("core neutrality baseline: no-manager (store-only) fallback and pre-bod
       `/api/v1/tasks/${childId}/cancel`,
       { token: hostToken, body: { kind: "user" } },
     );
-    assert.equal(hostCancelUnrelated.status, 404);
+    // Cancel does not depend on which token asked.
+    assert.equal(hostCancelUnrelated.status, 200);
 
     // Archive + unarchive fallback to Store.
     const archRes = await reqJson(

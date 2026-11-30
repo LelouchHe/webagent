@@ -440,7 +440,7 @@ export function createLocalTaskHost(deps: {
         }
         const parentRow = store.getTaskIncludingDeleted(input.parentId);
         if (parentRow && parentRow.deleted_at !== null) {
-          throw new Error("parent_deleted");
+          throw new Error("parent_not_found");
         }
         if (!parentRow) {
           if (caller.tokenName === undefined) {
@@ -469,7 +469,6 @@ export function createLocalTaskHost(deps: {
               workflowStatus: task.workflow_status,
               source: task.source,
             },
-            externalParent: true,
             session: {
               cwdDisplay: abbreviateHomePath(task.cwd),
               parentAgentId: null,

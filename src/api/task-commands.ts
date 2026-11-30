@@ -312,9 +312,9 @@ export type DeleteTaskResult =
       taskId: string;
       replacedBy: string;
     }
-  | { kind: "not_found"; taskId: string; peerDelete?: true }
+  | { kind: "not_found"; taskId: string }
   | { kind: "manager_unavailable" }
-  | { kind: "busy"; failedTaskId: string; message: string; peerDelete?: true }
+  | { kind: "busy"; failedTaskId: string; message: string }
   | { kind: "agent_unavailable"; message: string }
   | {
       kind: "remote_delete_failed";
@@ -325,7 +325,6 @@ export type DeleteTaskResult =
       remoteStatus?: number;
       deletedRemoteTasks: readonly DeletedRemoteTaskRef[];
       message: string;
-      peerDelete?: true;
     }
   | {
       kind: "state_changed";
@@ -334,7 +333,6 @@ export type DeleteTaskResult =
       failedTaskId: string;
       deletedRemoteTasks: readonly DeletedRemoteTaskRef[];
       message: string;
-      peerDelete?: true;
     }
   | { kind: "invalid"; message: string };
 

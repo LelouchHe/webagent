@@ -49,7 +49,6 @@ export interface CancelTaskRouteContext {
   req: IncomingMessage;
   res: ServerResponse;
   taskId: string;
-  principal?: TokenRecord;
   taskOps: Pick<TaskOps, "cancel">;
   readBody: (req: IncomingMessage) => Promise<string>;
   json: (
@@ -63,7 +62,7 @@ export interface CancelTaskRouteContext {
 export async function handleCancelTaskRoute(
   ctx: CancelTaskRouteContext,
 ): Promise<void> {
-  const { req, res, taskId, principal, taskOps, readBody, json } = ctx;
+  const { req, res, taskId, taskOps, readBody, json } = ctx;
   const parsedBody = parseCancelBody(await readBody(req));
   if (parsedBody.kind === "invalid") {
     json(res, HTTP_STATUS.BAD_REQUEST, {
@@ -71,24 +70,11 @@ export async function handleCancelTaskRoute(
     });
     return;
   }
-  let result;
-  if (parsedBody.kind === "external") {
-    if (!principal) {
-      json(res, HTTP_STATUS.UNAUTHORIZED, { error: "Unauthorized" });
-      return;
-    }
-    result = await taskOps.cancel({
-      kind: "host",
-      hostName: principal.name,
-      taskId,
-      actor: parsedBody.actor,
-    });
-  } else {
-    result = await taskOps.cancel({
-      kind: "user",
-      taskId,
-    });
-  }
+  const result = await taskOps.cancel({
+    kind: "user",
+    taskId,
+    ...(parsedBody.kind === "external" ? { actor: parsedBody.actor } : {}),
+  });
 
   switch (result.kind) {
     case "ok":
@@ -155,33 +141,6 @@ function respondDeleteError(
   >,
 ): void {
   const { res, json } = ctx;
-  if ("peerDelete" in result && result.peerDelete === true) {
-    switch (result.kind) {
-      case "not_found":
-        json(res, HTTP_STATUS.NOT_FOUND, {
-          error: "Task not found",
-          code: "not_found",
-          failedTaskId: result.taskId,
-        });
-        return;
-      case "busy":
-        json(res, HTTP_STATUS.CONFLICT, {
-          error: result.message,
-          code: "task_busy",
-          failedTaskId: result.failedTaskId,
-        });
-        return;
-      case "remote_delete_failed":
-      case "state_changed":
-        json(res, HTTP_STATUS.CONFLICT, {
-          error: result.message,
-          code: result.code,
-          failedTaskId: result.failedTaskId,
-        });
-        return;
-    }
-  }
-
   switch (result.kind) {
     case "not_found":
       json(res, HTTP_STATUS.NOT_FOUND, { error: "Task not found" });
@@ -192,7 +151,11 @@ function respondDeleteError(
       });
       return;
     case "busy":
-      json(res, HTTP_STATUS.CONFLICT, { error: result.message });
+      json(res, HTTP_STATUS.CONFLICT, {
+        error: result.message,
+        code: "task_busy",
+        failedTaskId: result.failedTaskId,
+      });
       return;
     case "agent_unavailable":
       json(res, HTTP_STATUS.SERVICE_UNAVAILABLE, { error: result.message });

@@ -768,8 +768,9 @@ describe("HTTP ops idempotency, legacy client_ops removal, and fixed task create
     assert.equal(otherCaller.status, 200);
     assert.equal(h.store.getTask(taskId)?.title, "OtherCaller");
 
-    // Non-owning peer token with valid X-Client-Op-Id still hits external-parent check (404),
-    // proving the original req instance (WeakMap principal) is preserved across body buffering.
+    // A non-owning token is an ordinary caller: cancel succeeds, while delete
+    // (below) is a normal delete rather than a peer delete. The original req
+    // instance (WeakMap principal) is preserved across body buffering.
     const ownedByA = await postJson(
       h.port,
       "/api/v1/tasks",
@@ -787,7 +788,7 @@ describe("HTTP ops idempotency, legacy client_ops removal, and fixed task create
       body: { kind: "user" },
       opId: `op-wrong-host-${randomUUID()}`,
     });
-    assert.equal(wrongPeerCancel.status, 404);
+    assert.equal(wrongPeerCancel.status, 200);
 
     const wrongPeerDelete = await sendHttp(h.port, {
       method: "DELETE",

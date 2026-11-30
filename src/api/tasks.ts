@@ -137,18 +137,14 @@ export type TaskCancelCommand =
   | {
       kind: "user";
       taskId: string;
+      /** Who asked, when a peer forwards an agent's cancel; used only for audit. */
+      actor?: HostCancelActorInput;
     }
   | {
       kind: "agent";
       principal: AgentCaller;
       targetTaskId: string;
       reason: string;
-    }
-  | {
-      kind: "host";
-      hostName: string;
-      taskId: string;
-      actor: HostCancelActorInput;
     };
 
 export type TaskRemoteCancelErrorDetail =
@@ -281,7 +277,6 @@ export interface TaskCreateResult {
     workflowStatus: TaskWorkflowStatus;
     source: string;
   };
-  externalParent?: true;
   session?: {
     cwdDisplay: string;
     parentAgentId: string | null;
@@ -516,7 +511,6 @@ export type TaskCreateFailure =
   | { kind: "unknown"; host: string; reason: string }
   | { kind: "partial_success"; host: string; remoteTaskId: string }
   | { kind: "parent_not_found" }
-  | { kind: "parent_deleted" }
   | { kind: "execution_replaced" }
   | { kind: "target_not_allowed" }
   | { kind: "task_not_found" };

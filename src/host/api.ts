@@ -103,12 +103,8 @@ export type TaskCancelHostCommand =
   | {
       kind: "user";
       taskId: string;
-    }
-  | {
-      kind: "host";
-      hostName: string;
-      taskId: string;
-      actor: HostCancelActorInput;
+      /** Who asked, when a peer forwards an agent's cancel; used only for audit. */
+      actor?: HostCancelActorInput;
     }
   | {
       kind: "agent";

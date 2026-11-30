@@ -100,9 +100,6 @@ function respondCreateTaskFailure(
     case "parent_not_found":
       json(res, HTTP_STATUS.BAD_REQUEST, { error: "Parent task not found" });
       return;
-    case "parent_deleted":
-      json(res, HTTP_STATUS.NOT_FOUND, { error: "Parent task not found" });
-      return;
     case "config":
       json(res, HTTP_STATUS.INTERNAL_SERVER_ERROR, {
         error: "task_config_override_failed",
@@ -397,12 +394,8 @@ async function handleCreateTask(ctx: RouteContext): Promise<void> {
       parentAgentId: session.parentAgentId,
       agentId: created.task.agentId,
       title: created.task.title,
-      ...(created.externalParent
-        ? {
-            model: created.task.model,
-            thinking: created.task.thinking,
-          }
-        : {}),
+      model: created.task.model,
+      thinking: created.task.thinking,
       workflowStatus: created.task.workflowStatus,
       source: created.task.source,
       configOptions: session.configOptions,
@@ -444,7 +437,6 @@ function handleTaskSubroutes(ctx: RouteContext): RouteDispatchResult {
       req,
       res,
       taskId: decodeURIComponent(cancelMatch[1]),
-      principal: principalByRequest.get(req),
       taskOps: deps.taskOps,
       readBody,
       json,

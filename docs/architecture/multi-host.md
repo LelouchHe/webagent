@@ -667,14 +667,13 @@ POST /api/v1/tasks {parentId: X}            (receiving instance, any caller)
   X is a live local Task -------------------> local parent
                                                ACP/session work, then under the
                                                tree lock: X still alive? else reject
-  X is a local tombstone -------------------> 404 (never external)
+  X is a local tombstone -------------------> parent not found (never external)
   otherwise --------------------------------> external parent of the caller
                                                remote_host = authenticated token name
                                                one transaction: X still not local?
                                                  insert Task + empty binding +
                                                  creation anchor + parent relation
-                                               no ACP; reply parentId:null,
-                                               model, thinking
+                                               no ACP; reply parentId:null
 ```
 
 On the normal path only a hub's `task_create host=<owner>` reaches the external
@@ -688,8 +687,9 @@ mutation lock: if it died meanwhile, creation is rejected and is never
 reclassified as external. The external branch rechecks that the parent id is
 still absent from local facts inside the same transaction that inserts the
 deferred Task, empty execution binding, creation anchor, and `parent` relation.
-It requires a bare explicit agent, never starts ACP, and returns model and
-thinking activation fields. Replays check the surviving Task, external parent
+It requires a bare explicit agent (there is no local parent to inherit one
+from) and never starts ACP. The response has the same shape as any create,
+including `model` and `thinking`. Replays check the surviving Task, external parent
 id, authenticated name, and agent. `POST /api/v1/tasks` remains fact-idempotent
 and bypasses the generic `ops` table.
 
@@ -921,18 +921,15 @@ local or remote.
    │  budget exhausted · 409 op_aborted · post-unknown 4xx → unknown, no P source row             │
 ```
 
-On the owner, an empty request body or `{}` is a normal user cancel. A body
-`{kind:"user"}` or `{kind:"agent", reason, sourceLabel}` is an external-source
-cancel carrying the authenticated token name. The owner parses the
-discriminated body first, then runs an owner-local branch that never forwards
-to another host; `ops` protects the HTTP entry when `X-Client-Op-Id` is sent.
-The target must exist and its external-parent link must match the authenticated
-token name, otherwise the owner returns `404`.
+On the owner, every cancel runs the same path whoever sends it; the body never
+changes what is cancelled or which errors are possible. A body with `kind`
+(`{kind:"user"}` or `{kind:"agent", reason, sourceLabel}`) only describes who
+asked, for audit. `ops` protects the HTTP entry when `X-Client-Op-Id` is sent.
 
 Recording matches local rules: user cancels write no rows on either host. For an
 agent cancel, the hub checks the caller's execution generation before every
 HTTP send and after the remote call; the owner writes the `target`
-`task_cancel` row deriving `sourceTaskId` from the matched edge and taking the
+`task_cancel` row deriving `sourceTaskId` from the Task's external-parent edge and taking the
 target title locally, and the hub writes the `source` row after the response
 returns. A first-attempt `404` or other business `4xx` is returned as a
 definitive rejection; timeouts, `5xx`, and network errors trigger bounded
@@ -980,7 +977,9 @@ DELETE /api/v1/tasks/T                      (owner, at route entry)
   remote_host == authenticated token name ---> peer delete, fixed for the whole
                                                operation: pre-check, before each
                                                send/retry, final check under lock;
-                                               edge gone -> typed 404/409, T kept
+                                               edge gone -> the same error a local
+                                               delete returns when its subtree
+                                               changed; T kept
   otherwise --------------------------------> normal delete (owner user deleting
                                                its own R1 included)
 ```
@@ -988,15 +987,16 @@ DELETE /api/v1/tasks/T                      (owner, at route entry)
 At route entry, a peer delete is fixed when R1 has an external-parent edge
 whose `remote_host` equals the authenticated token name. From that point the
 operation never downgrades: if the edge disappears before a send, retry, or
-final commit, the owner returns typed `404`/`409` and keeps R1. With no matching
-edge at entry, the request is a normal owner delete, including an owner user's
-ordinary deletion of R1.
+final commit, R1 is kept. With no matching edge at entry, the request is a
+normal owner delete, including an owner user's ordinary deletion of R1. Both
+kinds return the same responses and errors as any local delete; only the stored
+edge decides which fences apply.
 
 A matching `200`, or a definite owner `404` whose body is exactly
 `{"error":"Task not found"}`, confirms that the child is gone, including when it
 arrives on a retry after an unknown attempt: the goal of delete is that the
 child no longer exists, as it is locally. Any other plain JSON `404` stays
-unknown. A typed `404` with a `code` remains a rejection. Each
+unknown. Each
 remote child hop generates its own single-hop `X-Client-Op-Id` UUID and performs bounded retries (up to 2
 retries) on unknown outcomes, re-checking the subtree membership and parent
 link fence before every HTTP send (stopping as `unknown` without sending again

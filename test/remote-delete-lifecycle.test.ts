@@ -646,7 +646,7 @@ describe("remote lifecycle: synchronous remote delete orchestrator and peer DELE
     });
   });
 
-  it("rejects mid-delete when owner inbound edge is removed and maps host DELETE unknown downstream to typed 409 [behavior proof]", async () => {
+  it("rejects mid-delete when owner inbound edge is removed and reports an unknown downstream delete like a local one [behavior proof]", async () => {
     await withTempStoreAsync(async (store, dir) => {
       const tasks = makeTaskManager(store, dir);
       try {
@@ -724,7 +724,8 @@ describe("remote lifecycle: synchronous remote delete orchestrator and peer DELE
             body = data as Record<string, unknown>;
           },
         });
-        assert.equal(status, HTTP_STATUS.CONFLICT);
+        // Same response as a local delete whose remote child is unknown.
+        assert.equal(status, HTTP_STATUS.BAD_GATEWAY);
         assert.equal(body.code, "remote_delete_unknown");
         assert.match(String(body.error), /downstream timeout/);
       } finally {
@@ -1444,7 +1445,8 @@ describe("remote lifecycle: review hardening (credential fence, missing-lock, de
         assert.equal(responded, false);
         assert.equal(store.getTask(c.childId), undefined);
 
-        // Unexpected pre-commit peer DELETE error must also propagate (not typed 400).
+        // An unexpected pre-commit error is reported the same way as for a
+        // local delete: there is one delete path for every caller.
         const c2 = seedExternalChild(store, dir, {
           remoteHost: "hub-a",
           title: "Pre Commit Crash",
@@ -1460,26 +1462,27 @@ describe("remote lifecycle: review hardening (credential fence, missing-lock, de
         } finally {
           db.close();
         }
-        await assert.rejects(
-          () =>
-            handleDeleteTaskRoute({
-              req: {} as IncomingMessage,
-              res: {} as ServerResponse,
-              taskId: c2.childId,
-              principal: hostPrincipal("hub-a"),
-              clientOpId: null,
-              taskOps: createLocalTaskOps({
-                store,
-                tasks,
-                broadcast: () => {},
-              }),
-              json: () => {
-                responded = true;
-              },
-            }),
-          /unexpected_sqlite_fault/,
-        );
-        assert.equal(responded, false);
+        let crashStatus = 0;
+        let crashBody: Record<string, unknown> = {};
+        await handleDeleteTaskRoute({
+          req: {} as IncomingMessage,
+          res: {} as ServerResponse,
+          taskId: c2.childId,
+          principal: hostPrincipal("hub-a"),
+          clientOpId: null,
+          taskOps: createLocalTaskOps({
+            store,
+            tasks,
+            broadcast: () => {},
+          }),
+          json: (_res, s, data) => {
+            crashStatus = s;
+            crashBody = data as Record<string, unknown>;
+          },
+        });
+        assert.equal(crashStatus, HTTP_STATUS.BAD_REQUEST);
+        assert.match(String(crashBody.error), /unexpected_sqlite_fault/);
+        assert.notEqual(store.getTask(c2.childId), undefined);
       } finally {
         tasks.dispose();
       }
