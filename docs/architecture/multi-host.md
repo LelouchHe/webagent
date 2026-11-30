@@ -661,8 +661,15 @@ environment, not to any Task; it lives in memory and dies with the process.
           |                                 |                   |
           |                                 v                   |
           |        +------------------------------------------+ |
-          |        | host/directory.ts  (createDirectoryOps)  | |
-          |        |   authorizeCaller (same gate as TaskOps) | |
+          |        | commands/directory.ts createDirectoryOps | |
+          |        |   one routed call per command            | |
+          |        +--------------------+---------------------+ |
+          |                             | DirectoryHost port    |
+          |                             v                       |
+          |        +------------------------------------------+ |
+          |        | host/directory.ts  (createDirectoryHost) | |
+          |        |   caller generation gate (same           | |
+          |        |     ExecutionAuthority as TaskHost)      | |
           |        |   host omitted -> local, named -> remote | |
           |        +------------------------------------------+ |
           |                 | local               | remote      |
@@ -708,7 +715,7 @@ when the cache is unobserved.
 Remote `agent_get` on a cold owner agent:
 
 ```text
- hub agent      hub MCP / DirectoryOps      HostConnection          owner REST / directory
+ hub agent      hub MCP / DirectoryHost     HostConnection          owner REST / directory
     |                  |                          |                          |
     | agent_get(x,h)   |                          |                          |
     |----------------->| authorize, route remote  |                          |

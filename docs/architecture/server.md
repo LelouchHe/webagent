@@ -26,27 +26,34 @@ The entrypoint contracts live in [Client Architecture](client.md) and
  | HTTP router (http/index.ts)   |     | MCP entry  (mcp/index.ts)        |
  |  request boundary, auth gate  |     |  capability token -> AgentCaller |
  |  ops adapter (ops-adapter.ts) |     |  tool registration (mcp/tools.ts)|
- |  share / files sub-routers    |     +----------------+-----------------+
- |  task routes -> UserCaller    |                      |
- +---------------+---------------+                      |
-                 |   task routes          task tools    |
-                 +----------------+---------------------+
-                                  v
-                 TaskOps (api/tasks.ts, api/task-commands.ts)
-                                  |
-                                  v
+ |  share / files sub-routers    |     +----------------+------------+----+
+ |  task routes -> UserCaller    |                      |            |
+ +---------------+---------------+                      |            |
+                 |   task routes          task tools    |            | directory tools
+                 +----------------+---------------------+            |
+                                  v                                  v
+          TaskOps (api/tasks.ts, api/task-commands.ts)    DirectoryOps (api/directory.ts)
+                                  |                                  |
+                                  v                                  v
  +--------------------------------------------------------------------------+
- | commands/  (createTaskOps(host: TaskHost); ESLint-closed: only siblings, |
- |             api/index.ts, host/api.ts, audited pure leaves)              |
- |   reads, writes, phased, lifecycle, collaboration, relations             |
+ | commands/  createTaskOps(host: TaskHost)                                 |
+ |            createDirectoryOps(host: DirectoryHost)                       |
+ |   ESLint-closed: only siblings, api/index.ts, host/api.ts, audited       |
+ |   pure leaves                                                            |
+ |   reads, writes, phased, lifecycle, collaboration, relations, directory  |
  |   caller rules, pure decisions, result normalization                     |
  +------------------------------------+-------------------------------------+
                                       | one routed call per command
-                                      v
-                     TaskHost port (host/api.ts)
-                     routed by host/tasks.ts
-                       /                         \
-                      v                           v
+                      +---------------+--------------------+
+                      v                                    v
+          TaskHost port (host/api.ts)          DirectoryHost port (host/api.ts)
+          routed by host/tasks.ts              routed by host/directory.ts:
+                      |                          caller generation gate, then
+                      |                          host omitted -> host/local/directory.ts
+                      |                          named -> HostConnection (Multi-host)
+                      |
+          +-----------+----------------------------+
+          v                                        v
  +-----------------------------------+   +-------------------------------+
  | host/local/                       |   | host/remote/ (existing        |
  |  adapter.ts composes task-reads,  |   |  branches only): create,      |
@@ -77,7 +84,7 @@ The entrypoint contracts live in [Client Architecture](client.md) and
  +--------------------------------------------------------------------------+
 
  Outside TaskOps: inbox, share, uploads / signed downloads, file viewer, link
- sync, SSE and tickets, SystemService; DirectoryOps (host/directory.ts).
+ sync, SSE and tickets, SystemService.
 ```
 
 All REST task routes and all MCP task tools reach the domain core through the
