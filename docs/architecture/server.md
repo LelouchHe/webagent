@@ -6,9 +6,10 @@ tools. The design principle is that **the server is neutral**: a capability
 behaves the same whichever entrypoint invoked it, and the entrypoints only
 parse, authenticate, and present.
 
-This document describes the server **as it is built today**, including the
-places where it is not yet neutral (see
-[Where the server is not yet neutral](#where-the-server-is-not-yet-neutral)).
+This document describes the server **as it is built today**, including its
+caller-typed command rules ([Caller rules](#caller-rules)) and the protocol
+mechanisms kept intentionally at the entrypoints
+([Entry mechanisms](#entry-mechanisms)).
 The entrypoint contracts live in [Client Architecture](client.md) and
 [MCP](mcp.md); the cross-instance direction lives in
 [Multi-host](multi-host.md). Rules that every change must keep are in
@@ -73,19 +74,20 @@ The entrypoint contracts live in [Client Architecture](client.md) and
  Host layer (src/host/remote/): outbound connections to other instances
 ```
 
-MCP task commands, the general REST task-create entry, and REST task cancellation
-reach the domain core through the same `TaskOps` port instance. Creation's
-shared Core command receives `{ agentId, host? }`, authorizes the
-caller, then calls one injected Host create port exactly once. The Host
-implementation alone selects LocalHost or RemoteHost; neither HTTP nor MCP nor
-Core chooses a concrete adapter. The MCP list/history/send router also resolves
-linked remote children there. The other REST routes call the neutral Core
-services in `api/task-services.ts` (prompt, mutations, reads, permissions,
-bash, compact), which use `TaskManager` and the Store directly rather than the
-Host port. The agent directory is served by `DirectoryOps`
-(`host/directory.ts`), which routes local or remote and runs the injected Core
-authority gate. Shared commands retain each entrypoint's request, authorization,
-audit, and response presentation.
+All REST task routes and all MCP task tools reach the domain core through the
+single `TaskOps` command surface (`src/api/tasks.ts`, implemented in
+`src/commands/`). Each command in `src/commands/` makes exactly one routed call
+to the neutral `TaskHost` port (`src/host/api.ts`), and ESLint enforces that
+`src/commands/**` cannot import `store/`, `task/`, concrete `host/` modules, or
+arbitrary helpers. The routed `TaskHost` (`src/host/tasks.ts`) delegates local
+execution to `src/host/local/` (`adapter.ts` and `task-{reads,writes,lifecycle,prompt,compact,permissions,bash,cancel-record}.ts`)
+and preserves the existing remote branches (`host/remote/`). Non-task
+capabilities (inbox, share, uploads/downloads, file viewer, link sync, SSE and
+tickets, `SystemService`) remain outside `TaskOps`. The agent directory is
+served by `DirectoryOps` (`host/directory.ts`), which routes local or remote
+and runs the injected Core authority gate. Shared and caller-specific commands
+keep each entrypoint's request parsing, authorization rules, audit attribution,
+and wire presentation.
 
 ## Entrypoints
 
@@ -93,8 +95,9 @@ audit, and response presentation.
 
 `createRequestHandler()` in `src/http/index.ts` owns the HTTP dispatcher and
 handles requests in this order. The composition root injects the shared
-`TaskOps` instance; the `POST /api/v1/tasks` and task cancel branches parse and
-present REST data while calling that port once.
+`TaskOps` instance; every REST task route parses its HTTP input, constructs a
+typed caller (`UserCaller` or `HostCaller`), invokes one `TaskOps` method, and
+serializes the typed result onto the wire.
 
 1. **MCP** — `/mcp` is claimed first; that endpoint authenticates with its own
    per-session capability, not with a Bearer token.
@@ -144,12 +147,13 @@ configuration. The tool contracts are in [Task MCP Control Plane](../task-mcp.md
 `src/server.ts` is the only place that assembles the server. It loads the
 configuration, constructs the Store, TaskManager, AgentRegistry, SseManager,
 PushService, ClientRegistry, AuthStore, TicketStore, and HostRegistry, wires the
-broadcast callbacks, creates the LocalHost `TaskOps`, the Host create selector, and the Core create
-command, injects that same routed
-instance into the HTTP router and MCP entry factory, builds the request
-handler, and creates one transport per agent with its event listener. It also
-owns graceful shutdown. `src/startup-checks.ts` and `src/preflight.ts` run
-before any of this on every launch path, and
+broadcast callbacks, builds the routed `TaskHost` (`createTaskHost` over
+`createLocalTaskHost` and `HostRegistry`) and the sole `TaskOps` instance via
+`createTaskOps(host)` (`src/commands/index.ts`), injects that same `TaskOps`
+instance into `CoreServices` (HTTP router) and the MCP entry factory, builds
+the request handler, and creates one transport per agent with its event
+listener. It also owns graceful shutdown. `src/startup-checks.ts` and
+`src/preflight.ts` run before any of this on every launch path, and
 `src/daemon.ts` implements the background service commands
 ([Configuration & Operations](../configuration.md)).
 
@@ -359,90 +363,158 @@ Activating push on a device and troubleshooting are in
 
 ## Request paths
 
-**A browser creates a task** (`/new`, `+`): `POST /api/v1/tasks` → the narrow
-HTTP entry parses its REST fields and calls `TaskOps.create()` with a user caller,
-explicit parent, and independent inheritance source → the Core command parses
-the target coordinate and calls the one Host create port → Host selects
-LocalHost → LocalHost chooses the target agent, resolves its transport, and calls
-`TaskManager.createTask()` → the task row, binding, and creation record are
-persisted → `task_created` is broadcast.
+**A browser creates a task** (`/new`, `+`): `POST /api/v1/tasks` → the HTTP
+entry checks `taskOps.executionAvailable`, parses its REST fields, and calls
+`TaskOps.createFromRest()` with a `UserCaller` (or `HostCaller` on an owner
+instance) → `src/commands/lifecycle.ts` validates title/parent defaults and
+target coordinates and calls `TaskHost.create()` once → Host selects
+LocalHost (`src/host/local/adapter.ts`) → LocalHost chooses the target agent,
+resolves its transport, and calls `TaskManager.createTask()` → the task row,
+binding, and creation record are persisted → `task_created` is broadcast.
 
 **A browser or agent creates a remote task** (`agent@host` in UI, split fields
-on the wire): both entrypoints
-call the same `TaskOps.create()` → the Core command validates the initiating
-caller/parent, produces `{agentId, host}`, and calls the one Host create port →
-Host selects RemoteHost → RemoteHost re-checks through the Core-supplied fence,
-performs one request through the configured Host connection and returns the
-effective `task` plus optional `session` result → the peer
-executes its existing `POST /api/v1/tasks` as a Host-scoped caller → a Task,
-empty execution binding, and external-parent link commit without ACP → the
-initiator records only its child link and preserves the REST or MCP response
-shape. The owner request carries a short agent id and therefore enters LocalHost
-without another remote dispatch.
+on the wire): REST calls `TaskOps.createFromRest()` and MCP calls
+`TaskOps.create()`, both delegating to `TaskHost.create()` → Host validates
+the initiating caller/parent before dispatch, performs one request through the
+configured `HostConnection`, re-checks the caller/parent after the response
+before recording the child link (see [Known Issues](../known-issues.md) for the
+missing pre-packet generation recheck during credential resolution/retry), and
+returns the effective `task` plus optional `session` result → the peer executes
+its `POST /api/v1/tasks` as a `HostCaller` → a Task, empty execution binding,
+and external-parent link commit without ACP → the initiator records only its
+child link and preserves the REST or MCP response shape. The owner request
+carries a short agent id and therefore enters LocalHost without another remote
+dispatch.
 
-**An agent creates a task** (`task_create`): MCP → the same
-`TaskOps.create()` command with an agent caller → Core validates the
-generation-fenced principal, resolves the structured target, and calls the same
-Host create port → Host selects LocalHost for a short agent id → LocalHost
-resolves cwd relative to the caller and calls `TaskManager.createTask()` →
-the caller's transcript records the creation.
+**An agent creates a task** (`task_create`): MCP → `TaskOps.create()` with an
+`AgentCaller` → `src/commands/lifecycle.ts` validates target coordinates and
+calls `TaskHost.create()` → Host checks the generation-fenced principal and
+selects LocalHost for a short agent id → LocalHost resolves cwd relative to the
+caller and calls `TaskManager.createTask()` → the caller's transcript records
+the creation.
 
-**A user sends a prompt**: `POST /api/v1/tasks/:id/prompt` → the route reserves
-the task's submission slot, resolves its execution (resuming it if needed), and
-submits through `AgentBridge` → ACP events stream back through
-`handleAgentEvent()` → SSE.
+**A user sends a prompt**: `POST /api/v1/tasks/:id/prompt` →
+`TaskOps.submitPrompt()` → `TaskHost.submitPrompt()` →
+`src/host/local/task-prompt.ts` reserves the task's submission slot, lazily
+reads the parsed body, resolves its execution (resuming it if needed), responds
+synchronously before releasing the slot, and submits through `AgentBridge` →
+ACP events stream back through `handleAgentEvent()` → SSE.
 
 **A user cancels a task**: `POST /api/v1/tasks/:id/cancel` → after the HTTP
-`ops` entry check, the route checks task existence → `TaskOps.cancel()` resolves only an
-already-running execution, with no agent warm-up → the existing cancellation
-state machine and SSE behavior apply. Unlike MCP cancellation, this user command
-does not write agent cancellation audit rows.
+`ops` entry check, the route calls `TaskOps.cancel()` → `TaskHost.cancel()`
+checks task existence (or linked remote child for user callers, or external
+parent ownership for host callers) and cancels only an already-running
+execution, with no agent warm-up → the existing cancellation state machine and
+SSE behavior apply. Unlike MCP cancellation, user cancellation does not write
+agent cancellation audit rows.
 
-**An agent dispatches to a child** (`task_send`): MCP → `TaskOps.send()` → the
-message and its delivery are committed → the recipient is kicked → the
-delivery is drained into the child's next turn, and an obligation account opens
-when it is handed over.
+**An agent dispatches to a child** (`task_send`): MCP → `TaskOps.send()` →
+`TaskHost.send()` → for local targets, delivery and source projection commit
+atomically in one transaction and drain after commit; for linked remote
+targets, one atomic outbox enqueue commits message, source audit, delivery, and
+outbox entry; an obligation account opens when delivered to a direct child.
 
 **An agent asks for permission**: a `permission_request` event is persisted,
-broadcast, and pushed → `POST /api/v1/tasks/:id/permissions/:reqId` answers
-through the transport that holds the pending request.
+broadcast, and pushed → `POST /api/v1/tasks/:id/permissions/:reqId` calls
+`TaskOps.respondPermission()` → `src/host/local/task-permissions.ts` captures
+the pending record and its original transport before lazily reading the body,
+and answers through that captured transport.
 
 ## Module boundaries
 
-ESLint's `no-restricted-imports` enforces direct static dependencies:
-`src/http/**` and `src/mcp/**` cannot import each other, `src/store/**`,
-`src/task/**`, or `src/host/**` (zero exceptions); entrypoints depend only on
-neutral `src/api/index.ts` contracts. Core receives only the neutral
-`src/host/api.ts` port and cannot import `src/host/index.ts` or concrete Host
-implementations. Core and host modules cannot import either entrypoint except
-in the assembly root (`src/server.ts`). All package directories (`store/`,
-`task/`, `api/`, `http/`, `mcp/`, `shared/sync/`) expose `index.ts` as their
-sole external entrypoint, and `host/` exposes `host/api.ts` (Core port) and
-`host/index.ts` (composition root/tests); internal submodules import sibling
-files directly and never back-import their own `index.ts`. `src/api/**` is
-neutral; `src/host/local/` and `src/host/remote/` cannot import each other;
-`src/host/remote/` cannot import Store or TaskManager; browser code in
-`public/js/**` cannot import `http/`, `mcp/`, `host/`, `store/`, or `task/`.
-The rules cover nested paths and static value, type, and re-export imports.
-See `eslint.config.js` for the exact scope of the rules.
+ESLint's `no-restricted-imports` and `no-restricted-syntax` enforce static
+dependency boundaries with zero exceptions:
 
-## Where the server is not yet neutral
+- **Entrypoints (`src/http/**`, `src/mcp/**`)**: cannot import each other,
+  `src/commands/**`, `src/store/**`, `src/task/**`, or `src/host/**`. Both
+  depend on `src/api/index.ts`, `src/contracts/index.ts`, and pure shared
+  helpers; `src/mcp/tools.ts` also imports the pure history wire formatters
+  (`toTaskQueryWire`, `toTaskReadWire`) from `src/task-history.ts`.
+- **Task commands (`src/commands/**`)**: closed allowlist directory. Files in
+  `src/commands/` may only import sibling `./*.ts` files, `../api/index.ts`,
+  `../host/api.ts`, and the audited zero-import leaf `../shared/task-title.ts`
+  (itself locked to zero imports). `store/`, `task/`, concrete `host/` modules,
+  entrypoints, dynamic `import()`, `require()`, and `TSImportType` are all
+  banned. Only `src/server.ts` (and tests) may import `src/commands/index.ts`,
+  which exposes the single factory `createTaskOps(host: TaskHost)`.
+- **Other Core modules (`src/*.ts`)**: receive only the neutral
+  `src/host/api.ts` port and cannot import `src/host/index.ts` or concrete Host
+  implementations, nor either entrypoint (except `src/server.ts`). Non-task
+  orchestration (`inbox-ops.ts`, `system-ops.ts`, `share/routes.ts`,
+  `core-services.ts`, egress) remains outside `src/commands/`.
+- **Packages & Host (`store/`, `task/`, `api/`, `http/`, `mcp/`, `commands/`, `shared/sync/`, `host/`)**:
+  every package directory exposes `index.ts` as its sole external entrypoint
+  (`host/` exposes `host/api.ts` for Core and `host/index.ts` for composition
+  and tests); submodules import sibling files directly and never back-import
+  their own `index.ts`. `src/api/**` is neutral; `src/host/local/` and
+  `src/host/remote/` cannot import each other; `src/host/remote/` cannot import
+  Store or TaskManager; browser code in `public/js/**` cannot import `http/`,
+  `mcp/`, `host/`, `store/`, `task/`, or `commands/`.
 
-- **Two command surfaces.** MCP goes through `TaskOps` and `DirectoryOps`.
-  REST handlers depend only on the neutral Core services in `api/` (zero ESLint
-  exceptions), but those services call `TaskManager` and the Store directly;
-  only task creation and cancellation share `TaskOps` and the Host port with
-  MCP. The prompt service orchestrates reserve, resume, submit, and release
-  through several `TaskManager` calls.
-- **Entry-specific behavior.** Creating a task applies intentionally different
-  caller defaults inside the shared command. Cancellation deliberately keeps
-  MCP parent/child authorization, generation fencing, and source/target audit
-  separate from REST's bearer authorization and existing replay/no-audit path.
-- **Entry-specific mechanisms.** Request idempotency lives at the HTTP wire
-  boundary (`ops` keyed by authenticated caller and op id, plus fact-based ids
-  on create, collaboration messages, and link entries); errors have two
-  presentations.
+The rules cover nested paths and static value, type, and re-export imports. See
+`eslint.config.js` for the exact rule definitions.
 
-[Multi-host](multi-host.md) describes the direction: every entrypoint converges
-on one server interface, below which execution is dispatched to the local
-instance or another one.
+## Caller rules
+
+Every method on `TaskOps` declares the exact caller subset it accepts
+(`UserCaller`, `AgentCaller`, `HostCaller`) rather than accepting an untyped
+caller or falling back from `host` scope to `user`:
+
+| Command | Supported callers | Notes |
+| --- | --- | --- |
+| `listRestTasks` | `user` | REST bare array: active or archived, `source`/`agent` filters, recent-first, merges remote children of filtered local parents plus external-parent placeholders. |
+| `list` | `agent` | MCP family view: generation-fenced, returns self/parent/direct children (including linked remote children), sorted by relation then id, no external-parent placeholders. |
+| `getStatus`, `getDetail`, `getEvents` | `user \| host` | Local-only REST reads; `host` scope enforces external-parent ownership (`remote_host === caller.name`) and returns 404 otherwise. `getDetail` keeps cold vs `warm=1` distinct; `getEvents` serves projected feed events. |
+| `getSnapshot` | `user` | Local-only cold/warm snapshot with streaming watermark and active buffers. |
+| `query`, `read` | `agent` | MCP history index and raw seq read (includes thinking, enforces MCP wire byte budgets, routes linked remote children via owner event reconstruction). |
+| `listPermissions`, `respondPermission` | `user` | Local-only pending permissions list and response through captured transport. |
+| `setTitle`, `startBash`, `cancelBash`, `clear`, `compact`, `setConfig`, `submitPrompt`, `bootstrap` | `user` | Local-only interactive/lifecycle operations (including single-flight `bootstrap` Root ensure). |
+| `archive`, `unarchive` | `user` | Local-only archive/unarchive (`unarchive` atomically detaches any external parent link and enqueues `child_left`). |
+| `delete` | `user \| host` | Local delete (with cascade remote-child delete when local task owns remote children); `host` scope enforces external-parent ownership and never exits Root. |
+| `createFromRest` | `user \| host` | REST task creation wrapper: validates REST title/parent rules, defaults `source` to `"auto"`, delegates to routed `TaskHost.create()`. |
+| `create` | `agent \| user \| host` | Shared routed create: `agent` is generation-fenced and inherits from self; `user` defaults parent to Root; `host` requires non-empty `parentId` and cannot relay to another host. |
+| `cancel` | `user \| agent \| host` | Shared routed cancel: `user` checks local then linked remote child (no audit); `host` checks external-parent ownership and records target audit only when `actor.kind === "agent"`; `agent` enforces generation fence and direct-child scope and records source/target audit. |
+| `sendCollaborationMessage` | `user` | REST user collaboration message: arbitrary two live local tasks, deterministic id from `(token, opId)`, replay/conflict semantics, one-shot post-202 drain hook. |
+| `send` | `agent` | MCP agent send: generation-fenced, direct family or linked remote child/external-parent targets only, atomic commit + drain. |
+| `update` | `agent` | MCP typed status update (`waiting`/`done`/`blocked`): generation-fenced, atomic `settleAgentUpdate` + local/outbox report delivery + post-commit drain. |
+
+Non-task subsystems remain explicitly outside `TaskOps`: inbox ingress and
+consume, task share and public share viewer, streaming attachment uploads and
+signed downloads, file viewer, link outbox/watch/apply, SSE and tickets,
+`DirectoryOps`, `SystemService`, agent reload, and egress projection.
+
+## Entry mechanisms
+
+Protocol-specific mechanics remain intentionally in `src/http/**` and
+`src/mcp/**` rather than inside `TaskOps`:
+
+- **Authentication & scope allowlists**: HTTP Bearer auth, `host`-scope path
+  allowlist, and `/api/v1/tokens` `admin` checks run in `src/http/index.ts` and
+  `src/auth-middleware.ts`. MCP capability lookup, active-task check, and
+  initialization-window refusal run in `src/mcp/server.ts` and
+  `src/mcp/tools.ts`.
+- **HTTP `ops` idempotency**: raw-body buffering, request fingerprinting,
+  in-flight coalescing, and 24-hour response replay run in
+  `src/http/ops-adapter.ts` before route dispatch.
+- **Input parsing & lazy body reads**: JSON/Zod parsing stays in the HTTP and
+  MCP entrypoints. The seven REST writes whose status-code precedence or race
+  semantics depend on checking state / claiming a slot / capturing a lease
+  before reading the body (`submitPrompt`, `setConfig`, `respondPermission`,
+  `clear`, `compact`, `startBash`, `setTitle`) pass a neutral `readInput`
+  callback; all other commands (including all MCP tools) receive already-parsed
+  values synchronously with no extra microtask yield.
+- **Pre-body availability gates & response seams**: `POST /api/v1/tasks` and
+  `POST /api/v1/tasks/:id/messages` check `taskOps.executionAvailable` before
+  reading the request body; `submitPrompt` uses a synchronous typed `respond`
+  callback before releasing its slot; `compact` uses a synchronous `onAccepted`
+  seam to emit 202 before background continuation errors; and
+  `sendCollaborationMessage` returns a one-shot `afterResponse` drain hook.
+- **Wire error presentation**: `src/commands/` normalizes recognized command
+  failures into typed discriminated results carrying all caller-needed fields
+  (only after rollback/cleanup; internal transactions and retry fences still
+  throw to abort). HTTP routes map typed results to status codes and JSON
+  bodies and keep their existing catches for unrecognized errors (directory
+  errors, SQLite unique constraints, unexpected throws); MCP tools map typed
+  results to agent-facing error text (`src/mcp/create-errors.ts` and history
+  error JSON) and let unrecognized errors and remote history transport/HTTP
+  errors reach the MCP SDK verbatim.
