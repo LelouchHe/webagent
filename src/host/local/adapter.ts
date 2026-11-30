@@ -165,7 +165,7 @@ export interface LocalTaskHost {
       target: LocalTaskRelationFact | undefined,
     ) => SendLabels,
   ): Promise<TaskSendResult>;
-  update(command: TaskUpdateHostCommand): Promise<{ note?: string }>;
+  update(command: TaskUpdateHostCommand): { note?: string };
 }
 
 function toRelationFact(

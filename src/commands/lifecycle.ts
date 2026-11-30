@@ -234,27 +234,16 @@ export function createTaskLifecycleCommands(
     },
 
     cancel(command) {
-      if (command.kind === "host") {
+      if (command.kind === "agent") {
         return host.cancel({
-          kind: "host",
-          hostName: command.hostName,
-          taskId: command.taskId,
-          actor: command.actor,
+          kind: "agent",
+          principal: command.principal,
+          targetTaskId: command.targetTaskId,
+          reason: command.reason,
+          formatRemoteSourceLabel: formatRemoteCancelSourceLabel,
         });
       }
-      if (command.kind === "user") {
-        return host.cancel({
-          kind: "user",
-          taskId: command.taskId,
-        });
-      }
-      return host.cancel({
-        kind: "agent",
-        principal: command.principal,
-        targetTaskId: command.targetTaskId,
-        reason: command.reason,
-        formatRemoteSourceLabel: formatRemoteCancelSourceLabel,
-      });
+      return host.cancel(command);
     },
   };
 }

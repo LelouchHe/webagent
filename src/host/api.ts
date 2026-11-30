@@ -97,8 +97,6 @@ export type TaskCancelHostCommand =
       ) => string;
     };
 
-export type TaskCancelHostResult = TaskCancelResult;
-
 export interface LocalTaskRelationFact {
   id: string;
   parentId: string | null;
@@ -235,9 +233,9 @@ export interface TaskHost {
     options: SendCollaborationMessageInput,
   ): SendCollaborationMessageResult;
   create(command: TaskCreateHostCommand): Promise<TaskCreateResult>;
-  cancel(command: TaskCancelHostCommand): Promise<TaskCancelHostResult>;
+  cancel(command: TaskCancelHostCommand): Promise<TaskCancelResult>;
   send(command: TaskSendHostCommand): Promise<TaskSendResult>;
-  update(command: TaskUpdateHostCommand): Promise<{ note?: string }>;
+  update(command: TaskUpdateHostCommand): { note?: string };
   /**
    * Present only when remote host connections are configured (`hasConnections()`).
    * Absent when no remote hosts are configured so synchronized delete skips

@@ -1,10 +1,10 @@
 import type {
   TaskCancelHostCommand,
-  TaskCancelHostResult,
   TaskCreateHostCommand,
   TaskHost,
 } from "./api.ts";
 import type {
+  TaskCancelResult,
   TaskCreateResult,
   TaskListEntry,
   TaskListItem,
@@ -374,15 +374,13 @@ export function createTaskHost(deps: {
       return result;
     },
 
-    async cancel(
-      command: TaskCancelHostCommand,
-    ): Promise<TaskCancelHostResult> {
+    async cancel(command: TaskCancelHostCommand): Promise<TaskCancelResult> {
       const targetTaskId =
         command.kind === "agent" ? command.targetTaskId : command.taskId;
 
       const executeHost = async (
         cmd: Extract<TaskCancelHostCommand, { kind: "host" }>,
-      ): Promise<TaskCancelHostResult> => {
+      ): Promise<TaskCancelResult> => {
         const task = store.getTask(cmd.taskId);
         const externalParent = store.getExternalParentLink(cmd.taskId);
         if (!task || externalParent?.remote_host !== cmd.hostName) {
@@ -416,7 +414,7 @@ export function createTaskHost(deps: {
 
       const executeUser = async (
         cmd: Extract<TaskCancelHostCommand, { kind: "user" }>,
-      ): Promise<TaskCancelHostResult> => {
+      ): Promise<TaskCancelResult> => {
         const localTask = store.getTask(cmd.taskId);
         if (!local.executionAvailable) {
           if (localTask) {
@@ -459,7 +457,7 @@ export function createTaskHost(deps: {
 
       const executeAgent = async (
         cmd: Extract<TaskCancelHostCommand, { kind: "agent" }>,
-      ): Promise<TaskCancelHostResult> => {
+      ): Promise<TaskCancelResult> => {
         local.assertAgentCaller(cmd.principal);
         const sourceTaskId = cmd.principal.taskId;
         const route = resolveCancelTarget(

@@ -160,7 +160,7 @@ export function createTaskReadCommands(host: TaskHost): TaskReadCommands {
       }
     },
 
-    async listRestTasks(caller, input) {
+    listRestTasks(caller, input) {
       return host.listRestTasks(caller, input);
     },
 

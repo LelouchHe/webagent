@@ -180,7 +180,7 @@ describe("MCP Task tool host", () => {
       async send() {
         assert.fail("unexpected host.send");
       },
-      async update() {
+      update() {
         assert.fail("unexpected host.update");
       },
       ...overrides,

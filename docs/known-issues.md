@@ -154,16 +154,23 @@ time. An entry without a "closing condition" is a wish, not an issue.
 - **Remote task create lacks a pre-packet generation recheck after credential
   resolution or retry.** `TaskHost.create` (`src/host/tasks.ts`) checks the
   agent caller's generation before calling `remote.create()` and again after the
-  remote call returns, but `HostConnection.createRemoteTask()`
+  remote call returns, but `HostConnection.createTask()`
   (`src/host/remote/connection.ts`) does not accept a `beforeSend` generation
-  fence (unlike `cancelRemote`). If the caller's execution rotates while
-  resolving host credentials or between create retry attempts, the outbound
-  `POST /api/v1/tasks` packet is still sent and only fails afterward as
-  `partial_success` when link registration re-checks the generation. Deferred
-  during the core-neutrality pure refactor to preserve existing behavior
-  unchanged. *Closing:* thread a `beforeSend` caller-generation fence into
-  `HostConnection.createRemoteTask` before every packet send (matching
-  `cancelRemote`) and add a rotation-during-credential-resolution test.
+  fence (unlike `HostConnection.cancelTask()`). If the caller's execution
+  rotates while resolving host credentials or between create retry attempts,
+  the outbound `POST /api/v1/tasks` packet is still sent and — if the owner
+  actually succeeds — only fails afterward as `partial_success` when link
+  registration re-checks the generation. Deferred during the core-neutrality
+  pure refactor to preserve existing behavior unchanged. *Closing:* thread a
+  `beforeSend` caller-generation fence into `HostConnection.createTask()`
+  before every packet send (matching `HostConnection.cancelTask()`) and add a
+  rotation-during-credential-resolution test.
+- **Agent create/cancel tail and local send drain continuation timing.** An
+  agent create/cancel tail (generation recheck + caller-side record) and the
+  local send drain now run in the continuation right after the downstream
+  effect; a concurrent binding replacement queued in that window linearizes
+  after them (baseline linearized it before). *Closing:* an observed wrong
+  caller-side record or delivery attempt traced to this window.
 
 ## Permission and turn lifecycle
 

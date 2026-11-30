@@ -375,16 +375,16 @@ binding, and creation record are persisted → `task_created` is broadcast.
 **A browser or agent creates a remote task** (`agent@host` in UI, split fields
 on the wire): REST calls `TaskOps.createFromRest()` and MCP calls
 `TaskOps.create()`, both delegating to `TaskHost.create()` → Host validates
-the initiating caller/parent before dispatch, performs one request through the
-configured `HostConnection`, re-checks the caller/parent after the response
-before recording the child link (see [Known Issues](../known-issues.md) for the
-missing pre-packet generation recheck during credential resolution/retry), and
-returns the effective `task` plus optional `session` result → the peer executes
-its `POST /api/v1/tasks` as a `HostCaller` → a Task, empty execution binding,
-and external-parent link commit without ACP → the initiator records only its
-child link and preserves the REST or MCP response shape. The owner request
-carries a short agent id and therefore enters LocalHost without another remote
-dispatch.
+the initiating caller/parent before dispatch and sends one request through the
+configured `HostConnection` → the peer executes its `POST /api/v1/tasks` as a
+`HostCaller` (carrying a short agent id, so it enters LocalHost without another
+remote dispatch) and commits a Task, empty execution binding, and
+external-parent link without ACP before answering with the effective `task`
+plus optional `session` result → back on the initiator, Host re-checks the
+caller/parent after the peer response before recording its child link (see
+[Known Issues](../known-issues.md) for the missing pre-packet generation
+recheck during credential resolution/retry) and preserves the REST or MCP
+response shape.
 
 **An agent creates a task** (`task_create`): MCP → `TaskOps.create()` with an
 `AgentCaller` → `src/commands/lifecycle.ts` validates target coordinates and
@@ -395,10 +395,10 @@ the creation.
 
 **A user sends a prompt**: `POST /api/v1/tasks/:id/prompt` →
 `TaskOps.submitPrompt()` → `TaskHost.submitPrompt()` →
-`src/host/local/task-prompt.ts` reserves the task's submission slot, lazily
-reads the parsed body, resolves its execution (resuming it if needed), responds
-synchronously before releasing the slot, and submits through `AgentBridge` →
-ACP events stream back through `handleAgentEvent()` → SSE.
+`src/host/local/task-prompt.ts` runs resolve → reserve → resume → lazy body
+read → persist/handoff → `bridge.prompt` → synchronous ack (a rejection before
+transfer can reply synchronously before releasing the untransferred slot) → ACP
+events stream back through `handleAgentEvent()` → SSE.
 
 **A user cancels a task**: `POST /api/v1/tasks/:id/cancel` → after the HTTP
 `ops` entry check, the route calls `TaskOps.cancel()` → `TaskHost.cancel()`
@@ -464,7 +464,7 @@ caller or falling back from `host` scope to `user`:
 | --- | --- | --- |
 | `listRestTasks` | `user` | REST bare array: active or archived, `source`/`agent` filters, recent-first, merges remote children of filtered local parents plus external-parent placeholders. |
 | `list` | `agent` | MCP family view: generation-fenced, returns self/parent/direct children (including linked remote children), sorted by relation then id, no external-parent placeholders. |
-| `getStatus`, `getDetail`, `getEvents` | `user \| host` | Local-only REST reads; `host` scope enforces external-parent ownership (`remote_host === caller.name`) and returns 404 otherwise. `getDetail` keeps cold vs `warm=1` distinct; `getEvents` serves projected feed events. |
+| `getStatus`, `getDetail`, `getEvents` | `user \| host` | Local-only REST reads; `host` scope enforces external-parent ownership (`remote_host === caller.name`) and returns 404 otherwise. On public HTTP, the `host`-scope allowlist (`src/auth-middleware.ts`) exposes only `/status` and `/events`; `getDetail` accepts `HostCaller` internally while remaining unavailable to host-scoped HTTP tokens. `getDetail` keeps cold vs `warm=1` distinct; `getEvents` serves projected feed events. |
 | `getSnapshot` | `user` | Local-only cold/warm snapshot with streaming watermark and active buffers. |
 | `query`, `read` | `agent` | MCP history index and raw seq read (includes thinking, enforces MCP wire byte budgets, routes linked remote children via owner event reconstruction). |
 | `listPermissions`, `respondPermission` | `user` | Local-only pending permissions list and response through captured transport. |
@@ -475,8 +475,8 @@ caller or falling back from `host` scope to `user`:
 | `create` | `agent \| user \| host` | Shared routed create: `agent` is generation-fenced and inherits from self; `user` defaults parent to Root; `host` requires non-empty `parentId` and cannot relay to another host. |
 | `cancel` | `user \| agent \| host` | Shared routed cancel: `user` checks local then linked remote child (no audit); `host` checks external-parent ownership and records target audit only when `actor.kind === "agent"`; `agent` enforces generation fence and direct-child scope and records source/target audit. |
 | `sendCollaborationMessage` | `user` | REST user collaboration message: arbitrary two live local tasks, deterministic id from `(token, opId)`, replay/conflict semantics, one-shot post-202 drain hook. |
-| `send` | `agent` | MCP agent send: generation-fenced, direct family or linked remote child/external-parent targets only, atomic commit + drain. |
-| `update` | `agent` | MCP typed status update (`waiting`/`done`/`blocked`): generation-fenced, atomic `settleAgentUpdate` + local/outbox report delivery + post-commit drain. |
+| `send` | `agent` | MCP agent send: generation-fenced, direct family or linked remote child/external-parent targets only; local targets commit atomically and trigger local drain, whereas linked remote targets enqueue onto the link outbox without a local drain. |
+| `update` | `agent` | MCP typed status update (`waiting`/`done`/`blocked`): generation-fenced, atomic `settleAgentUpdate`; `done` and `blocked` deliver a report (local drain or outbox enqueue), whereas `waiting` only records status and delivers no report. |
 
 Non-task subsystems remain explicitly outside `TaskOps`: inbox ingress and
 consume, task share and public share viewer, streaming attachment uploads and
@@ -493,16 +493,19 @@ Protocol-specific mechanics remain intentionally in `src/http/**` and
   `src/auth-middleware.ts`. MCP capability lookup, active-task check, and
   initialization-window refusal run in `src/mcp/server.ts` and
   `src/mcp/tools.ts`.
-- **HTTP `ops` idempotency**: raw-body buffering, request fingerprinting,
-  in-flight coalescing, and 24-hour response replay run in
-  `src/http/ops-adapter.ts` before route dispatch.
+- **HTTP `ops` idempotency vs MCP retries**: raw-body buffering, request
+  fingerprinting, in-flight coalescing, and 24-hour response replay run in
+  `src/http/ops-adapter.ts` before route dispatch. MCP has no HTTP-style
+  idempotency layer — each tool call mints a fresh op id (for example,
+  `task_create` generates a new UUID per invocation), so an agent retrying the
+  same tool call executes twice (an intentional entry-level difference).
 - **Input parsing & lazy body reads**: JSON/Zod parsing stays in the HTTP and
   MCP entrypoints. The seven REST writes whose status-code precedence or race
   semantics depend on checking state / claiming a slot / capturing a lease
   before reading the body (`submitPrompt`, `setConfig`, `respondPermission`,
   `clear`, `compact`, `startBash`, `setTitle`) pass a neutral `readInput`
   callback; all other commands (including all MCP tools) receive already-parsed
-  values synchronously with no extra microtask yield.
+  values synchronously with no extra input-acquisition microtask yield.
 - **Pre-body availability gates & response seams**: `POST /api/v1/tasks` and
   `POST /api/v1/tasks/:id/messages` check `taskOps.executionAvailable` before
   reading the request body; `submitPrompt` uses a synchronous typed `respond`

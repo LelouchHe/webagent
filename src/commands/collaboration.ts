@@ -81,7 +81,7 @@ export function createTaskCollaborationCommands(
 
     async update(caller, status, body) {
       try {
-        const outcome = await host.update({
+        const outcome = host.update({
           principal: caller,
           status,
           body,

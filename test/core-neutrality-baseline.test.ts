@@ -169,7 +169,7 @@ describe("core neutrality baseline: local-only routes never call peer for linked
     rmSync(dir, { recursive: true, force: true });
   });
 
-  it("returns 404 (or empty permissions) with zero peer HTTP calls on every local-only route", async () => {
+  it("returns 404 (or empty permissions) with zero peer HTTP calls on local-only read, lifecycle, bash, prompt, title, and message routes", async () => {
     const cases: Array<[string, string, unknown?]> = [
       ["GET", `/api/v1/tasks/${remoteChildId}`],
       ["GET", `/api/v1/tasks/${remoteChildId}/status`],
@@ -330,7 +330,7 @@ describe("core neutrality baseline: caller-separated list, read, and send semant
     rmSync(dir, { recursive: true, force: true });
   });
 
-  it("keeps REST list and MCP task_list distinct in shape, filtering, placeholders, and authority", async () => {
+  it("keeps REST list and MCP task_list distinct in shape, filtering, family scope, and authority", async () => {
     const restActive = await reqJson(port, "GET", "/api/v1/tasks");
     assert.equal(restActive.status, 200);
     assert.ok(Array.isArray(restActive.body), "REST list returns a bare array");
@@ -372,7 +372,7 @@ describe("core neutrality baseline: caller-separated list, read, and send semant
     assert.equal(parsed.tasks[0]?.relation, "self");
     assert.ok(
       !parsed.tasks.some((item) => item.id === externalParentId),
-      "MCP task_list does not include external parent placeholders",
+      "MCP task_list from Root omits unrelated external parent placeholders",
     );
     assert.ok(
       parsed.tasks.every((item) => item.executionState !== undefined),
@@ -437,8 +437,10 @@ describe("core neutrality baseline: caller-separated list, read, and send semant
     });
   });
 
-  it("keeps REST collaboration send and MCP task_send distinct on sibling reach and idempotency", async () => {
-    // Sibling-to-sibling: REST user send succeeds (202), MCP agent send refuses.
+  it("keeps REST collaboration send and MCP task_send distinct on sibling reach, actor path, and op-id echo", async () => {
+    // Sibling-to-sibling: REST user send succeeds (202) and echoes clientOpId
+    // (replay / zero-side-effect idempotency is covered in
+    // test/collaboration-message-idempotency.test.ts), while MCP agent send refuses.
     const opId = randomUUID();
     const restSend = await reqJson(
       port,

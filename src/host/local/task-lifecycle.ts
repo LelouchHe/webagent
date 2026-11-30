@@ -369,11 +369,11 @@ export function createLocalTaskLifecycle(deps: LocalTaskLifecycleDeps) {
       }
     },
 
-    async update(command: {
+    update(command: {
       principal: AgentCaller;
       status: TaskUpdateStatus;
       body: string;
-    }): Promise<{ note?: string }> {
+    }): { note?: string } {
       const { principal, status, body } = command;
       assertAgentCaller(principal);
       const taskManager = requireTasks();
