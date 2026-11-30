@@ -114,6 +114,73 @@ describe("host connection helpers", () => {
     });
   });
 
+  it("rejects a complete create 201 whose parentId is not null [behavior proof]", async () => {
+    const connection = new HostConnection(
+      { url: "http://owner.example", token: "wat_host" },
+      {
+        fetch: async () =>
+          Response.json(
+            {
+              id: "remote-child",
+              cwd: "/work",
+              cwdDisplay: "~/work",
+              parentId: "unexpected-local-parent",
+              parentAgentId: "pi",
+              agentId: "copilot",
+              title: "Child",
+              model: null,
+              thinking: null,
+              workflowStatus: "idle",
+              source: "agent",
+              configOptions: [],
+              agentCommands: { epoch: "remote", revision: 0, commands: [] },
+            },
+            { status: 201 },
+          ),
+      },
+    );
+
+    assert.deepEqual(
+      await connection.createTask({
+        opId: "op-create-parent-shape",
+        agentId: "copilot",
+        parentId: "external-parent",
+        source: "agent",
+      }),
+      {
+        kind: "unknown",
+        reason: "Remote task-create response had unexpected parentId",
+      },
+    );
+  });
+
+  it("distinguishes task-not-found 404 from a route JSON 404 and resolves unknown then gone [behavior proof]", async () => {
+    const taskId = "deleted-child";
+    const routeOnly = new HostConnection(
+      { url: "http://owner.example", token: "wat_host" },
+      {
+        fetch: async () =>
+          Response.json({ error: "Not found" }, { status: 404 }),
+      },
+    );
+    assert.equal((await routeOnly.deleteTask(taskId)).kind, "unknown");
+
+    let attempts = 0;
+    const retrying = new HostConnection(
+      { url: "http://owner.example", token: "wat_host" },
+      {
+        fetch: async () => {
+          attempts += 1;
+          return attempts === 1
+            ? new Response("", { status: 503 })
+            : Response.json({ error: "Task not found" }, { status: 404 });
+        },
+      },
+    );
+    assert.deepEqual(await retrying.deleteTask(taskId), { kind: "deleted" });
+    assert.equal(attempts, 2);
+  });
+
   it("classifies rejected create without retry and retries unknown with the same op id", async () => {
     let rejectCalls = 0;
     const rejectConnection = new HostConnection(
@@ -225,6 +292,28 @@ describe("host connection helpers", () => {
     assert.equal(recovered.kind, "success");
     assert.equal(retryOpIds.length, 2);
     assert.equal(retryOpIds[0], retryOpIds[1]);
+
+    let fencedCalls = 0;
+    const fencedConnection = new HostConnection(
+      { url: "http://owner.example", token: "wat_host" },
+      {
+        fetch: async () => {
+          fencedCalls += 1;
+          throw new TypeError("first response unknown");
+        },
+      },
+    );
+    const fenced = await fencedConnection.createTask(
+      {
+        opId: "op-create-fenced-retry",
+        agentId: "copilot",
+        parentId: "parent",
+        source: "auto",
+      },
+      (attempt) => attempt === 0,
+    );
+    assert.equal(fenced.kind, "unknown");
+    assert.equal(fencedCalls, 1, "an expired fence stops the retry");
 
     // Body read error (broken stream) is classified as unknown and retried with the same op id.
     let bodyReadAttempts = 0;

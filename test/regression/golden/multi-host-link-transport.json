@@ -5522,7 +5522,7 @@
       ]
     },
     {
-      "name": "same-name-api-cutover-resumes-persisted-link-head-once [behavior proof]",
+      "name": "same-name-api-rotation-resumes-persisted-link-head-once [behavior proof]",
       "response": {
         "queuedStatus": 202,
         "entryPos": 10,
@@ -5589,11 +5589,11 @@
                 {
                   "type": "message_chunk",
                   "taskId": "65be5181-7353-5694-9a12-8ab9ca31e613",
-                  "text": "Cutover entry delivered.",
+                  "text": "Rotation entry delivered.",
                   "epoch": "00000000-0000-4000-8000-000000000002",
                   "segmentId": 6,
                   "offset": 0,
-                  "endOffset": 24
+                  "endOffset": 25
                 },
                 {
                   "type": "state_patch",
@@ -5636,7 +5636,7 @@
                   "kind": "acp",
                   "method": "session/prompt",
                   "sessionId": "00000000-0000-4000-8000-000000000001",
-                  "text": "From \"root\" (task id 00000000-0000-4000-8001-000000000001):\n---8<---\nqueued across same-name api cutover\n---8<---"
+                  "text": "From \"root\" (task id 00000000-0000-4000-8001-000000000001):\n---8<---\nqueued across same-name api rotation\n---8<---"
                 },
                 {
                   "kind": "mcp",
@@ -5674,7 +5674,7 @@
                   "tool": "task_update",
                   "arguments": {
                     "status": "done",
-                    "body": "Cutover entry delivered."
+                    "body": "Rotation entry delivered."
                   },
                   "status": 200,
                   "result": {
@@ -5704,7 +5704,7 @@
                     "65be5181-7353-5694-9a12-8ab9ca31e613",
                     26,
                     "system_message",
-                    "{\"kind\":\"collaboration\",\"messageId\":\"00000000-0000-4000-8001-00000000001b\",\"sourceTaskId\":\"00000000-0000-4000-8001-000000000001\",\"sourceLabel\":\"root\",\"targetTaskId\":\"65be5181-7353-5694-9a12-8ab9ca31e613\",\"targetLabel\":\"Child One\",\"role\":\"target\",\"title\":\"@root sent @\\\"Child One\\\"\",\"body\":\"queued across same-name api cutover\"}",
+                    "{\"kind\":\"collaboration\",\"messageId\":\"00000000-0000-4000-8001-00000000001b\",\"sourceTaskId\":\"00000000-0000-4000-8001-000000000001\",\"sourceLabel\":\"root\",\"targetTaskId\":\"65be5181-7353-5694-9a12-8ab9ca31e613\",\"targetLabel\":\"Child One\",\"role\":\"target\",\"title\":\"@root sent @\\\"Child One\\\"\",\"body\":\"queued across same-name api rotation\"}",
                     "msg:00000000-0000-4000-8001-00000000001b",
                     1789333200000
                   ]
@@ -5719,7 +5719,7 @@
                     "65be5181-7353-5694-9a12-8ab9ca31e613",
                     27,
                     "collaboration_prompt",
-                    "{\"messageIds\":[\"00000000-0000-4000-8001-00000000001b\"],\"text\":\"From \\\"root\\\" (task id 00000000-0000-4000-8001-000000000001):\\n---8<---\\nqueued across same-name api cutover\\n---8<---\",\"truncated\":false,\"rawSize\":113}",
+                    "{\"messageIds\":[\"00000000-0000-4000-8001-00000000001b\"],\"text\":\"From \\\"root\\\" (task id 00000000-0000-4000-8001-000000000001):\\n---8<---\\nqueued across same-name api rotation\\n---8<---\",\"truncated\":false,\"rawSize\":114}",
                     "system",
                     1789333200000
                   ]
@@ -5734,7 +5734,7 @@
                     "65be5181-7353-5694-9a12-8ab9ca31e613",
                     29,
                     "assistant_message",
-                    "{\"text\":\"Cutover entry delivered.\",\"epoch\":\"00000000-0000-4000-8000-000000000002\",\"segmentId\":6}",
+                    "{\"text\":\"Rotation entry delivered.\",\"epoch\":\"00000000-0000-4000-8000-000000000002\",\"segmentId\":6}",
                     "agent",
                     1789333200000
                   ]
@@ -5765,7 +5765,7 @@
                     "00000000-0000-4000-8001-000000000001",
                     "65be5181-7353-5694-9a12-8ab9ca31e613",
                     "agent",
-                    "queued across same-name api cutover",
+                    "queued across same-name api rotation",
                     1789333200000
                   ]
                 },
@@ -5862,7 +5862,7 @@
                     "65be5181-7353-5694-9a12-8ab9ca31e613",
                     28,
                     "task_update",
-                    "{\"status\":\"done\",\"body\":\"Cutover entry delivered.\",\"reason\":\"settled\",\"sourceTaskId\":\"65be5181-7353-5694-9a12-8ab9ca31e613\",\"targetTaskId\":\"00000000-0000-4000-8001-000000000001\"}",
+                    "{\"status\":\"done\",\"body\":\"Rotation entry delivered.\",\"reason\":\"settled\",\"sourceTaskId\":\"65be5181-7353-5694-9a12-8ab9ca31e613\",\"targetTaskId\":\"00000000-0000-4000-8001-000000000001\"}",
                     "agent",
                     1789333200000
                   ]
@@ -5876,7 +5876,7 @@
                     "65be5181-7353-5694-9a12-8ab9ca31e613",
                     "00000000-0000-4000-8001-000000000001",
                     "agent",
-                    "Task status: done\nCutover entry delivered.",
+                    "Task status: done\nRotation entry delivered.",
                     1789333200000
                   ]
                 },
@@ -5922,7 +5922,7 @@
                     "hub-connection",
                     10,
                     "report",
-                    "{\"sourceTaskId\":\"65be5181-7353-5694-9a12-8ab9ca31e613\",\"targetTaskId\":\"00000000-0000-4000-8001-000000000001\",\"sourceLabel\":\"Child One\",\"body\":\"Task status: done\\nCutover entry delivered.\"}",
+                    "{\"sourceTaskId\":\"65be5181-7353-5694-9a12-8ab9ca31e613\",\"targetTaskId\":\"00000000-0000-4000-8001-000000000001\",\"sourceLabel\":\"Child One\",\"body\":\"Task status: done\\nRotation entry delivered.\"}",
                     "00000000-0000-4000-8000-000000000017",
                     1789333200000
                   ]
@@ -5937,7 +5937,7 @@
                 }
               ]
             ],
-            "reads": 58
+            "reads": 55
           }
         },
         {
@@ -5977,11 +5977,11 @@
                 {
                   "type": "message_chunk",
                   "taskId": "00000000-0000-4000-8001-000000000001",
-                  "text": "Cutover entry queued.",
+                  "text": "Rotation entry queued.",
                   "epoch": "00000000-0000-4000-8001-000000000002",
                   "segmentId": 12,
                   "offset": 0,
-                  "endOffset": 21
+                  "endOffset": 22
                 },
                 {
                   "type": "state_patch",
@@ -6026,7 +6026,7 @@
                   "kind": "acp",
                   "method": "session/prompt",
                   "sessionId": "00000000-0000-4000-8001-000000000001",
-                  "text": "queue across cutover"
+                  "text": "queue across rotation"
                 },
                 {
                   "kind": "mcp",
@@ -6064,7 +6064,7 @@
                   "tool": "task_send",
                   "arguments": {
                     "target": "65be5181-7353-5694-9a12-8ab9ca31e613",
-                    "body": "queued across same-name api cutover"
+                    "body": "queued across same-name api rotation"
                   },
                   "status": 200,
                   "result": {
@@ -6084,7 +6084,7 @@
                   "kind": "acp",
                   "method": "session/prompt",
                   "sessionId": "00000000-0000-4000-8001-000000000001",
-                  "text": "From \"Child One\" (task id 65be5181-7353-5694-9a12-8ab9ca31e613):\n---8<---\nTask status: done\nCutover entry delivered.\n---8<---"
+                  "text": "From \"Child One\" (task id 65be5181-7353-5694-9a12-8ab9ca31e613):\n---8<---\nTask status: done\nRotation entry delivered.\n---8<---"
                 }
               ]
             }
@@ -6132,7 +6132,7 @@
                     "00000000-0000-4000-8001-000000000001",
                     46,
                     "user_message",
-                    "{\"text\":\"queue across cutover\",\"clientOpId\":\"00000000-0000-4000-8001-00000000001a\"}",
+                    "{\"text\":\"queue across rotation\",\"clientOpId\":\"00000000-0000-4000-8001-00000000001a\"}",
                     "user",
                     1789333200000
                   ]
@@ -6147,7 +6147,7 @@
                     "00000000-0000-4000-8001-000000000001",
                     48,
                     "assistant_message",
-                    "{\"text\":\"Cutover entry queued.\",\"epoch\":\"00000000-0000-4000-8001-000000000002\",\"segmentId\":12}",
+                    "{\"text\":\"Rotation entry queued.\",\"epoch\":\"00000000-0000-4000-8001-000000000002\",\"segmentId\":12}",
                     "agent",
                     1789333200000
                   ]
@@ -6177,7 +6177,7 @@
                     "00000000-0000-4000-8001-000000000001",
                     50,
                     "system_message",
-                    "{\"kind\":\"collaboration\",\"messageId\":\"00000000-0000-4000-8000-000000000016\",\"sourceTaskId\":\"65be5181-7353-5694-9a12-8ab9ca31e613\",\"sourceLabel\":\"Child One\",\"targetTaskId\":\"00000000-0000-4000-8001-000000000001\",\"targetLabel\":\"root\",\"role\":\"target\",\"title\":\"@\\\"Child One\\\" sent @root\",\"body\":\"Task status: done\\nCutover entry delivered.\"}",
+                    "{\"kind\":\"collaboration\",\"messageId\":\"00000000-0000-4000-8000-000000000016\",\"sourceTaskId\":\"65be5181-7353-5694-9a12-8ab9ca31e613\",\"sourceLabel\":\"Child One\",\"targetTaskId\":\"00000000-0000-4000-8001-000000000001\",\"targetLabel\":\"root\",\"role\":\"target\",\"title\":\"@\\\"Child One\\\" sent @root\",\"body\":\"Task status: done\\nRotation entry delivered.\"}",
                     "msg:00000000-0000-4000-8000-000000000016",
                     1789333200000
                   ]
@@ -6192,7 +6192,7 @@
                     "00000000-0000-4000-8001-000000000001",
                     51,
                     "collaboration_prompt",
-                    "{\"messageIds\":[\"00000000-0000-4000-8000-000000000016\"],\"text\":\"From \\\"Child One\\\" (task id 65be5181-7353-5694-9a12-8ab9ca31e613):\\n---8<---\\nTask status: done\\nCutover entry delivered.\\n---8<---\",\"truncated\":false,\"rawSize\":125}",
+                    "{\"messageIds\":[\"00000000-0000-4000-8000-000000000016\"],\"text\":\"From \\\"Child One\\\" (task id 65be5181-7353-5694-9a12-8ab9ca31e613):\\n---8<---\\nTask status: done\\nRotation entry delivered.\\n---8<---\",\"truncated\":false,\"rawSize\":126}",
                     "system",
                     1789333200000
                   ]
@@ -6238,7 +6238,7 @@
                     "65be5181-7353-5694-9a12-8ab9ca31e613",
                     "00000000-0000-4000-8001-000000000001",
                     "agent",
-                    "Task status: done\nCutover entry delivered.",
+                    "Task status: done\nRotation entry delivered.",
                     1789333200000
                   ]
                 },
@@ -6291,7 +6291,7 @@
                     "00000000-0000-4000-8001-000000000001",
                     "65be5181-7353-5694-9a12-8ab9ca31e613",
                     "agent",
-                    "queued across same-name api cutover",
+                    "queued across same-name api rotation",
                     1789333200000
                   ]
                 },
@@ -6335,7 +6335,7 @@
                     "00000000-0000-4000-8001-000000000001",
                     47,
                     "system_message",
-                    "{\"kind\":\"collaboration\",\"messageId\":\"00000000-0000-4000-8001-00000000001b\",\"sourceTaskId\":\"00000000-0000-4000-8001-000000000001\",\"sourceLabel\":\"root\",\"targetTaskId\":\"65be5181-7353-5694-9a12-8ab9ca31e613\",\"targetLabel\":\"Child One\",\"role\":\"source\",\"title\":\"@root sent @\\\"Child One\\\"\",\"body\":\"queued across same-name api cutover\",\"deliveryStatus\":\"queued\"}",
+                    "{\"kind\":\"collaboration\",\"messageId\":\"00000000-0000-4000-8001-00000000001b\",\"sourceTaskId\":\"00000000-0000-4000-8001-000000000001\",\"sourceLabel\":\"root\",\"targetTaskId\":\"65be5181-7353-5694-9a12-8ab9ca31e613\",\"targetLabel\":\"Child One\",\"role\":\"source\",\"title\":\"@root sent @\\\"Child One\\\"\",\"body\":\"queued across same-name api rotation\",\"deliveryStatus\":\"queued\"}",
                     "msg:00000000-0000-4000-8001-00000000001b",
                     1789333200000
                   ]
@@ -6350,7 +6350,7 @@
                     "owner",
                     9,
                     "message",
-                    "{\"sourceTaskId\":\"00000000-0000-4000-8001-000000000001\",\"targetTaskId\":\"65be5181-7353-5694-9a12-8ab9ca31e613\",\"sourceLabel\":\"root\",\"body\":\"queued across same-name api cutover\"}",
+                    "{\"sourceTaskId\":\"00000000-0000-4000-8001-000000000001\",\"targetTaskId\":\"65be5181-7353-5694-9a12-8ab9ca31e613\",\"sourceLabel\":\"root\",\"body\":\"queued across same-name api rotation\"}",
                     "00000000-0000-4000-8001-00000000001c",
                     1789333200000
                   ]
@@ -6451,7 +6451,7 @@
                 }
               ]
             ],
-            "reads": 166
+            "reads": 170
           }
         }
       ]
@@ -6798,7 +6798,7 @@
             "task_id": "65be5181-7353-5694-9a12-8ab9ca31e613",
             "seq": 26,
             "type": "system_message",
-            "data": "{\"kind\":\"collaboration\",\"messageId\":\"00000000-0000-4000-8001-00000000001b\",\"sourceTaskId\":\"00000000-0000-4000-8001-000000000001\",\"sourceLabel\":\"root\",\"targetTaskId\":\"65be5181-7353-5694-9a12-8ab9ca31e613\",\"targetLabel\":\"Child One\",\"role\":\"target\",\"title\":\"@root sent @\\\"Child One\\\"\",\"body\":\"queued across same-name api cutover\"}",
+            "data": "{\"kind\":\"collaboration\",\"messageId\":\"00000000-0000-4000-8001-00000000001b\",\"sourceTaskId\":\"00000000-0000-4000-8001-000000000001\",\"sourceLabel\":\"root\",\"targetTaskId\":\"65be5181-7353-5694-9a12-8ab9ca31e613\",\"targetLabel\":\"Child One\",\"role\":\"target\",\"title\":\"@root sent @\\\"Child One\\\"\",\"body\":\"queued across same-name api rotation\"}",
             "created_at": 1789333200000,
             "from_ref": "msg:00000000-0000-4000-8001-00000000001b"
           },
@@ -6807,7 +6807,7 @@
             "task_id": "65be5181-7353-5694-9a12-8ab9ca31e613",
             "seq": 27,
             "type": "collaboration_prompt",
-            "data": "{\"messageIds\":[\"00000000-0000-4000-8001-00000000001b\"],\"text\":\"From \\\"root\\\" (task id 00000000-0000-4000-8001-000000000001):\\n---8<---\\nqueued across same-name api cutover\\n---8<---\",\"truncated\":false,\"rawSize\":113}",
+            "data": "{\"messageIds\":[\"00000000-0000-4000-8001-00000000001b\"],\"text\":\"From \\\"root\\\" (task id 00000000-0000-4000-8001-000000000001):\\n---8<---\\nqueued across same-name api rotation\\n---8<---\",\"truncated\":false,\"rawSize\":114}",
             "created_at": 1789333200000,
             "from_ref": "system"
           },
@@ -6816,7 +6816,7 @@
             "task_id": "65be5181-7353-5694-9a12-8ab9ca31e613",
             "seq": 28,
             "type": "task_update",
-            "data": "{\"status\":\"done\",\"body\":\"Cutover entry delivered.\",\"reason\":\"settled\",\"sourceTaskId\":\"65be5181-7353-5694-9a12-8ab9ca31e613\",\"targetTaskId\":\"00000000-0000-4000-8001-000000000001\"}",
+            "data": "{\"status\":\"done\",\"body\":\"Rotation entry delivered.\",\"reason\":\"settled\",\"sourceTaskId\":\"65be5181-7353-5694-9a12-8ab9ca31e613\",\"targetTaskId\":\"00000000-0000-4000-8001-000000000001\"}",
             "created_at": 1789333200000,
             "from_ref": "agent"
           },
@@ -6825,7 +6825,7 @@
             "task_id": "65be5181-7353-5694-9a12-8ab9ca31e613",
             "seq": 29,
             "type": "assistant_message",
-            "data": "{\"text\":\"Cutover entry delivered.\",\"epoch\":\"00000000-0000-4000-8000-000000000002\",\"segmentId\":6}",
+            "data": "{\"text\":\"Rotation entry delivered.\",\"epoch\":\"00000000-0000-4000-8000-000000000002\",\"segmentId\":6}",
             "created_at": 1789333200000,
             "from_ref": "agent"
           },
@@ -6917,7 +6917,7 @@
             "source_task_id": "00000000-0000-4000-8001-000000000001",
             "direct_target_task_id": "65be5181-7353-5694-9a12-8ab9ca31e613",
             "source_actor": "agent",
-            "body": "queued across same-name api cutover",
+            "body": "queued across same-name api rotation",
             "created_at": 1789333200000
           },
           {
@@ -6925,7 +6925,7 @@
             "source_task_id": "65be5181-7353-5694-9a12-8ab9ca31e613",
             "direct_target_task_id": "00000000-0000-4000-8001-000000000001",
             "source_actor": "agent",
-            "body": "Task status: done\nCutover entry delivered.",
+            "body": "Task status: done\nRotation entry delivered.",
             "created_at": 1789333200000
           }
         ],
@@ -7622,7 +7622,7 @@
             "task_id": "00000000-0000-4000-8001-000000000001",
             "seq": 46,
             "type": "user_message",
-            "data": "{\"text\":\"queue across cutover\",\"clientOpId\":\"00000000-0000-4000-8001-00000000001a\"}",
+            "data": "{\"text\":\"queue across rotation\",\"clientOpId\":\"00000000-0000-4000-8001-00000000001a\"}",
             "created_at": 1789333200000,
             "from_ref": "user"
           },
@@ -7631,7 +7631,7 @@
             "task_id": "00000000-0000-4000-8001-000000000001",
             "seq": 47,
             "type": "system_message",
-            "data": "{\"kind\":\"collaboration\",\"messageId\":\"00000000-0000-4000-8001-00000000001b\",\"sourceTaskId\":\"00000000-0000-4000-8001-000000000001\",\"sourceLabel\":\"root\",\"targetTaskId\":\"65be5181-7353-5694-9a12-8ab9ca31e613\",\"targetLabel\":\"Child One\",\"role\":\"source\",\"title\":\"@root sent @\\\"Child One\\\"\",\"body\":\"queued across same-name api cutover\",\"deliveryStatus\":\"queued\"}",
+            "data": "{\"kind\":\"collaboration\",\"messageId\":\"00000000-0000-4000-8001-00000000001b\",\"sourceTaskId\":\"00000000-0000-4000-8001-000000000001\",\"sourceLabel\":\"root\",\"targetTaskId\":\"65be5181-7353-5694-9a12-8ab9ca31e613\",\"targetLabel\":\"Child One\",\"role\":\"source\",\"title\":\"@root sent @\\\"Child One\\\"\",\"body\":\"queued across same-name api rotation\",\"deliveryStatus\":\"queued\"}",
             "created_at": 1789333200000,
             "from_ref": "msg:00000000-0000-4000-8001-00000000001b"
           },
@@ -7640,7 +7640,7 @@
             "task_id": "00000000-0000-4000-8001-000000000001",
             "seq": 48,
             "type": "assistant_message",
-            "data": "{\"text\":\"Cutover entry queued.\",\"epoch\":\"00000000-0000-4000-8001-000000000002\",\"segmentId\":12}",
+            "data": "{\"text\":\"Rotation entry queued.\",\"epoch\":\"00000000-0000-4000-8001-000000000002\",\"segmentId\":12}",
             "created_at": 1789333200000,
             "from_ref": "agent"
           },
@@ -7658,7 +7658,7 @@
             "task_id": "00000000-0000-4000-8001-000000000001",
             "seq": 50,
             "type": "system_message",
-            "data": "{\"kind\":\"collaboration\",\"messageId\":\"00000000-0000-4000-8000-000000000016\",\"sourceTaskId\":\"65be5181-7353-5694-9a12-8ab9ca31e613\",\"sourceLabel\":\"Child One\",\"targetTaskId\":\"00000000-0000-4000-8001-000000000001\",\"targetLabel\":\"root\",\"role\":\"target\",\"title\":\"@\\\"Child One\\\" sent @root\",\"body\":\"Task status: done\\nCutover entry delivered.\"}",
+            "data": "{\"kind\":\"collaboration\",\"messageId\":\"00000000-0000-4000-8000-000000000016\",\"sourceTaskId\":\"65be5181-7353-5694-9a12-8ab9ca31e613\",\"sourceLabel\":\"Child One\",\"targetTaskId\":\"00000000-0000-4000-8001-000000000001\",\"targetLabel\":\"root\",\"role\":\"target\",\"title\":\"@\\\"Child One\\\" sent @root\",\"body\":\"Task status: done\\nRotation entry delivered.\"}",
             "created_at": 1789333200000,
             "from_ref": "msg:00000000-0000-4000-8000-000000000016"
           },
@@ -7667,7 +7667,7 @@
             "task_id": "00000000-0000-4000-8001-000000000001",
             "seq": 51,
             "type": "collaboration_prompt",
-            "data": "{\"messageIds\":[\"00000000-0000-4000-8000-000000000016\"],\"text\":\"From \\\"Child One\\\" (task id 65be5181-7353-5694-9a12-8ab9ca31e613):\\n---8<---\\nTask status: done\\nCutover entry delivered.\\n---8<---\",\"truncated\":false,\"rawSize\":125}",
+            "data": "{\"messageIds\":[\"00000000-0000-4000-8000-000000000016\"],\"text\":\"From \\\"Child One\\\" (task id 65be5181-7353-5694-9a12-8ab9ca31e613):\\n---8<---\\nTask status: done\\nRotation entry delivered.\\n---8<---\",\"truncated\":false,\"rawSize\":126}",
             "created_at": 1789333200000,
             "from_ref": "system"
           },
@@ -7768,7 +7768,7 @@
             "source_task_id": "00000000-0000-4000-8001-000000000001",
             "direct_target_task_id": "65be5181-7353-5694-9a12-8ab9ca31e613",
             "source_actor": "agent",
-            "body": "queued across same-name api cutover",
+            "body": "queued across same-name api rotation",
             "created_at": 1789333200000
           },
           {
@@ -7776,7 +7776,7 @@
             "source_task_id": "65be5181-7353-5694-9a12-8ab9ca31e613",
             "direct_target_task_id": "00000000-0000-4000-8001-000000000001",
             "source_actor": "agent",
-            "body": "Task status: done\nCutover entry delivered.",
+            "body": "Task status: done\nRotation entry delivered.",
             "created_at": 1789333200000
           }
         ],

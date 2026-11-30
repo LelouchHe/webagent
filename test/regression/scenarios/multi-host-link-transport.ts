@@ -194,7 +194,7 @@ export default scenario<State>({
             ],
           },
           {
-            match: "queued across same-name api cutover",
+            match: "queued across same-name api rotation",
             actions: [
               {
                 type: "mcp",
@@ -203,12 +203,12 @@ export default scenario<State>({
                     tool: "task_update",
                     arguments: {
                       status: "done",
-                      body: "Cutover entry delivered.",
+                      body: "Rotation entry delivered.",
                     },
                   },
                 ],
               },
-              { type: "reply", text: "Cutover entry delivered." },
+              { type: "reply", text: "Rotation entry delivered." },
             ],
           },
         ],
@@ -335,7 +335,7 @@ export default scenario<State>({
             ],
           },
           {
-            match: "queue across cutover",
+            match: "queue across rotation",
             actions: [
               {
                 type: "mcp",
@@ -344,12 +344,12 @@ export default scenario<State>({
                     tool: "task_send",
                     arguments: {
                       target: "$task:Child One",
-                      body: "queued across same-name api cutover",
+                      body: "queued across same-name api rotation",
                     },
                   },
                 ],
               },
-              { type: "reply", text: "Cutover entry queued." },
+              { type: "reply", text: "Rotation entry queued." },
             ],
           },
           {
@@ -636,7 +636,7 @@ export default scenario<State>({
         },
       },
       {
-        name: "same-name-api-cutover-resumes-persisted-link-head-once [behavior proof]",
+        name: "same-name-api-rotation-resumes-persisted-link-head-once [behavior proof]",
         action: async (client) => {
           const link = client.forwarder("link");
           const childId = (
@@ -647,24 +647,33 @@ export default scenario<State>({
                ORDER BY rowid LIMIT 1`,
             ) as Array<{ remote_task_id: string }>
           )[0]?.remote_task_id;
-          if (!childId) throw new Error("remote child missing for cutover");
+          if (!childId) throw new Error("remote child missing for rotation");
           link.disconnect("post");
+          link.disconnect("watch");
           const queued = await client
             .instance("hub")
             .rest("POST", `/api/v1/tasks/${state.parentId}/prompt`, {
-              text: "queue across cutover",
+              text: "queue across rotation",
             });
           if (queued.status !== 202) {
             throw new Error(
-              `cutover link queue request failed: ${JSON.stringify(queued)}`,
+              `rotation link queue request failed: ${JSON.stringify(queued)}`,
             );
           }
+          await waitForRows(
+            state.hubDb,
+            `SELECT 1 FROM events
+             WHERE task_id = '${state.parentId}' AND type = 'prompt_done'
+               AND seq > (SELECT MAX(seq) FROM events
+                          WHERE task_id = '${state.parentId}'
+                            AND data LIKE '%Rotation entry queued.%')`,
+          );
           const entry = (
             (await waitForRows(
               state.hubDb,
               `SELECT pos, entry_id FROM outbox
                WHERE remote_role = 'child'
-                 AND data_json LIKE '%queued across same-name api cutover%'`,
+                 AND data_json LIKE '%queued across same-name api rotation%'`,
             )) as Array<{ pos: number; entry_id: string }>
           )[0];
           const entryPos = entry.pos;
@@ -699,7 +708,6 @@ export default scenario<State>({
           const attemptsBeforeRestart = link.attemptedEntryIds("post").length;
           await client.restart("hub");
           link.connect("post");
-          await waitForHost(client, "hub", "owner", "connected");
           await waitForRows(
             state.hubDb,
             `SELECT 1 FROM outbox_cursors
@@ -709,8 +717,10 @@ export default scenario<State>({
           const ownerCount = await waitForRows(
             state.ownerDb,
             `SELECT COUNT(*) AS count FROM messages
-             WHERE body = 'queued across same-name api cutover' HAVING COUNT(*) = 1`,
+             WHERE body = 'queued across same-name api rotation' HAVING COUNT(*) = 1`,
           );
+          link.connect("watch");
+          await waitForHost(client, "hub", "owner", "connected");
           await waitSettled(state);
           const cursorAfter = (
             readRows(
@@ -731,9 +741,9 @@ export default scenario<State>({
             ) as Array<{ entry_id: string }>
           ).map((row) => row.entry_id);
           assert.equal(
-            newAttempts.includes(entry.entry_id),
-            true,
-            "the pending entry must be sent after restart",
+            newAttempts.filter((id) => id === entry.entry_id).length,
+            1,
+            "the pending entry must be sent exactly once after restart",
           );
           assert.equal(
             newAttempts.some((id) => staleEntryIds.includes(id)),

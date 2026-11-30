@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  mkdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import http from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -128,6 +134,68 @@ describe("Remote lifecycle idempotency: HostConnection single-hop retries, befor
     while (cleanups.length > 0) {
       await cleanups.pop()!();
     }
+  });
+
+  it("checks live parent after credential resolution and sends no remote create [regression guard]", async () => {
+    const hub = await createNode("wa-create-fence-hub-");
+    cleanups.push(() => hub.close());
+    hub.store.createTask(
+      "fence-parent",
+      hub.dir,
+      "auto",
+      "mock",
+      "session-fence-parent",
+      hub.store.rootTaskId,
+    );
+    const ready = join(hub.dir, "credential-ready");
+    const release = join(hub.dir, "credential-release");
+    const tokenCommand = `!node -e "const fs=require('fs');fs.writeFileSync(process.argv[1],'1');const timer=setInterval(()=>{if(fs.existsSync(process.argv[2])){clearInterval(timer);console.log('wat_fenced');}},5)" ${JSON.stringify(ready)} ${JSON.stringify(release)}`;
+    let sends = 0;
+    const registry = new HostRegistry(
+      {
+        owner: {
+          url: "http://127.0.0.1:1",
+          token: tokenCommand,
+        },
+      },
+      {
+        listLinks: () => [],
+        fetch: async () => {
+          sends += 1;
+          return Response.json({ error: "must not send" }, { status: 500 });
+        },
+      },
+    );
+    const host = createLocalTaskOps({
+      store: hub.store,
+      tasks: hub.tasks,
+      remote: registry,
+    });
+    const pending = host.create(
+      { kind: "user", tokenName: "browser" },
+      {
+        opId: "pre-send-parent-fence",
+        agentId: "mock",
+        host: "owner",
+        parentId: "fence-parent",
+        title: "Fenced child",
+      },
+    );
+    const deadline = Date.now() + 2_000;
+    while (!existsSync(ready)) {
+      if (Date.now() > deadline)
+        throw new Error("credential command did not start");
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    hub.store.deleteTask("fence-parent");
+    writeFileSync(release, "go");
+
+    assert.deepEqual(await pending, {
+      kind: "not_sent",
+      host: "owner",
+      reason: "Remote task create was skipped",
+    });
+    assert.equal(sends, 0);
   });
 
   it("retries remote cancel (REST and MCP) and cascade multi-child delete against real Owner ops without repeating side effects", async () => {

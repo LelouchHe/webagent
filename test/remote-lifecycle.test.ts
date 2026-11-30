@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import Database from "better-sqlite3";
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -312,6 +313,23 @@ describe("remote lifecycle: cancel resolver, auth, and routing", () => {
           authStore: owner.authStore,
         }),
       );
+      const tombstoneHttp = await fetch(`${ownerServer.origin}/api/v1/tasks`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${owner.hostToken}`,
+          "Content-Type": "application/json",
+          "X-Client-Op-Id": "tombstone-http",
+        },
+        body: JSON.stringify({
+          agentId: "pi",
+          parentId: "dead-parent",
+          title: "Tombstone HTTP classification",
+        }),
+      });
+      assert.equal(tombstoneHttp.status, 404);
+      assert.deepEqual(await tombstoneHttp.json(), {
+        error: "Parent task not found",
+      });
       const registry = new HostRegistry(
         {
           owner: {
@@ -372,6 +390,21 @@ describe("remote lifecycle: cancel resolver, auth, and routing", () => {
             (JSON.parse(event.data) as { taskId?: string }).taskId === remoteId,
         );
       assert.equal(audit.length, 1);
+      const ownerAnchor = owner.store
+        .getEvents(remoteId)
+        .find((event) => event.type === "system_message");
+      assert.ok(ownerAnchor);
+      assert.deepEqual(JSON.parse(ownerAnchor.data), {
+        kind: "task_created",
+        taskId: remoteId,
+        taskTitle: "External classification",
+        agentId: "pi",
+        cwd: ownerDir,
+        model: null,
+        thinking: null,
+        title: 'Created task @"External classification"',
+        body: `Task ID: ${remoteId}\nagent: pi\ncwd: ${ownerDir}\nmodel: inherited\nthinking: inherited`,
+      });
 
       const replay = await hubOps.create(
         { kind: "user", tokenName: "browser" },
@@ -397,6 +430,49 @@ describe("remote lifecycle: cancel resolver, auth, and routing", () => {
           ).length,
         1,
       );
+
+      for (const mode of ["removed", "renamed"] as const) {
+        const opId = `replay-edge-${mode}`;
+        const first = await ownerOps.createFromRest(
+          { kind: "user", tokenName: "hub-a" },
+          {
+            agentId: "pi",
+            parentId: `external-${mode}`,
+            title: `Replay ${mode}`,
+            opId,
+          },
+        );
+        assert.equal(first.kind, "created");
+        const db = new Database(join(ownerDir, "webagent.db"));
+        try {
+          if (mode === "removed") {
+            db.prepare(
+              "DELETE FROM remote_tasks WHERE local_task_id = ? AND remote_role = 'parent'",
+            ).run(first.result.task.id);
+          } else {
+            db.prepare(
+              "UPDATE remote_tasks SET remote_host = 'hub-other' WHERE local_task_id = ? AND remote_role = 'parent'",
+            ).run(first.result.task.id);
+          }
+        } finally {
+          db.close();
+        }
+        assert.deepEqual(
+          await ownerOps.createFromRest(
+            { kind: "user", tokenName: "hub-a" },
+            {
+              agentId: "pi",
+              parentId: `external-${mode}`,
+              title: `Replay ${mode}`,
+              opId,
+            },
+          ),
+          {
+            kind: "conflict",
+            message: "create_op_conflict",
+          },
+        );
+      }
     } finally {
       await ownerServer?.close();
       hub.tasks.dispose();
@@ -407,6 +483,49 @@ describe("remote lifecycle: cancel resolver, auth, and routing", () => {
       owner.store.close();
       rmSync(hubDir, { recursive: true, force: true });
       rmSync(ownerDir, { recursive: true, force: true });
+    }
+  });
+
+  it("rechecks that an external parent is still non-local at transaction commit [regression guard]", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "webagent-create-external-race-"));
+    const store = new Store(dir);
+    store.ensureRootTask(dir);
+    const tasks = new TaskManager({
+      store,
+      defaultCwd: dir,
+      dataDir: dir,
+      state: new TaskStateManager(),
+      authority: new ExecutionAuthority(),
+      agents: new SingleAgentEnvironment("pi"),
+    });
+    try {
+      const ops = createLocalTaskOps({ store, tasks });
+      const pending = ops.createFromRest(
+        { kind: "user", tokenName: "hub-a" },
+        {
+          agentId: "pi",
+          cwd: dir,
+          parentId: "appeared-during-stat",
+          title: "Must not become external",
+          opId: "external-commit-race",
+        },
+      );
+      store.createTask(
+        "appeared-during-stat",
+        dir,
+        "auto",
+        "pi",
+        "s-appeared-during-stat",
+        store.rootTaskId,
+      );
+      assert.deepEqual(await pending, {
+        kind: "conflict",
+        message: "create_op_conflict",
+      });
+    } finally {
+      tasks.dispose();
+      store.close();
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 
@@ -624,6 +743,39 @@ describe("remote lifecycle: cancel resolver, auth, and routing", () => {
           authStore: owner.authStore,
         }),
       );
+      owner.store.createTask(
+        "local-no-edge",
+        ownerDir,
+        "auto",
+        "pi",
+        "s-local-no-edge",
+        owner.root.id,
+      );
+
+      const normalLocalCancel = await fetch(
+        `${ownerServer.origin}/api/v1/tasks/local-no-edge/cancel`,
+        {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${owner.hostToken}`,
+            "Content-Type": "application/json",
+          },
+          body: "{}",
+        },
+      );
+      assert.equal(normalLocalCancel.status, 200);
+      const explicitExternalCancel = await fetch(
+        `${ownerServer.origin}/api/v1/tasks/local-no-edge/cancel`,
+        {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${owner.hostToken}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ kind: "user" }),
+        },
+      );
+      assert.equal(explicitExternalCancel.status, 404);
 
       const stats = { cancelPosts: 0 };
       let dropCancelResponsesRemaining = 0;

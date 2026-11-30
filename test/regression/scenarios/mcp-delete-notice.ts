@@ -72,11 +72,9 @@ export default scenario<State>({
       {
         name: "cancel-target-before-delete",
         action: (client) =>
-          client.rest(
-            "POST",
-            `/api/v1/tasks/${state.childId ?? ""}/cancel`,
-            {},
-          ),
+          client.rest("POST", `/api/v1/tasks/${state.childId ?? ""}/cancel`, {
+            reason: "Prepare target removal",
+          }),
       },
       {
         name: "delete-target-with-open-account",

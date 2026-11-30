@@ -46,7 +46,9 @@ export default scenario<State>({
       {
         name: "cancel-child",
         action: (client) =>
-          client.rest("POST", `/api/v1/tasks/${state.childId}/cancel`, {}),
+          client.rest("POST", `/api/v1/tasks/${state.childId}/cancel`, {
+            reason: "REST cancellation",
+          }),
       },
       {
         name: "list-tasks",

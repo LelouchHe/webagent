@@ -84,7 +84,7 @@ export default scenario<State>({
           const cancelled = await client.rest(
             "POST",
             `/api/v1/tasks/${state.childId}/cancel`,
-            {},
+            { reason: "Finish through typed update" },
           );
           return [listed, cancelled];
         },
