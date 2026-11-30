@@ -12,6 +12,7 @@ import type {
 } from "../contracts/index.ts";
 import type {
   TaskCancelOutcome,
+  TaskCreateFailure,
   TaskCreateResult,
   TaskWorkflowStatus,
 } from "./tasks.ts";
@@ -389,6 +390,6 @@ export type RestTaskCreateResult =
   | { kind: "created"; result: TaskCreateResult }
   | { kind: "manager_unavailable" }
   | { kind: "invalid_input"; message: string }
-  | import("./tasks.ts").TaskCreateFailure;
+  | TaskCreateFailure;
 
 export type { TaskListEntry };

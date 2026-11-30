@@ -1,4 +1,4 @@
-import type { AgentCommandSnapshot, ConfigOption } from "../types.ts";
+import type { AgentCommandSnapshot, ConfigOption } from "../contracts/index.ts";
 import type {
   TaskUpdateStatus,
   WorkflowStatus,

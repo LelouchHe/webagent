@@ -695,7 +695,7 @@ describe("ESLint architecture dependency boundary matrix", () => {
       );
     }
 
-    // Negative proof 2: unscoped helper / re-export / non-audited shared/** / Node modules
+    // Negative proof 2: unscoped helper / value import / value re-export / non-audited shared/** / Node modules
     for (const specifier of [
       "../core-services.ts",
       "../task-collaboration.ts",
@@ -716,6 +716,87 @@ describe("ESLint architecture dependency boundary matrix", () => {
       assert.ok(
         errors.length > 0,
         `src/commands/reads.ts must not import unscoped module ${specifier}`,
+      );
+    }
+    const valueHelperErrors = await boundaryErrors(
+      "src/commands/reads.ts",
+      'import { createCoreServices } from "../core-services.ts";\nexport const leak = createCoreServices;\n',
+    );
+    assert.ok(
+      valueHelperErrors.length > 0,
+      "src/commands/reads.ts must forbid value import of unscoped helper ../core-services.ts",
+    );
+
+    // Negative proof 2b: backslash path smuggling (Node/TS resolve ./..\store\index.ts -> src/store/index.ts)
+    for (const [file, code] of [
+      [
+        "src/commands/reads.ts",
+        'import { Store } from "./..\\\\store\\\\index.ts";\nexport const leak = Store;\n',
+      ],
+      [
+        "src/commands/reads.ts",
+        'import { createCoreServices } from "./..\\\\core-services.ts";\nexport const leak = createCoreServices;\n',
+      ],
+      [
+        "src/core-services.ts",
+        'import { createTaskOps } from "./commands\\\\index.ts";\nexport const leak = createTaskOps;\n',
+      ],
+      [
+        "src/http/tasks.ts",
+        'import { createTaskOps } from "./..\\\\commands\\\\index.ts";\nexport const leak = createTaskOps;\n',
+      ],
+      [
+        "src/api/tasks.ts",
+        'export { createCoreServices } from "./..\\\\core-services.ts";\n',
+      ],
+      [
+        "src/host/api.ts",
+        'export { createCoreServices } from "./..\\\\core-services.ts";\n',
+      ],
+    ] as const) {
+      const errors = await boundaryErrors(file, code);
+      assert.ok(
+        errors.length > 0,
+        `${file} must forbid backslash import smuggling: ${code.trim()}`,
+      );
+    }
+
+    // Negative proof 2c: value re-export of an unscoped top-level helper through allowed barrels
+    // (api/index.ts, api/*.ts, host/api.ts) and their transitive leaves must fail.
+    for (const [file, code] of [
+      [
+        "src/api/index.ts",
+        'export { createCoreServices } from "../core-services.ts";\n',
+      ],
+      [
+        "src/api/tasks.ts",
+        'export { createCoreServices } from "../core-services.ts";\n',
+      ],
+      [
+        "src/host/api.ts",
+        'export { createCoreServices } from "../core-services.ts";\n',
+      ],
+      [
+        "src/host/api.ts",
+        'import { createCoreServices } from "../core-services.ts";\nexport const leak = createCoreServices;\n',
+      ],
+      [
+        "src/http-status.ts",
+        'export { createCoreServices } from "./core-services.ts";\n',
+      ],
+      [
+        "src/shared/workflow-status.ts",
+        'export { createCoreServices } from "../core-services.ts";\n',
+      ],
+      [
+        "src/contracts/index.ts",
+        'export { createCoreServices } from "../core-services.ts";\n',
+      ],
+    ] as const) {
+      const errors = await boundaryErrors(file, code);
+      assert.ok(
+        errors.length > 0,
+        `${file} must forbid value re-export/import of unscoped helper: ${code.trim()}`,
       );
     }
 

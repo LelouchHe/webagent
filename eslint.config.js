@@ -89,16 +89,41 @@ const allEntrypointPackages = [
   "contracts",
 ];
 
-const CANONICAL_SEGMENT = "(?:(?!\\.\\.?(?:/|$))[^/]+)";
+const CANONICAL_SEGMENT = "(?:(?!\\.\\.?(?:/|$))[^/\\\\]+)";
 const CANONICAL_RELATIVE_TAIL = `${CANONICAL_SEGMENT}(?:/${CANONICAL_SEGMENT})*$`;
 const noNonCanonicalRelativeImport = {
   regex: `^\\.(?!(?:/|\\.\\/(?:\\.\\.\\/)*)${CANONICAL_RELATIVE_TAIL})`,
   message:
-    "Use canonical relative import paths (single './' or leading '../' prefix, no empty, '/.', or embedded '/..' segments).",
+    "Use canonical relative import paths (single './' or leading '../' prefix, no empty, '/.', embedded '/..', or backslash segments).",
 };
+
+const noBackslashImportSpecifier = {
+  regex: "\\\\",
+  message:
+    "Import specifiers must use POSIX forward slashes ('/'), never backslashes ('\\').",
+};
+
+const noDynamicImportSyntax = [
+  {
+    selector: "ImportExpression",
+    message:
+      "Dynamic import() is forbidden in closed boundary modules; keep dependencies statically closed.",
+  },
+  {
+    selector: "CallExpression[callee.name='require']",
+    message:
+      "require() is forbidden in closed boundary modules; keep dependencies statically closed.",
+  },
+  {
+    selector: "TSImportType",
+    message:
+      "Inline import() type expressions are forbidden in closed boundary modules; use static imports from allowed modules.",
+  },
+];
 
 function entrypointsFor(packages) {
   return [
+    noBackslashImportSpecifier,
     noNonCanonicalRelativeImport,
     ...packages.map((pkg) => packageEntrypointOnly(pkg)),
   ];
@@ -295,6 +320,8 @@ export default tseslint.config(
       "src/server.ts",
       "src/commands/**/*.ts",
       "src/shared/task-title.ts",
+      "src/http-status.ts",
+      "src/shared/workflow-status.ts",
       "src/http/**/*.ts",
       "src/mcp/**/*.ts",
       "src/api/**/*.ts",
@@ -328,8 +355,8 @@ export default tseslint.config(
   // C3 closed dependency boundary for TaskOps command implementations.
   // Preserves all entrypoint, Host-port, and package-entrypoint restrictions
   // while closing imports to sibling files, api/index.ts, host/api.ts, and
-  // explicitly audited pure leaf modules (no store/, no task/, no dynamic
-  // import/require, no unscoped helpers).
+  // explicitly audited pure leaf modules (no store/, no task/, no backslashes,
+  // no dynamic import/require, no unscoped helpers).
   {
     files: ["src/commands/**/*.ts"],
     rules: {
@@ -337,6 +364,7 @@ export default tseslint.config(
         "error",
         {
           patterns: [
+            noBackslashImportSpecifier,
             noNonCanonicalRelativeImport,
             noEntrypointDependency,
             coreHostPortOnly,
@@ -348,67 +376,61 @@ export default tseslint.config(
             noOwnPackageIndex("commands"),
             {
               regex:
-                "^(?!\\./[^/]+\\.ts$|\\.\\./api/index\\.ts$|\\.\\./host/api\\.ts$|\\.\\./shared/task-title\\.ts$).*",
+                "^(?!\\./[^/\\\\]+\\.ts$|\\.\\./api/index\\.ts$|\\.\\./host/api\\.ts$|\\.\\./shared/task-title\\.ts$).*",
               message:
                 "Task commands in src/commands/ may only import sibling './*.ts' modules, '../api/index.ts', '../host/api.ts', and explicitly audited pure leaf modules ('../shared/task-title.ts').",
             },
           ],
         },
       ],
-      "no-restricted-syntax": [
-        "error",
-        {
-          selector: "ImportExpression",
-          message:
-            "Dynamic import() is forbidden in src/commands/; keep command dependencies statically closed.",
-        },
-        {
-          selector: "CallExpression[callee.name='require']",
-          message:
-            "require() is forbidden in src/commands/; keep command dependencies statically closed.",
-        },
-        {
-          selector: "TSImportType",
-          message:
-            "Inline import() type expressions are forbidden in src/commands/; use static imports from allowed modules.",
-        },
-      ],
+      "no-restricted-syntax": ["error", ...noDynamicImportSyntax],
     },
   },
 
-  // Audited pure leaf module allowed in src/commands/: transitively closed to
-  // zero imports so it can never become a backdoor into store/, task/, or host/.
+  // Audited pure leaf modules reachable from src/commands/ (directly or via
+  // api/index.ts): transitively closed so they can never become a backdoor
+  // into store/, task/, host/, or arbitrary top-level helpers.
   {
-    files: ["src/shared/task-title.ts"],
+    files: ["src/shared/task-title.ts", "src/http-status.ts"],
     rules: {
       "no-restricted-imports": [
         "error",
         {
           patterns: [
+            noBackslashImportSpecifier,
             {
               regex: ".*",
               message:
-                "src/shared/task-title.ts is an audited pure leaf module allowed in src/commands/ and must have no imports.",
+                "Audited pure leaf modules reachable from src/commands/ must have zero imports.",
             },
           ],
         },
       ],
-      "no-restricted-syntax": [
+      "no-restricted-syntax": ["error", ...noDynamicImportSyntax],
+    },
+  },
+
+  {
+    files: ["src/shared/workflow-status.ts"],
+    rules: {
+      "no-restricted-imports": [
         "error",
         {
-          selector: "ImportExpression",
-          message: "Audited pure leaf module cannot use dynamic import().",
-        },
-        {
-          selector: "CallExpression[callee.name='require']",
-          message: "Audited pure leaf module cannot use require().",
-        },
-        {
-          selector: "TSImportType",
-          message:
-            "Audited pure leaf module cannot use inline import() type expressions.",
+          patterns: [
+            noBackslashImportSpecifier,
+            noNonCanonicalRelativeImport,
+            noEntrypointDependency,
+            noCommandsDependency,
+            coreHostPortOnly,
+            {
+              regex: "^(?!\\.\\./contracts/index\\.ts$).*",
+              message:
+                "src/shared/workflow-status.ts is an audited pure leaf module reachable from src/api/ and may only import '../contracts/index.ts'.",
+            },
+          ],
         },
       ],
+      "no-restricted-syntax": ["error", ...noDynamicImportSyntax],
     },
   },
 
@@ -419,8 +441,9 @@ export default tseslint.config(
         "error",
         {
           patterns: [
+            noBackslashImportSpecifier,
             {
-              regex: "^(?!zod$|\\./(?:generated/)?[^/]+\\.ts$).*",
+              regex: "^(?!zod$|\\./(?:generated/)?[^/\\\\]+\\.ts$).*",
               message:
                 "contracts/** must remain platform-neutral and may only import 'zod' or sibling './*.ts' modules (index.ts may re-export './generated/*.ts').",
             },
@@ -428,6 +451,7 @@ export default tseslint.config(
           ],
         },
       ],
+      "no-restricted-syntax": ["error", ...noDynamicImportSyntax],
     },
   },
 
@@ -483,9 +507,16 @@ export default tseslint.config(
             },
             noOwnPackageIndex("api"),
             ...entrypointsFor(["shared/sync", "contracts"]),
+            {
+              regex:
+                "^(?!\\./[^/\\\\]+\\.ts$|node:http$|\\.\\./contracts/index\\.ts$|\\.\\./http-status\\.ts$|\\.\\./shared/workflow-status\\.ts$).*",
+              message:
+                "api/** is transitively closed for src/commands/ and may only import sibling './*.ts' modules, 'node:http', '../contracts/index.ts', '../http-status.ts', or '../shared/workflow-status.ts'.",
+            },
           ],
         },
       ],
+      "no-restricted-syntax": ["error", ...noDynamicImportSyntax],
     },
   },
 
@@ -540,9 +571,15 @@ export default tseslint.config(
                 "host/api.ts is a thin Host port contract and cannot import or re-export concrete Host implementations or local services.",
             },
             ...entrypointsFor(["api", "shared/sync", "contracts"]),
+            {
+              regex: "^(?!\\.\\./api/index\\.ts$).*",
+              message:
+                "host/api.ts is transitively closed for src/commands/ and may only import '../api/index.ts'.",
+            },
           ],
         },
       ],
+      "no-restricted-syntax": ["error", ...noDynamicImportSyntax],
     },
   },
 
