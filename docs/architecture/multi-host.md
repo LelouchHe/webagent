@@ -670,7 +670,10 @@ environment, not to any Task; it lives in memory and dies with the process.
           |        | host/directory.ts  (createDirectoryHost) | |
           |        |   caller generation gate (same           | |
           |        |     ExecutionAuthority as TaskHost)      | |
-          |        |   host omitted -> local, named -> remote | |
+          |        |   agents: host omitted -> local,         | |
+          |        |           named -> remote                | |
+          |        |   host_list: this instance's in-memory   | |
+          |        |     HostRegistry status; no backend call | |
           |        +------------------------------------------+ |
           |                 | local               | remote      |
           v                 v                     v             |

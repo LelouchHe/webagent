@@ -49,8 +49,9 @@ The entrypoint contracts live in [Client Architecture](client.md) and
           TaskHost port (host/api.ts)          DirectoryHost port (host/api.ts)
           routed by host/tasks.ts              routed by host/directory.ts:
                       |                          caller generation gate, then
-                      |                          host omitted -> host/local/directory.ts
-                      |                          named -> HostConnection (Multi-host)
+                      |                          agents, host omitted -> host/local/directory.ts
+                      |                          agents, named -> HostConnection (Multi-host)
+                      |                          hosts -> in-memory HostRegistry status
                       |
           +-----------+----------------------------+
           v                                        v
