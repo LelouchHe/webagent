@@ -89,22 +89,24 @@ The entrypoint contracts live in [Client Architecture](client.md) and
 
 All REST task routes and all MCP task tools reach the domain core through the
 single `TaskOps` command surface (`src/api/tasks.ts`, implemented in
-`src/commands/`). Each command in `src/commands/` makes exactly one routed call
-to the neutral `TaskHost` port (`src/host/api.ts`), and ESLint enforces that
+`src/commands/`). Each task command in `src/commands/` makes exactly one routed
+call to the neutral `TaskHost` port (`src/host/api.ts`), and ESLint enforces that
 `src/commands/**` cannot import `store/`, `task/`, concrete `host/` modules, or
 arbitrary helpers. The routed `TaskHost` (`src/host/tasks.ts`) delegates local
 execution to `src/host/local/` (`adapter.ts` and `task-{reads,writes,lifecycle,prompt,compact,permissions,bash,cancel-record}.ts`)
-and preserves the existing remote branches (`host/remote/`). The agent directory
-follows the same two-layer pattern: `DirectoryOps` (`src/api/directory.ts`,
-implemented in `src/commands/directory.ts`) makes one routed call per command to
-the neutral `DirectoryHost` port (`src/host/api.ts`), and the routed
-`DirectoryHost` (`src/host/directory.ts`) enforces caller generation authority
-via `ExecutionAuthority` before dispatching local (`src/host/local/directory.ts`)
-or remote (`HostRegistry`). Other non-task capabilities (inbox, share,
-uploads/downloads, file viewer, link sync, SSE and tickets, `SystemService`)
-remain outside `src/commands/`. Shared and caller-specific commands keep each
-entrypoint's request parsing, authorization rules, audit attribution, and wire
-presentation.
+and preserves the existing remote branches (`host/remote/`). The MCP agent
+directory follows the same two-layer pattern: `DirectoryOps`
+(`src/api/directory.ts`, implemented in `src/commands/directory.ts`) makes one
+routed call per command to the neutral `DirectoryHost` port (`src/host/api.ts`),
+and the routed `DirectoryHost` (`src/host/directory.ts`) enforces caller
+generation authority via `ExecutionAuthority` before dispatching local
+(`src/host/local/directory.ts`) or remote (`HostRegistry`). REST agent
+directory routes (`GET /api/v1/agents`, `GET /api/v1/agents/:id`,
+`POST /api/v1/agents/:id/probe`) stay on `SystemService`, alongside other
+non-task capabilities (inbox, share, uploads/downloads, file viewer, link sync,
+SSE and tickets) outside `src/commands/`. Shared and caller-specific commands
+keep each entrypoint's request parsing, authorization rules, audit attribution,
+and wire presentation.
 
 ## Entrypoints
 
@@ -507,13 +509,16 @@ caller or falling back from `host` scope to `user`:
 | `update` | `agent` | MCP typed status update (`waiting`/`done`/`blocked`): generation-fenced, atomic `settleAgentUpdate`; `done` and `blocked` deliver a report (local drain or outbox enqueue) only when an account source or fallback parent exists, whereas `waiting` only records status and delivers no report. |
 
 `DirectoryOps` lives alongside `TaskOps` in `src/commands/directory.ts` over the
-neutral `DirectoryHost` port (`src/host/api.ts` → `src/host/directory.ts`); all
-four MCP directory commands (`listAgents`, `getAgent`, `probeAgent`,
-`listHosts`) accept `AgentCaller` and are generation-fenced in `DirectoryHost`.
-Other non-task subsystems remain explicitly outside `src/commands/`: inbox
-ingress and consume, task share and public share viewer, streaming attachment
-uploads and signed downloads, file viewer, link outbox/watch/apply, SSE and
-tickets, `SystemService`, agent reload, and egress projection.
+neutral `DirectoryHost` port (`src/host/api.ts` → `src/host/directory.ts`); its
+four methods (`listAgents`, `getAgent`, `probeAgent`, `listHosts`) accept
+`AgentCaller` and are generation-fenced in `DirectoryHost`. They back the three
+MCP directory tools (`agent_list`, `agent_get`, `host_list`), where `agent_get`
+calls `getAgent` and conditionally follows up with `probeAgent` when options
+have not yet been observed (`src/mcp/tools.ts`). Other non-task subsystems
+remain explicitly outside `src/commands/`: inbox ingress and consume, task share
+and public share viewer, streaming attachment uploads and signed downloads, file
+viewer, link outbox/watch/apply, SSE and tickets, `SystemService` (including
+REST agent directory routes), agent reload, and egress projection.
 
 ## Entry mechanisms
 
@@ -544,12 +549,15 @@ Protocol-specific mechanics remain intentionally in `src/http/**` and
   callback before releasing its slot; `compact` uses a synchronous `onAccepted`
   seam to emit 202 before background continuation errors; and
   `sendCollaborationMessage` returns a one-shot `afterResponse` drain hook.
-- **Wire error presentation**: `src/commands/` normalizes recognized command
-  failures into typed discriminated results carrying all caller-needed fields
-  (only after rollback/cleanup; internal transactions and retry fences still
-  throw to abort). HTTP routes map typed results to status codes and JSON
+- **Wire error presentation**: `TaskOps` commands in `src/commands/` normalize
+  recognized task command failures into typed discriminated results carrying all
+  caller-needed fields (only after rollback/cleanup; internal transactions and
+  retry fences still throw to abort). `DirectoryOps` commands in
+  `src/commands/directory.ts` pass `DirectoryHost` errors through unchanged; MCP
+  directory tools format `DirectoryError` into agent-facing error text
+  (`src/mcp/tools.ts`). HTTP routes map typed results to status codes and JSON
   bodies and keep their existing catches for unrecognized errors (directory
-  errors, SQLite unique constraints, unexpected throws); MCP tools map typed
-  results to agent-facing error text (`src/mcp/create-errors.ts` and history
-  error JSON) and let unrecognized errors and remote history transport/HTTP
-  errors reach the MCP SDK verbatim.
+  errors, SQLite unique constraints, unexpected throws); MCP task tools map
+  typed results to agent-facing error text (`src/mcp/create-errors.ts` and
+  history error JSON) and let unrecognized errors and remote history
+  transport/HTTP errors reach the MCP SDK verbatim.

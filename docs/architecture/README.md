@@ -101,12 +101,13 @@ Both REST task routes and MCP task tools reach Core through the single `TaskOps`
 command surface (`src/commands/`), and each command executes through exactly one
 routed `TaskHost` port call (`src/host/api.ts`) whose local implementation lives
 in `src/host/local/` and whose existing remote branches live in `src/host/tasks.ts`
-and `src/host/remote/`. The agent directory (`DirectoryOps`) follows the same
-two-layer pattern: `src/commands/directory.ts` delegates each command to the
+and `src/host/remote/`. The MCP agent directory (`DirectoryOps`) follows the
+same two-layer pattern: `src/commands/directory.ts` delegates each method to the
 neutral `DirectoryHost` port (`src/host/api.ts`), and `src/host/directory.ts`
-enforces caller generation authority before routing local or remote. Other
-non-task capabilities (inbox, share, uploads/downloads, file viewer, link sync,
-SSE/ticket, `SystemService`) remain outside `src/commands/`. See
+enforces caller generation authority before routing local or remote. REST agent
+list/get/probe routes go through `SystemService`, alongside other non-task
+capabilities (inbox, share, uploads/downloads, file viewer, link sync,
+SSE/ticket) outside `src/commands/`. See
 [Request paths](server.md#request-paths).
 
 **An event** (agent output):
