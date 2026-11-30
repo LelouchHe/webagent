@@ -736,6 +736,19 @@ export default scenario<State>({
           );
           link.connect("watch");
           await waitForHost(client, "hub", "owner", "connected");
+          // The child answers the resumed entry with a report that travels
+          // back over watch; wait until the hub has delivered it and the root
+          // turn has finished, so the observed end state does not depend on
+          // whether that report had arrived yet.
+          await waitForRows(
+            state.hubDb,
+            `SELECT 1 FROM events
+             WHERE task_id = '${state.parentId}' AND type = 'prompt_done'
+               AND seq > (SELECT MAX(seq) FROM events
+                          WHERE task_id = '${state.parentId}'
+                            AND type = 'collaboration_prompt'
+                            AND data LIKE '%Rotation entry delivered.%')`,
+          );
           await waitSettled(state);
           const cursorAfter = (
             readRows(

@@ -5527,8 +5527,11 @@
         "queuedStatus": 202,
         "entryPos": 10,
         "cursorBefore": 9,
-        "cursorAfter": 10,
-        "newAttempts": ["00000000-0000-4000-8001-00000000001b"],
+        "cursorAfter": 11,
+        "newAttempts": [
+          "00000000-0000-4000-8001-00000000001b",
+          "00000000-0000-4000-8001-0000000003ec"
+        ],
         "ownerCount": [
           {
             "count": 1
