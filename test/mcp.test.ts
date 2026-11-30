@@ -222,65 +222,83 @@ describe("createMcpEndpoint", () => {
   const caps = new CapabilityStore();
   const calls: Array<unknown> = [];
   const taskTools = {
-    list: async (principal: { taskId: string }) => [
-      {
-        id: principal.taskId,
-        title: "Current",
-        relation: "self" as const,
-        workflowStatus: "idle" as const,
-        executionState: "idle" as const,
-        lastAgentActivityAt: null,
-        lastEventAt: "2026-01-01T00:00:00.000Z",
-      },
-    ],
+    list: async (principal: { taskId: string }) => ({
+      kind: "ok" as const,
+      items: [
+        {
+          id: principal.taskId,
+          title: "Current",
+          relation: "self" as const,
+          workflowStatus: "idle" as const,
+          executionState: "idle" as const,
+          lastAgentActivityAt: null,
+          lastEventAt: "2026-01-01T00:00:00.000Z",
+        },
+      ],
+    }),
     query: async (_principal: { taskId: string }, input: unknown) => {
       calls.push({ kind: "query", input });
       return {
-        taskId: "web-1",
-        maxSeq: 0,
-        rows: [],
+        kind: "ok" as const,
+        data: {
+          taskId: "web-1",
+          maxSeq: 0,
+          rows: [],
+        },
       };
     },
     read: async (_principal: { taskId: string }, input: unknown) => {
       calls.push({ kind: "read", input });
-      return { taskId: "web-1", rows: [] };
+      return {
+        kind: "ok" as const,
+        data: { taskId: "web-1", rows: [] },
+      };
     },
     cancel: async (...args: unknown[]) => {
       calls.push({ kind: "cancel", args });
       return {
-        accepted: true as const,
-        taskId: "task-2",
-        status: "idle" as const,
+        kind: "ok" as const,
+        outcome: {
+          accepted: true as const,
+          taskId: "task-2",
+          status: "idle" as const,
+        },
       };
     },
     create: async (...args: unknown[]) => {
       calls.push({ kind: "create", args });
       return {
-        task: {
-          id: "task-3",
-          title: "task-3",
-          agentId: "agent-a",
-          cwd: "/tmp",
-          model: null,
-          thinking: null,
-          parentId: "current",
-          workflowStatus: "idle" as const,
-          source: "agent",
+        kind: "ok" as const,
+        result: {
+          task: {
+            id: "task-3",
+            title: "task-3",
+            agentId: "agent-a",
+            cwd: "/tmp",
+            model: null,
+            thinking: null,
+            parentId: "current",
+            workflowStatus: "idle" as const,
+            source: "agent",
+          },
         },
       };
     },
     send: async (...args: unknown[]) => {
       calls.push({ kind: "send", args });
       return {
-        messageId: "message",
-        targetTaskId: "child",
-        targetLabel: "child",
-        sourceLabel: "current",
+        kind: "ok" as const,
+        data: {
+          messageId: "message",
+          targetTaskId: "child",
+          targetLabel: "child",
+          sourceLabel: "current",
+        },
       };
     },
     update: async (...args: unknown[]) => {
       calls.push({ kind: "update", args });
-      return {};
+      return { kind: "ok" as const };
     },
   };
 

@@ -20,6 +20,7 @@ import {
   SystemConfigResponseSchema,
   SystemVersionResponseSchema,
 } from "../src/contracts/index.ts";
+import { createLocalTaskOps } from "./fixtures.ts";
 import { createCoreServices } from "../src/core-services.ts";
 import { createLocalAgentDirectory, LinkSyncOwner } from "../src/host/index.ts";
 import {
@@ -467,13 +468,24 @@ describe("OpenAPI bidirectional route coverage", () => {
     const ticketStore = new TicketStore();
     const linkSyncOwner = new LinkSyncOwner(store);
     const attachmentSecret = Buffer.alloc(32, 9);
+    const agentDirectory = createLocalAgentDirectory({ agentIds: ["copilot"] });
+    const taskOps = createLocalTaskOps({
+      store,
+      attachmentSecret,
+      bashOutputLimit: 1024,
+      agentIds: ["copilot"],
+      broadcast: (event) => {
+        sseManager.broadcast(event);
+      },
+    });
     const core = createCoreServices({
       store,
+      taskOps,
       sseManager,
       linkSyncOwner,
       publicDir: tmp,
       dataDir: tmp,
-      agentDirectory: createLocalAgentDirectory({ agentIds: ["copilot"] }),
+      agentDirectory,
       serverVersion: "0.13.1-probe",
       limits: {
         bash_output: 1024,

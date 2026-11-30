@@ -494,12 +494,14 @@ describe("local vs linked delivery parity (Scenario 9)", () => {
     );
     await wire.settle();
 
+    assert.equal(revOut.kind, "ok");
     assert.equal(
-      ownerStore.getCollaborationDelivery(revOut.deliveryId!)?.status,
+      ownerStore.getCollaborationDelivery(revOut.data.deliveryId!)?.status,
       "failed",
     );
     assert.equal(
-      ownerStore.getCollaborationDelivery(revOut.deliveryId!)?.failure_reason,
+      ownerStore.getCollaborationDelivery(revOut.data.deliveryId!)
+        ?.failure_reason,
       "prompt_failed",
     );
     const afterDir4 = snapshot();
@@ -562,8 +564,9 @@ describe("local vs linked delivery parity (Scenario 9)", () => {
     );
     await wire.settle();
 
+    assert.equal(sent.kind, "ok");
     assert.equal(
-      ownerStore.getCollaborationDelivery(sent.deliveryId!)?.status,
+      ownerStore.getCollaborationDelivery(sent.data.deliveryId!)?.status,
       "delivered",
     );
     assert.equal(localPrompts.length, 1);

@@ -3,9 +3,9 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import {
   DirectoryError,
-  isTaskCreateError,
   type AgentCaller,
   type DirectoryOps,
+  type TaskCreateFailure,
   type TaskOps,
 } from "../api/index.ts";
 import type { AgentConfigOption } from "../contracts/index.ts";
@@ -16,6 +16,39 @@ import {
   configOverrideError,
   unconfiguredAgentError,
 } from "./create-errors.ts";
+
+function formatMcpCreateFailure(result: TaskCreateFailure): string {
+  switch (result.kind) {
+    case "agent_not_configured":
+      return unconfiguredAgentError(result.agentId);
+    case "agent_start":
+      return agentStartError(result.agentId, result.reason);
+    case "config":
+      return configOverrideError(result);
+    case "input":
+      return result.clientMessage;
+    case "conflict":
+    case "deleted":
+      return result.message;
+    case "host_not_configured":
+      return `Host ${result.host} is not configured`;
+    case "remote_config":
+      return `Remote task creation does not support ${result.logicalId} overrides`;
+    case "rejected":
+      return `Remote task creation rejected by ${result.host}: ${result.reason}`;
+    case "not_sent":
+      return `Remote task request was not sent to ${result.host}: ${result.reason}`;
+    case "unknown":
+      return `Remote task creation result is unknown for ${result.host}: ${result.reason}`;
+    case "partial_success":
+      return `Remote task ${result.remoteTaskId} was created on ${result.host}, but the local link could not be registered`;
+    case "parent_not_found":
+    case "execution_replaced":
+    case "target_not_allowed":
+    case "task_not_found":
+      return result.kind;
+  }
+}
 
 const TASK_CREATE_DESCRIPTION =
   "Create a direct child Task. It does not run until it receives a message. " +
@@ -80,11 +113,17 @@ export interface McpToolPrincipal {
   readonly initializing: boolean;
 }
 
+/** The subset of `TaskOps` commands registered as MCP tools. */
+export type McpTaskOps = Pick<
+  TaskOps,
+  "list" | "query" | "read" | "cancel" | "create" | "send" | "update"
+>;
+
 /** Register the Agent-facing Task control-plane tools. */
 export function registerMcpTools(
   server: McpServer,
   principal: McpToolPrincipal,
-  host?: TaskOps,
+  host?: McpTaskOps,
   options: McpToolRegistrationOptions = {},
 ): void {
   /**
@@ -121,7 +160,14 @@ export function registerMcpTools(
     },
     async () => {
       guard();
-      return jsonContent({ tasks: await host!.list(principal.caller) });
+      const result = await host!.list(principal.caller);
+      switch (result.kind) {
+        case "ok":
+          return jsonContent({ tasks: result.items });
+        case "execution_replaced":
+        case "task_not_found":
+          throw new Error(result.kind);
+      }
     },
   );
 
@@ -173,15 +219,28 @@ export function registerMcpTools(
     },
     async ({ task_id, text, range }) => {
       guard();
-      return jsonContent(
-        toTaskQueryWire(
-          await host!.query(principal.caller, {
-            taskId: task_id ?? undefined,
-            text: text ?? undefined,
-            range: range ?? undefined,
-          }),
-        ),
-      );
+      const result = await host!.query(principal.caller, {
+        taskId: task_id ?? undefined,
+        text: text ?? undefined,
+        range: range ?? undefined,
+      });
+      switch (result.kind) {
+        case "ok":
+          return jsonContent(toTaskQueryWire(result.data));
+        case "execution_replaced":
+        case "target_not_allowed":
+          throw new Error(result.kind);
+        case "response_too_large":
+          throw new Error(
+            JSON.stringify({
+              error: "response_too_large",
+              required_bytes: result.requiredBytes,
+              limit_bytes: result.limitBytes,
+              max_seq: result.maxSeq,
+              hint: { range: result.hintRange },
+            }),
+          );
+      }
     },
   );
 
@@ -206,14 +265,32 @@ export function registerMcpTools(
     },
     async ({ task_id, seqs }) => {
       guard();
-      return jsonContent(
-        toTaskReadWire(
-          await host!.read(principal.caller, {
-            taskId: task_id ?? undefined,
-            seqs,
-          }),
-        ),
-      );
+      const result = await host!.read(principal.caller, {
+        taskId: task_id ?? undefined,
+        seqs,
+      });
+      switch (result.kind) {
+        case "ok":
+          return jsonContent(toTaskReadWire(result.data));
+        case "execution_replaced":
+        case "target_not_allowed":
+          throw new Error(result.kind);
+        case "unknown_seq":
+          throw new Error(
+            JSON.stringify({ error: "unknown_seq", missing: result.missing }),
+          );
+        case "too_many_seqs":
+          throw new Error(`too_many_seqs: maximum is ${result.limit}`);
+        case "response_too_large":
+          throw new Error(
+            JSON.stringify({
+              error: "response_too_large",
+              required_bytes: result.requiredBytes,
+              limit_bytes: result.limitBytes,
+              seqs: result.seqs,
+            }),
+          );
+      }
     },
   );
 
@@ -284,78 +361,22 @@ export function registerMcpTools(
     },
     async ({ title, cwd, agent, host: remoteHost, model, thinking }) => {
       guard();
-      try {
-        return jsonContent({
-          taskId: (
-            await host!.create(principal.caller, {
-              title,
-              cwd: cwd ?? undefined,
-              agentId: agent ?? undefined,
-              ...(remoteHost == null ? {} : { host: remoteHost as string }),
-              model: model ?? undefined,
-              thinking: thinking ?? undefined,
-              parentId: principal.caller.taskId,
-              inheritFromTaskId: principal.caller.taskId,
-              source: "agent",
-              opId: randomUUID(),
-            })
-          ).task.id,
-        });
-      } catch (error) {
-        if (isTaskCreateError(error)) {
-          const classified = error;
-          switch (classified.kind) {
-            case "agent_not_configured":
-              throw new Error(unconfiguredAgentError(classified.agentId), {
-                cause: error,
-              });
-            case "agent_start":
-              throw new Error(
-                agentStartError(classified.agentId, classified.reason),
-                { cause: error },
-              );
-            case "config":
-              throw new Error(configOverrideError(classified), {
-                cause: error,
-              });
-            case "input":
-              throw new Error(classified.clientMessage, { cause: error });
-            case "conflict":
-            case "deleted":
-              throw new Error(classified.message, { cause: error });
-            case "host_not_configured":
-              throw new Error(`Host ${classified.host} is not configured`, {
-                cause: error,
-              });
-            case "remote_config":
-              throw new Error(
-                `Remote task creation does not support ${classified.logicalId} overrides`,
-                { cause: error },
-              );
-            case "rejected":
-              throw new Error(
-                `Remote task creation rejected by ${classified.host}: ${classified.reason}`,
-                { cause: error },
-              );
-            case "not_sent":
-              throw new Error(
-                `Remote task request was not sent to ${classified.host}: ${classified.reason}`,
-                { cause: error },
-              );
-            case "unknown":
-              throw new Error(
-                `Remote task creation result is unknown for ${classified.host}: ${classified.reason}`,
-                { cause: error },
-              );
-            case "partial_success":
-              throw new Error(
-                `Remote task ${classified.remoteTaskId} was created on ${classified.host}, but the local link could not be registered`,
-                { cause: error },
-              );
-          }
-        }
-        throw error;
+      const result = await host!.create(principal.caller, {
+        title,
+        cwd: cwd ?? undefined,
+        agentId: agent ?? undefined,
+        ...(remoteHost == null ? {} : { host: remoteHost as string }),
+        model: model ?? undefined,
+        thinking: thinking ?? undefined,
+        parentId: principal.caller.taskId,
+        inheritFromTaskId: principal.caller.taskId,
+        source: "agent",
+        opId: randomUUID(),
+      });
+      if (result.kind === "ok") {
+        return jsonContent({ taskId: result.result.task.id });
       }
+      throw new Error(formatMcpCreateFailure(result));
     },
   );
 
@@ -371,14 +392,32 @@ export function registerMcpTools(
     },
     async ({ target, reason }) => {
       guard();
-      return jsonContent(
-        await host!.cancel({
-          kind: "agent",
-          principal: principal.caller,
-          targetTaskId: target,
-          reason,
-        }),
-      );
+      const result = await host!.cancel({
+        kind: "agent",
+        principal: principal.caller,
+        targetTaskId: target,
+        reason,
+      });
+      switch (result.kind) {
+        case "ok":
+          return jsonContent(result.outcome);
+        case "not_found":
+          throw new Error("task_not_found");
+        case "target_not_allowed":
+          throw new Error("target_not_allowed");
+        case "execution_replaced":
+          throw new Error("execution_replaced");
+        case "agent_not_ready":
+          throw new Error(`Agent is not ready for task ${result.taskId}`);
+        case "remote_rejected":
+          throw new Error(
+            `Remote task cancel rejected by ${result.host}: ${result.reason}`,
+          );
+        case "remote_unknown":
+          throw new Error(
+            `Remote task cancel result is unknown for ${result.host}: ${result.reason}`,
+          );
+      }
     },
   );
 
@@ -397,8 +436,15 @@ export function registerMcpTools(
     },
     async ({ target, body }) => {
       guard();
-      await host!.send(principal.caller, target, body);
-      return accepted();
+      const result = await host!.send(principal.caller, target, body);
+      switch (result.kind) {
+        case "ok":
+          return accepted();
+        case "execution_replaced":
+        case "task_not_found":
+        case "target_not_allowed":
+          throw new Error(result.kind);
+      }
     },
   );
 
@@ -423,8 +469,18 @@ export function registerMcpTools(
     },
     async ({ status, body }) => {
       guard();
-      const { note } = await host!.update(principal.caller, status, body);
-      return jsonContent({ accepted: true, ...(note ? { note } : {}) });
+      const result = await host!.update(principal.caller, status, body);
+      switch (result.kind) {
+        case "ok":
+          return jsonContent({
+            accepted: true,
+            ...(result.note ? { note: result.note } : {}),
+          });
+        case "execution_replaced":
+        case "task_not_found":
+        case "external_parent_link_missing":
+          throw new Error(result.kind);
+      }
     },
   );
 

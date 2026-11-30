@@ -151,6 +151,27 @@ time. An entry without a "closing condition" is a wish, not an issue.
   the hub then records a stale child link; similarly, deleting a hub parent
   while a remote create is in flight can miss the new child. *Closing:*
   lifecycle-safe link creation.
+- **Remote task create lacks a pre-packet generation recheck after credential
+  resolution or retry.** `TaskHost.create` (`src/host/tasks.ts`) checks the
+  agent caller's generation before calling `remote.create()` and again after the
+  remote call returns, but `HostConnection.createTask()`
+  (`src/host/remote/connection.ts`) does not accept a `beforeSend` generation
+  fence (unlike `HostConnection.cancelTask()`). If the caller's execution
+  rotates while resolving host credentials or between create retry attempts,
+  the outbound `POST /api/v1/tasks` packet is still sent and — if the owner
+  actually succeeds — only fails afterward as `partial_success` when link
+  registration re-checks the generation. Deferred during the core-neutrality
+  pure refactor to preserve existing behavior unchanged. *Closing:* thread a
+  `beforeSend` caller-generation fence into `HostConnection.createTask()`
+  before every packet send (matching `HostConnection.cancelTask()`) and add a
+  rotation-during-credential-resolution test.
+- **Agent create/cancel tail and local send drain timing.** An agent
+  create/cancel tail (generation recheck + caller-side record) now runs in the
+  continuation right after the downstream effect, and local `task_send` kicks
+  the drain synchronously after commit (rather than in a later awaited
+  continuation); a concurrent binding replacement queued in that window
+  linearizes after them (baseline linearized it before). *Closing:* an observed
+  wrong caller-side record or delivery attempt traced to this window.
 
 ## Permission and turn lifecycle
 
@@ -178,13 +199,25 @@ time. An entry without a "closing condition" is a wish, not an issue.
 
 ## Task lifecycle and storage
 
-- **Task creation repeats input-shape validation.** `src/task-ops.ts` and
-  `src/host/local/adapter.ts` both check basic fields such as `agentId` and
+- **Task creation repeats input-shape validation.** `src/commands/lifecycle.ts`
+  and `src/host/local/adapter.ts` both check basic fields such as `agentId` and
   the external `parentId`. *Closing:* revisit after the create path is
   refactored. If the duplication remains, validate input shape once with Zod
   at the Core API boundary and pass typed input downstream. Keep authorization
   and state-dependent checks in their owning layers, and preserve the existing
   REST and MCP error behavior.
+- **Concurrent bash starts can race past the single-process check across
+  `readInput()`.** `src/host/local/task-bash.ts` (`startBash`, moved verbatim
+  from `src/task/bash.ts`) checks `tasks.runningBashProcs.has(taskId)` before
+  awaiting `readInput()` and does not reserve a slot or re-check after
+  `readInput()` resolves before spawning and inserting into `runningBashProcs`.
+  Two concurrent `POST /api/v1/tasks/:id/bash` requests on an idle task can both
+  pass the pre-body check and spawn overlapping bash processes, with the second
+  overwriting the first's handle in `runningBashProcs`. Deferred during the
+  core-neutrality pure refactor to preserve existing behavior unchanged.
+  *Closing:* reserve a per-task bash start slot synchronously before
+  `readInput()` (or re-check under an atomic claim right before spawn) and
+  reject the racing start with `409`, backed by a concurrent-start test.
 
 - **A Root replacement is announced only when the fallback lands normally.**
   `/exit` prints its request row and the landing prints a `notify: Root replaced`

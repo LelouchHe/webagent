@@ -299,7 +299,8 @@ describe("Remote lifecycle idempotency: HostConnection single-hop retries, befor
       targetTaskId: "r2",
       reason: "mcp cancel drop recovery",
     });
-    assert.equal(mcpCancelRes.status, "idle");
+    assert.equal(mcpCancelRes.kind, "ok");
+    assert.equal(mcpCancelRes.outcome.status, "idle");
     const r2CancelAttempts = attempts.filter(
       (a) => a.method === "POST" && a.path === "/api/v1/tasks/r2/cancel",
     );
@@ -394,22 +395,18 @@ describe("Remote lifecycle idempotency: HostConnection single-hop retries, befor
       tasks: cancelHub.tasks,
       remote: cancelHubRegistry,
     });
-    await assert.rejects(
-      () =>
-        cancelHubOps.cancel({
-          kind: "agent",
-          principal: {
-            kind: "agent",
-            taskId: "p1",
-            agentId: "mock",
-            generation: leaseBeforeRotate.generation,
-          },
-          targetTaskId: "r1",
-          reason: "stop after rotation",
-        }),
-      (err: unknown) =>
-        err instanceof TaskRemoteCancelError && err.detail.kind === "unknown",
-    );
+    const fencedCancelRes = await cancelHubOps.cancel({
+      kind: "agent",
+      principal: {
+        kind: "agent",
+        taskId: "p1",
+        agentId: "mock",
+        generation: leaseBeforeRotate.generation,
+      },
+      targetTaskId: "r1",
+      reason: "stop after rotation",
+    });
+    assert.equal(fencedCancelRes.kind, "remote_unknown");
     assert.equal(
       cancelFetches,
       1,

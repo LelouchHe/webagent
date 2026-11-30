@@ -1,6 +1,9 @@
 import type { ServerResponse } from "node:http";
-import type { TaskServiceCaller } from "../api/index.ts";
-import { isTaskCreateError, type TaskCreateError } from "../api/index.ts";
+import type {
+  HostCaller,
+  TaskCreateFailure,
+  UserCaller,
+} from "../api/index.ts";
 import {
   CreateTaskRequestSchema,
   PermissionActionRequestSchema,
@@ -18,6 +21,7 @@ import {
   parseJsonBody,
   principalByRequest,
   toHttpCaller,
+  toUserCaller,
   type RouteContext,
   type RouteDispatchResult,
 } from "./shared.ts";
@@ -26,28 +30,28 @@ import {
   handleDeleteTaskRoute,
 } from "./task-lifecycle.ts";
 
-function respondTypedCreateTaskError(
+function respondCreateTaskFailure(
   res: ServerResponse,
-  err: TaskCreateError,
-): boolean {
+  err: TaskCreateFailure,
+): void {
   switch (err.kind) {
     case "input":
       json(res, HTTP_STATUS.BAD_REQUEST, {
         error: err.clientMessage,
         code: err.code,
       });
-      return true;
+      return;
     case "conflict":
       json(res, HTTP_STATUS.CONFLICT, { error: err.message });
-      return true;
+      return;
     case "deleted":
       json(res, HTTP_STATUS.NOT_FOUND, { error: err.message });
-      return true;
+      return;
     case "agent_not_configured":
       json(res, HTTP_STATUS.BAD_REQUEST, {
         error: `Agent ${err.agentId} is not configured`,
       });
-      return true;
+      return;
     case "agent_start":
       json(res, HTTP_STATUS.SERVICE_UNAVAILABLE, {
         error: err.unavailable
@@ -55,17 +59,17 @@ function respondTypedCreateTaskError(
           : err.reason,
         agentId: err.agentId,
       });
-      return true;
+      return;
     case "host_not_configured":
       json(res, HTTP_STATUS.BAD_REQUEST, {
         error: `Host ${err.host} is not configured`,
       });
-      return true;
+      return;
     case "remote_config":
       json(res, HTTP_STATUS.BAD_REQUEST, {
         error: `Remote task creation does not support ${err.logicalId} overrides`,
       });
-      return true;
+      return;
     case "rejected":
       json(res, HTTP_STATUS.BAD_GATEWAY, {
         error: err.reason,
@@ -73,14 +77,14 @@ function respondTypedCreateTaskError(
         remoteStatus: err.status,
         outcome: "rejected",
       });
-      return true;
+      return;
     case "not_sent":
       json(res, HTTP_STATUS.SERVICE_UNAVAILABLE, {
         error: `Remote task request was not sent: ${err.reason}`,
         host: err.host,
         outcome: "not_sent",
       });
-      return true;
+      return;
     case "unknown":
       json(res, HTTP_STATUS.BAD_GATEWAY, {
         error: "Remote task creation result is unknown",
@@ -88,7 +92,7 @@ function respondTypedCreateTaskError(
         host: err.host,
         outcome: "unknown",
       });
-      return true;
+      return;
     case "partial_success":
       json(res, HTTP_STATUS.BAD_GATEWAY, {
         error:
@@ -97,16 +101,24 @@ function respondTypedCreateTaskError(
         remoteTaskId: err.remoteTaskId,
         outcome: "partial_success",
       });
-      return true;
+      return;
+    case "parent_not_found":
+      json(res, HTTP_STATUS.BAD_REQUEST, { error: "Parent task not found" });
+      return;
     case "config":
-      return false;
+      json(res, HTTP_STATUS.INTERNAL_SERVER_ERROR, {
+        error: "task_config_override_failed",
+      });
+      return;
+    case "execution_replaced":
+    case "target_not_allowed":
+    case "task_not_found":
+      json(res, HTTP_STATUS.INTERNAL_SERVER_ERROR, { error: err.kind });
+      return;
   }
 }
 
 function respondCreateTaskError(res: ServerResponse, err: unknown): void {
-  if (isTaskCreateError(err) && respondTypedCreateTaskError(res, err)) {
-    return;
-  }
   const msg = err instanceof Error ? err.message : String(err);
   if (msg === "parent_not_found") {
     json(res, HTTP_STATUS.BAD_REQUEST, { error: "Parent task not found" });
@@ -131,7 +143,12 @@ function respondCreateTaskError(res: ServerResponse, err: unknown): void {
 }
 
 async function handleListTasks(ctx: RouteContext): Promise<void> {
-  const { res, url, deps } = ctx;
+  const { req, res, url, deps } = ctx;
+  const caller = toUserCaller(principalByRequest.get(req));
+  if (!caller) {
+    json(res, HTTP_STATUS.FORBIDDEN, { error: "Forbidden" });
+    return;
+  }
   const params = new URLSearchParams(url.split("?")[1] ?? "");
   const source = params.get("source") ?? undefined;
   const agentFilter = params.get("agent") ?? undefined;
@@ -146,7 +163,7 @@ async function handleListTasks(ctx: RouteContext): Promise<void> {
       return;
     }
   }
-  const items = await deps.taskReads.listRestTasks({
+  const items = await deps.taskOps.listRestTasks(caller, {
     source,
     agentId: agentFilter,
     archived: archivedFilter,
@@ -160,9 +177,15 @@ async function handlePermissionAction(
   rawRequestId: string,
 ): Promise<void> {
   const { req, res, deps, readBody } = ctx;
+  const caller = toUserCaller(principalByRequest.get(req));
+  if (!caller) {
+    json(res, HTTP_STATUS.FORBIDDEN, { error: "Forbidden" });
+    return;
+  }
   const taskId = decodeURIComponent(rawTaskId);
   const requestId = decodeURIComponent(rawRequestId);
-  const result = await deps.taskPermissions.respondPermission(
+  const result = await deps.taskOps.respondPermission(
+    caller,
     taskId,
     requestId,
     async () => {
@@ -212,7 +235,12 @@ async function handlePermissionAction(
 
 async function handleBootstrap(ctx: RouteContext): Promise<void> {
   const { req, res, deps } = ctx;
-  const result = await deps.taskMutations.bootstrap();
+  const caller = toUserCaller(principalByRequest.get(req));
+  if (!caller) {
+    json(res, HTTP_STATUS.FORBIDDEN, { error: "Forbidden" });
+    return;
+  }
+  const result = await deps.taskOps.bootstrap(caller);
   switch (result.kind) {
     case "manager_unavailable":
       json(res, HTTP_STATUS.SERVICE_UNAVAILABLE, {
@@ -234,9 +262,14 @@ async function handleBootstrap(ctx: RouteContext): Promise<void> {
 }
 
 function handleArchive(ctx: RouteContext, rawTaskId: string): void {
-  const { res, deps } = ctx;
+  const { req, res, deps } = ctx;
+  const caller = toUserCaller(principalByRequest.get(req));
+  if (!caller) {
+    json(res, HTTP_STATUS.FORBIDDEN, { error: "Forbidden" });
+    return;
+  }
   const taskId = decodeURIComponent(rawTaskId);
-  const result = deps.taskMutations.archive(taskId);
+  const result = deps.taskOps.archive(caller, taskId);
   switch (result.kind) {
     case "not_found":
       json(res, HTTP_STATUS.NOT_FOUND, { error: "Task not found" });
@@ -264,9 +297,14 @@ function handleArchive(ctx: RouteContext, rawTaskId: string): void {
 }
 
 function handleUnarchive(ctx: RouteContext, rawTaskId: string): void {
-  const { res, deps } = ctx;
+  const { req, res, deps } = ctx;
+  const caller = toUserCaller(principalByRequest.get(req));
+  if (!caller) {
+    json(res, HTTP_STATUS.FORBIDDEN, { error: "Forbidden" });
+    return;
+  }
   const taskId = decodeURIComponent(rawTaskId);
-  const result = deps.taskMutations.unarchive(taskId);
+  const result = deps.taskOps.unarchive(caller, taskId);
   switch (result.kind) {
     case "not_found":
       json(res, HTTP_STATUS.NOT_FOUND, { error: "Task not found" });
@@ -340,7 +378,7 @@ function parseCreateTaskBody(
 async function handleCreateTask(ctx: RouteContext): Promise<void> {
   const { req, res, deps, readBody } = ctx;
   const clientOpId = getValidatedClientOpId(req);
-  if (!deps.taskOps) {
+  if (!deps.taskOps.executionAvailable) {
     json(res, HTTP_STATUS.SERVICE_UNAVAILABLE, {
       error: "Task manager not available",
     });
@@ -356,12 +394,12 @@ async function handleCreateTask(ctx: RouteContext): Promise<void> {
     return;
   }
   const body = parsedBody.body;
-  const caller: TaskServiceCaller =
+  const caller: UserCaller | HostCaller =
     requestPrincipal?.scope === "host"
       ? { kind: "host", name: requestPrincipal.name }
       : { kind: "user", tokenName: requestPrincipal?.name };
   try {
-    const outcome = await deps.taskMutations.createFromRest(caller, {
+    const outcome = await deps.taskOps.createFromRest(caller, {
       cwd: body.cwd,
       inheritFromTaskId: body.inheritFromTaskId ?? undefined,
       source: body.source,
@@ -379,6 +417,10 @@ async function handleCreateTask(ctx: RouteContext): Promise<void> {
     }
     if (outcome.kind === "invalid_input") {
       json(res, HTTP_STATUS.BAD_REQUEST, { error: outcome.message });
+      return;
+    }
+    if (outcome.kind !== "created") {
+      respondCreateTaskFailure(res, outcome);
       return;
     }
     const created = outcome.result;
@@ -418,8 +460,13 @@ function handleTaskSubroutes(ctx: RouteContext): RouteDispatchResult {
     /^\/api\/v1\/tasks\/([^/]+)\/permissions\/?(\?.*)?$/,
   );
   if (permListMatch && req.method === "GET") {
+    const caller = toUserCaller(principalByRequest.get(req));
+    if (!caller) {
+      json(res, HTTP_STATUS.FORBIDDEN, { error: "Forbidden" });
+      return true;
+    }
     const taskId = decodeURIComponent(permListMatch[1]);
-    json(res, HTTP_STATUS.OK, deps.taskPermissions.listPermissions(taskId));
+    json(res, HTTP_STATUS.OK, deps.taskOps.listPermissions(caller, taskId));
     return true;
   }
 
@@ -439,7 +486,7 @@ function handleTaskSubroutes(ctx: RouteContext): RouteDispatchResult {
       res,
       taskId: decodeURIComponent(cancelMatch[1]),
       principal: principalByRequest.get(req),
-      taskMutations: deps.taskMutations,
+      taskOps: deps.taskOps,
       readBody,
       json,
     });
@@ -453,7 +500,7 @@ function handleTaskSubroutes(ctx: RouteContext): RouteDispatchResult {
       res,
       sourceTaskId: decodeURIComponent(collaborationMessageMatch[1]),
       principal: principalByRequest.get(req),
-      taskMutations: deps.taskMutations,
+      taskOps: deps.taskOps,
       readBody,
       json,
     });
@@ -508,11 +555,10 @@ export function handleTaskRoutes(ctx: RouteContext): RouteDispatchResult {
     // GET /api/v1/tasks/:id
     if (req.method === "GET") {
       const warm = requestParams.get("warm") === "1";
-      const result = deps.taskReads.getDetail({
-        caller: toHttpCaller(principalByRequest.get(req)),
-        taskId,
-        warm,
-      });
+      const result = deps.taskOps.getDetail(
+        toHttpCaller(principalByRequest.get(req)),
+        { taskId, warm },
+      );
       if (result.kind === "not_found") {
         json(res, HTTP_STATUS.NOT_FOUND, { error: "Task not found" });
         return true;
@@ -529,7 +575,7 @@ export function handleTaskRoutes(ctx: RouteContext): RouteDispatchResult {
         taskId,
         principal: getPrincipal(req),
         clientOpId: getValidatedClientOpId(req),
-        taskMutations: deps.taskMutations,
+        taskOps: deps.taskOps,
         json,
       });
     }

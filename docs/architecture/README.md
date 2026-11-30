@@ -34,18 +34,19 @@ other, so a task may run on another machine and still be addressed the same way.
  |                mcp/   (capability -> caller, tool registration)                 |
  |                       parse, authenticate, present -- no business logic         |
  +---------------------------------------------------------------------------------+
- | Neutral API    api/        service interfaces and DTOs (TaskOps, DirectoryOps,  |
- |                            Task*Service, SystemService, ports)                  |
+ | Neutral API    api/        TaskOps (every task command), DirectoryOps,          |
+ |                            SystemService, ports, DTOs                           |
  |                contracts/  OpenAPI 3.1 + JSON Schema -> generated Zod / TS      |
  +---------------------------------------------------------------------------------+
- | Core           task-ops, task-mutations / task-reads / task-prompt / task-bash, |
- |                system-ops, inbox-ops, obligations, execution authority          |
- |                       authorize, decide, record caller-side facts               |
+ | Core           commands/   TaskOps: authorize, decide, normalize results;       |
+ |                            one routed TaskHost call per command (lint-closed)   |
+ |                system-ops, inbox-ops, share, obligations, execution authority   |
  +---------------------------------------------------------------------------------+
- | Host ports     host/api.ts   neutral ports; Core never sees which side runs it  |
+ | Host ports     host/api.ts   TaskHost port; host/tasks.ts routes local | remote |
  |        +-------------------------------+   +-----------------------------------+|
  |        | host/local/                   |   | host/remote/                      ||
- |        |   run here                    |   |   HostConnection: request + link  ||--+
+ |        |   task-reads / writes /       |   |   HostConnection: request + link  ||--+
+ |        |   lifecycle / prompt / ...    |   |                                   ||  |
  |        +---------------+---------------+   +-----------------------------------+|  |
  +------------------------|--------------------------------------------------------+  |
  | Execution & storage    v                                                        |  |
@@ -66,9 +67,9 @@ with zero exceptions; see [Module boundaries](server.md#module-boundaries).
 
 | Layer | Does | Does not |
 | --- | --- | --- |
-| Entry (`http/`, `mcp/`) | Parse, authenticate, map errors to the wire, HTTP idempotency (`ops`) | Import Core, Host, Store, or Task code; decide anything |
-| Neutral API (`api/`, `contracts/`) | Define service interfaces, DTOs, and the wire schema once | Hold behavior or import implementations |
-| Core | Authorize the caller, apply domain rules, record caller-side facts | Import concrete Host implementations (only `host/api.ts`) |
+| Entry (`http/`, `mcp/`) | Parse, authenticate, map errors to the wire, HTTP idempotency (`ops`), MCP capability/init checks | Import Core commands, Host, Store, or Task code; decide domain policy |
+| Neutral API (`api/`, `contracts/`) | Define `TaskOps` / `DirectoryOps` / `SystemService` interfaces, DTOs, and the wire schema once | Hold behavior or import implementations |
+| Core task commands (`commands/`) | Authorize caller-level rules, apply pure domain decisions, normalize recognized failures at the command boundary, delegate each command to one routed `TaskHost` call | Import `store/`, `task/`, concrete `host/` implementations, or arbitrary top-level modules (ESLint closed allowlist) |
 | Host (`host/`) | Run an operation here (`local/`) or on a peer (`remote/`) and return the fact | Choose policy; `local/` and `remote/` never import each other; `remote/` never touches Store or TaskManager |
 | Execution & storage | Run ACP processes, persist raw events and facts | Know which entrypoint asked |
 | Egress | Project stored events at commit time and publish them | Rewrite stored events (security-sensitive fields stay raw) |
@@ -96,12 +97,15 @@ Full definitions: [Vocabulary](../vocabulary.md).
                                                           (peer runs the same path locally)
 ```
 
-MCP reaches Core through `TaskOps`. REST reaches the Core services in
-`api/task-services.ts`; task create and cancel go through the same `TaskOps` and
-Host port, so a remote target is handled in one place. The agent directory
-(`DirectoryOps`) is the one Host-layer entry: `host/directory.ts` routes local or
-remote and runs the same Core authority gate, injected at composition. See
-[Request paths](server.md#request-paths).
+Both REST task routes and MCP task tools reach Core through the single `TaskOps`
+command surface (`src/commands/`), and each command executes through exactly one
+routed `TaskHost` port call (`src/host/api.ts`) whose local implementation lives
+in `src/host/local/` and whose existing remote branches live in `src/host/tasks.ts`
+and `src/host/remote/`. Non-task capabilities (inbox, share, uploads/downloads,
+file viewer, link sync, SSE/ticket, `SystemService`) remain outside `TaskOps`.
+The agent directory (`DirectoryOps`) is the Host-layer entry in
+`host/directory.ts`, which routes local or remote and runs the injected Core
+authority gate. See [Request paths](server.md#request-paths).
 
 **An event** (agent output):
 
@@ -135,19 +139,25 @@ committed locally first and delivered in order. Everything else is one
   SDK clients use the same code. See
   [`src/shared/sync/README.md`](../../src/shared/sync/README.md).
 
-## Where the server is not yet neutral
+## Caller rules
 
-- **Two shapes of command surface.** MCP calls `TaskOps` / `DirectoryOps`. REST
-  calls the Core services, which use `TaskManager` directly; only task create
-  and cancel share `TaskOps` and the Host port with MCP.
-- **Entry-specific behavior inside shared commands.** Create applies different
-  caller defaults; cancel keeps MCP parent/child authorization, generation
-  fencing, and audit separate from REST's bearer authorization.
-- **Entry-specific mechanisms.** HTTP idempotency (`ops`) lives at the HTTP
-  boundary; errors have a REST and an MCP presentation.
+Every `TaskOps` command declares the explicit subset of callers it supports
+(`user`, `agent`, `host`) rather than treating all callers interchangeably or
+fabricating a user fallback for host-scoped tokens. Commands with distinct
+product semantics — REST vs MCP task listing, event/history reads, and
+collaboration message sending — remain separate commands on `TaskOps`; shared
+commands (`create`, `cancel`, `delete`, `getStatus`, `getDetail`, `getEvents`)
+apply explicit caller-typed rules inside the Host operation. See
+[Caller rules](server.md#caller-rules).
 
-[Server Architecture](server.md#where-the-server-is-not-yet-neutral) keeps the
-details.
+## Entry mechanisms
+
+Mechanisms that belong to a wire protocol stay in the entrypoints by design:
+HTTP bearer/scope authentication, the HTTP `ops` idempotency adapter, JSON/Zod
+request parsing (including lazy body reading on the seven routes whose
+pre-body checks govern status precedence), wire error presentation, and MCP
+capability / initialization-window checks. See
+[Entry mechanisms](server.md#entry-mechanisms).
 
 ## Parts
 

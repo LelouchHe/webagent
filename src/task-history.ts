@@ -1,5 +1,5 @@
 import { classifyToolContentItem } from "./shared/tool-content.ts";
-import type { TaskHistoryRow } from "./api/index.ts";
+import { TaskHistoryError, type TaskHistoryRow } from "./api/index.ts";
 
 const MAX_TEXT_CHARS = 200;
 const MATCH_WINDOW_RADIUS = 100;
@@ -423,21 +423,6 @@ export function toTaskReadWire(
   };
 }
 
-function taskHistoryTooLarge(
-  wireValue: unknown,
-  limitBytes: number,
-  extra: Record<string, unknown>,
-): never {
-  throw new Error(
-    JSON.stringify({
-      error: "response_too_large",
-      required_bytes: Buffer.byteLength(JSON.stringify(wireValue), "utf8"),
-      limit_bytes: limitBytes,
-      ...extra,
-    }),
-  );
-}
-
 export function buildTaskHistoryQuery(input: {
   taskId: string;
   events: readonly CanonicalTaskHistoryEvent[];
@@ -455,14 +440,25 @@ export function buildTaskHistoryQuery(input: {
       .filter((row) => input.text === undefined || row.field !== undefined),
   };
   const wire = toTaskQueryWire(result);
-  if (
-    Buffer.byteLength(JSON.stringify(wire), "utf8") >
-    TASK_HISTORY_LIMITS.queryBytes
-  ) {
-    taskHistoryTooLarge(wire, TASK_HISTORY_LIMITS.queryBytes, {
-      max_seq: input.maxSeq,
-      hint: { range: [-Math.min(50, input.maxSeq), -1] },
-    });
+  const requiredBytes = Buffer.byteLength(JSON.stringify(wire), "utf8");
+  if (requiredBytes > TASK_HISTORY_LIMITS.queryBytes) {
+    const hintRange: [number, number] = [-Math.min(50, input.maxSeq), -1];
+    throw new TaskHistoryError(
+      {
+        kind: "query_response_too_large",
+        requiredBytes,
+        limitBytes: TASK_HISTORY_LIMITS.queryBytes,
+        maxSeq: input.maxSeq,
+        hintRange,
+      },
+      JSON.stringify({
+        error: "response_too_large",
+        required_bytes: requiredBytes,
+        limit_bytes: TASK_HISTORY_LIMITS.queryBytes,
+        max_seq: input.maxSeq,
+        hint: { range: hintRange },
+      }),
+    );
   }
   return result;
 }
@@ -473,7 +469,8 @@ export function uniqueTaskHistorySeqs(seqs: readonly number[]): number[] {
     uniqueSeqs.length > TASK_HISTORY_LIMITS.readSeqs &&
     uniqueSeqs.length !== 1
   ) {
-    throw new Error(
+    throw new TaskHistoryError(
+      { kind: "too_many_seqs", limit: TASK_HISTORY_LIMITS.readSeqs },
       `too_many_seqs: maximum is ${TASK_HISTORY_LIMITS.readSeqs}`,
     );
   }
@@ -489,7 +486,10 @@ export function buildTaskHistoryRead(input: {
   const bySeq = new Map(input.events.map((event) => [event.seq, event]));
   const missing = uniqueSeqs.filter((seq) => !bySeq.has(seq));
   if (missing.length > 0) {
-    throw new Error(JSON.stringify({ error: "unknown_seq", missing }));
+    throw new TaskHistoryError(
+      { kind: "unknown_seq", missing },
+      JSON.stringify({ error: "unknown_seq", missing }),
+    );
   }
   const result: import("./api/index.ts").TaskReadResult = {
     taskId: input.taskId,
@@ -509,8 +509,22 @@ export function buildTaskHistoryRead(input: {
     uniqueSeqs.length === 1
       ? TASK_HISTORY_LIMITS.readSingleBytes
       : TASK_HISTORY_LIMITS.readBytes;
-  if (Buffer.byteLength(JSON.stringify(wire), "utf8") > limit) {
-    taskHistoryTooLarge(wire, limit, { seqs: uniqueSeqs });
+  const requiredBytes = Buffer.byteLength(JSON.stringify(wire), "utf8");
+  if (requiredBytes > limit) {
+    throw new TaskHistoryError(
+      {
+        kind: "read_response_too_large",
+        requiredBytes,
+        limitBytes: limit,
+        seqs: uniqueSeqs,
+      },
+      JSON.stringify({
+        error: "response_too_large",
+        required_bytes: requiredBytes,
+        limit_bytes: limit,
+        seqs: uniqueSeqs,
+      }),
+    );
   }
   return result;
 }

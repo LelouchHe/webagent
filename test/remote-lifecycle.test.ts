@@ -5,7 +5,6 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
-import { TaskRemoteCancelError } from "../src/api/index.ts";
 import { AuthStore } from "../src/auth-store.ts";
 import { isHostScopeAllowedPath } from "../src/auth-middleware.ts";
 import { HostRegistry } from "../src/host/index.ts";
@@ -19,11 +18,7 @@ import {
 } from "../src/shared/link-envelope.ts";
 import { SseManager } from "../src/sse-manager.ts";
 import { Store } from "../src/store/index.ts";
-import {
-  SingleAgentEnvironment,
-  TaskManager,
-  TaskNotFoundError,
-} from "../src/task/index.ts";
+import { SingleAgentEnvironment, TaskManager } from "../src/task/index.ts";
 import { ExecutionAuthority } from "../src/execution-authority.ts";
 import { TaskStateManager } from "../src/task-state.ts";
 import type { AgentEvent } from "../src/types.ts";
@@ -525,9 +520,12 @@ describe("remote lifecycle: cancel resolver, auth, and routing", () => {
         reason: "no longer needed",
       });
       assert.deepEqual(agentRes, {
-        accepted: true,
-        taskId: "r1",
-        status: "idle",
+        kind: "ok",
+        outcome: {
+          accepted: true,
+          taskId: "r1",
+          status: "idle",
+        },
       });
       assert.equal(hubNoticeCount(), 1);
       assert.equal(hub.cancelNotices[0]?.role, "source");
@@ -540,20 +538,19 @@ describe("remote lifecycle: cancel resolver, auth, and routing", () => {
 
       // 6. Non-child agent cancel rejected without hitting owner
       const postsBeforeNonChild = stats.cancelPosts;
-      await assert.rejects(
-        () =>
-          hubTaskOps.cancel({
+      assert.deepEqual(
+        await hubTaskOps.cancel({
+          kind: "agent",
+          principal: {
             kind: "agent",
-            principal: {
-              kind: "agent",
-              taskId: "p2",
-              agentId: "pi",
-              generation: p2Lease.generation,
-            },
-            targetTaskId: "r1",
-            reason: "not my child",
-          }),
-        /task_not_found/,
+            taskId: "p2",
+            agentId: "pi",
+            generation: p2Lease.generation,
+          },
+          targetTaskId: "r1",
+          reason: "not my child",
+        }),
+        { kind: "not_found", taskId: "r1" },
       );
       assert.equal(stats.cancelPosts, postsBeforeNonChild);
 
@@ -561,20 +558,19 @@ describe("remote lifecycle: cancel resolver, auth, and routing", () => {
       const staleGen = p1Lease.generation;
       hub.store.replaceAgentSession("p1", "pi", "s-p1-v2");
       const freshLease = hub.tasks.authority.leaseFor("p1")!;
-      await assert.rejects(
-        () =>
-          hubTaskOps.cancel({
+      assert.deepEqual(
+        await hubTaskOps.cancel({
+          kind: "agent",
+          principal: {
             kind: "agent",
-            principal: {
-              kind: "agent",
-              taskId: "p1",
-              agentId: "pi",
-              generation: staleGen,
-            },
-            targetTaskId: "r1",
-            reason: "stale before",
-          }),
-        /execution_replaced/,
+            taskId: "p1",
+            agentId: "pi",
+            generation: staleGen,
+          },
+          targetTaskId: "r1",
+          reason: "stale before",
+        }),
+        { kind: "execution_replaced" },
       );
       assert.equal(stats.cancelPosts, postsBeforeNonChild);
 
@@ -584,20 +580,19 @@ describe("remote lifecycle: cancel resolver, auth, and routing", () => {
         hub.store.replaceAgentSession("p1", "pi", "s-p1-v3");
         onBeforeRemoteCancel = undefined;
       };
-      await assert.rejects(
-        () =>
-          hubTaskOps.cancel({
+      assert.deepEqual(
+        await hubTaskOps.cancel({
+          kind: "agent",
+          principal: {
             kind: "agent",
-            principal: {
-              kind: "agent",
-              taskId: "p1",
-              agentId: "pi",
-              generation: freshLease.generation,
-            },
-            targetTaskId: "r1",
-            reason: "rotated mid-flight",
-          }),
-        /execution_replaced/,
+            taskId: "p1",
+            agentId: "pi",
+            generation: freshLease.generation,
+          },
+          targetTaskId: "r1",
+          reason: "rotated mid-flight",
+        }),
+        { kind: "execution_replaced" },
       );
       assert.equal(hubNoticeCount(), hubNoticesBeforeRotate);
 
@@ -619,38 +614,35 @@ describe("remote lifecycle: cancel resolver, auth, and routing", () => {
         targetTaskId: "r1",
         reason: "response dropped once",
       });
-      assert.equal(recovered.status, "idle");
+      assert.equal(recovered.kind, "ok");
+      assert.equal(recovered.outcome.status, "idle");
       assert.equal(stats.cancelPosts, postsBeforeRecover + 2);
       assert.equal(hubNoticeCount(), hubNoticesBeforeRecover + 1);
       assert.equal(ownerNoticeCount(), ownerNoticesBeforeRecover + 1);
 
-      // 9b. All 3 attempts dropped after owner commits -> TaskRemoteCancelError(unknown),
+      // 9b. All 3 attempts dropped after owner commits -> remote_unknown,
       //     no hub source row written, owner still executed only once via ops replay.
       const postsBeforeDrop = stats.cancelPosts;
       const hubNoticesBeforeDrop = hubNoticeCount();
       const ownerNoticesBeforeDrop = ownerNoticeCount();
       dropCancelResponsesRemaining = 3;
-      await assert.rejects(
-        () =>
-          hubTaskOps.cancel({
-            kind: "agent",
-            principal: {
-              kind: "agent",
-              taskId: "p1",
-              agentId: "pi",
-              generation: activeLease.generation,
-            },
-            targetTaskId: "r1",
-            reason: "response dropped persistently",
-          }),
-        (err: unknown) =>
-          err instanceof TaskRemoteCancelError && err.detail.kind === "unknown",
-      );
+      const droppedRes = await hubTaskOps.cancel({
+        kind: "agent",
+        principal: {
+          kind: "agent",
+          taskId: "p1",
+          agentId: "pi",
+          generation: activeLease.generation,
+        },
+        targetTaskId: "r1",
+        reason: "response dropped persistently",
+      });
+      assert.equal(droppedRes.kind, "remote_unknown");
       assert.equal(stats.cancelPosts, postsBeforeDrop + 3);
       assert.equal(hubNoticeCount(), hubNoticesBeforeDrop);
       assert.equal(ownerNoticeCount(), ownerNoticesBeforeDrop + 1);
 
-      // 10. Deleted R1 on owner -> user REST cancel returns 404, TaskOps throws TaskRemoteCancelError(rejected, 404)
+      // 10. Deleted R1 on owner -> user REST cancel returns 404, TaskOps returns remote_rejected(404)
       owner.store.deleteTask("r1");
       const deletedRes = await fetch(
         `${hubServer.origin}/api/v1/tasks/r1/cancel`,
@@ -660,16 +652,15 @@ describe("remote lifecycle: cancel resolver, auth, and routing", () => {
         },
       );
       assert.equal(deletedRes.status, 404);
-      await assert.rejects(
-        () => hubTaskOps.cancel({ kind: "user", taskId: "r1" }),
-        (err: unknown) =>
-          err instanceof TaskRemoteCancelError &&
-          err.detail.kind === "rejected" &&
-          err.detail.status === 404,
-      );
-      await assert.rejects(
-        () => hubTaskOps.cancel({ kind: "user", taskId: "never-existed" }),
-        TaskNotFoundError,
+      const deletedTaskOpsRes = await hubTaskOps.cancel({
+        kind: "user",
+        taskId: "r1",
+      });
+      assert.equal(deletedTaskOpsRes.kind, "remote_rejected");
+      assert.equal(deletedTaskOpsRes.remoteStatus, 404);
+      assert.deepEqual(
+        await hubTaskOps.cancel({ kind: "user", taskId: "never-existed" }),
+        { kind: "not_found", taskId: "never-existed" },
       );
     } finally {
       await hubServer?.close();
@@ -749,7 +740,7 @@ describe("remote lifecycle: cancel resolver, auth, and routing", () => {
       hub.store.replaceAgentSession("p1", "pi", "s-p1-v2");
       writeFileSync(goFile, "1");
 
-      await assert.rejects(() => pendingCancel, /execution_replaced/);
+      assert.deepEqual(await pendingCancel, { kind: "execution_replaced" });
       assert.equal(stats.posts, 0);
     } finally {
       hub.store.close();
@@ -849,7 +840,8 @@ describe("remote lifecycle: cancel resolver, auth, and routing", () => {
         targetTaskId: "r1",
         reason: "long title test",
       });
-      assert.equal(ok.status, "idle");
+      assert.equal(ok.kind, "ok");
+      assert.equal(ok.outcome.status, "idle");
       assert.equal(owner.cancelNotices.length, 1);
       assert.equal(owner.cancelNotices[0]?.sourceLabel?.length, 256);
       assert.equal(hub.cancelNotices.length, 1);
@@ -869,7 +861,8 @@ describe("remote lifecycle: cancel resolver, auth, and routing", () => {
         targetTaskId: "r1",
         reason: "surrogate pair boundary",
       });
-      assert.equal(okEmoji.status, "idle");
+      assert.equal(okEmoji.kind, "ok");
+      assert.equal(okEmoji.outcome.status, "idle");
       const ownerEmojiLabel = owner.cancelNotices[1]?.sourceLabel ?? "";
       assert.equal(ownerEmojiLabel, "A".repeat(255));
       assert.equal(hub.cancelNotices[1]?.sourceLabel, "A".repeat(255));
@@ -899,23 +892,18 @@ describe("remote lifecycle: cancel resolver, auth, and routing", () => {
         const postsBefore = stats.posts;
         const hubCountBefore = hubCount();
         overrideResponse = bad;
-        await assert.rejects(
-          () =>
-            hubTaskOps.cancel({
-              kind: "agent",
-              principal: {
-                kind: "agent",
-                taskId: "p1",
-                agentId: "pi",
-                generation: lease.generation,
-              },
-              targetTaskId: "r1",
-              reason: "mismatched status pair",
-            }),
-          (err: unknown) =>
-            err instanceof TaskRemoteCancelError &&
-            err.detail.kind === "unknown",
-        );
+        const mismatchRes = await hubTaskOps.cancel({
+          kind: "agent",
+          principal: {
+            kind: "agent",
+            taskId: "p1",
+            agentId: "pi",
+            generation: lease.generation,
+          },
+          targetTaskId: "r1",
+          reason: "mismatched status pair",
+        });
+        assert.equal(mismatchRes.kind, "remote_unknown");
         assert.equal(stats.posts, postsBefore + 1);
         assert.equal(hubCount(), hubCountBefore);
       }
@@ -946,22 +934,16 @@ describe("remote lifecycle: cancel resolver, auth, and routing", () => {
         });
       }
 
-      const ownerLocalOps = createLocalTaskOps({
-        store: owner.store,
-        tasks: owner.tasks,
-      });
       const dispatchObserved: Array<{ taskId: string; live: boolean }> = [];
-      const spiedTaskOps = {
-        ...ownerLocalOps,
-        cancel(command: Parameters<typeof ownerLocalOps.cancel>[0]) {
-          const taskId =
-            command.kind === "agent" ? command.targetTaskId : command.taskId;
-          dispatchObserved.push({
-            taskId,
-            live: owner.store.getTask(taskId) !== undefined,
-          });
-          return ownerLocalOps.cancel(command);
-        },
+      const originalCancelTaskExecution = owner.tasks.cancelTaskExecution.bind(
+        owner.tasks,
+      );
+      owner.tasks.cancelTaskExecution = (taskId, bridge, cancelTimeoutMs) => {
+        dispatchObserved.push({
+          taskId,
+          live: owner.store.getTask(taskId) !== undefined,
+        });
+        return originalCancelTaskExecution(taskId, bridge, cancelTimeoutMs);
       };
       let mode: "delete-at-end" | "delete-next-microtask" = "delete-at-end";
       let currentReq: import("node:http").IncomingMessage | undefined;
@@ -969,7 +951,6 @@ describe("remote lifecycle: cancel resolver, auth, and routing", () => {
         attachmentSecret: Buffer.alloc(32, 7),
         store: owner.store,
         tasks: owner.tasks,
-        taskOps: spiedTaskOps,
         sseManager: Object.assign(new SseManager(), { broadcast() {} }),
         publicDir: ownerDir,
         dataDir: ownerDir,

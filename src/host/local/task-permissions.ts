@@ -1,12 +1,10 @@
 import type {
   PermissionResponseBodyReadResult,
-  PublicPendingPermission,
   RespondPermissionResult,
-  TaskPermissionService,
-} from "./api/index.ts";
-import type { PushService } from "./push-service.ts";
-import type { Store } from "./store/index.ts";
-import type { TaskManager } from "./task/index.ts";
+} from "../../api/index.ts";
+import type { PushService } from "../../push-service.ts";
+import type { Store } from "../../store/index.ts";
+import type { TaskManager } from "../../task/index.ts";
 
 export interface TaskPermissionServiceDeps {
   store: Store;
@@ -31,16 +29,10 @@ function extractPermissionDecision(
   return { ok: true, optionId: parsed.optionId, denied: parsed.denied };
 }
 
-export function createTaskPermissionService(
-  deps: TaskPermissionServiceDeps,
-): TaskPermissionService {
+export function createLocalTaskPermissions(deps: TaskPermissionServiceDeps) {
   const { store, tasks, pushService } = deps;
 
   return {
-    listPermissions(taskId: string): PublicPendingPermission[] {
-      return tasks?.getPendingPermissions(taskId) ?? [];
-    },
-
     async respondPermission(
       taskId: string,
       requestId: string,

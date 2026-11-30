@@ -11,6 +11,8 @@ import { getValidatedClientOpId, isOpsClaimedRequest } from "./ops-adapter.ts";
 import {
   json,
   parseJsonBody,
+  principalByRequest,
+  toUserCaller,
   type RouteContext,
   type RouteDispatchResult,
 } from "./shared.ts";
@@ -50,6 +52,11 @@ async function handlePrompt(
   rawTaskId: string,
 ): Promise<void> {
   const { req, res, deps, readBody } = ctx;
+  const caller = toUserCaller(principalByRequest.get(req));
+  if (!caller) {
+    json(res, HTTP_STATUS.FORBIDDEN, { error: "Forbidden" });
+    return;
+  }
   const taskId = decodeURIComponent(rawTaskId);
   const opId = getValidatedClientOpId(req);
   const requestState = { aborted: false };
@@ -70,7 +77,7 @@ async function handlePrompt(
         isAborted: () => requestState.aborted,
       };
 
-  await deps.taskPrompt.submitPrompt({
+  await deps.taskOps.submitPrompt(caller, {
     taskId,
     opId,
     cancellation,
@@ -146,8 +153,13 @@ async function handlePrompt(
 
 async function handleBash(ctx: RouteContext, rawTaskId: string): Promise<void> {
   const { req, res, deps, readBody } = ctx;
+  const caller = toUserCaller(principalByRequest.get(req));
+  if (!caller) {
+    json(res, HTTP_STATUS.FORBIDDEN, { error: "Forbidden" });
+    return;
+  }
   const taskId = decodeURIComponent(rawTaskId);
-  const result = await deps.taskBash.startBash(taskId, async () => {
+  const result = await deps.taskOps.startBash(caller, taskId, async () => {
     const parsed = await parseJsonBody<unknown>(req, readBody);
     if (!parsed.ok) return { kind: "invalid_json" };
     const validated = BashRequestSchema.safeParse(parsed.body);
@@ -185,9 +197,15 @@ async function handleSetConfig(
   rawConfigId: string,
 ): Promise<void> {
   const { req, res, deps, readBody } = ctx;
+  const caller = toUserCaller(principalByRequest.get(req));
+  if (!caller) {
+    json(res, HTTP_STATUS.FORBIDDEN, { error: "Forbidden" });
+    return;
+  }
   const taskId = decodeURIComponent(rawTaskId);
   const configId = decodeURIComponent(rawConfigId).replace(/-/g, "_");
-  const result = await deps.taskMutations.setConfig(
+  const result = await deps.taskOps.setConfig(
+    caller,
     taskId,
     configId,
     async () => {
@@ -244,8 +262,13 @@ async function handleSetTitle(
   rawTaskId: string,
 ): Promise<void> {
   const { req, res, deps, readBody } = ctx;
+  const caller = toUserCaller(principalByRequest.get(req));
+  if (!caller) {
+    json(res, HTTP_STATUS.FORBIDDEN, { error: "Forbidden" });
+    return;
+  }
   const taskId = decodeURIComponent(rawTaskId);
-  const result = await deps.taskMutations.setTitle(taskId, async () => {
+  const result = await deps.taskOps.setTitle(caller, taskId, async () => {
     const parsed = await parseJsonBody<unknown>(req, readBody);
     if (!parsed.ok) return { kind: "invalid_json" };
     const validated = SetTitleRequestSchema.safeParse(parsed.body);
@@ -272,8 +295,14 @@ async function handleCompact(
   rawTaskId: string,
 ): Promise<void> {
   const { req, res, deps, readBody } = ctx;
+  const caller = toUserCaller(principalByRequest.get(req));
+  if (!caller) {
+    json(res, HTTP_STATUS.FORBIDDEN, { error: "Forbidden" });
+    return;
+  }
   const taskId = decodeURIComponent(rawTaskId);
-  const result = await deps.taskCompact.compact(
+  const result = await deps.taskOps.compact(
+    caller,
     taskId,
     async () => {
       let rawParsed: unknown;
@@ -348,8 +377,13 @@ async function handleClear(
   rawTaskId: string,
 ): Promise<void> {
   const { req, res, deps, readBody } = ctx;
+  const caller = toUserCaller(principalByRequest.get(req));
+  if (!caller) {
+    json(res, HTTP_STATUS.FORBIDDEN, { error: "Forbidden" });
+    return;
+  }
   const taskId = decodeURIComponent(rawTaskId);
-  const result = await deps.taskMutations.clear(taskId, async () => {
+  const result = await deps.taskOps.clear(caller, taskId, async () => {
     let raw: string;
     try {
       raw = await readBody(req);
@@ -431,8 +465,13 @@ export function handleTaskWriteRoutes(ctx: RouteContext): RouteDispatchResult {
     /^\/api\/v1\/tasks\/([^/]+)\/bash\/cancel\/?$/,
   );
   if (bashCancelMatch && req.method === "POST") {
+    const caller = toUserCaller(principalByRequest.get(req));
+    if (!caller) {
+      json(res, HTTP_STATUS.FORBIDDEN, { error: "Forbidden" });
+      return true;
+    }
     const taskId = decodeURIComponent(bashCancelMatch[1]);
-    const result = deps.taskBash.cancelBash(taskId);
+    const result = deps.taskOps.cancelBash(caller, taskId);
     if (result.kind === "not_found") {
       json(res, HTTP_STATUS.NOT_FOUND, { error: "Task not found" });
       return true;

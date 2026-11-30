@@ -2,9 +2,13 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import type { McpServer as AcpMcpServer } from "@agentclientprotocol/sdk";
-import type { AgentCaller, DirectoryOps, TaskOps } from "../api/index.ts";
+import type { AgentCaller, DirectoryOps } from "../api/index.ts";
 import type { CapabilityStore } from "./capability.ts";
-import { registerMcpTools, type McpToolPrincipal } from "./tools.ts";
+import {
+  registerMcpTools,
+  type McpTaskOps,
+  type McpToolPrincipal,
+} from "./tools.ts";
 import { HTTP_STATUS } from "../http-status.ts";
 
 /**
@@ -124,7 +128,7 @@ export interface McpEndpointOptions {
    */
   isTaskActive?: (taskId: string) => boolean;
   /** Task control-plane operations used by the task tools. */
-  taskTools?: TaskOps;
+  taskTools?: McpTaskOps;
   /** Neutral directory port used by agent_list, agent_get, and host_list. */
   directoryTools?: DirectoryOps;
   /** Non-empty gates the presence of `task_create`'s `host` parameter. */

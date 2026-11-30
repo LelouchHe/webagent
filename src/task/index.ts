@@ -55,10 +55,8 @@ import {
 export {
   BASH_STOP_GRACE_MS,
   BASH_STOP_LIMIT_MS,
-  createTaskBashService,
   interruptBashProc,
   requestBashStop,
-  type TaskBashServiceDeps,
 } from "./bash.ts";
 export { createObligationController } from "./delivery.ts";
 export {

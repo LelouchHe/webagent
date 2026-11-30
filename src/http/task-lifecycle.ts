@@ -2,7 +2,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import type {
   DeleteTaskResult,
   TaskCancelOutcome,
-  TaskMutationService,
+  TaskOps,
 } from "../api/index.ts";
 import type { TokenRecord } from "../auth-store.ts";
 import {
@@ -43,7 +43,7 @@ export interface CancelTaskRouteContext {
   res: ServerResponse;
   taskId: string;
   principal?: TokenRecord;
-  taskMutations: Pick<TaskMutationService, "cancel">;
+  taskOps: Pick<TaskOps, "cancel">;
   readBody: (req: IncomingMessage) => Promise<string>;
   json: (
     res: ServerResponse,
@@ -56,7 +56,7 @@ export interface CancelTaskRouteContext {
 export async function handleCancelTaskRoute(
   ctx: CancelTaskRouteContext,
 ): Promise<void> {
-  const { req, res, taskId, principal, taskMutations, readBody, json } = ctx;
+  const { req, res, taskId, principal, taskOps, readBody, json } = ctx;
   let result;
   if (principal?.scope === "host") {
     const rawBody = await readBody(req);
@@ -67,14 +67,14 @@ export async function handleCancelTaskRoute(
       });
       return;
     }
-    result = await taskMutations.cancel({
+    result = await taskOps.cancel({
       kind: "host",
       hostName: principal.name,
       taskId,
       actor: body,
     });
   } else {
-    result = await taskMutations.cancel({
+    result = await taskOps.cancel({
       kind: "user",
       taskId,
     });
@@ -82,9 +82,9 @@ export async function handleCancelTaskRoute(
 
   switch (result.kind) {
     case "ok":
-      json(res, cancelHttpStatus(result.status), {
+      json(res, cancelHttpStatus(result.outcome.status), {
         ok: true,
-        status: result.status,
+        status: result.outcome.status,
       });
       return;
     case "agent_not_ready":
@@ -115,6 +115,10 @@ export async function handleCancelTaskRoute(
         outcome: "unknown",
       });
       return;
+    case "execution_replaced":
+    case "target_not_allowed":
+      json(res, HTTP_STATUS.FORBIDDEN, { error: result.kind });
+      return;
   }
 }
 
@@ -124,7 +128,7 @@ export interface DeleteTaskRouteContext {
   taskId: string;
   principal?: TokenRecord;
   clientOpId: string | null;
-  taskMutations: Pick<TaskMutationService, "delete">;
+  taskOps: Pick<TaskOps, "delete">;
   json: (
     res: ServerResponse,
     status: number,
@@ -226,15 +230,17 @@ function respondDeleteError(
 export async function handleDeleteTaskRoute(
   ctx: DeleteTaskRouteContext,
 ): Promise<void> {
-  const { res, taskId, principal, clientOpId, taskMutations, json } = ctx;
+  const { res, taskId, principal, clientOpId, taskOps, json } = ctx;
   const isHostScope = principal?.scope === "host";
-  const result = await taskMutations.delete({
-    caller: isHostScope
+  const result = await taskOps.delete(
+    isHostScope
       ? { kind: "host", name: principal.name }
       : { kind: "user", tokenName: principal?.name },
-    taskId,
-    clientOpId,
-  });
+    {
+      taskId,
+      clientOpId,
+    },
+  );
 
   if (result.kind === "root_replaced") {
     json(res, HTTP_STATUS.OK, {

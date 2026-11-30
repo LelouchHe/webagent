@@ -8,8 +8,8 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import Database from "better-sqlite3";
 import { HostConnection } from "../src/host/index.ts";
 import { HostRegistry } from "../src/host/index.ts";
-import { createLocalTaskHost } from "../src/host/index.ts";
-import { createTaskHost } from "../src/host/index.ts";
+import { createLocalTaskHost, createTaskHost } from "../src/host/index.ts";
+import { createLocalTaskOps } from "./fixtures.ts";
 import { Store } from "../src/store/index.ts";
 import {
   SingleAgentEnvironment,
@@ -28,7 +28,6 @@ import {
 import { isHostScopeAllowedPath } from "../src/auth-middleware.ts";
 import { AgentUnavailableError } from "../src/agent-registry.ts";
 import { handleDeleteTaskRoute } from "../src/http/index.ts";
-import { createTaskMutationService } from "../src/task-mutations.ts";
 import { HTTP_STATUS } from "../src/http-status.ts";
 import type { TokenRecord } from "../src/auth-store.ts";
 
@@ -488,7 +487,7 @@ describe("remote lifecycle: synchronous remote delete orchestrator and host DELE
           taskId: c.childId,
           principal: hostPrincipal("hub-wrong"),
           clientOpId: null,
-          taskMutations: createTaskMutationService({
+          taskOps: createLocalTaskOps({
             store,
             tasks,
             broadcast: () => {},
@@ -609,7 +608,7 @@ describe("remote lifecycle: synchronous remote delete orchestrator and host DELE
           taskId: mid.childId,
           principal: hostPrincipal("hub-a"),
           clientOpId: null,
-          taskMutations: createTaskMutationService({
+          taskOps: createLocalTaskOps({
             store,
             tasks,
             broadcast: () => {},
@@ -642,7 +641,7 @@ describe("remote lifecycle: synchronous remote delete orchestrator and host DELE
           taskId: mid2.childId,
           principal: hostPrincipal("hub-a"),
           clientOpId: null,
-          taskMutations: createTaskMutationService({
+          taskOps: createLocalTaskOps({
             store,
             tasks,
             broadcast: () => {},
@@ -1344,7 +1343,7 @@ describe("remote lifecycle: review hardening (credential fence, missing-lock, de
               taskId: c.childId,
               principal: hostPrincipal("hub-a"),
               clientOpId: null,
-              taskMutations: createTaskMutationService({
+              taskOps: createLocalTaskOps({
                 store,
                 tasks,
                 broadcast: () => {
@@ -1384,7 +1383,7 @@ describe("remote lifecycle: review hardening (credential fence, missing-lock, de
               taskId: c2.childId,
               principal: hostPrincipal("hub-a"),
               clientOpId: null,
-              taskMutations: createTaskMutationService({
+              taskOps: createLocalTaskOps({
                 store,
                 tasks,
                 broadcast: () => {},

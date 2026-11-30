@@ -9,9 +9,11 @@ import { AgentRegistry } from "../src/agent-registry.ts";
 import { AuthStore } from "../src/auth-store.ts";
 import { ExecutionAuthority } from "../src/execution-authority.ts";
 import { LinkSyncOwner } from "../src/host/index.ts";
-import { createLocalTaskHost } from "../src/host/index.ts";
-import { createTaskHost } from "../src/host/index.ts";
-import { createTestRequestHandler as createRequestHandler } from "./fixtures.ts";
+import {
+  createLocalTaskOps,
+  createTestRequestHandler as createRequestHandler,
+  mockBridgeStubs,
+} from "./fixtures.ts";
 import { CapabilityStore } from "../src/mcp/index.ts";
 import { createMcpSessionCapabilities } from "../src/mcp/index.ts";
 import {
@@ -22,9 +24,7 @@ import {
 import { SseManager } from "../src/sse-manager.ts";
 import { Store } from "../src/store/index.ts";
 import { TaskManager } from "../src/task/index.ts";
-import { createTaskOpsCore } from "../src/task-ops.ts";
 import { TaskStateManager } from "../src/task-state.ts";
-import { mockBridgeStubs } from "./fixtures.ts";
 import { assertIdempotentRoute } from "./fixtures/idempotency.ts";
 
 function postJson(
@@ -117,18 +117,15 @@ describe("structural idempotency conformance", () => {
       authority: new ExecutionAuthority(),
       agents,
     });
-    const taskOps = createTaskOpsCore({
-      host: createTaskHost({
-        local: createLocalTaskHost({ store, tasks }),
-        remote: {
-          async create() {
-            throw new Error("no remote relay");
-          },
-        },
-        store,
-      }),
+    const taskOps = createLocalTaskOps({
       store,
       tasks,
+      attachmentSecret: Buffer.alloc(32, 7),
+      remote: {
+        async create() {
+          throw new Error("no remote relay");
+        },
+      },
     });
     authStore = new AuthStore(join(dir, "auth.json"));
     await authStore.load();

@@ -9,15 +9,7 @@ import type {
 } from "./api/index.ts";
 import type { InboxService } from "./api/index.ts";
 import type { SystemService } from "./api/index.ts";
-import type {
-  TaskBashService,
-  TaskCompactService,
-  TaskMutationService,
-  TaskPermissionService,
-  TaskPromptService,
-  TaskReadService,
-} from "./api/index.ts";
-import type { TaskListItem, TaskOps } from "./api/index.ts";
+import type { TaskOps } from "./api/index.ts";
 import type { ClientRegistry } from "./client-registry.ts";
 import type { Config } from "./config.ts";
 import { projectStoredEvents, toEventFeedEntries } from "./event-egress.ts";
@@ -27,24 +19,13 @@ import { handleShareRoutes } from "./share/routes.ts";
 import type { SseManager } from "./sse-manager.ts";
 import type { Store } from "./store/index.ts";
 import { createSystemService } from "./system-ops.ts";
-import { createTaskBashService, type TaskManager } from "./task/index.ts";
-import { createTaskCompactService } from "./task-compact.ts";
-import { createTaskMutationService } from "./task-mutations.ts";
-import { createTaskPermissionService } from "./task-permissions.ts";
-import { createTaskPromptService } from "./task-prompt.ts";
-import { createTaskReadService } from "./task-reads.ts";
+import type { TaskManager } from "./task/index.ts";
 import type { AgentEvent } from "./types.ts";
-
-export interface HostStatusRegistryLike extends HostStatusReader {
-  listRemoteChildrenOf(
-    parentTaskIds: ReadonlySet<string>,
-  ): Promise<Array<TaskListItem & { parentTaskId: string }>>;
-}
 
 export interface CoreServicesDeps {
   store: Store;
   tasks?: TaskManager;
-  taskOps?: TaskOps;
+  taskOps: TaskOps;
   linkSyncOwner?: LinkSyncOwnerPort;
   sseManager: SseManager;
   clientRegistry?: ClientRegistry;
@@ -61,18 +42,12 @@ export interface CoreServicesDeps {
   pushService?: PushService;
   serverVersion?: string;
   shareConfig?: Config["share"];
-  hostRegistry?: HostStatusRegistryLike;
+  hostRegistry?: HostStatusReader;
   attachmentSecret: Buffer;
 }
 
 export interface CoreServices {
-  taskOps?: TaskOps;
-  taskPrompt: TaskPromptService;
-  taskBash: TaskBashService;
-  taskCompact: TaskCompactService;
-  taskPermissions: TaskPermissionService;
-  taskMutations: TaskMutationService;
-  taskReads: TaskReadService;
+  taskOps: TaskOps;
   inbox: InboxService;
   system: SystemService;
   ops: OpsPersistencePort;
@@ -110,35 +85,6 @@ export function createCoreServices(deps: CoreServicesDeps): CoreServices {
     sseManager.broadcast(event);
   };
 
-  const taskPrompt = createTaskPromptService({ store, tasks });
-  const taskBash = createTaskBashService({
-    store,
-    tasks,
-    bashOutputLimit: deps.limits.bash_output,
-    broadcast,
-  });
-  const taskCompact = createTaskCompactService({ store, tasks, broadcast });
-  const taskPermissions = createTaskPermissionService({
-    store,
-    tasks,
-    pushService,
-  });
-  const taskMutations = createTaskMutationService({
-    store,
-    tasks,
-    taskOps: deps.taskOps,
-    agentIds: deps.agentDirectory.list().agents.map((entry) => entry.id),
-    hasConfiguredHosts: deps.hostRegistry
-      ? () => deps.hostRegistry!.listHostStatus().length > 0
-      : undefined,
-    broadcast,
-  });
-  const taskReads = createTaskReadService({
-    store,
-    tasks,
-    attachmentSecret: deps.attachmentSecret,
-    hostChildrenReader: deps.hostRegistry,
-  });
   const inbox = createInboxService({
     store,
     tasks,
@@ -228,13 +174,7 @@ export function createCoreServices(deps: CoreServicesDeps): CoreServices {
     : undefined;
 
   return {
-    taskOps: deps.tasks ? deps.taskOps : undefined,
-    taskPrompt,
-    taskBash,
-    taskCompact,
-    taskPermissions,
-    taskMutations,
-    taskReads,
+    taskOps: deps.taskOps,
     inbox,
     system,
     ops: store.ops,

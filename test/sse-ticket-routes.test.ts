@@ -100,7 +100,11 @@ describe("SSE ticket flow", () => {
       tasks: {} as never,
       linkSyncOwner,
       taskOps: {
-        async create(_caller: { kind: string }, input: { parentId?: string }) {
+        executionAvailable: true,
+        async createFromRest(
+          _caller: { kind: string },
+          input: { parentId?: string },
+        ) {
           store.createDeferredRemoteTask({
             id: "new-subscription-child",
             cwd: tmpDir,
@@ -112,22 +116,25 @@ describe("SSE ticket flow", () => {
             creationAnchor: {},
           });
           return {
-            task: {
-              id: "new-subscription-child",
-              title: "New subscription child",
-              agentId: "mock",
-              cwd: tmpDir,
-              model: null,
-              thinking: null,
-              parentId: null,
-              workflowStatus: "idle" as const,
-              source: "host",
-            },
-            session: {
-              cwdDisplay: tmpDir,
-              parentAgentId: null,
-              configOptions: [],
-              agentCommands: { epoch: "test", revision: 0, commands: [] },
+            kind: "created" as const,
+            result: {
+              task: {
+                id: "new-subscription-child",
+                title: "New subscription child",
+                agentId: "mock",
+                cwd: tmpDir,
+                model: null,
+                thinking: null,
+                parentId: null,
+                workflowStatus: "idle" as const,
+                source: "host",
+              },
+              session: {
+                cwdDisplay: tmpDir,
+                parentAgentId: null,
+                configOptions: [],
+                agentCommands: { epoch: "test", revision: 0, commands: [] },
+              },
             },
           };
         },

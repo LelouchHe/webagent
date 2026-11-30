@@ -1,19 +1,27 @@
 import type {
   TaskCancelHostCommand,
-  TaskCancelHostOutcome,
   TaskCreateHostCommand,
-  TaskCreateHostOutcome,
   TaskHost,
 } from "./api.ts";
-import type { TaskCreateResult, TaskListItem } from "../api/index.ts";
+import type {
+  TaskCancelResult,
+  TaskCreateResult,
+  TaskListEntry,
+  TaskListItem,
+} from "../api/index.ts";
 import {
   TaskCreateInputError,
   TaskHostNotConfiguredError,
+  TaskRemoteCancelError,
   TaskRemoteCreateConfigError,
+  TaskRemoteCreatePartialSuccessError,
 } from "../api/index.ts";
 import type { Store } from "../store/index.ts";
-import { TaskNotFoundError } from "../task/index.ts";
+import { AgentNotReadyError, TaskNotFoundError } from "../task/index.ts";
+import { buildTaskCreatedSystemMessage } from "../task-created-message.ts";
+import type { RemoteChildTaskSummary } from "../types.ts";
 import type { LocalTaskHost } from "./local/adapter.ts";
+import { recordTaskCancelEvent } from "./local/task-cancel-record.ts";
 import type { HostRegistry, RemoteTaskTarget } from "./remote/registry.ts";
 
 export interface RemoteTaskCreateInput {
@@ -33,6 +41,7 @@ export interface RoutedRemoteHost {
   create?: RemoteTaskCreateTransport["create"];
   hasConnections?: () => boolean;
   listRemoteChildren?: (taskId: string) => Promise<TaskListItem[]>;
+  listRemoteChildrenOf?: HostRegistry["listRemoteChildrenOf"];
   resolveRemoteChild?: HostRegistry["resolveRemoteChild"];
   resolveRemoteChildByTaskId?: HostRegistry["resolveRemoteChildByTaskId"];
   cancelRemote?: HostRegistry["cancelRemote"];
@@ -94,8 +103,10 @@ export function createTaskHost(deps: {
       : undefined;
 
   return {
+    executionAvailable: local.executionAvailable,
     ...(deleteRemote ? { deleteRemote } : {}),
     async list(principal) {
+      local.assertAgentCaller(principal);
       const [localItems, remoteItems] = await Promise.all([
         local.list(principal),
         remote?.listRemoteChildren?.(principal.taskId) ?? Promise.resolve([]),
@@ -104,6 +115,7 @@ export function createTaskHost(deps: {
     },
 
     async query(command) {
+      local.assertAgentCaller(command.principal);
       const { principal, input } = command;
       const target = remote?.resolveRemoteChild?.(
         principal.taskId,
@@ -116,6 +128,7 @@ export function createTaskHost(deps: {
     },
 
     async read(command) {
+      local.assertAgentCaller(command.principal);
       const { principal, input } = command;
       const target = remote?.resolveRemoteChild?.(
         principal.taskId,
@@ -127,100 +140,449 @@ export function createTaskHost(deps: {
       return local.read(command);
     },
 
-    async create(
-      command: TaskCreateHostCommand,
-    ): Promise<TaskCreateHostOutcome> {
-      if (command.target.host === undefined) {
+    async listRestTasks(_caller, input): Promise<TaskListEntry[]> {
+      const { publicTasks, externalParents } = local.listRestTasksLocal(input);
+      const remoteTasks: RemoteChildTaskSummary[] = (
+        (await remote?.listRemoteChildrenOf?.(
+          new Set(publicTasks.map((task) => task.id)),
+        )) ?? []
+      )
+        .filter(
+          (item): item is typeof item & { host: string } =>
+            typeof item.host === "string",
+        )
+        .map((item) => ({
+          id: item.id,
+          host: item.host,
+          parentId: item.parentTaskId,
+          title: item.title ?? null,
+          ...(item.workflowStatus !== undefined
+            ? { workflowStatus: item.workflowStatus }
+            : {}),
+          ...(item.unreachable ? { unreachable: true } : {}),
+        }));
+      return [...publicTasks, ...remoteTasks, ...externalParents];
+    },
+
+    getStatus(caller, input) {
+      return local.getStatus(caller, input);
+    },
+
+    getDetail(caller, input) {
+      return local.getDetail(caller, input);
+    },
+
+    getSnapshot(_caller, input) {
+      return local.getSnapshot(input);
+    },
+
+    getEvents(caller, input) {
+      return local.getEvents(caller, input);
+    },
+
+    listPermissions(_caller, taskId) {
+      return local.listPermissions(taskId);
+    },
+
+    setTitle(_caller, taskId, readInput) {
+      return local.setTitle(taskId, readInput);
+    },
+
+    startBash(_caller, taskId, readInput) {
+      return local.startBash(taskId, readInput);
+    },
+
+    cancelBash(_caller, taskId) {
+      return local.cancelBash(taskId);
+    },
+
+    clear(_caller, taskId, readInput) {
+      return local.clear(taskId, readInput);
+    },
+
+    bootstrap(_caller) {
+      return local.bootstrap();
+    },
+
+    submitPrompt(_caller, options) {
+      return local.submitPrompt(options);
+    },
+
+    compact(_caller, taskId, readInput, onAccepted) {
+      return local.compact(taskId, readInput, onAccepted);
+    },
+
+    setConfig(_caller, taskId, configId, readInput) {
+      return local.setConfig(taskId, configId, readInput);
+    },
+
+    respondPermission(_caller, taskId, requestId, readInput) {
+      return local.respondPermission(taskId, requestId, readInput);
+    },
+
+    archive(_caller, taskId) {
+      return local.archive(taskId);
+    },
+
+    unarchive(_caller, taskId) {
+      return local.unarchive(taskId);
+    },
+
+    delete(caller, input) {
+      return local.delete(caller, input);
+    },
+
+    sendCollaborationMessage(caller, options) {
+      return local.sendCollaborationMessage(caller, options);
+    },
+
+    // eslint-disable-next-line complexity -- routed create preserves exact caller fence, remote dispatch, partial-success link recording, and post-create broadcast ordering.
+    async create(command: TaskCreateHostCommand): Promise<TaskCreateResult> {
+      const { caller, input, target } = command;
+      const localParentId =
+        caller.kind === "agent"
+          ? caller.taskId
+          : caller.kind === "user"
+            ? (input.parentId ?? store.rootTaskId)
+            : input.parentId;
+      const assertCaller = () => {
+        if (caller.kind !== "agent") return;
+        local.assertAgentCaller(caller);
+        if (
+          input.parentId !== caller.taskId ||
+          input.inheritFromTaskId !== caller.taskId
+        ) {
+          throw new Error("target_not_allowed");
+        }
+      };
+      assertCaller();
+
+      const buildCreatedMessage = (
+        result: TaskCreateResult,
+        remoteHost?: string,
+      ) => {
+        if (caller.kind === "host" || !localParentId || !input.title) {
+          return undefined;
+        }
+        if (result.task.title === null) {
+          throw new Error("task_create_facts_incomplete");
+        }
+        return buildTaskCreatedSystemMessage({
+          taskId: result.task.id,
+          taskTitle: result.task.title,
+          agentId: result.task.agentId,
+          host: remoteHost,
+          cwd: result.task.cwd,
+          model: result.task.model,
+          thinking: result.task.thinking,
+        });
+      };
+
+      if (target.host === undefined) {
         const localOutcome = await local.create(
-          command.caller,
-          {
-            ...command.input,
-            agentId: command.target.agentId,
-          },
-          command.assertCaller,
+          caller,
+          { ...input, agentId: target.agentId },
+          assertCaller,
         );
-        return {
-          kind: "local",
-          replayed: localOutcome.replayed,
-          result: localOutcome.result,
-        };
+        const { result } = localOutcome;
+        if (localOutcome.replayed) {
+          return caller.kind === "agent"
+            ? { ...result, session: undefined }
+            : result;
+        }
+        assertCaller();
+        const taskCreated = buildCreatedMessage(result);
+        if (taskCreated && localParentId) {
+          store.saveEvent(localParentId, "system_message", taskCreated.data, {
+            from_ref: caller.kind === "agent" ? "agent" : "user",
+          });
+        }
+        if (caller.kind !== "agent" && result.session?.configOptions.length) {
+          local.broadcastConfigUpdate({
+            type: "config_option_update",
+            taskId: result.task.id,
+            configOptions: result.session.configOptions,
+          });
+        }
+        return caller.kind === "agent"
+          ? { ...result, session: undefined }
+          : result;
       }
-      if (command.input.model) throw new TaskRemoteCreateConfigError("model");
-      if (command.input.thinking) {
+
+      if (input.model) throw new TaskRemoteCreateConfigError("model");
+      if (input.thinking) {
         throw new TaskRemoteCreateConfigError("thinking");
       }
-      const host = command.target.host;
-      const agentId = command.target.agentId;
+      const remoteHost = target.host;
+      const agentId = target.agentId;
       if (agentId === undefined) {
         throw new TaskCreateInputError(
           "agent_required",
           "A remote target requires an explicit agent",
         );
       }
-      if (!command.parentId) throw new Error("parent_not_found");
-      command.assertRemoteCaller();
-      if (!remote?.create) {
-        throw new TaskHostNotConfiguredError(host);
+      if (!localParentId) throw new Error("parent_not_found");
+      if (
+        caller.kind === "user" &&
+        (!localParentId.trim() || !store.getParentTask(localParentId))
+      ) {
+        throw new Error("parent_not_found");
       }
-      const result = await remote.create(host, {
-        opId: command.input.opId,
+      if (!remote?.create) {
+        throw new TaskHostNotConfiguredError(remoteHost);
+      }
+      const result = await remote.create(remoteHost, {
+        opId: input.opId,
         agentId,
-        parentId: command.parentId,
-        ...(command.input.title === undefined
-          ? {}
-          : { title: command.input.title }),
-        ...(command.input.cwd === undefined ? {} : { cwd: command.input.cwd }),
-        source:
-          command.input.source ??
-          (command.caller.kind === "agent" ? "agent" : "auto"),
+        parentId: localParentId,
+        ...(input.title === undefined ? {} : { title: input.title }),
+        ...(input.cwd === undefined ? {} : { cwd: input.cwd }),
+        source: input.source ?? (caller.kind === "agent" ? "agent" : "auto"),
       });
-      return {
-        kind: "remote",
-        host,
-        result,
-      };
+      try {
+        assertCaller();
+        if (caller.kind === "user" && !store.getParentTask(localParentId)) {
+          throw new Error("parent_not_found");
+        }
+        const taskCreated = buildCreatedMessage(result, remoteHost);
+        if (taskCreated) {
+          store.recordRemoteChild(localParentId, result.task.id, remoteHost, {
+            data: taskCreated.data,
+            fromRef: caller.kind === "agent" ? "agent" : "user",
+          });
+        } else {
+          store.recordRemoteChild(localParentId, result.task.id, remoteHost);
+        }
+      } catch (error) {
+        throw new TaskRemoteCreatePartialSuccessError(
+          remoteHost,
+          result.task.id,
+          { cause: error },
+        );
+      }
+      if (caller.kind === "agent") return { ...result, session: undefined };
+      if (result.session) {
+        return {
+          ...result,
+          task: { ...result.task, parentId: localParentId },
+          session: {
+            ...result.session,
+            parentAgentId: store.getBindingAgent(localParentId) ?? null,
+          },
+        };
+      }
+      return result;
     },
 
-    async cancel(
-      command: TaskCancelHostCommand,
-    ): Promise<TaskCancelHostOutcome> {
-      if (command.kind === "host") {
-        const status = await local.cancel(command.taskId);
-        return { kind: "local", taskId: command.taskId, status };
-      }
-      const route = resolveCancelTarget(command, store, remote);
-      if (route.kind === "not_found") {
-        throw new TaskNotFoundError(route.taskId);
-      }
-      if (route.kind === "local") {
-        if (command.kind === "agent") {
-          command.prepareLocal();
-          const status = await local.cancel(command.targetTaskId);
-          return { kind: "local", taskId: command.targetTaskId, status };
+    async cancel(command: TaskCancelHostCommand): Promise<TaskCancelResult> {
+      const targetTaskId =
+        command.kind === "agent" ? command.targetTaskId : command.taskId;
+
+      const executeHost = async (
+        cmd: Extract<TaskCancelHostCommand, { kind: "host" }>,
+      ): Promise<TaskCancelResult> => {
+        const task = store.getTask(cmd.taskId);
+        const externalParent = store.getExternalParentLink(cmd.taskId);
+        if (!task || externalParent?.remote_host !== cmd.hostName) {
+          return { kind: "not_found", taskId: cmd.taskId };
         }
-        const status = await local.cancel(command.taskId);
-        return { kind: "local", taskId: command.taskId, status };
-      }
-      if (!remote?.cancelRemote) {
-        throw new TaskHostNotConfiguredError(route.target.host);
-      }
-      if (command.kind === "user") {
+        if (!local.executionAvailable) {
+          return {
+            kind: "ok",
+            outcome: { accepted: true, taskId: cmd.taskId, status: "idle" },
+          };
+        }
+        const status = await local.cancel(cmd.taskId);
+        if (cmd.actor.kind === "agent") {
+          const targetTask = store.getTaskIncludingDeleted(cmd.taskId);
+          recordTaskCancelEvent({
+            store,
+            role: "target",
+            sourceTaskId: externalParent.remote_task_id,
+            sourceLabel: cmd.actor.sourceLabel,
+            targetTaskId: cmd.taskId,
+            targetLabel: targetTask?.title ?? cmd.taskId.slice(0, 8),
+            reason: cmd.actor.reason,
+            status,
+          });
+        }
+        return {
+          kind: "ok",
+          outcome: { accepted: true, taskId: cmd.taskId, status },
+        };
+      };
+
+      const executeUser = async (
+        cmd: Extract<TaskCancelHostCommand, { kind: "user" }>,
+      ): Promise<TaskCancelResult> => {
+        const localTask = store.getTask(cmd.taskId);
+        if (!local.executionAvailable) {
+          if (localTask) {
+            return {
+              kind: "ok",
+              outcome: {
+                accepted: true,
+                taskId: cmd.taskId,
+                status: "idle",
+              },
+            };
+          }
+          return { kind: "not_found", taskId: cmd.taskId };
+        }
+        if (!localTask && !remote?.hasConnections?.()) {
+          return { kind: "not_found", taskId: cmd.taskId };
+        }
+        const route = resolveCancelTarget(cmd, store, remote);
+        if (route.kind === "not_found") {
+          return { kind: "not_found", taskId: cmd.taskId };
+        }
+        if (route.kind === "local") {
+          const status = await local.cancel(cmd.taskId);
+          return {
+            kind: "ok",
+            outcome: { accepted: true, taskId: cmd.taskId, status },
+          };
+        }
+        if (!remote?.cancelRemote) {
+          throw new TaskHostNotConfiguredError(route.target.host);
+        }
         const status = await remote.cancelRemote(route.target, {
           kind: "user",
         });
-        return { kind: "remote", taskId: route.target.taskId, status };
+        return {
+          kind: "ok",
+          outcome: { accepted: true, taskId: route.target.taskId, status },
+        };
+      };
+
+      const executeAgent = async (
+        cmd: Extract<TaskCancelHostCommand, { kind: "agent" }>,
+      ): Promise<TaskCancelResult> => {
+        local.assertAgentCaller(cmd.principal);
+        const sourceTaskId = cmd.principal.taskId;
+        const route = resolveCancelTarget(
+          {
+            kind: "agent",
+            sourceTaskId,
+            targetTaskId: cmd.targetTaskId,
+          },
+          store,
+          remote,
+        );
+        if (route.kind === "not_found") {
+          return { kind: "not_found", taskId: cmd.targetTaskId };
+        }
+        if (route.kind === "local") {
+          const source = store.getTask(sourceTaskId);
+          if (!source) return { kind: "not_found", taskId: sourceTaskId };
+          const target = store.getTask(cmd.targetTaskId);
+          if (!target) return { kind: "not_found", taskId: cmd.targetTaskId };
+          if (target.parent_id !== source.id) {
+            return { kind: "target_not_allowed" };
+          }
+          const status = await local.cancel(cmd.targetTaskId);
+          local.assertAgentCaller(cmd.principal);
+          const sourceTask = store.getTaskIncludingDeleted(sourceTaskId);
+          const targetTask = store.getTaskIncludingDeleted(cmd.targetTaskId);
+          const sourceLabel = sourceTask?.title ?? sourceTaskId.slice(0, 8);
+          const targetLabel = targetTask?.title ?? cmd.targetTaskId.slice(0, 8);
+          for (const role of ["source", "target"] as const) {
+            recordTaskCancelEvent({
+              store,
+              role,
+              sourceTaskId,
+              sourceLabel,
+              targetTaskId: cmd.targetTaskId,
+              targetLabel,
+              reason: cmd.reason,
+              status,
+            });
+          }
+          return {
+            kind: "ok",
+            outcome: { accepted: true, taskId: cmd.targetTaskId, status },
+          };
+        }
+
+        if (!remote?.cancelRemote) {
+          throw new TaskHostNotConfiguredError(route.target.host);
+        }
+        const sourceTask = store.getTask(sourceTaskId);
+        if (!sourceTask) return { kind: "execution_replaced" };
+        const remoteSourceLabel = cmd.formatRemoteSourceLabel(
+          sourceTask.title,
+          sourceTaskId,
+        );
+        const status = await remote.cancelRemote(
+          route.target,
+          {
+            kind: "agent",
+            reason: cmd.reason,
+            sourceLabel: remoteSourceLabel,
+          },
+          () => {
+            local.assertAgentCaller(cmd.principal);
+          },
+        );
+        local.assertAgentCaller(cmd.principal);
+        const targetLabel =
+          store.getRemoteChildTitle(sourceTaskId, route.target.taskId) ??
+          route.target.taskId.slice(0, 8);
+        recordTaskCancelEvent({
+          store,
+          role: "source",
+          sourceTaskId,
+          sourceLabel: remoteSourceLabel,
+          targetTaskId: route.target.taskId,
+          targetLabel,
+          reason: cmd.reason,
+          status,
+        });
+        return {
+          kind: "ok",
+          outcome: { accepted: true, taskId: route.target.taskId, status },
+        };
+      };
+
+      try {
+        if (command.kind === "host") return await executeHost(command);
+        if (command.kind === "user") return await executeUser(command);
+        return await executeAgent(command);
+      } catch (error) {
+        if (error instanceof AgentNotReadyError) {
+          return { kind: "agent_not_ready", taskId: targetTaskId };
+        }
+        if (error instanceof TaskNotFoundError) {
+          return { kind: "not_found", taskId: targetTaskId };
+        }
+        if (error instanceof TaskRemoteCancelError) {
+          if (error.detail.kind === "rejected") {
+            return {
+              kind: "remote_rejected",
+              host: error.host,
+              remoteStatus: error.detail.status,
+              reason: error.detail.reason,
+            };
+          }
+          return {
+            kind: "remote_unknown",
+            host: error.host,
+            reason: error.detail.reason,
+          };
+        }
+        if (error instanceof Error) {
+          if (error.message === "execution_replaced") {
+            return { kind: "execution_replaced" };
+          }
+          if (error.message === "target_not_allowed") {
+            return { kind: "target_not_allowed" };
+          }
+          if (error.message === "task_not_found") {
+            return { kind: "not_found", taskId: targetTaskId };
+          }
+        }
+        throw error;
       }
-      const { sourceLabel } = command.prepareRemote();
-      const status = await remote.cancelRemote(
-        route.target,
-        {
-          kind: "agent",
-          reason: command.reason,
-          sourceLabel,
-        },
-        command.beforeSend,
-      );
-      return { kind: "remote", taskId: route.target.taskId, status };
     },
 
     async send(command) {
@@ -231,8 +593,8 @@ export function createTaskHost(deps: {
         matchesExternalParent,
         prepareRemoteSend,
         prepareLocalSend,
-        recordLocalSend,
       } = command;
+      local.assertAgentCaller(principal);
       const target = remote?.resolveRemoteChild?.(
         principal.taskId,
         targetTaskId,
@@ -283,43 +645,18 @@ export function createTaskHost(deps: {
           body,
         });
         return {
-          kind: "remote",
-          result: {
-            messageId: row.entry_id,
-            deliveryId: row.delivery_id ?? undefined,
-            targetTaskId: remoteLink.remoteTaskId,
-            targetLabel,
-            sourceLabel,
-          },
+          messageId: row.entry_id,
+          deliveryId: row.delivery_id ?? undefined,
+          targetTaskId: remoteLink.remoteTaskId,
+          targetLabel,
+          sourceLabel,
         };
       }
-      const result = await local.send(
-        principal,
-        targetTaskId,
-        body,
-        prepareLocalSend,
-        recordLocalSend,
-      );
-      return { kind: "local", result };
+      return local.send(principal, targetTaskId, body, prepareLocalSend);
     },
 
-    deliverReport(report) {
-      if (!report.targetIsLocal) {
-        const link = store.getExternalParentLink(report.sourceTaskId);
-        if (link?.remote_task_id !== report.targetTaskId) {
-          throw new Error("external_parent_link_missing");
-        }
-        store.enqueueLinkReport({
-          remoteRole: "parent",
-          remoteHost: link.remote_host,
-          sourceTaskId: report.sourceTaskId,
-          targetTaskId: report.targetTaskId,
-          sourceLabel: report.sourceLabel,
-          body: report.body,
-        });
-        return {};
-      }
-      return local.deliverReport(report);
+    update(command) {
+      return local.update(command);
     },
   };
 }

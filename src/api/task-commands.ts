@@ -11,15 +11,13 @@ import type {
   TaskStatusResponse,
 } from "../contracts/index.ts";
 import type {
-  HostCaller,
   TaskCancelOutcome,
+  TaskCreateFailure,
+  TaskCreateResult,
   TaskWorkflowStatus,
-  UserCaller,
 } from "./tasks.ts";
 
 export type { PromptAttachmentRef, PublicPendingPermission };
-
-export type TaskServiceCaller = UserCaller | HostCaller;
 
 // --- Prompt ---
 
@@ -65,22 +63,6 @@ export type SubmitPromptResult =
   | { kind: "invalid_input"; message: string }
   | { kind: "unknown_command"; command: string; prefix: "//" };
 
-// --- Bash ---
-
-export type BashBodyReadResult =
-  | { kind: "ok"; command?: string }
-  | { kind: "invalid_json" }
-  | { kind: "invalid_input"; message: string };
-
-export type StartBashResult =
-  | { kind: "accepted" }
-  | { kind: "not_found" }
-  | { kind: "manager_unavailable" }
-  | { kind: "already_running" }
-  | { kind: "invalid_input"; message: string };
-
-export type CancelBashResult = { kind: "ok" } | { kind: "not_found" };
-
 // --- Config ---
 
 export type SetConfigBodyReadResult =
@@ -97,6 +79,56 @@ export type SetConfigResult =
   | { kind: "execution_replaced" }
   | { kind: "resume_failed"; message: string }
   | { kind: "failed"; message: string };
+
+// --- Compact ---
+
+export type CompactBodyReadResult =
+  | { kind: "ok"; prompt?: string }
+  | { kind: "invalid_json" }
+  | { kind: "invalid_input"; message: string };
+
+export type CompactResult =
+  | { kind: "accepted" }
+  | { kind: "not_found" }
+  | { kind: "invalid_input"; message: string }
+  | { kind: "manager_unavailable" }
+  | { kind: "agent_unavailable"; message: string }
+  | { kind: "agent_not_ready" }
+  | { kind: "resume_failed"; message: string }
+  | { kind: "busy"; message: string; busyKind?: "agent" | "bash" | null }
+  | { kind: "already_pending" }
+  | { kind: "session_unavailable" };
+
+// --- Permissions ---
+
+export type PermissionResponseBodyReadResult =
+  | { kind: "ok"; optionId?: string; denied?: boolean }
+  | { kind: "invalid_json" }
+  | { kind: "invalid_input"; message: string };
+
+export type RespondPermissionResult =
+  | { kind: "ok" }
+  | { kind: "not_found" }
+  | { kind: "task_mismatch" }
+  | { kind: "agent_not_ready" }
+  | { kind: "invalid_input"; message: string }
+  | { kind: "execution_replaced" };
+
+// --- Bash ---
+
+export type BashBodyReadResult =
+  | { kind: "ok"; command?: string }
+  | { kind: "invalid_json" }
+  | { kind: "invalid_input"; message: string };
+
+export type StartBashResult =
+  | { kind: "accepted" }
+  | { kind: "not_found" }
+  | { kind: "manager_unavailable" }
+  | { kind: "already_running" }
+  | { kind: "invalid_input"; message: string };
+
+export type CancelBashResult = { kind: "ok" } | { kind: "not_found" };
 
 // --- Title ---
 
@@ -133,25 +165,6 @@ export type BootstrapResult =
   | { kind: "manager_unavailable" }
   | { kind: "failed"; message: string };
 
-// --- Compact ---
-
-export type CompactBodyReadResult =
-  | { kind: "ok"; prompt?: string }
-  | { kind: "invalid_json" }
-  | { kind: "invalid_input"; message: string };
-
-export type CompactResult =
-  | { kind: "accepted" }
-  | { kind: "not_found" }
-  | { kind: "invalid_input"; message: string }
-  | { kind: "manager_unavailable" }
-  | { kind: "agent_unavailable"; message: string }
-  | { kind: "agent_not_ready" }
-  | { kind: "resume_failed"; message: string }
-  | { kind: "busy"; message: string; busyKind?: "agent" | "bash" | null }
-  | { kind: "already_pending" }
-  | { kind: "session_unavailable" };
-
 // --- Clear ---
 
 export type ClearBodyReadResult =
@@ -179,6 +192,56 @@ export type ClearResult =
   | { kind: "busy"; message: string }
   | { kind: "invalid_input"; message: string }
   | { kind: "agent_unavailable"; message: string; agentId: string };
+
+// --- REST Reads ---
+
+export interface RestTaskListInput {
+  source?: string;
+  agentId?: string;
+  archived: boolean;
+}
+
+export type TaskStatusResult = TaskStatusResponse;
+
+export type GetTaskStatusResult =
+  { kind: "ok"; data: TaskStatusResult } | { kind: "not_found" };
+
+export interface TaskDetailResult {
+  id: string;
+  cwd: string | undefined;
+  cwdDisplay: string | undefined;
+  parentId: string | null;
+  parentAgentId: string | null;
+  agentId: string | null;
+  title: string | null;
+  source: string;
+  model: string | null;
+  mode: string | null;
+  workflowStatus: TaskWorkflowStatus;
+  archived: boolean;
+  configOptions: ConfigOption[];
+}
+
+export type GetTaskDetailResult =
+  { kind: "ok"; data: TaskDetailResult } | { kind: "not_found" };
+
+export type GetTaskSnapshotResult =
+  | { kind: "ok"; data: TaskSnapshotResponse }
+  | { kind: "not_found" }
+  | { kind: "manager_unavailable" };
+
+export interface GetTaskEventsInput {
+  taskId: string;
+  excludeThinking: boolean;
+  afterSeq?: number;
+  beforeSeq?: number;
+  upToSeq?: number;
+  text?: string;
+  limit?: number;
+}
+
+export type GetTaskEventsResult =
+  { kind: "ok"; data: TaskEventsResponse } | { kind: "not_found" };
 
 // --- Archive / Unarchive ---
 
@@ -212,31 +275,24 @@ export type UnarchiveResult =
     }
   | { kind: "failed"; message: string };
 
-// --- Cancel (HTTP user + host external-edge gate) ---
+// --- Cancel ---
 
 export type HostCancelActorInput =
   { kind: "user" } | { kind: "agent"; sourceLabel: string; reason: string };
 
-export type CancelTaskCommand =
-  | { kind: "user"; taskId: string }
-  | {
-      kind: "host";
-      hostName: string;
-      taskId: string;
-      actor: HostCancelActorInput;
-    };
-
-export type CancelTaskResult =
-  | { kind: "ok"; status: TaskCancelOutcome["status"] }
-  | { kind: "not_found" }
-  | { kind: "agent_not_ready" }
+export type TaskCancelResult =
+  | { kind: "ok"; outcome: TaskCancelOutcome }
+  | { kind: "not_found"; taskId: string }
+  | { kind: "agent_not_ready"; taskId: string }
   | {
       kind: "remote_rejected";
       host: string;
       remoteStatus: number;
       reason: string;
     }
-  | { kind: "remote_unknown"; host: string; reason: string };
+  | { kind: "remote_unknown"; host: string; reason: string }
+  | { kind: "execution_replaced" }
+  | { kind: "target_not_allowed" };
 
 // --- Delete / ExitRoot ---
 
@@ -280,29 +336,13 @@ export type DeleteTaskResult =
     }
   | { kind: "invalid"; message: string };
 
-// --- Permissions ---
+// --- Collaboration message (REST user send) ---
 
-export type PermissionResponseBodyReadResult =
-  | { kind: "ok"; optionId?: string; denied?: boolean }
-  | { kind: "invalid_json" }
-  | { kind: "invalid_input"; message: string };
-
-export type RespondPermissionResult =
-  | { kind: "ok" }
-  | { kind: "not_found" }
-  | { kind: "task_mismatch" }
-  | { kind: "agent_not_ready" }
-  | { kind: "invalid_input"; message: string }
-  | { kind: "execution_replaced" };
-
-// --- Collaboration message ---
-
-export interface SendCollaborationMessageOptions {
+export interface SendCollaborationMessageInput {
   sourceTaskId: string;
   targetTaskId: string;
   body: string;
   opId: string | null;
-  callerTokenName?: string;
 }
 
 export type SendCollaborationMessageResult =
@@ -347,140 +387,9 @@ export interface RestTaskCreateInput {
 }
 
 export type RestTaskCreateResult =
-  | { kind: "created"; result: import("./tasks.ts").TaskCreateResult }
+  | { kind: "created"; result: TaskCreateResult }
   | { kind: "manager_unavailable" }
-  | { kind: "invalid_input"; message: string };
+  | { kind: "invalid_input"; message: string }
+  | TaskCreateFailure;
 
-// --- Reads ---
-
-export interface RestTaskListInput {
-  source?: string;
-  agentId?: string;
-  archived: boolean;
-}
-
-export type TaskStatusResult = TaskStatusResponse;
-
-export type GetTaskStatusResult =
-  { kind: "ok"; data: TaskStatusResult } | { kind: "not_found" };
-
-export interface TaskDetailResult {
-  id: string;
-  cwd: string | undefined;
-  cwdDisplay: string | undefined;
-  parentId: string | null;
-  parentAgentId: string | null;
-  agentId: string | null;
-  title: string | null;
-  source: string;
-  model: string | null;
-  mode: string | null;
-  workflowStatus: TaskWorkflowStatus;
-  archived: boolean;
-  configOptions: ConfigOption[];
-}
-
-export type GetTaskDetailResult =
-  { kind: "ok"; data: TaskDetailResult } | { kind: "not_found" };
-
-export type GetTaskSnapshotResult =
-  | { kind: "ok"; data: TaskSnapshotResponse }
-  | { kind: "not_found" }
-  | { kind: "manager_unavailable" };
-
-export interface GetTaskEventsInput {
-  caller?: TaskServiceCaller;
-  taskId: string;
-  excludeThinking: boolean;
-  afterSeq?: number;
-  beforeSeq?: number;
-  upToSeq?: number;
-  text?: string;
-  limit?: number;
-}
-
-export type GetTaskEventsResult =
-  { kind: "ok"; data: TaskEventsResponse } | { kind: "not_found" };
-
-// --- Service ports ---
-
-export interface TaskPromptService {
-  submitPrompt(options: SubmitPromptOptions): Promise<void>;
-}
-
-export interface TaskBashService {
-  startBash(
-    taskId: string,
-    readInput: () => Promise<BashBodyReadResult>,
-  ): Promise<StartBashResult>;
-  cancelBash(taskId: string): CancelBashResult;
-}
-
-export interface TaskCompactService {
-  compact(
-    taskId: string,
-    readInput: () => Promise<CompactBodyReadResult>,
-    /**
-     * Invoked synchronously right after launching the background compaction
-     * chain — before any microtask continuation of `promptForText` can run.
-     */
-    onAccepted: () => void,
-  ): Promise<CompactResult>;
-}
-
-export interface TaskPermissionService {
-  listPermissions(taskId: string): PublicPendingPermission[];
-  respondPermission(
-    taskId: string,
-    requestId: string,
-    readInput: () => Promise<PermissionResponseBodyReadResult>,
-  ): Promise<RespondPermissionResult>;
-}
-
-export interface TaskMutationService {
-  createFromRest(
-    caller: TaskServiceCaller,
-    input: RestTaskCreateInput,
-  ): Promise<RestTaskCreateResult>;
-  setConfig(
-    taskId: string,
-    configId: string,
-    readInput: () => Promise<SetConfigBodyReadResult>,
-  ): Promise<SetConfigResult>;
-  setTitle(
-    taskId: string,
-    readInput: () => Promise<SetTitleBodyReadResult>,
-  ): Promise<SetTitleResult>;
-  bootstrap(): Promise<BootstrapResult>;
-  clear(
-    taskId: string,
-    readInput: () => Promise<ClearBodyReadResult>,
-  ): Promise<ClearResult>;
-  archive(taskId: string): ArchiveResult;
-  unarchive(taskId: string): UnarchiveResult;
-  cancel(command: CancelTaskCommand): Promise<CancelTaskResult>;
-  delete(input: {
-    caller?: TaskServiceCaller;
-    taskId: string;
-    clientOpId: string | null;
-  }): Promise<DeleteTaskResult>;
-  isTaskManagerAvailable(): boolean;
-  sendCollaborationMessage(
-    options: SendCollaborationMessageOptions,
-  ): SendCollaborationMessageResult;
-}
-
-export interface TaskReadService {
-  listRestTasks(input: RestTaskListInput): Promise<TaskListEntry[]>;
-  getStatus(input: {
-    caller?: TaskServiceCaller;
-    taskId: string;
-  }): GetTaskStatusResult;
-  getDetail(input: {
-    caller?: TaskServiceCaller;
-    taskId: string;
-    warm: boolean;
-  }): GetTaskDetailResult;
-  getSnapshot(input: { taskId: string; warm: boolean }): GetTaskSnapshotResult;
-  getEvents(input: GetTaskEventsInput): GetTaskEventsResult;
-}
+export type { TaskListEntry };

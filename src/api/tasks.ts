@@ -1,9 +1,44 @@
-import type { AgentCommandSnapshot, ConfigOption } from "../types.ts";
+import type { AgentCommandSnapshot, ConfigOption } from "../contracts/index.ts";
 import type {
   TaskUpdateStatus,
   WorkflowStatus,
 } from "../shared/workflow-status.ts";
+import type {
+  ArchiveResult,
+  BashBodyReadResult,
+  BootstrapResult,
+  CancelBashResult,
+  ClearBodyReadResult,
+  ClearResult,
+  CompactBodyReadResult,
+  CompactResult,
+  DeleteTaskResult,
+  GetTaskDetailResult,
+  GetTaskEventsInput,
+  GetTaskEventsResult,
+  GetTaskSnapshotResult,
+  GetTaskStatusResult,
+  HostCancelActorInput,
+  PermissionResponseBodyReadResult,
+  PublicPendingPermission,
+  RespondPermissionResult,
+  RestTaskCreateInput,
+  RestTaskCreateResult,
+  RestTaskListInput,
+  SendCollaborationMessageInput,
+  SendCollaborationMessageResult,
+  SetConfigBodyReadResult,
+  SetConfigResult,
+  SetTitleBodyReadResult,
+  SetTitleResult,
+  StartBashResult,
+  SubmitPromptOptions,
+  TaskCancelResult,
+  TaskListEntry,
+  UnarchiveResult,
+} from "./task-commands.ts";
 
+export type { TaskUpdateStatus };
 export type TaskWorkflowStatus = WorkflowStatus;
 
 export interface TaskHistoryRow {
@@ -111,15 +146,9 @@ export type TaskCancelCommand =
     }
   | {
       kind: "host";
+      hostName: string;
       taskId: string;
-      actor:
-        | { kind: "user" }
-        | {
-            kind: "agent";
-            sourceTaskId: string;
-            sourceLabel: string;
-            reason: string;
-          };
+      actor: HostCancelActorInput;
     };
 
 export type TaskRemoteCancelErrorDetail =
@@ -395,6 +424,109 @@ export function isTaskCreateError(error: unknown): error is TaskCreateError {
   return error instanceof CreateError;
 }
 
+export type TaskHistoryErrorDetail =
+  | {
+      kind: "query_response_too_large";
+      requiredBytes: number;
+      limitBytes: number;
+      maxSeq: number;
+      hintRange: [number, number];
+    }
+  | {
+      kind: "read_response_too_large";
+      requiredBytes: number;
+      limitBytes: number;
+      seqs: number[];
+    }
+  | { kind: "unknown_seq"; missing: number[] }
+  | { kind: "too_many_seqs"; limit: number };
+
+export class TaskHistoryError extends Error {
+  readonly detail: TaskHistoryErrorDetail;
+
+  constructor(detail: TaskHistoryErrorDetail, message: string) {
+    super(message);
+    this.name = "TaskHistoryError";
+    this.detail = detail;
+  }
+}
+
+export type TaskListCommandResult =
+  | { kind: "ok"; items: TaskListItem[] }
+  | { kind: "execution_replaced" }
+  | { kind: "task_not_found" };
+
+export type TaskQueryCommandResult =
+  | { kind: "ok"; data: TaskQueryResult }
+  | { kind: "execution_replaced" }
+  | { kind: "target_not_allowed" }
+  | {
+      kind: "response_too_large";
+      requiredBytes: number;
+      limitBytes: number;
+      maxSeq: number;
+      hintRange: [number, number];
+    };
+
+export type TaskReadCommandResult =
+  | { kind: "ok"; data: TaskReadResult }
+  | { kind: "execution_replaced" }
+  | { kind: "target_not_allowed" }
+  | { kind: "unknown_seq"; missing: number[] }
+  | { kind: "too_many_seqs"; limit: number }
+  | {
+      kind: "response_too_large";
+      requiredBytes: number;
+      limitBytes: number;
+      seqs: number[];
+    };
+
+export type TaskSendCommandResult =
+  | { kind: "ok"; data: TaskSendResult }
+  | { kind: "execution_replaced" }
+  | { kind: "task_not_found" }
+  | { kind: "target_not_allowed" };
+
+export type TaskUpdateCommandResult =
+  | { kind: "ok"; note?: string }
+  | { kind: "execution_replaced" }
+  | { kind: "task_not_found" }
+  | { kind: "external_parent_link_missing" };
+
+export type TaskCreateFailure =
+  | { kind: "agent_not_configured"; agentId: string }
+  | {
+      kind: "agent_start";
+      agentId: string;
+      reason: string;
+      unavailable: boolean;
+    }
+  | {
+      kind: "config";
+      reason: "unsupported" | "invalid";
+      logicalId: "model" | "thinking";
+      agentId: string;
+      requestedValue: string;
+      supportedValues: readonly string[];
+      currentValue: string | null;
+    }
+  | { kind: "conflict"; message: string }
+  | { kind: "deleted"; message: string }
+  | { kind: "input"; code: string; clientMessage: string }
+  | { kind: "host_not_configured"; host: string }
+  | { kind: "remote_config"; logicalId: "model" | "thinking" }
+  | { kind: "rejected"; host: string; status: number; reason: string }
+  | { kind: "not_sent"; host: string; reason: string }
+  | { kind: "unknown"; host: string; reason: string }
+  | { kind: "partial_success"; host: string; remoteTaskId: string }
+  | { kind: "parent_not_found" }
+  | { kind: "execution_replaced" }
+  | { kind: "target_not_allowed" }
+  | { kind: "task_not_found" };
+
+export type TaskCreateCommandResult =
+  { kind: "ok"; result: TaskCreateResult } | TaskCreateFailure;
+
 /**
  * Task operations supplied by Core behind HTTP and MCP entrypoints.
  *
@@ -404,19 +536,103 @@ export function isTaskCreateError(error: unknown): error is TaskCreateError {
  * rotation that lands while a request is in flight cannot be written through.
  */
 export interface TaskOps {
-  list(caller: AgentCaller): Promise<TaskListItem[]>;
-  query(caller: AgentCaller, input: TaskQueryInput): Promise<TaskQueryResult>;
-  read(caller: AgentCaller, input: TaskReadInput): Promise<TaskReadResult>;
-  cancel(command: TaskCancelCommand): Promise<TaskCancelOutcome>;
-  create(caller: Caller, input: TaskCreateInput): Promise<TaskCreateResult>;
+  readonly executionAvailable: boolean;
+  list(caller: AgentCaller): Promise<TaskListCommandResult>;
+  query(
+    caller: AgentCaller,
+    input: TaskQueryInput,
+  ): Promise<TaskQueryCommandResult>;
+  read(
+    caller: AgentCaller,
+    input: TaskReadInput,
+  ): Promise<TaskReadCommandResult>;
+  listRestTasks(
+    caller: UserCaller,
+    input: RestTaskListInput,
+  ): Promise<TaskListEntry[]>;
+  getStatus(
+    caller: UserCaller | HostCaller,
+    input: { taskId: string },
+  ): GetTaskStatusResult;
+  getDetail(
+    caller: UserCaller | HostCaller,
+    input: { taskId: string; warm: boolean },
+  ): GetTaskDetailResult;
+  getSnapshot(
+    caller: UserCaller,
+    input: { taskId: string; warm: boolean },
+  ): GetTaskSnapshotResult;
+  getEvents(
+    caller: UserCaller | HostCaller,
+    input: GetTaskEventsInput,
+  ): GetTaskEventsResult;
+  listPermissions(
+    caller: UserCaller,
+    taskId: string,
+  ): PublicPendingPermission[];
+  setTitle(
+    caller: UserCaller,
+    taskId: string,
+    readInput: () => Promise<SetTitleBodyReadResult>,
+  ): Promise<SetTitleResult>;
+  startBash(
+    caller: UserCaller,
+    taskId: string,
+    readInput: () => Promise<BashBodyReadResult>,
+  ): Promise<StartBashResult>;
+  cancelBash(caller: UserCaller, taskId: string): CancelBashResult;
+  clear(
+    caller: UserCaller,
+    taskId: string,
+    readInput: () => Promise<ClearBodyReadResult>,
+  ): Promise<ClearResult>;
+  bootstrap(caller: UserCaller): Promise<BootstrapResult>;
+  submitPrompt(caller: UserCaller, options: SubmitPromptOptions): Promise<void>;
+  compact(
+    caller: UserCaller,
+    taskId: string,
+    readInput: () => Promise<CompactBodyReadResult>,
+    onAccepted: () => void,
+  ): Promise<CompactResult>;
+  setConfig(
+    caller: UserCaller,
+    taskId: string,
+    configId: string,
+    readInput: () => Promise<SetConfigBodyReadResult>,
+  ): Promise<SetConfigResult>;
+  respondPermission(
+    caller: UserCaller,
+    taskId: string,
+    requestId: string,
+    readInput: () => Promise<PermissionResponseBodyReadResult>,
+  ): Promise<RespondPermissionResult>;
+  archive(caller: UserCaller, taskId: string): ArchiveResult;
+  unarchive(caller: UserCaller, taskId: string): UnarchiveResult;
+  delete(
+    caller: UserCaller | HostCaller,
+    input: { taskId: string; clientOpId: string | null },
+  ): Promise<DeleteTaskResult>;
+  createFromRest(
+    caller: UserCaller | HostCaller,
+    input: RestTaskCreateInput,
+  ): Promise<RestTaskCreateResult>;
+  sendCollaborationMessage(
+    caller: UserCaller,
+    options: SendCollaborationMessageInput,
+  ): SendCollaborationMessageResult;
+  cancel(command: TaskCancelCommand): Promise<TaskCancelResult>;
+  create(
+    caller: Caller,
+    input: TaskCreateInput,
+  ): Promise<TaskCreateCommandResult>;
   send(
     caller: AgentCaller,
     targetTaskId: string,
     body: string,
-  ): Promise<TaskSendResult>;
+  ): Promise<TaskSendCommandResult>;
   update(
     caller: AgentCaller,
     status: TaskUpdateStatus,
     body: string,
-  ): Promise<{ note?: string }>;
+  ): Promise<TaskUpdateCommandResult>;
 }

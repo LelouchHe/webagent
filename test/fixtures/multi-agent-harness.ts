@@ -16,7 +16,6 @@ import {
 } from "../../src/agent-registry.ts";
 import { TaskManager } from "../../src/task/index.ts";
 import { createTestRequestHandler as createRequestHandler } from "../fixtures.ts";
-import { createLocalTaskOps } from "../fixtures.ts";
 import type { ConfigOption } from "../../src/types.ts";
 import {
   createProfiledAgent,
@@ -189,7 +188,6 @@ export async function startHarness(
       attachmentSecret: Buffer.alloc(32, 7),
       store,
       tasks: tasks!,
-      taskOps: createLocalTaskOps({ store, tasks: tasks! }),
       sseManager: Object.assign(new SseManager(), { broadcast() {} }),
       publicDir: join(dir, "public"),
       dataDir: dir,

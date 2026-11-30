@@ -36,6 +36,12 @@ const noEntrypointDependency = {
     "Core and host code cannot depend on HTTP or MCP entrypoints; assemble them in server.ts.",
 };
 
+const noCommandsDependency = {
+  group: ["**/commands/**"],
+  message:
+    "Only server.ts (composition root) may import commands/index.ts; entrypoints and other layers depend on api/index.ts.",
+};
+
 const coreHostPortOnly = {
   group: ["**/host/**", "!**/host/api.ts"],
   message:
@@ -76,22 +82,48 @@ const allEntrypointPackages = [
   "store",
   "task",
   "api",
+  "commands",
   "http",
   "mcp",
   "shared/sync",
   "contracts",
 ];
 
-const CANONICAL_SEGMENT = "(?:(?!\\.\\.?(?:/|$))[^/]+)";
+const CANONICAL_SEGMENT = "(?:(?!\\.\\.?(?:/|$))[^/\\\\]+)";
 const CANONICAL_RELATIVE_TAIL = `${CANONICAL_SEGMENT}(?:/${CANONICAL_SEGMENT})*$`;
 const noNonCanonicalRelativeImport = {
   regex: `^\\.(?!(?:/|\\.\\/(?:\\.\\.\\/)*)${CANONICAL_RELATIVE_TAIL})`,
   message:
-    "Use canonical relative import paths (single './' or leading '../' prefix, no empty, '/.', or embedded '/..' segments).",
+    "Use canonical relative import paths (single './' or leading '../' prefix, no empty, '/.', embedded '/..', or backslash segments).",
 };
+
+const noBackslashImportSpecifier = {
+  regex: "\\\\",
+  message:
+    "Import specifiers must use POSIX forward slashes ('/'), never backslashes ('\\').",
+};
+
+const noDynamicImportSyntax = [
+  {
+    selector: "ImportExpression",
+    message:
+      "Dynamic import() is forbidden in closed boundary modules; keep dependencies statically closed.",
+  },
+  {
+    selector: "CallExpression[callee.name='require']",
+    message:
+      "require() is forbidden in closed boundary modules; keep dependencies statically closed.",
+  },
+  {
+    selector: "TSImportType",
+    message:
+      "Inline import() type expressions are forbidden in closed boundary modules; use static imports from allowed modules.",
+  },
+];
 
 function entrypointsFor(packages) {
   return [
+    noBackslashImportSpecifier,
     noNonCanonicalRelativeImport,
     ...packages.map((pkg) => packageEntrypointOnly(pkg)),
   ];
@@ -238,6 +270,7 @@ export default tseslint.config(
               message:
                 "MCP code must use TaskOps from api/index.ts instead of importing local domain services.",
             },
+            noCommandsDependency,
             ...entrypointBoundary("http"),
             noOwnPackageIndex("mcp"),
             ...entrypointsFor(["api", "shared/sync", "contracts"]),
@@ -259,6 +292,7 @@ export default tseslint.config(
               message:
                 "HTTP entrypoints must use neutral api/index.ts contracts, not store/** or task/**.",
             },
+            noCommandsDependency,
             ...entrypointBoundary("mcp"),
             noOwnPackageIndex("http"),
             ...entrypointsFor(["api", "shared/sync", "contracts"]),
@@ -284,6 +318,10 @@ export default tseslint.config(
     files: ["src/**/*.ts"],
     ignores: [
       "src/server.ts",
+      "src/commands/**/*.ts",
+      "src/shared/task-title.ts",
+      "src/http-status.ts",
+      "src/shared/workflow-status.ts",
       "src/http/**/*.ts",
       "src/mcp/**/*.ts",
       "src/api/**/*.ts",
@@ -299,6 +337,7 @@ export default tseslint.config(
         {
           patterns: [
             noEntrypointDependency,
+            noCommandsDependency,
             coreHostPortOnly,
             ...entrypointsFor([
               "store",
@@ -313,6 +352,88 @@ export default tseslint.config(
     },
   },
 
+  // C3 closed dependency boundary for TaskOps command implementations.
+  // Preserves all entrypoint, Host-port, and package-entrypoint restrictions
+  // while closing imports to sibling files, api/index.ts, host/api.ts, and
+  // explicitly audited pure leaf modules (no store/, no task/, no backslashes,
+  // no dynamic import/require, no unscoped helpers).
+  {
+    files: ["src/commands/**/*.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            noBackslashImportSpecifier,
+            noNonCanonicalRelativeImport,
+            noEntrypointDependency,
+            coreHostPortOnly,
+            {
+              group: ["**/store/**", "**/task/**"],
+              message:
+                "Task commands in src/commands/ cannot import store/ or task/; route all execution through the Host port (host/api.ts).",
+            },
+            noOwnPackageIndex("commands"),
+            {
+              regex:
+                "^(?!\\./[^/\\\\]+\\.ts$|\\.\\./api/index\\.ts$|\\.\\./host/api\\.ts$|\\.\\./shared/task-title\\.ts$).*",
+              message:
+                "Task commands in src/commands/ may only import sibling './*.ts' modules, '../api/index.ts', '../host/api.ts', and explicitly audited pure leaf modules ('../shared/task-title.ts').",
+            },
+          ],
+        },
+      ],
+      "no-restricted-syntax": ["error", ...noDynamicImportSyntax],
+    },
+  },
+
+  // Audited pure leaf modules reachable from src/commands/ (directly or via
+  // api/index.ts): transitively closed so they can never become a backdoor
+  // into store/, task/, host/, or arbitrary top-level helpers.
+  {
+    files: ["src/shared/task-title.ts", "src/http-status.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            noBackslashImportSpecifier,
+            {
+              regex: ".*",
+              message:
+                "Audited pure leaf modules reachable from src/commands/ must have zero imports.",
+            },
+          ],
+        },
+      ],
+      "no-restricted-syntax": ["error", ...noDynamicImportSyntax],
+    },
+  },
+
+  {
+    files: ["src/shared/workflow-status.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            noBackslashImportSpecifier,
+            noNonCanonicalRelativeImport,
+            noEntrypointDependency,
+            noCommandsDependency,
+            coreHostPortOnly,
+            {
+              regex: "^(?!\\.\\./contracts/index\\.ts$).*",
+              message:
+                "src/shared/workflow-status.ts is an audited pure leaf module reachable from src/api/ and may only import '../contracts/index.ts'.",
+            },
+          ],
+        },
+      ],
+      "no-restricted-syntax": ["error", ...noDynamicImportSyntax],
+    },
+  },
+
   {
     files: ["src/contracts/**/*.ts"],
     rules: {
@@ -320,8 +441,9 @@ export default tseslint.config(
         "error",
         {
           patterns: [
+            noBackslashImportSpecifier,
             {
-              regex: "^(?!zod$|\\./(?:generated/)?[^/]+\\.ts$).*",
+              regex: "^(?!zod$|\\./(?:generated/)?[^/\\\\]+\\.ts$).*",
               message:
                 "contracts/** must remain platform-neutral and may only import 'zod' or sibling './*.ts' modules (index.ts may re-export './generated/*.ts').",
             },
@@ -329,6 +451,7 @@ export default tseslint.config(
           ],
         },
       ],
+      "no-restricted-syntax": ["error", ...noDynamicImportSyntax],
     },
   },
 
@@ -340,6 +463,7 @@ export default tseslint.config(
         {
           patterns: [
             noEntrypointDependency,
+            noCommandsDependency,
             coreHostPortOnly,
             noOwnPackageIndex("store"),
             ...entrypointsFor(["task", "api", "shared/sync", "contracts"]),
@@ -357,6 +481,7 @@ export default tseslint.config(
         {
           patterns: [
             noEntrypointDependency,
+            noCommandsDependency,
             coreHostPortOnly,
             noOwnPackageIndex("task"),
             ...entrypointsFor(["store", "api", "shared/sync", "contracts"]),
@@ -368,12 +493,14 @@ export default tseslint.config(
 
   {
     files: ["src/api/**/*.ts"],
+    ignores: ["src/api/ports.ts"],
     rules: {
       "no-restricted-imports": [
         "error",
         {
           patterns: [
             noEntrypointDependency,
+            noCommandsDependency,
             {
               group: ["**/host/**", "**/store/**", "**/task/**"],
               message:
@@ -381,7 +508,62 @@ export default tseslint.config(
             },
             noOwnPackageIndex("api"),
             ...entrypointsFor(["shared/sync", "contracts"]),
+            {
+              regex:
+                "^(?!\\./[^/\\\\]+\\.ts$|\\.\\./contracts/index\\.ts$|\\.\\./http-status\\.ts$|\\.\\./shared/workflow-status\\.ts$).*",
+              message:
+                "api/** is transitively closed for src/commands/ and may only import sibling './*.ts' modules, '../contracts/index.ts', '../http-status.ts', or '../shared/workflow-status.ts'.",
+            },
           ],
+        },
+      ],
+      "no-restricted-syntax": ["error", ...noDynamicImportSyntax],
+    },
+  },
+
+  {
+    files: ["src/api/ports.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            noEntrypointDependency,
+            noCommandsDependency,
+            {
+              group: ["**/host/**", "**/store/**", "**/task/**"],
+              message:
+                "api/** is a thin contract layer and cannot depend on entrypoints, Host implementations, or local persistence/runtime services.",
+            },
+            noOwnPackageIndex("api"),
+            ...entrypointsFor(["shared/sync", "contracts"]),
+            {
+              regex:
+                "^(?!\\./[^/\\\\]+\\.ts$|node:http$|\\.\\./contracts/index\\.ts$|\\.\\./http-status\\.ts$|\\.\\./shared/workflow-status\\.ts$).*",
+              message:
+                "src/api/ports.ts is transitively closed for src/commands/ and may only import sibling './*.ts' modules, type-only 'node:http', '../contracts/index.ts', '../http-status.ts', or '../shared/workflow-status.ts'.",
+            },
+          ],
+        },
+      ],
+      "no-restricted-syntax": [
+        "error",
+        ...noDynamicImportSyntax,
+        {
+          selector:
+            "ImportDeclaration[source.value='node:http'][importKind!='type']",
+          message:
+            "src/api/ports.ts may only use type-only imports from 'node:http' (no runtime value imports).",
+        },
+        {
+          selector: "ExportNamedDeclaration[source.value='node:http']",
+          message:
+            "src/api/ports.ts cannot re-export from 'node:http'; use 'import type' for local port types only.",
+        },
+        {
+          selector: "ExportAllDeclaration[source.value='node:http']",
+          message:
+            "src/api/ports.ts cannot re-export from 'node:http'; use 'import type' for local port types only.",
         },
       ],
     },
@@ -396,6 +578,7 @@ export default tseslint.config(
         {
           patterns: [
             noEntrypointDependency,
+            noCommandsDependency,
             noOwnPackageIndex("host"),
             ...entrypointsFor([
               "store",
@@ -418,6 +601,7 @@ export default tseslint.config(
         {
           patterns: [
             noEntrypointDependency,
+            noCommandsDependency,
             noOwnPackageIndex("host"),
             {
               group: [
@@ -436,9 +620,15 @@ export default tseslint.config(
                 "host/api.ts is a thin Host port contract and cannot import or re-export concrete Host implementations or local services.",
             },
             ...entrypointsFor(["api", "shared/sync", "contracts"]),
+            {
+              regex: "^(?!\\.\\./api/index\\.ts$).*",
+              message:
+                "host/api.ts is transitively closed for src/commands/ and may only import '../api/index.ts'.",
+            },
           ],
         },
       ],
+      "no-restricted-syntax": ["error", ...noDynamicImportSyntax],
     },
   },
 
@@ -450,6 +640,7 @@ export default tseslint.config(
         {
           patterns: [
             noEntrypointDependency,
+            noCommandsDependency,
             {
               group: [
                 "**/store/**",
@@ -476,6 +667,7 @@ export default tseslint.config(
         {
           patterns: [
             noEntrypointDependency,
+            noCommandsDependency,
             {
               group: ["**/host/remote/**", "**/remote/**"],
               message:
@@ -503,6 +695,7 @@ export default tseslint.config(
         {
           patterns: [
             noEntrypointDependency,
+            noCommandsDependency,
             {
               group: [
                 "node:*",
@@ -549,11 +742,12 @@ export default tseslint.config(
                 "**/http/**",
                 "**/mcp/**",
                 "**/host/**",
+                "**/commands/**",
                 "**/store/**",
                 "**/task/**",
               ],
               message:
-                "Browser code cannot import Node server entrypoints, Host implementations, or store/task modules.",
+                "Browser code cannot import Node server entrypoints, Host implementations, commands, or store/task modules.",
             },
             ...entrypointsFor(["api", "shared/sync", "contracts"]),
           ],

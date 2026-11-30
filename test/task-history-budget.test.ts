@@ -66,7 +66,9 @@ describe("task history MCP wire byte budgets", () => {
       );
     }
 
-    const baseQuery = await host.query(principal(), {});
+    const baseQueryRes = await host.query(principal(), {});
+    assert.equal(baseQueryRes.kind, "ok");
+    const baseQuery = baseQueryRes.data;
     assert.equal(baseQuery.rows[0].contentShape, "unknown");
     const baseWireBytes = Buffer.byteLength(
       JSON.stringify(toTaskQueryWire(baseQuery)),
@@ -88,8 +90,9 @@ describe("task history MCP wire byte budgets", () => {
         { from_ref: "agent" },
       );
       const q = await host.query(principal(), {});
+      assert.equal(q.kind, "ok");
       currentBytes = Buffer.byteLength(
-        JSON.stringify(toTaskQueryWire(q)),
+        JSON.stringify(toTaskQueryWire(q.data)),
         "utf8",
       );
     }
@@ -102,9 +105,10 @@ describe("task history MCP wire byte budgets", () => {
       { text: "" },
       { from_ref: "agent" },
     ).seq;
-    const probeQuery = await host.query(principal(), {});
+    const probeQueryRes = await host.query(principal(), {});
+    assert.equal(probeQueryRes.kind, "ok");
     const probeWireBytes = Buffer.byteLength(
-      JSON.stringify(toTaskQueryWire(probeQuery)),
+      JSON.stringify(toTaskQueryWire(probeQueryRes.data)),
       "utf8",
     );
     const remaining = TASK_HISTORY_LIMITS.queryBytes - probeWireBytes;
@@ -124,24 +128,23 @@ describe("task history MCP wire byte budgets", () => {
       const candidate = remaining + delta;
       if (candidate < 0) continue;
       updateRow(candidate);
-      try {
-        const res = await host.query(principal(), {});
-        const wireBytes = Buffer.byteLength(
-          JSON.stringify(toTaskQueryWire(res)),
-          "utf8",
-        );
-        if (wireBytes === TASK_HISTORY_LIMITS.queryBytes) {
-          exactLen = candidate;
-          break;
-        }
-      } catch {
-        // Over limit; keep searching.
+      const res = await host.query(principal(), {});
+      if (res.kind !== "ok") continue;
+      const wireBytes = Buffer.byteLength(
+        JSON.stringify(toTaskQueryWire(res.data)),
+        "utf8",
+      );
+      if (wireBytes === TASK_HISTORY_LIMITS.queryBytes) {
+        exactLen = candidate;
+        break;
       }
     }
 
     // 1. Exact 24 KiB wire JSON succeeds.
     updateRow(exactLen);
-    const atLimit = await host.query(principal(), {});
+    const atLimitRes = await host.query(principal(), {});
+    assert.equal(atLimitRes.kind, "ok");
+    const atLimit = atLimitRes.data;
     const atLimitWire = toTaskQueryWire(atLimit);
     assert.equal(
       Buffer.byteLength(JSON.stringify(atLimitWire), "utf8"),
@@ -168,17 +171,10 @@ describe("task history MCP wire byte budgets", () => {
     // 2. Adding 1 byte (24 KiB + 1 wire bytes, still well under 24 KiB in
     // camelCase) must fail with exact wire required_bytes.
     updateRow(exactLen + 1);
-    await assert.rejects(host.query(principal(), {}), (error: unknown) => {
-      const parsed = JSON.parse((error as Error).message) as {
-        error: string;
-        required_bytes: number;
-        limit_bytes: number;
-      };
-      assert.equal(parsed.error, "response_too_large");
-      assert.equal(parsed.limit_bytes, TASK_HISTORY_LIMITS.queryBytes);
-      assert.equal(parsed.required_bytes, TASK_HISTORY_LIMITS.queryBytes + 1);
-      return true;
-    });
+    const overLimit = await host.query(principal(), {});
+    assert.equal(overLimit.kind, "response_too_large");
+    assert.equal(overLimit.limitBytes, TASK_HISTORY_LIMITS.queryBytes);
+    assert.equal(overLimit.requiredBytes, TASK_HISTORY_LIMITS.queryBytes + 1);
   });
 
   it("enforces exact 128 KiB batch read and 1 MiB single-row read budgets on MCP wire JSON", async () => {
@@ -206,8 +202,9 @@ describe("task history MCP wire byte budgets", () => {
     const baseBatch = await host.read(principal(), {
       seqs: [e1.seq, e2.seq],
     });
+    assert.equal(baseBatch.kind, "ok");
     const baseBatchBytes = Buffer.byteLength(
-      JSON.stringify(toTaskReadWire(baseBatch)),
+      JSON.stringify(toTaskReadWire(baseBatch.data)),
       "utf8",
     );
     const batchPad = TASK_HISTORY_LIMITS.readBytes - baseBatchBytes;
@@ -216,7 +213,8 @@ describe("task history MCP wire byte budgets", () => {
     const exactBatch = await host.read(principal(), {
       seqs: [e1.seq, e2.seq],
     });
-    const exactBatchWire = toTaskReadWire(exactBatch);
+    assert.equal(exactBatch.kind, "ok");
+    const exactBatchWire = toTaskReadWire(exactBatch.data);
     assert.equal(
       Buffer.byteLength(JSON.stringify(exactBatchWire), "utf8"),
       TASK_HISTORY_LIMITS.readBytes,
@@ -231,62 +229,48 @@ describe("task history MCP wire byte budgets", () => {
     // +1 byte pushes wire JSON to 128 KiB + 1 while camelCase JSON is
     // still exactly 128 KiB (taskId vs task_id = -1 byte). Must reject!
     setPayload(e2.seq, { text: "b".repeat(batchPad + 1) });
-    await assert.rejects(
-      host.read(principal(), { seqs: [e1.seq, e2.seq] }),
-      (error: unknown) => {
-        const parsed = JSON.parse((error as Error).message) as {
-          error: string;
-          required_bytes: number;
-          limit_bytes: number;
-        };
-        assert.equal(parsed.error, "response_too_large");
-        assert.equal(parsed.limit_bytes, TASK_HISTORY_LIMITS.readBytes);
-        assert.equal(parsed.required_bytes, TASK_HISTORY_LIMITS.readBytes + 1);
-        return true;
-      },
-    );
+    const overBatch = await host.read(principal(), {
+      seqs: [e1.seq, e2.seq],
+    });
+    assert.equal(overBatch.kind, "response_too_large");
+    assert.equal(overBatch.limitBytes, TASK_HISTORY_LIMITS.readBytes);
+    assert.equal(overBatch.requiredBytes, TASK_HISTORY_LIMITS.readBytes + 1);
 
     // Single-row read (1 row -> 1 MiB limit).
     setPayload(e2.seq, { text: "" });
     const baseSingle = await host.read(principal(), { seqs: [e2.seq] });
+    assert.equal(baseSingle.kind, "ok");
     const baseSingleBytes = Buffer.byteLength(
-      JSON.stringify(toTaskReadWire(baseSingle)),
+      JSON.stringify(toTaskReadWire(baseSingle.data)),
       "utf8",
     );
     const singlePad = TASK_HISTORY_LIMITS.readSingleBytes - baseSingleBytes;
     setPayload(e2.seq, { text: "s".repeat(singlePad) });
 
     const exactSingle = await host.read(principal(), { seqs: [e2.seq] });
+    assert.equal(exactSingle.kind, "ok");
     assert.equal(
-      Buffer.byteLength(JSON.stringify(toTaskReadWire(exactSingle)), "utf8"),
+      Buffer.byteLength(
+        JSON.stringify(toTaskReadWire(exactSingle.data)),
+        "utf8",
+      ),
       TASK_HISTORY_LIMITS.readSingleBytes,
     );
 
     setPayload(e2.seq, { text: "s".repeat(singlePad + 1) });
-    await assert.rejects(
-      host.read(principal(), { seqs: [e2.seq] }),
-      (error: unknown) => {
-        const parsed = JSON.parse((error as Error).message) as {
-          error: string;
-          required_bytes: number;
-          limit_bytes: number;
-        };
-        assert.equal(parsed.error, "response_too_large");
-        assert.equal(parsed.limit_bytes, TASK_HISTORY_LIMITS.readSingleBytes);
-        assert.equal(
-          parsed.required_bytes,
-          TASK_HISTORY_LIMITS.readSingleBytes + 1,
-        );
-        return true;
-      },
+    const overSingle = await host.read(principal(), { seqs: [e2.seq] });
+    assert.equal(overSingle.kind, "response_too_large");
+    assert.equal(overSingle.limitBytes, TASK_HISTORY_LIMITS.readSingleBytes);
+    assert.equal(
+      overSingle.requiredBytes,
+      TASK_HISTORY_LIMITS.readSingleBytes + 1,
     );
 
     // Core authorization still runs before the budget check.
     const stale = principal();
     store.replaceAgentSession("alpha", "test-agent", "session-alpha-v2");
-    await assert.rejects(
-      host.read(stale, { seqs: [e2.seq] }),
-      /execution_replaced/,
-    );
+    assert.deepEqual(await host.read(stale, { seqs: [e2.seq] }), {
+      kind: "execution_replaced",
+    });
   });
 });
