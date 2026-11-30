@@ -324,6 +324,15 @@ time. An entry without a "closing condition" is a wish, not an issue.
   not against two real clients. *Closing:* a two-client integration test that
   asserts exactly one row per client.
 
+- **Browser SSE revocation is name-bound while link watch is hash-bound.**
+  `src/server.ts:293–297` and `src/http/events.ts:40–69` check a browser
+  stream's token by name, whereas the link watch checks the token hash
+  (`src/http/admin.ts:97`). Reissuing a token under the same name without
+  tearing down connections can leave an old browser-style stream open on the
+  previous credential. Same-name cutovers therefore restart the service.
+  *Closing:* bind browser SSE clients to the token hash, or tear down a token's
+  streams on reissue.
+
 ## Protocol and agent compatibility
 
 - **A host token command can ignore cancellation or leave descendants holding
@@ -501,6 +510,34 @@ time. An entry without a "closing condition" is a wish, not an issue.
   rounds earlier; settlement stays at six. *Closing:* cold-load latency on a
   real client matters enough to pay for the second history read and the
   replace step.
+
+## Architecture debt
+
+Layering that still mixes responsibilities after the single `TaskOps` command
+surface landed. These are not defects; they are recorded so the next change in
+these areas starts from the right split instead of adding to the mix.
+
+- **Store carries domain rules, not only persistence.**
+  `src/store/task-lifecycle.ts` (archive cuts cross-edge deliveries, writes the
+  transcript, removes external links, queues `child_left`),
+  `src/store/link-apply.ts` (apply rules, receipt CAS),
+  `src/store/collaboration-messages.ts` (replay / conflict decisions) and
+  `src/store/deliveries.ts` hold collaboration semantics that merely borrow the
+  database transaction. Changing those semantics means changing Store, which
+  Core and `host/local/` both treat as a trusted atomic unit; cross-instance
+  structural operations (remote archive / restore, user delivery to a reachable
+  non-edge target) are hard for this reason. *Closing:* when collaboration rules
+  or cross-edge structural operations need to change, design the split first:
+  rules move up to `host/local/` or Core, Store keeps transaction primitives
+  and queries.
+- **TaskManager mixes execution with collaboration policy.** `src/task/` runs
+  ACP execution (bindings, turns, bash, rotation) and also owns collaboration
+  rules (delivery drain, account / obligation settlement, reminders,
+  `settleAgentUpdate`); `obligation-controller` is interleaved with execution
+  state. `host/local/` now wraps it, but the two concerns still share one
+  object. *Closing:* when collaboration rules need to evolve independently
+  (for example `task_notify` or `task_decide`), design the split before adding
+  to it.
 
 ## Deferred features (design decided, not scheduled)
 
