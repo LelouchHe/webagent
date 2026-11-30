@@ -35,7 +35,7 @@ function parseCancelBody(raw: string): ParsedCancelBody {
     parsed !== null &&
     typeof parsed === "object" &&
     !Array.isArray(parsed) &&
-    Object.keys(parsed).length === 0
+    !Object.hasOwn(parsed, "kind")
   ) {
     return { kind: "normal" };
   }

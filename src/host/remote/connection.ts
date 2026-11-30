@@ -222,7 +222,7 @@ type FencedRequestOutcome =
   | { kind: "skipped" }
   | { kind: "success"; status: number; body: unknown }
   | { kind: "rejected"; status: number; body: unknown }
-  | { kind: "unknown"; reason: string };
+  | { kind: "unknown"; reason: string; status?: number; body?: unknown };
 
 interface HostFetchOptions {
   signal?: AbortSignal;
@@ -278,6 +278,7 @@ export class HostConnection {
 
   async createTask(
     input: RemoteTaskCreateInput,
+    beforeSend?: (attempt: number) => boolean | void,
   ): Promise<HostTaskCreateAttempt> {
     let token: string;
     try {
@@ -300,6 +301,7 @@ export class HostConnection {
       transport: this.requestTransport,
       timer: this.timer,
       retries: this.createRetries,
+      beforeSend,
     });
     if (outcome.kind === "skipped") {
       return { kind: "not_sent", reason: "Remote task create was skipped" };
@@ -384,6 +386,9 @@ export class HostConnection {
           outcome.status !== undefined
             ? responseError(outcome.body, outcome.status)
             : errorMessage(outcome.error),
+        ...(outcome.status === undefined
+          ? {}
+          : { status: outcome.status, body: outcome.body }),
       };
     }
     return outcome;
@@ -473,6 +478,13 @@ export class HostConnection {
       return { kind: "skipped" };
     }
     if (outcome.kind === "unknown") {
+      if (outcome.status !== undefined) {
+        const definitive = decodeRemoteDeleteRejection(
+          outcome.status,
+          outcome.body,
+        );
+        if (definitive?.kind === "deleted") return definitive;
+      }
       return { kind: "unknown", reason: outcome.reason };
     }
     if (outcome.kind === "rejected") {

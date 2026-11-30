@@ -24,11 +24,9 @@ export function decodeRemoteDeleteRejection(
   }
   if (
     status === HTTP_STATUS.NOT_FOUND &&
-    body !== null &&
-    typeof body === "object" &&
-    !Array.isArray(body) &&
-    Object.keys(body).length === 1 &&
-    PlainErrorSchema.safeParse(body).success
+    PlainErrorSchema.safeParse(body).success &&
+    Object.keys(body as object).length === 1 &&
+    (body as { error: string }).error === "Task not found"
   ) {
     return { kind: "deleted" };
   }

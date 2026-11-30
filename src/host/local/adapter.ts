@@ -542,13 +542,10 @@ export function createLocalTaskHost(deps: {
           : null;
       let effectiveParentId: string | undefined;
       if (!agentCaller) {
-        effectiveParentId =
-          input.parentId ??
-          (store.getTaskIncludingDeleted(store.rootTaskId)
-            ? store.rootTaskId
-            : undefined);
-        if (input.parentId && !store.getParentTask(input.parentId)) {
-          throw new Error("parent_not_found");
+        if (input.parentId !== undefined) {
+          effectiveParentId = input.parentId;
+        } else if (store.getTaskIncludingDeleted(store.rootTaskId)) {
+          effectiveParentId = store.rootTaskId;
         }
       }
       const localCallerScope =

@@ -34,7 +34,11 @@ export interface RemoteTaskCreateInput {
 }
 
 export interface RemoteTaskCreateTransport {
-  create(host: string, input: RemoteTaskCreateInput): Promise<TaskCreateResult>;
+  create(
+    host: string,
+    input: RemoteTaskCreateInput,
+    beforeSend?: (attempt: number) => boolean | void,
+  ): Promise<TaskCreateResult>;
 }
 
 export interface RoutedRemoteHost {
@@ -339,14 +343,25 @@ export function createTaskHost(deps: {
       if (!remote?.create) {
         throw new TaskHostNotConfiguredError(remoteHost);
       }
-      const result = await remote.create(remoteHost, {
-        opId: input.opId,
-        agentId,
-        parentId: localParentId,
-        ...(input.title === undefined ? {} : { title: input.title }),
-        ...(input.cwd === undefined ? {} : { cwd: input.cwd }),
-        source: input.source ?? (caller.kind === "agent" ? "agent" : "auto"),
-      });
+      const verifyBeforeSend = (): boolean => {
+        assertCaller();
+        return (
+          caller.kind !== "user" ||
+          store.getParentTask(localParentId) !== undefined
+        );
+      };
+      const result = await remote.create(
+        remoteHost,
+        {
+          opId: input.opId,
+          agentId,
+          parentId: localParentId,
+          ...(input.title === undefined ? {} : { title: input.title }),
+          ...(input.cwd === undefined ? {} : { cwd: input.cwd }),
+          source: input.source ?? (caller.kind === "agent" ? "agent" : "auto"),
+        },
+        verifyBeforeSend,
+      );
       try {
         assertCaller();
         if (caller.kind === "user" && !store.getParentTask(localParentId)) {

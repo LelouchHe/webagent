@@ -1491,7 +1491,15 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "./schemas/tasks.json#/$defs/HostCancelBody"
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "maxProperties": 0
+                  },
+                  {
+                    "$ref": "./schemas/tasks.json#/$defs/HostCancelBody"
+                  }
+                ]
               }
             }
           }
