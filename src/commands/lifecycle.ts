@@ -1,4 +1,5 @@
 import {
+  isTaskCreateError,
   MAX_HOST_CANCEL_SOURCE_LABEL_LENGTH,
   TaskCreateInputError,
   type ArchiveResult,
@@ -9,8 +10,9 @@ import {
   type RestTaskCreateResult,
   type TaskCancelCommand,
   type TaskCancelResult,
+  type TaskCreateCommandResult,
+  type TaskCreateFailure,
   type TaskCreateInput,
-  type TaskCreateResult,
   type UnarchiveResult,
   type UserCaller,
 } from "../api/index.ts";
@@ -77,6 +79,78 @@ function prepareCreateCommand(caller: Caller, input: TaskCreateInput) {
   };
 }
 
+function normalizeCreateFailure(error: unknown): TaskCreateFailure | null {
+  if (isTaskCreateError(error)) {
+    switch (error.kind) {
+      case "agent_not_configured":
+        return { kind: "agent_not_configured", agentId: error.agentId };
+      case "agent_start":
+        return {
+          kind: "agent_start",
+          agentId: error.agentId,
+          reason: error.reason,
+          unavailable: error.unavailable,
+        };
+      case "config":
+        return {
+          kind: "config",
+          reason: error.reason,
+          logicalId: error.logicalId,
+          agentId: error.agentId,
+          requestedValue: error.requestedValue,
+          supportedValues: error.supportedValues,
+          currentValue: error.currentValue,
+        };
+      case "conflict":
+        return { kind: "conflict", message: error.message };
+      case "deleted":
+        return { kind: "deleted", message: error.message };
+      case "input":
+        return {
+          kind: "input",
+          code: error.code,
+          clientMessage: error.clientMessage,
+        };
+      case "host_not_configured":
+        return { kind: "host_not_configured", host: error.host };
+      case "remote_config":
+        return { kind: "remote_config", logicalId: error.logicalId };
+      case "rejected":
+        return {
+          kind: "rejected",
+          host: error.host,
+          status: error.status,
+          reason: error.reason,
+        };
+      case "not_sent":
+        return { kind: "not_sent", host: error.host, reason: error.reason };
+      case "unknown":
+        return { kind: "unknown", host: error.host, reason: error.reason };
+      case "partial_success":
+        return {
+          kind: "partial_success",
+          host: error.host,
+          remoteTaskId: error.remoteTaskId,
+        };
+    }
+  }
+  if (error instanceof Error) {
+    if (error.message === "parent_not_found") {
+      return { kind: "parent_not_found" };
+    }
+    if (error.message === "execution_replaced") {
+      return { kind: "execution_replaced" };
+    }
+    if (error.message === "target_not_allowed") {
+      return { kind: "target_not_allowed" };
+    }
+    if (error.message === "task_not_found") {
+      return { kind: "task_not_found" };
+    }
+  }
+  return null;
+}
+
 export interface TaskLifecycleCommands {
   archive(caller: UserCaller, taskId: string): ArchiveResult;
   unarchive(caller: UserCaller, taskId: string): UnarchiveResult;
@@ -88,7 +162,10 @@ export interface TaskLifecycleCommands {
     caller: UserCaller | HostCaller,
     input: RestTaskCreateInput,
   ): Promise<RestTaskCreateResult>;
-  create(caller: Caller, input: TaskCreateInput): Promise<TaskCreateResult>;
+  create(
+    caller: Caller,
+    input: TaskCreateInput,
+  ): Promise<TaskCreateCommandResult>;
   cancel(command: TaskCancelCommand): Promise<TaskCancelResult>;
 }
 
@@ -133,14 +210,27 @@ export function createTaskLifecycleCommands(
         host: input.host,
         opId: input.opId,
       };
-      const created = await host.create(
-        prepareCreateCommand(caller, createInput),
-      );
-      return { kind: "created", result: created };
+      try {
+        const created = await host.create(
+          prepareCreateCommand(caller, createInput),
+        );
+        return { kind: "created", result: created };
+      } catch (error) {
+        const failure = normalizeCreateFailure(error);
+        if (failure) return failure;
+        throw error;
+      }
     },
 
     async create(caller, input) {
-      return host.create(prepareCreateCommand(caller, input));
+      try {
+        const result = await host.create(prepareCreateCommand(caller, input));
+        return { kind: "ok", result };
+      } catch (error) {
+        const failure = normalizeCreateFailure(error);
+        if (failure) return failure;
+        throw error;
+      }
     },
 
     cancel(command) {

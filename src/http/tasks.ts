@@ -1,9 +1,8 @@
 import type { ServerResponse } from "node:http";
-import {
-  isTaskCreateError,
-  type HostCaller,
-  type TaskCreateError,
-  type UserCaller,
+import type {
+  HostCaller,
+  TaskCreateFailure,
+  UserCaller,
 } from "../api/index.ts";
 import {
   CreateTaskRequestSchema,
@@ -31,28 +30,28 @@ import {
   handleDeleteTaskRoute,
 } from "./task-lifecycle.ts";
 
-function respondTypedCreateTaskError(
+function respondCreateTaskFailure(
   res: ServerResponse,
-  err: TaskCreateError,
-): boolean {
+  err: TaskCreateFailure,
+): void {
   switch (err.kind) {
     case "input":
       json(res, HTTP_STATUS.BAD_REQUEST, {
         error: err.clientMessage,
         code: err.code,
       });
-      return true;
+      return;
     case "conflict":
       json(res, HTTP_STATUS.CONFLICT, { error: err.message });
-      return true;
+      return;
     case "deleted":
       json(res, HTTP_STATUS.NOT_FOUND, { error: err.message });
-      return true;
+      return;
     case "agent_not_configured":
       json(res, HTTP_STATUS.BAD_REQUEST, {
         error: `Agent ${err.agentId} is not configured`,
       });
-      return true;
+      return;
     case "agent_start":
       json(res, HTTP_STATUS.SERVICE_UNAVAILABLE, {
         error: err.unavailable
@@ -60,17 +59,17 @@ function respondTypedCreateTaskError(
           : err.reason,
         agentId: err.agentId,
       });
-      return true;
+      return;
     case "host_not_configured":
       json(res, HTTP_STATUS.BAD_REQUEST, {
         error: `Host ${err.host} is not configured`,
       });
-      return true;
+      return;
     case "remote_config":
       json(res, HTTP_STATUS.BAD_REQUEST, {
         error: `Remote task creation does not support ${err.logicalId} overrides`,
       });
-      return true;
+      return;
     case "rejected":
       json(res, HTTP_STATUS.BAD_GATEWAY, {
         error: err.reason,
@@ -78,14 +77,14 @@ function respondTypedCreateTaskError(
         remoteStatus: err.status,
         outcome: "rejected",
       });
-      return true;
+      return;
     case "not_sent":
       json(res, HTTP_STATUS.SERVICE_UNAVAILABLE, {
         error: `Remote task request was not sent: ${err.reason}`,
         host: err.host,
         outcome: "not_sent",
       });
-      return true;
+      return;
     case "unknown":
       json(res, HTTP_STATUS.BAD_GATEWAY, {
         error: "Remote task creation result is unknown",
@@ -93,7 +92,7 @@ function respondTypedCreateTaskError(
         host: err.host,
         outcome: "unknown",
       });
-      return true;
+      return;
     case "partial_success":
       json(res, HTTP_STATUS.BAD_GATEWAY, {
         error:
@@ -102,16 +101,24 @@ function respondTypedCreateTaskError(
         remoteTaskId: err.remoteTaskId,
         outcome: "partial_success",
       });
-      return true;
+      return;
+    case "parent_not_found":
+      json(res, HTTP_STATUS.BAD_REQUEST, { error: "Parent task not found" });
+      return;
     case "config":
-      return false;
+      json(res, HTTP_STATUS.INTERNAL_SERVER_ERROR, {
+        error: "task_config_override_failed",
+      });
+      return;
+    case "execution_replaced":
+    case "target_not_allowed":
+    case "task_not_found":
+      json(res, HTTP_STATUS.INTERNAL_SERVER_ERROR, { error: err.kind });
+      return;
   }
 }
 
 function respondCreateTaskError(res: ServerResponse, err: unknown): void {
-  if (isTaskCreateError(err) && respondTypedCreateTaskError(res, err)) {
-    return;
-  }
   const msg = err instanceof Error ? err.message : String(err);
   if (msg === "parent_not_found") {
     json(res, HTTP_STATUS.BAD_REQUEST, { error: "Parent task not found" });
@@ -410,6 +417,10 @@ async function handleCreateTask(ctx: RouteContext): Promise<void> {
     }
     if (outcome.kind === "invalid_input") {
       json(res, HTTP_STATUS.BAD_REQUEST, { error: outcome.message });
+      return;
+    }
+    if (outcome.kind !== "created") {
+      respondCreateTaskFailure(res, outcome);
       return;
     }
     const created = outcome.result;

@@ -424,6 +424,109 @@ export function isTaskCreateError(error: unknown): error is TaskCreateError {
   return error instanceof CreateError;
 }
 
+export type TaskHistoryErrorDetail =
+  | {
+      kind: "query_response_too_large";
+      requiredBytes: number;
+      limitBytes: number;
+      maxSeq: number;
+      hintRange: [number, number];
+    }
+  | {
+      kind: "read_response_too_large";
+      requiredBytes: number;
+      limitBytes: number;
+      seqs: number[];
+    }
+  | { kind: "unknown_seq"; missing: number[] }
+  | { kind: "too_many_seqs"; limit: number };
+
+export class TaskHistoryError extends Error {
+  readonly detail: TaskHistoryErrorDetail;
+
+  constructor(detail: TaskHistoryErrorDetail, message: string) {
+    super(message);
+    this.name = "TaskHistoryError";
+    this.detail = detail;
+  }
+}
+
+export type TaskListCommandResult =
+  | { kind: "ok"; items: TaskListItem[] }
+  | { kind: "execution_replaced" }
+  | { kind: "task_not_found" };
+
+export type TaskQueryCommandResult =
+  | { kind: "ok"; data: TaskQueryResult }
+  | { kind: "execution_replaced" }
+  | { kind: "target_not_allowed" }
+  | {
+      kind: "response_too_large";
+      requiredBytes: number;
+      limitBytes: number;
+      maxSeq: number;
+      hintRange: [number, number];
+    };
+
+export type TaskReadCommandResult =
+  | { kind: "ok"; data: TaskReadResult }
+  | { kind: "execution_replaced" }
+  | { kind: "target_not_allowed" }
+  | { kind: "unknown_seq"; missing: number[] }
+  | { kind: "too_many_seqs"; limit: number }
+  | {
+      kind: "response_too_large";
+      requiredBytes: number;
+      limitBytes: number;
+      seqs: number[];
+    };
+
+export type TaskSendCommandResult =
+  | { kind: "ok"; data: TaskSendResult }
+  | { kind: "execution_replaced" }
+  | { kind: "task_not_found" }
+  | { kind: "target_not_allowed" };
+
+export type TaskUpdateCommandResult =
+  | { kind: "ok"; note?: string }
+  | { kind: "execution_replaced" }
+  | { kind: "task_not_found" }
+  | { kind: "external_parent_link_missing" };
+
+export type TaskCreateFailure =
+  | { kind: "agent_not_configured"; agentId: string }
+  | {
+      kind: "agent_start";
+      agentId: string;
+      reason: string;
+      unavailable: boolean;
+    }
+  | {
+      kind: "config";
+      reason: "unsupported" | "invalid";
+      logicalId: "model" | "thinking";
+      agentId: string;
+      requestedValue: string;
+      supportedValues: readonly string[];
+      currentValue: string | null;
+    }
+  | { kind: "conflict"; message: string }
+  | { kind: "deleted"; message: string }
+  | { kind: "input"; code: string; clientMessage: string }
+  | { kind: "host_not_configured"; host: string }
+  | { kind: "remote_config"; logicalId: "model" | "thinking" }
+  | { kind: "rejected"; host: string; status: number; reason: string }
+  | { kind: "not_sent"; host: string; reason: string }
+  | { kind: "unknown"; host: string; reason: string }
+  | { kind: "partial_success"; host: string; remoteTaskId: string }
+  | { kind: "parent_not_found" }
+  | { kind: "execution_replaced" }
+  | { kind: "target_not_allowed" }
+  | { kind: "task_not_found" };
+
+export type TaskCreateCommandResult =
+  { kind: "ok"; result: TaskCreateResult } | TaskCreateFailure;
+
 /**
  * Task operations supplied by Core behind HTTP and MCP entrypoints.
  *
@@ -434,9 +537,15 @@ export function isTaskCreateError(error: unknown): error is TaskCreateError {
  */
 export interface TaskOps {
   readonly executionAvailable: boolean;
-  list(caller: AgentCaller): Promise<TaskListItem[]>;
-  query(caller: AgentCaller, input: TaskQueryInput): Promise<TaskQueryResult>;
-  read(caller: AgentCaller, input: TaskReadInput): Promise<TaskReadResult>;
+  list(caller: AgentCaller): Promise<TaskListCommandResult>;
+  query(
+    caller: AgentCaller,
+    input: TaskQueryInput,
+  ): Promise<TaskQueryCommandResult>;
+  read(
+    caller: AgentCaller,
+    input: TaskReadInput,
+  ): Promise<TaskReadCommandResult>;
   listRestTasks(
     caller: UserCaller,
     input: RestTaskListInput,
@@ -512,15 +621,18 @@ export interface TaskOps {
     options: SendCollaborationMessageInput,
   ): SendCollaborationMessageResult;
   cancel(command: TaskCancelCommand): Promise<TaskCancelResult>;
-  create(caller: Caller, input: TaskCreateInput): Promise<TaskCreateResult>;
+  create(
+    caller: Caller,
+    input: TaskCreateInput,
+  ): Promise<TaskCreateCommandResult>;
   send(
     caller: AgentCaller,
     targetTaskId: string,
     body: string,
-  ): Promise<TaskSendResult>;
+  ): Promise<TaskSendCommandResult>;
   update(
     caller: AgentCaller,
     status: TaskUpdateStatus,
     body: string,
-  ): Promise<{ note?: string }>;
+  ): Promise<TaskUpdateCommandResult>;
 }

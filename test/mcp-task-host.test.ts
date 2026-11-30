@@ -8,11 +8,8 @@ import type { TaskManager } from "../src/task/index.ts";
 import { createTaskManager } from "../src/task/index.ts";
 import { createLocalTaskHost } from "../src/host/index.ts";
 import {
-  TaskRemoteCreateConfigError,
-  TaskRemoteCreatePartialSuccessError,
   TaskRemoteCreateUnknownError,
   TaskHostNotConfiguredError,
-  TaskCreateInputError,
 } from "../src/api/index.ts";
 import type { TaskHost } from "../src/host/api.ts";
 import { createTaskOps } from "../src/commands/index.ts";
@@ -247,7 +244,7 @@ describe("MCP Task tool host", () => {
       },
     });
 
-    const created = await routed.create(
+    const createdRes = await routed.create(
       { kind: "host", name: "peer" },
       {
         opId: null,
@@ -257,23 +254,23 @@ describe("MCP Task tool host", () => {
         cwd: dir,
       },
     );
-    assert.ok(store.getTask(created.task.id));
+    assert.equal(createdRes.kind, "ok");
+    assert.ok(store.getTask(createdRes.result.task.id));
     assert.equal(remoteCalls, 0);
 
-    await assert.rejects(
-      routed.create(
-        { kind: "host", name: "peer" },
-        {
-          opId: null,
-          agentId: "test-agent",
-          host: "another-host",
-          parentId: "external-parent",
-          title: "Must not relay",
-          cwd: dir,
-        },
-      ),
-      /invalid_remote_host/,
+    const relayRes = await routed.create(
+      { kind: "host", name: "peer" },
+      {
+        opId: null,
+        agentId: "test-agent",
+        host: "another-host",
+        parentId: "external-parent",
+        title: "Must not relay",
+        cwd: dir,
+      },
     );
+    assert.equal(relayRes.kind, "input");
+    assert.equal(relayRes.code, "invalid_remote_host");
     assert.equal(remoteCalls, 0);
   });
 
@@ -285,16 +282,15 @@ describe("MCP Task tool host", () => {
         },
       }),
     );
-    await assert.rejects(
-      create.create(principal(), {
-        opId: null,
-        agentId: "pi@mini",
-        parentId: "alpha",
-        inheritFromTaskId: "alpha",
-        title: "Invalid coordinate",
-      }),
-      /invalid_agent/,
-    );
+    const res = await create.create(principal(), {
+      opId: null,
+      agentId: "pi@mini",
+      parentId: "alpha",
+      inheritFromTaskId: "alpha",
+      title: "Invalid coordinate",
+    });
+    assert.equal(res.kind, "input");
+    assert.equal(res.code, "invalid_agent");
   });
 
   it("creates a deferred host task and external-parent link without ACP", async () => {
@@ -308,7 +304,7 @@ describe("MCP Task tool host", () => {
     });
     const host = createLocalTaskOps({ store, tasks });
 
-    const created = await host.create(
+    const createdRes = await host.create(
       { kind: "host", name: "peer" },
       {
         opId: null,
@@ -319,6 +315,8 @@ describe("MCP Task tool host", () => {
         source: "host",
       },
     );
+    assert.equal(createdRes.kind, "ok");
+    const created = createdRes.result;
 
     const task = store.getTask(created.task.id);
     assert.ok(task);
@@ -342,7 +340,7 @@ describe("MCP Task tool host", () => {
       "session-external-parent",
     );
     const host = createLocalTaskOps({ store, tasks });
-    const created = await host.create(
+    const createdRes = await host.create(
       { kind: "host", name: "peer" },
       {
         opId: null,
@@ -352,6 +350,8 @@ describe("MCP Task tool host", () => {
         cwd: dir,
       },
     );
+    assert.equal(createdRes.kind, "ok");
+    const created = createdRes.result;
 
     assert.equal(store.getTask(created.task.id)?.parent_id, null);
     assert.equal(store.getExternalParentId(created.task.id), "external-parent");
@@ -359,8 +359,8 @@ describe("MCP Task tool host", () => {
 
   it("validates the executor agent and cwd before committing", async () => {
     const host = createLocalTaskOps({ store, tasks });
-    await assert.rejects(
-      host.create(
+    assert.deepEqual(
+      await host.create(
         { kind: "host", name: "peer" },
         {
           opId: null,
@@ -370,8 +370,7 @@ describe("MCP Task tool host", () => {
           cwd: dir,
         },
       ),
-      (error) =>
-        error instanceof Error && error.message === "agent_not_configured",
+      { kind: "agent_not_configured", agentId: "missing" },
     );
     await assert.rejects(
       host.create(
@@ -399,19 +398,18 @@ describe("MCP Task tool host", () => {
     const host = createLocalTaskOps({ store, tasks });
     const before = store.listTasks().length;
     for (const parentId of [undefined, "", "   ", 42]) {
-      await assert.rejects(
-        host.create(
-          { kind: "host", name: "peer" },
-          {
-            opId: null,
-            agentId: "test-agent",
-            parentId: parentId as string | undefined,
-            title: "Rejected remote child",
-            cwd: dir,
-          },
-        ),
-        /external_parent_required/,
+      const res = await host.create(
+        { kind: "host", name: "peer" },
+        {
+          opId: null,
+          agentId: "test-agent",
+          parentId: parentId as string | undefined,
+          title: "Rejected remote child",
+          cwd: dir,
+        },
       );
+      assert.equal(res.kind, "input");
+      assert.equal(res.code, "external_parent_required");
     }
     assert.equal(store.listTasks().length, before);
     assert.equal(store.getExternalParentId("alpha"), null);
@@ -419,7 +417,7 @@ describe("MCP Task tool host", () => {
 
   it("keeps deferred remote tasks after empty-task cleanup", async () => {
     const host = createLocalTaskOps({ store, tasks });
-    const remote = await host.create(
+    const remoteRes = await host.create(
       { kind: "host", name: "peer" },
       {
         opId: null,
@@ -429,6 +427,8 @@ describe("MCP Task tool host", () => {
         cwd: dir,
       },
     );
+    assert.equal(remoteRes.kind, "ok");
+    const remote = remoteRes.result;
     store["db"]
       .prepare("UPDATE tasks SET created_at = 0 WHERE id = ?")
       .run(remote.task.id);
@@ -615,9 +615,10 @@ describe("MCP Task tool host", () => {
 
     // Without prior inbound messages, targetLabel falls back to short id.
     const first = await routed.send(r1Principal(), extParentId, "ping 1");
-    assert.equal(first.targetTaskId, extParentId);
-    assert.equal(first.targetLabel, extParentId.slice(0, 8));
-    assert.equal(first.sourceLabel, "Worker R1");
+    assert.equal(first.kind, "ok");
+    assert.equal(first.data.targetTaskId, extParentId);
+    assert.equal(first.data.targetLabel, extParentId.slice(0, 8));
+    assert.equal(first.data.sourceLabel, "Worker R1");
 
     // After two inbound messages, targetLabel uses the latest inbound sourceLabel by commit order.
     store.applyLinkPushOperation({
@@ -649,7 +650,8 @@ describe("MCP Task tool host", () => {
       },
     });
     const second = await routed.send(r1Principal(), extParentId, "ping 2");
-    assert.equal(second.targetLabel, "Parent V2");
+    assert.equal(second.kind, "ok");
+    assert.equal(second.data.targetLabel, "Parent V2");
 
     // If the newest inbound message has a blank sourceLabel, fall back to short id (do not reach back to Parent V2).
     store.applyLinkPushOperation({
@@ -667,40 +669,47 @@ describe("MCP Task tool host", () => {
       },
     });
     const third = await routed.send(r1Principal(), extParentId, "ping 3");
-    assert.equal(third.targetLabel, extParentId.slice(0, 8));
+    assert.equal(third.kind, "ok");
+    assert.equal(third.data.targetLabel, extParentId.slice(0, 8));
     const outbox = store.listOutbox("parent", "hub-a");
     assert.equal(outbox.length, 3);
     assert.equal(outbox[1]?.category, "message");
     assert.equal(tasks.hasOpenObligation("r1", extParentId), false);
 
     // E9: R1 still cannot list, query, or read its external parent.
+    const r1List = await routed.list(r1Principal());
+    assert.equal(r1List.kind, "ok");
     assert.equal(
-      (await routed.list(r1Principal())).some((row) => row.id === extParentId),
+      r1List.items.some((row) => row.id === extParentId),
       false,
     );
-    await assert.rejects(
-      routed.query(r1Principal(), { taskId: extParentId }),
-      /target_not_allowed/,
+    assert.deepEqual(
+      await routed.query(r1Principal(), { taskId: extParentId }),
+      { kind: "target_not_allowed" },
     );
-    await assert.rejects(
-      routed.read(r1Principal(), { taskId: extParentId, seqs: [1] }),
-      /target_not_allowed/,
+    assert.deepEqual(
+      await routed.read(r1Principal(), { taskId: extParentId, seqs: [1] }),
+      { kind: "target_not_allowed" },
     );
 
     // Negative: sending to another task's external parent is rejected with zero outbox rows.
-    await assert.rejects(
-      routed.send(r1Principal(), "other-ext-parent", "forbidden"),
-      /target_not_allowed|task_not_found/,
+    const forbiddenSend = await routed.send(
+      r1Principal(),
+      "other-ext-parent",
+      "forbidden",
+    );
+    assert.ok(
+      forbiddenSend.kind === "target_not_allowed" ||
+        forbiddenSend.kind === "task_not_found",
     );
     assert.equal(store.listOutbox("parent", "hub-a").length, 3);
 
     // Negative: stale generation is rejected with zero outbox rows.
     const stale = r1Principal();
     store.replaceAgentSession("r1", "test-agent", "session-r1-next");
-    await assert.rejects(
-      routed.send(stale, extParentId, "stale"),
-      /execution_replaced/,
-    );
+    assert.deepEqual(await routed.send(stale, extParentId, "stale"), {
+      kind: "execution_replaced",
+    });
     assert.equal(store.listOutbox("parent", "hub-a").length, 3);
   });
 
@@ -785,8 +794,8 @@ describe("MCP Task tool host", () => {
     const oldPrincipal = principal();
     store.replaceAgentSession("alpha", "test-agent", "replacement");
 
-    await assert.rejects(
-      routed.create(oldPrincipal, {
+    assert.deepEqual(
+      await routed.create(oldPrincipal, {
         opId: null,
         agentId: "test-agent",
         host: "mini",
@@ -795,15 +804,15 @@ describe("MCP Task tool host", () => {
         title: "Stale remote child",
         model: "unsupported-but-unreachable",
       }),
-      /execution_replaced/,
+      { kind: "execution_replaced" },
     );
     assert.equal(calls, 0);
   });
 
   it("keeps an ordinary caller from using an unknown external parent", async () => {
     const host = createLocalTaskOps({ store, tasks });
-    await assert.rejects(
-      host.create(
+    assert.deepEqual(
+      await host.create(
         { kind: "user" },
         {
           opId: null,
@@ -813,7 +822,7 @@ describe("MCP Task tool host", () => {
           cwd: dir,
         },
       ),
-      /parent_not_found/,
+      { kind: "parent_not_found" },
     );
   });
 
@@ -823,8 +832,8 @@ describe("MCP Task tool host", () => {
         assert.fail("invalid parent must not reach the remote host");
       },
     });
-    await assert.rejects(
-      host.create(
+    assert.deepEqual(
+      await host.create(
         { kind: "user" },
         {
           opId: null,
@@ -833,7 +842,7 @@ describe("MCP Task tool host", () => {
           parentId: "",
         },
       ),
-      { message: "parent_not_found" },
+      { kind: "parent_not_found" },
     );
   });
 
@@ -868,7 +877,7 @@ describe("MCP Task tool host", () => {
       },
     });
 
-    const created = await host.create(principal(), {
+    const createdRes = await host.create(principal(), {
       opId: null,
       agentId: "test-agent",
       host: "mini",
@@ -879,7 +888,8 @@ describe("MCP Task tool host", () => {
       source: "agent",
     });
 
-    assert.equal(created.task.id, "remote-child");
+    assert.equal(createdRes.kind, "ok");
+    assert.equal(createdRes.result.task.id, "remote-child");
     assert.deepEqual(calls, [
       {
         remoteHost: "mini",
@@ -909,8 +919,8 @@ describe("MCP Task tool host", () => {
         throw new TaskHostNotConfiguredError(remoteHost);
       },
     });
-    await assert.rejects(
-      host.create(principal(), {
+    assert.deepEqual(
+      await host.create(principal(), {
         opId: null,
         agentId: "test-agent",
         host: "missing",
@@ -918,7 +928,7 @@ describe("MCP Task tool host", () => {
         inheritFromTaskId: "alpha",
         title: "Remote child",
       }),
-      TaskHostNotConfiguredError,
+      { kind: "host_not_configured", host: "missing" },
     );
   });
 
@@ -928,17 +938,17 @@ describe("MCP Task tool host", () => {
         assert.fail("invalid remote target must not dispatch");
       },
     });
-    await assert.rejects(
-      host.create(principal(), {
-        opId: null,
-        host: "mini",
-        parentId: "alpha",
-        inheritFromTaskId: "alpha",
-        title: "Missing agent",
-      }),
-      (error) =>
-        error instanceof TaskCreateInputError &&
-        error.clientMessage === "A remote target requires an explicit agent",
+    const res = await host.create(principal(), {
+      opId: null,
+      host: "mini",
+      parentId: "alpha",
+      inheritFromTaskId: "alpha",
+      title: "Missing agent",
+    });
+    assert.equal(res.kind, "input");
+    assert.equal(
+      res.clientMessage,
+      "A remote target requires an explicit agent",
     );
   });
 
@@ -978,8 +988,8 @@ describe("MCP Task tool host", () => {
       },
     });
 
-    await assert.rejects(
-      host.create(principal(), {
+    assert.deepEqual(
+      await host.create(principal(), {
         opId: null,
         agentId: "test-agent",
         host: "mini",
@@ -987,9 +997,7 @@ describe("MCP Task tool host", () => {
         inheritFromTaskId: "alpha",
         title: "Remote child",
       }),
-      (error) =>
-        error instanceof TaskRemoteCreatePartialSuccessError &&
-        error.remoteTaskId === "remote-child",
+      { kind: "partial_success", host: "mini", remoteTaskId: "remote-child" },
     );
     assert.equal(calls, 1);
     assert.deepEqual(store.listRemoteChildren(), []);
@@ -1049,17 +1057,15 @@ describe("MCP Task tool host", () => {
       return original(taskId, type, data, options);
     };
     try {
-      await assert.rejects(
-        core.create(principal(), {
-          opId: null,
-          title: "Partial child",
-          agentId: "test-agent",
-          host: "owner",
-          parentId: "alpha",
-          inheritFromTaskId: "alpha",
-        }),
-        TaskRemoteCreatePartialSuccessError,
-      );
+      const partialRes = await core.create(principal(), {
+        opId: null,
+        title: "Partial child",
+        agentId: "test-agent",
+        host: "owner",
+        parentId: "alpha",
+        inheritFromTaskId: "alpha",
+      });
+      assert.equal(partialRes.kind, "partial_success");
       assert.equal(store.listRemoteChildren().length, 0);
       assert.equal(
         store
@@ -1068,20 +1074,25 @@ describe("MCP Task tool host", () => {
         false,
       );
       const routed = core;
-      await assert.rejects(
-        routed.query(principal(), { taskId: "partial-remote-child" }),
-        /target_not_allowed/,
+      assert.deepEqual(
+        await routed.query(principal(), { taskId: "partial-remote-child" }),
+        { kind: "target_not_allowed" },
       );
-      await assert.rejects(
-        routed.read(principal(), {
+      assert.deepEqual(
+        await routed.read(principal(), {
           taskId: "partial-remote-child",
           seqs: [1],
         }),
-        /target_not_allowed/,
+        { kind: "target_not_allowed" },
       );
-      await assert.rejects(
-        routed.send(principal(), "partial-remote-child", "hello"),
-        /task_not_found|target_not_allowed/,
+      const sendPartial = await routed.send(
+        principal(),
+        "partial-remote-child",
+        "hello",
+      );
+      assert.ok(
+        sendPartial.kind === "task_not_found" ||
+          sendPartial.kind === "target_not_allowed",
       );
     } finally {
       store.saveEvent = original;
@@ -1141,7 +1152,11 @@ describe("MCP Task tool host", () => {
       taskId: "alpha",
       seqs: [rows[0].seq],
     });
-    assert.equal((read.rows[0].data as Record<string, unknown>).host, "owner");
+    assert.equal(read.kind, "ok");
+    assert.equal(
+      (read.data.rows[0].data as Record<string, unknown>).host,
+      "owner",
+    );
   });
 
   it("does not retry unknown remote outcomes", async () => {
@@ -1152,8 +1167,8 @@ describe("MCP Task tool host", () => {
         throw new TaskRemoteCreateUnknownError(remoteHost, "connection closed");
       },
     });
-    await assert.rejects(
-      host.create(principal(), {
+    assert.deepEqual(
+      await host.create(principal(), {
         opId: null,
         agentId: "test-agent",
         host: "mini",
@@ -1161,7 +1176,7 @@ describe("MCP Task tool host", () => {
         inheritFromTaskId: "alpha",
         title: "Remote child",
       }),
-      TaskRemoteCreateUnknownError,
+      { kind: "unknown", host: "mini", reason: "connection closed" },
     );
     assert.equal(calls, 1);
   });
@@ -1174,8 +1189,8 @@ describe("MCP Task tool host", () => {
         throw new Error("unreachable");
       },
     });
-    await assert.rejects(
-      host.create(principal(), {
+    assert.deepEqual(
+      await host.create(principal(), {
         opId: null,
         agentId: "test-agent",
         host: "mini",
@@ -1184,7 +1199,7 @@ describe("MCP Task tool host", () => {
         title: "Remote child",
         model: "gpt-5",
       }),
-      TaskRemoteCreateConfigError,
+      { kind: "remote_config", logicalId: "model" },
     );
     assert.equal(calls, 0);
   });
@@ -1192,12 +1207,13 @@ describe("MCP Task tool host", () => {
   it("lists an archived tree from one of its tasks", async () => {
     store.archiveTask("alpha");
     const host = createLocalTaskOps({ store, tasks });
-    const listed = await host.list(principal("alpha"));
+    const listedRes = await host.list(principal("alpha"));
+    assert.equal(listedRes.kind, "ok");
     // Self must survive: a task inside an archived tree still needs its own
     // row, and its local child remains reachable. Root and beta are outside
     // the tree and must not appear.
     assert.deepEqual(
-      listed.map(({ id, relation }) => ({ id, relation })),
+      listedRes.items.map(({ id, relation }) => ({ id, relation })),
       [
         { id: "alpha", relation: "self" },
         { id: "alpha-child", relation: "child" },
@@ -1222,7 +1238,9 @@ describe("MCP Task tool host", () => {
         .run(stamp, id);
     }
     const host = createLocalTaskOps({ store, tasks });
-    const listed = await host.list(principal());
+    const listedRes = await host.list(principal());
+    assert.equal(listedRes.kind, "ok");
+    const listed = listedRes.items;
     assert.deepEqual(
       listed.map(({ id, relation }) => ({ id, relation })),
       [
@@ -1243,8 +1261,10 @@ describe("MCP Task tool host", () => {
     // Positive case: a constant `idle` would satisfy the check above, so pin
     // the live runtime source while a turn is active.
     tasks.activePrompts.add("alpha-child");
+    const activeList = await host.list(principal());
+    assert.equal(activeList.kind, "ok");
     assert.equal(
-      (await host.list(principal())).find((item) => item.id === "alpha-child")
+      activeList.items.find((item) => item.id === "alpha-child")
         ?.executionState,
       "agent",
     );
@@ -1262,9 +1282,10 @@ describe("MCP Task tool host", () => {
     );
     tasks.noteAgentActivity("alpha");
     const afterActivity = await host.list(principal());
+    assert.equal(afterActivity.kind, "ok");
     assert.match(
-      afterActivity.find((item) => item.id === "alpha")?.lastAgentActivityAt ??
-        "",
+      afterActivity.items.find((item) => item.id === "alpha")
+        ?.lastAgentActivityAt ?? "",
       /Z$/,
     );
   });
@@ -1308,7 +1329,9 @@ describe("MCP Task tool host", () => {
       { from_ref: "agent" },
     );
     const host = createLocalTaskOps({ store, tasks });
-    const all = await host.query(principal(), {});
+    const allRes = await host.query(principal(), {});
+    assert.equal(allRes.kind, "ok");
+    const all = allRes.data;
     assert.deepEqual(
       all.rows.map((row) => row.seq),
       [1, 2, 3, 4],
@@ -1316,7 +1339,9 @@ describe("MCP Task tool host", () => {
     assert.equal(all.rows[0].type, "thinking");
     assert.equal(all.rows[1].group, "tool-1");
     assert.equal(all.rows[3].group, "tool-1");
-    const found = await host.query(principal(), { text: "needle" });
+    const foundRes = await host.query(principal(), { text: "needle" });
+    assert.equal(foundRes.kind, "ok");
+    const found = foundRes.data;
     assert.equal(found.rows.length, 1);
     assert.equal(found.rows[0].field, "rawInput.path");
     assert.match(found.rows[0].text ?? "", /needle/i);
@@ -1332,20 +1357,22 @@ describe("MCP Task tool host", () => {
       );
     }
     const host = createLocalTaskOps({ store, tasks });
+    const q1 = await host.query(principal(), { range: [-20, -1] });
+    assert.equal(q1.kind, "ok");
     assert.deepEqual(
-      (await host.query(principal(), { range: [-20, -1] })).rows.map(
-        (r) => r.seq,
-      ),
+      q1.data.rows.map((r) => r.seq),
       Array.from({ length: 20 }, (_, i) => i + 11),
     );
+    const q2 = await host.query(principal(), { range: [20, 10] });
+    assert.equal(q2.kind, "ok");
     assert.deepEqual(
-      (await host.query(principal(), { range: [20, 10] })).rows.map(
-        (r) => r.seq,
-      ),
+      q2.data.rows.map((r) => r.seq),
       Array.from({ length: 11 }, (_, i) => i + 10),
     );
+    const q3 = await host.query(principal(), { range: [1, 0] });
+    assert.equal(q3.kind, "ok");
     assert.deepEqual(
-      (await host.query(principal(), { range: [1, 0] })).rows.map((r) => r.seq),
+      q3.data.rows.map((r) => r.seq),
       [1],
     );
   });
@@ -1373,10 +1400,10 @@ describe("MCP Task tool host", () => {
         store,
         tasks,
       });
+      const q = await host.query(principal(), { range: [-20, -1] });
+      assert.equal(q.kind, "ok");
       assert.deepEqual(
-        (await host.query(principal(), { range: [-20, -1] })).rows.map(
-          (row) => row.seq,
-        ),
+        q.data.rows.map((row) => row.seq),
         Array.from({ length: 20 }, (_, i) => i + 11),
       );
       assert.deepEqual(observed, { afterSeq: 10, beforeSeq: 31 });
@@ -1413,19 +1440,24 @@ describe("MCP Task tool host", () => {
       { from_ref: "agent" },
     );
     const host = createLocalTaskOps({ store, tasks });
-    const rows = (await host.query(principal(), {})).rows;
+    const allRes = await host.query(principal(), {});
+    assert.equal(allRes.kind, "ok");
+    const rows = allRes.data.rows;
     assert.equal(Array.from(rows[0].text ?? "").length, 200);
     assert.match(rows[0].text ?? "", /…$/);
     assert.equal((rows[2].text ?? "").includes("…"), false);
-    const found = (await host.query(principal(), { text: "needle" })).rows;
+    const foundRes = await host.query(principal(), { text: "needle" });
+    assert.equal(foundRes.kind, "ok");
+    const found = foundRes.data.rows;
     assert.equal(found.length, 2);
     const projected = found.find((row) => row.type === "assistant_message")!;
     assert.match(projected.text ?? "", /Needle/);
     assert.match(projected.text ?? "", /^…/);
     assert.match(projected.text ?? "", /…$/);
     assert.ok(Array.from(projected.text ?? "").length <= 200);
-    const maxFound = (await host.query(principal(), { text: maxNeedle }))
-      .rows[0];
+    const maxFoundRes = await host.query(principal(), { text: maxNeedle });
+    assert.equal(maxFoundRes.kind, "ok");
+    const maxFound = maxFoundRes.data.rows[0];
     assert.match(maxFound.text ?? "", new RegExp(maxNeedle));
     assert.ok(Array.from(maxFound.text ?? "").length <= 200);
     const unprojected = found.find((row) => row.type === "plan")!;
@@ -1444,7 +1476,8 @@ describe("MCP Task tool host", () => {
       taskId: "alpha",
       seqs: [event.seq, event.seq],
     });
-    assert.deepEqual(result.rows, [
+    assert.equal(result.kind, "ok");
+    assert.deepEqual(result.data.rows, [
       {
         seq: event.seq,
         type: "thinking",
@@ -1479,18 +1512,16 @@ describe("MCP Task tool host", () => {
 
   it("rejects unknown and out-of-family targets identically", async () => {
     const host = createLocalTaskOps({ store, tasks });
-    await assert.rejects(
-      host.query(principal(), { taskId: "missing" }),
-      /target_not_allowed/,
+    assert.deepEqual(await host.query(principal(), { taskId: "missing" }), {
+      kind: "target_not_allowed",
+    });
+    assert.deepEqual(
+      await host.read(principal(), { taskId: "missing", seqs: [1] }),
+      { kind: "target_not_allowed" },
     );
-    await assert.rejects(
-      host.read(principal(), { taskId: "missing", seqs: [1] }),
-      /target_not_allowed/,
-    );
-    await assert.rejects(
-      host.query(principal(), { taskId: "unrelated" }),
-      /target_not_allowed/,
-    );
+    assert.deepEqual(await host.query(principal(), { taskId: "unrelated" }), {
+      kind: "target_not_allowed",
+    });
     store.createTask(
       "other-parent",
       dir,
@@ -1507,10 +1538,9 @@ describe("MCP Task tool host", () => {
       "other-parent",
       { title: "Unrelated" },
     );
-    await assert.rejects(
-      host.query(principal(), { taskId: "unrelated" }),
-      /target_not_allowed/,
-    );
+    assert.deepEqual(await host.query(principal(), { taskId: "unrelated" }), {
+      kind: "target_not_allowed",
+    });
   });
 
   it("rejects missing seqs without partial rows", async () => {
@@ -1521,9 +1551,9 @@ describe("MCP Task tool host", () => {
       { from_ref: "user" },
     );
     const host = createLocalTaskOps({ store, tasks });
-    await assert.rejects(
-      host.read(principal(), { taskId: "alpha", seqs: [1, 99] }),
-      /unknown_seq/,
+    assert.deepEqual(
+      await host.read(principal(), { taskId: "alpha", seqs: [1, 99] }),
+      { kind: "unknown_seq", missing: [99] },
     );
   });
 
@@ -1537,8 +1567,9 @@ describe("MCP Task tool host", () => {
       taskId: "alpha",
       seqs: [event.seq],
     });
-    assert.deepEqual(result.rows[0].data, payload);
-    const bytes = Buffer.byteLength(JSON.stringify(result), "utf8");
+    assert.equal(result.kind, "ok");
+    assert.deepEqual(result.data.rows[0].data, payload);
+    const bytes = Buffer.byteLength(JSON.stringify(result.data), "utf8");
     // Over the batch budget, under the single-row exemption.
     assert.ok(bytes > 128 * 1024, `single row is ${bytes} bytes`);
     assert.ok(bytes < 1024 * 1024);
@@ -1556,28 +1587,19 @@ describe("MCP Task tool host", () => {
       { from_ref: "user" },
     );
     const host = createLocalTaskOps({ store, tasks });
-    assert.deepEqual(
-      (await host.read(principal(), { taskId: "alpha", seqs: [big.seq] }))
-        .rows[0].data,
-      payload,
-    );
-    await assert.rejects(
-      host.read(principal(), {
-        taskId: "alpha",
-        seqs: [big.seq, small.seq],
-      }),
-      (error: unknown) => {
-        const parsed = JSON.parse(String((error as Error).message)) as {
-          error: string;
-          required_bytes: number;
-          limit_bytes: number;
-        };
-        assert.equal(parsed.error, "response_too_large");
-        assert.equal(parsed.limit_bytes, 128 * 1024);
-        assert.ok(parsed.required_bytes > parsed.limit_bytes);
-        return true;
-      },
-    );
+    const bigRead = await host.read(principal(), {
+      taskId: "alpha",
+      seqs: [big.seq],
+    });
+    assert.equal(bigRead.kind, "ok");
+    assert.deepEqual(bigRead.data.rows[0].data, payload);
+    const batchRead = await host.read(principal(), {
+      taskId: "alpha",
+      seqs: [big.seq, small.seq],
+    });
+    assert.equal(batchRead.kind, "response_too_large");
+    assert.equal(batchRead.limitBytes, 128 * 1024);
+    assert.ok(batchRead.requiredBytes > batchRead.limitBytes);
   });
 
   it("never refuses the recommended tail window on a dense task", async () => {
@@ -1591,8 +1613,9 @@ describe("MCP Task tool host", () => {
     }
     const host = createLocalTaskOps({ store, tasks });
     const page = await host.query(principal(), { range: [-50, -1] });
-    assert.equal(page.rows.length, 50);
-    const bytes = Buffer.byteLength(JSON.stringify(page), "utf8");
+    assert.equal(page.kind, "ok");
+    assert.equal(page.data.rows.length, 50);
+    const bytes = Buffer.byteLength(JSON.stringify(page.data), "utf8");
     // The documented opening window must fit even with maximal row text.
     assert.ok(bytes < 24 * 1024, `recommended window is ${bytes} bytes`);
   });
@@ -1603,36 +1626,30 @@ describe("MCP Task tool host", () => {
       from_ref: "agent",
     });
     const host = createLocalTaskOps({ store, tasks });
-    await assert.rejects(
-      host.read(principal(), { taskId: "alpha", seqs: [event.seq] }),
-      (error: unknown) => {
-        const parsed = JSON.parse(String((error as Error).message)) as Record<
-          string,
-          unknown
-        >;
-        assert.equal(parsed.error, "response_too_large");
-        assert.equal(parsed.limit_bytes, 1024 * 1024);
-        // Exact, not estimated: the bytes of the response it refused to send.
-        assert.equal(
-          parsed.required_bytes,
-          Buffer.byteLength(
-            JSON.stringify({
-              task_id: "alpha",
-              rows: [
-                {
-                  seq: event.seq,
-                  type: "assistant_message",
-                  at: new Date(event.created_at).toISOString(),
-                  from: "agent",
-                  data,
-                },
-              ],
-            }),
-            "utf8",
-          ),
-        );
-        return true;
-      },
+    const res = await host.read(principal(), {
+      taskId: "alpha",
+      seqs: [event.seq],
+    });
+    assert.equal(res.kind, "response_too_large");
+    assert.equal(res.limitBytes, 1024 * 1024);
+    // Exact, not estimated: the bytes of the response it refused to send.
+    assert.equal(
+      res.requiredBytes,
+      Buffer.byteLength(
+        JSON.stringify({
+          task_id: "alpha",
+          rows: [
+            {
+              seq: event.seq,
+              type: "assistant_message",
+              at: new Date(event.created_at).toISOString(),
+              from: "agent",
+              data,
+            },
+          ],
+        }),
+        "utf8",
+      ),
     );
   });
 
@@ -1641,34 +1658,25 @@ describe("MCP Task tool host", () => {
       store.saveEvent("alpha", "future_event", {}, { from_ref: "system" });
     }
     const host = createLocalTaskOps({ store, tasks });
-    await assert.rejects(host.query(principal(), {}), (error: unknown) => {
-      const parsed = JSON.parse(String((error as Error).message)) as {
-        error: string;
-        required_bytes: number;
-        limit_bytes: number;
-        max_seq: number;
-        hint: { range: [number, number] };
-      };
-      assert.equal(parsed.error, "response_too_large");
-      assert.equal(parsed.limit_bytes, 24 * 1024);
-      assert.equal(parsed.max_seq, 6_000);
-      assert.deepEqual(parsed.hint.range, [-50, -1]);
-      // Exact, not estimated: rebuild the refused response and compare.
-      assert.equal(
-        parsed.required_bytes,
-        Buffer.byteLength(
-          JSON.stringify({
-            task_id: "alpha",
-            max_seq: 6_000,
-            rows: store
-              .getEvents("alpha")
-              .map((event) => projectTaskHistoryRow(event)),
-          }),
-          "utf8",
-        ),
-      );
-      return true;
-    });
+    const res = await host.query(principal(), {});
+    assert.equal(res.kind, "response_too_large");
+    assert.equal(res.limitBytes, 24 * 1024);
+    assert.equal(res.maxSeq, 6_000);
+    assert.deepEqual(res.hintRange, [-50, -1]);
+    // Exact, not estimated: rebuild the refused response and compare.
+    assert.equal(
+      res.requiredBytes,
+      Buffer.byteLength(
+        JSON.stringify({
+          task_id: "alpha",
+          max_seq: 6_000,
+          rows: store
+            .getEvents("alpha")
+            .map((event) => projectTaskHistoryRow(event)),
+        }),
+        "utf8",
+      ),
+    );
   });
 
   it("cancels only a direct child and records the reason", async () => {
@@ -1877,21 +1885,18 @@ describe("MCP Task tool host", () => {
         store,
       }),
     );
-    assert.deepEqual(
-      (
-        await host.create(principal(), {
-          opId: null,
-          title: "New child",
-          cwd: "subdir",
-          model: "m",
-          thinking: "high",
-          parentId: "alpha",
-          inheritFromTaskId: "alpha",
-          source: "agent",
-        })
-      ).task.id,
-      "created-child",
-    );
+    const createRes = await host.create(principal(), {
+      opId: null,
+      title: "New child",
+      cwd: "subdir",
+      model: "m",
+      thinking: "high",
+      parentId: "alpha",
+      inheritFromTaskId: "alpha",
+      source: "agent",
+    });
+    assert.equal(createRes.kind, "ok");
+    assert.equal(createRes.result.task.id, "created-child");
     assert.ok(createCall);
     // The persist boundary re-validates the same caller; it is a function, not
     // part of the option values, so it is checked and then set aside.
@@ -1939,13 +1944,15 @@ describe("MCP Task tool host", () => {
     });
     try {
       const host = createLocalTaskOps({ store, tasks });
-      const created = await host.create(principal(), {
+      const createdRes = await host.create(principal(), {
         opId: null,
         title: "Agent child",
         parentId: "alpha",
         inheritFromTaskId: "alpha",
         source: "agent",
       });
+      assert.equal(createdRes.kind, "ok");
+      const created = createdRes.result;
       const announced = announcements.filter(
         (event) => event.type === "task_created",
       );
@@ -1965,17 +1972,15 @@ describe("MCP Task tool host", () => {
 
   it("rejects a sibling target everywhere it is addressable", async () => {
     const host = createLocalTaskOps({ store, tasks });
-    await assert.rejects(
-      () => host.send(principal(), "beta", "hello sibling"),
-      /target_not_allowed/,
-    );
-    await assert.rejects(
-      host.query(principal(), { taskId: "beta" }),
-      /target_not_allowed/,
-    );
-    await assert.rejects(
-      host.read(principal(), { taskId: "beta", seqs: [1] }),
-      /target_not_allowed/,
+    assert.deepEqual(await host.send(principal(), "beta", "hello sibling"), {
+      kind: "target_not_allowed",
+    });
+    assert.deepEqual(await host.query(principal(), { taskId: "beta" }), {
+      kind: "target_not_allowed",
+    });
+    assert.deepEqual(
+      await host.read(principal(), { taskId: "beta", seqs: [1] }),
+      { kind: "target_not_allowed" },
     );
   });
 
@@ -2010,6 +2015,7 @@ describe("MCP Task tool host", () => {
       "waiting",
       "waiting on remote child",
     );
+    assert.equal(withRemote.kind, "ok");
     assert.equal(withRemote.note, undefined);
 
     hasRemote = false;
@@ -2018,6 +2024,7 @@ describe("MCP Task tool host", () => {
       "waiting",
       "waiting with no wake source",
     );
+    assert.equal(withoutRemote.kind, "ok");
     assert.match(withoutRemote.note ?? "", /No visible wake source/);
   });
 });

@@ -388,6 +388,7 @@ export interface RestTaskCreateInput {
 export type RestTaskCreateResult =
   | { kind: "created"; result: TaskCreateResult }
   | { kind: "manager_unavailable" }
-  | { kind: "invalid_input"; message: string };
+  | { kind: "invalid_input"; message: string }
+  | import("./tasks.ts").TaskCreateFailure;
 
 export type { TaskListEntry };

@@ -61,6 +61,7 @@ import {
   TaskCreateDeletedError,
   TaskCreateInputError,
   TaskCreateConfigError,
+  TaskHistoryError,
 } from "../../api/index.ts";
 import type {
   LocalTaskRelationFact,
@@ -417,7 +418,10 @@ export function createLocalTaskHost(deps: {
       );
       const missing = uniqueSeqs.filter((_, index) => !events[index]);
       if (missing.length > 0) {
-        throw new Error(JSON.stringify({ error: "unknown_seq", missing }));
+        throw new TaskHistoryError(
+          { kind: "unknown_seq", missing },
+          JSON.stringify({ error: "unknown_seq", missing }),
+        );
       }
       return buildTaskHistoryRead({
         taskId: resolvedTargetId,

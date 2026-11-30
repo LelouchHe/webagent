@@ -62,13 +62,19 @@ function registeredTools(
 ): Record<string, RegisteredTool> {
   const server = new McpServer({ name: "doc-coverage", version: "0.0.0" });
   const host = {
-    list: async () => [],
+    list: async () => ({ kind: "ok" as const, items: [] }),
     query: async () => ({
-      taskId: "current",
-      maxSeq: 0,
-      rows: [],
+      kind: "ok" as const,
+      data: {
+        taskId: "current",
+        maxSeq: 0,
+        rows: [],
+      },
     }),
-    read: async () => ({ taskId: "current", rows: [] }),
+    read: async () => ({
+      kind: "ok" as const,
+      data: { taskId: "current", rows: [] },
+    }),
     cancel: async () => ({
       kind: "ok" as const,
       outcome: {
@@ -78,25 +84,31 @@ function registeredTools(
       },
     }),
     create: async () => ({
-      task: {
-        id: "child",
-        title: "child",
-        agentId: "agent-a",
-        cwd: "/tmp",
-        model: null,
-        thinking: null,
-        parentId: "current",
-        workflowStatus: "idle" as const,
-        source: "agent",
+      kind: "ok" as const,
+      result: {
+        task: {
+          id: "child",
+          title: "child",
+          agentId: "agent-a",
+          cwd: "/tmp",
+          model: null,
+          thinking: null,
+          parentId: "current",
+          workflowStatus: "idle" as const,
+          source: "agent",
+        },
       },
     }),
     send: async () => ({
-      messageId: "message",
-      targetTaskId: "child",
-      targetLabel: "child",
-      sourceLabel: "current",
+      kind: "ok" as const,
+      data: {
+        messageId: "message",
+        targetTaskId: "child",
+        targetLabel: "child",
+        sourceLabel: "current",
+      },
     }),
-    update: async () => ({}),
+    update: async () => ({ kind: "ok" as const }),
   };
   registerMcpTools(
     server,

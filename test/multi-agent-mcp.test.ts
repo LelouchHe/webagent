@@ -547,7 +547,7 @@ describe("mcp authority over the production host", () => {
     await tasks.clearTask(bridge, source.taskId);
     release();
 
-    await assert.rejects(() => pending, /execution_replaced/);
+    assert.deepEqual(await pending, { kind: "execution_replaced" });
     // The child was committed before the rotation and stays: the missing step
     // is only the source-side commit.
     const children = store.getDescendantTaskIds(source.taskId);
