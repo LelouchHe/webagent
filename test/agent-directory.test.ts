@@ -17,15 +17,13 @@ import {
 import { DirectoryError, type DirectoryErrorCode } from "../src/api/index.ts";
 import { AuthStore } from "../src/auth-store.ts";
 import { createLocalTaskOps } from "./fixtures.ts";
+import { createDirectoryOps } from "../src/commands/index.ts";
 import { createCoreServices } from "../src/core-services.ts";
 import { handleAgentEvent } from "../src/event-handler.ts";
 import { ExecutionAdapter } from "../src/execution-adapter.ts";
+import { ExecutionAuthority } from "../src/execution-authority.ts";
 import {
-  assertAgentCallerGeneration,
-  ExecutionAuthority,
-} from "../src/execution-authority.ts";
-import {
-  createDirectoryOps,
+  createDirectoryHost,
   createLocalAgentDirectory,
   DEFAULT_AGENT_PROBE_TIMEOUT_MS,
   HostConnection,
@@ -1138,13 +1136,12 @@ describe("MCP directory tools (local & remote) and authorization", () => {
       agentId: "local-agent",
       generation: lease.generation,
     };
-    const directoryOps = createDirectoryOps({
+    const directoryHost = createDirectoryHost({
       local: localDir,
       remote: hostRegistry,
-      authorizeCaller: (c) => {
-        assertAgentCallerGeneration(authority, c);
-      },
+      authority,
     });
+    const directoryOps = createDirectoryOps(directoryHost);
     const mcp = await openMcpClient(
       { directoryTools: directoryOps, configuredHostIds: ["mini"] },
       { caller, initializing: false },

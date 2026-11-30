@@ -9,17 +9,14 @@ import { Store } from "./store/index.ts";
 import { TaskManager, createObligationController } from "./task/index.ts";
 import { TaskStateManager } from "./task-state.ts";
 import { AgentRegistry } from "./agent-registry.ts";
-import {
-  assertAgentCallerGeneration,
-  ExecutionAuthority,
-} from "./execution-authority.ts";
+import { ExecutionAuthority } from "./execution-authority.ts";
 import { CapabilityStore } from "./mcp/index.ts";
 import {
   createMcpEndpoint,
   createMcpSessionCapabilities,
 } from "./mcp/index.ts";
 import {
-  createDirectoryOps,
+  createDirectoryHost,
   createLocalAgentDirectory,
   createLocalTaskHost,
 } from "./host/index.ts";
@@ -35,7 +32,7 @@ import {
   SSE_HEARTBEAT_INTERVAL_MS,
   STREAM_STALL_TIMEOUT_MS,
 } from "./shared/stream-supervisor.ts";
-import { createTaskOps } from "./commands/index.ts";
+import { createDirectoryOps, createTaskOps } from "./commands/index.ts";
 import { createCoreServices } from "./core-services.ts";
 import { createRequestHandler } from "./http/index.ts";
 import { withRequestErrorBoundary } from "./request-boundary.ts";
@@ -337,13 +334,12 @@ const taskHost = createTaskHost({
   store,
 });
 const taskOps: TaskOps = createTaskOps(taskHost);
-const directoryOps: DirectoryOps = createDirectoryOps({
+const directoryHost = createDirectoryHost({
   local: localAgentDirectory,
   remote: hostRegistry,
-  authorizeCaller: (caller) => {
-    assertAgentCallerGeneration(tasks.authority, caller);
-  },
+  authority: tasks.authority,
 });
+const directoryOps: DirectoryOps = createDirectoryOps(directoryHost);
 tasks.setRemoteChildWakeSource((taskId) => hostRegistry.hasRemoteChild(taskId));
 tasks.setRemoteTaskDeleter(taskHost.deleteRemote);
 const messageCleanup: CleanupHandle = startMessageCleanup(
