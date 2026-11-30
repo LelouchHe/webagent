@@ -637,6 +637,7 @@ export default scenario<State>({
       },
       {
         name: "same-name-api-rotation-resumes-persisted-link-head-once [behavior proof]",
+        ignoreSql: true,
         action: async (client) => {
           const link = client.forwarder("link");
           const childId = (
@@ -684,6 +685,20 @@ export default scenario<State>({
                                 WHERE remote_role = 'child' AND remote_host = 'owner'), 0) AS pos`,
             ) as Array<{ pos: number }>
           )[0].pos;
+          assert.ok(
+            cursorBefore < entryPos,
+            "the persisted entry must still be ahead of the original cursor",
+          );
+          const ownerBeforeRestart = readRows(
+            state.ownerDb,
+            `SELECT COUNT(*) AS count FROM deliveries
+             WHERE source_entry_id = '${entry.entry_id}'`,
+          ) as Array<{ count: number }>;
+          assert.equal(
+            ownerBeforeRestart[0]?.count,
+            0,
+            "the owner must not receive the entry before restart",
+          );
           const revoked = await client
             .instance("owner")
             .rest("DELETE", "/api/v1/tokens/hub-connection");
@@ -716,8 +731,8 @@ export default scenario<State>({
           );
           const ownerCount = await waitForRows(
             state.ownerDb,
-            `SELECT COUNT(*) AS count FROM messages
-             WHERE body = 'queued across same-name api rotation' HAVING COUNT(*) = 1`,
+            `SELECT COUNT(*) AS count FROM deliveries
+             WHERE source_entry_id = '${entry.entry_id}' HAVING COUNT(*) = 1`,
           );
           link.connect("watch");
           await waitForHost(client, "hub", "owner", "connected");
@@ -749,6 +764,10 @@ export default scenario<State>({
             newAttempts.some((id) => staleEntryIds.includes(id)),
             false,
             "restart must resume after the original pushed cursor",
+          );
+          assert.ok(
+            cursorAfter >= entryPos,
+            "cursor must advance past the resumed entry",
           );
           const scopes = {
             owner: (

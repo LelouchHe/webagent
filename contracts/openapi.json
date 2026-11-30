@@ -1494,7 +1494,9 @@
                 "oneOf": [
                   {
                     "type": "object",
-                    "maxProperties": 0
+                    "not": {
+                      "required": ["kind"]
+                    }
                   },
                   {
                     "$ref": "./schemas/tasks.json#/$defs/HostCancelBody"

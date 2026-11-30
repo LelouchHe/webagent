@@ -85,6 +85,7 @@ export interface MockBehavior {
 
 export interface ScenarioStep<State> {
   name: string;
+  ignoreSql?: boolean;
   action: (
     client: RegressionClient,
     state: State,
