@@ -1,4 +1,4 @@
-import type { AuthStore, Scope, TokenRecord } from "./auth-store.ts";
+import type { AuthStore, TokenRecord } from "./auth-store.ts";
 
 export type AuthFailureReason = "missing" | "invalid";
 
@@ -119,17 +119,4 @@ export function authenticate(
 
   store.touchLastUsed(token);
   return { ok: true, principal };
-}
-
-/**
- * Returns true if the auth result has at least the required scope.
- * admin > api.
- */
-export function requireScope(result: AuthResult, required: Scope): boolean {
-  if (!result.ok) return false;
-  const rank: Record<Scope, number> = {
-    api: 1,
-    admin: 2,
-  };
-  return rank[result.principal.scope] >= rank[required];
 }

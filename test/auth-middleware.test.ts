@@ -4,12 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { AuthStore } from "../src/auth-store.ts";
-import {
-  isWhitelistedPath,
-  authenticate,
-  requireScope,
-  type AuthResult,
-} from "../src/auth-middleware.ts";
+import { isWhitelistedPath, authenticate } from "../src/auth-middleware.ts";
 
 describe("auth-middleware", () => {
   describe("isWhitelistedPath", () => {
@@ -146,54 +141,6 @@ describe("auth-middleware", () => {
         store,
       );
       assert.equal(r.ok, false);
-    });
-  });
-
-  describe("requireScope", () => {
-    function admin(): AuthResult {
-      return {
-        ok: true,
-        principal: {
-          name: "a",
-          scope: "admin",
-          lastUsedAt: null,
-          createdAt: 0,
-          hash: "x",
-        },
-      };
-    }
-    function api(): AuthResult {
-      return {
-        ok: true,
-        principal: {
-          name: "b",
-          scope: "api",
-          lastUsedAt: null,
-          createdAt: 0,
-          hash: "x",
-        },
-      };
-    }
-    it("admin scope passes admin requirement", () => {
-      assert.equal(requireScope(admin(), "admin"), true);
-    });
-
-    it("api scope fails admin requirement", () => {
-      assert.equal(requireScope(api(), "admin"), false);
-    });
-
-    it("admin scope passes api requirement (admin is superset)", () => {
-      assert.equal(requireScope(admin(), "api"), true);
-    });
-
-    it("api scope passes api requirement", () => {
-      assert.equal(requireScope(api(), "api"), true);
-    });
-
-    it("non-ok auth always fails scope check", () => {
-      const r: AuthResult = { ok: false, reason: "missing" };
-      assert.equal(requireScope(r, "api"), false);
-      assert.equal(requireScope(r, "admin"), false);
     });
   });
 });
