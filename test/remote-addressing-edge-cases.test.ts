@@ -275,7 +275,7 @@ describe("PR ② review edge cases: pre-send disconnect, completed-op replay, tw
       assert.equal(bothLocal.status, 202);
       assert.equal(hub.outbound.length, 0);
 
-      // 2. Neither end is a direct remote child (both missing) -> 404 task_not_routed with ZERO outbound calls.
+      // 2. Neither end is a direct remote child (both missing) -> falls through to local handler (404, not task_not_routed) with ZERO outbound calls.
       const bothMissing = await apiRequest(
         hub.origin,
         "POST",
@@ -286,11 +286,75 @@ describe("PR ② review edge cases: pre-send disconnect, completed-op replay, tw
         },
       );
       assert.equal(bothMissing.status, 404);
-      assert.equal(asObj(bothMissing.body).code, "task_not_routed");
+      assert.equal(
+        asObj(bothMissing.body).code,
+        undefined,
+        "non-direct two-endpoint miss falls through to local handler 404",
+      );
       assert.equal(
         hub.outbound.length,
         0,
         "two-endpoint messages must never fan out",
+      );
+
+      // 2b. Local message accepted -> 202 lost -> target deleted -> unrelated remote child exists ->
+      //     same-key retry still replays 202 from local handler with ZERO outbound calls!
+      const replayTarget = await apiRequest(
+        hub.origin,
+        "POST",
+        "/api/v1/tasks",
+        {
+          token: hub.userToken,
+          body: { agentId: "mock", title: "Deleted After Accept" },
+        },
+      );
+      const replayTargetId = String(asObj(replayTarget.body).id);
+      const replayOpId = `op-msg-replay-${randomUUID()}`;
+      const firstAccepted = await apiRequest(
+        hub.origin,
+        "POST",
+        `/api/v1/tasks/${localPeerId}/messages`,
+        {
+          token: hub.userToken,
+          opId: replayOpId,
+          body: {
+            targetTaskId: replayTargetId,
+            body: "accepted before delete",
+          },
+        },
+      );
+      assert.equal(firstAccepted.status, 202);
+      const origMessageId = String(asObj(firstAccepted.body).messageId);
+      const origDeliveryId = String(asObj(firstAccepted.body).deliveryId);
+
+      // Soft-delete the local target while hub still has unrelated remote children r1/r2.
+      hub.store.deleteTask(replayTargetId);
+      assert.equal(hub.store.getTask(replayTargetId), undefined);
+      hub.outbound.length = 0;
+      const retried = await apiRequest(
+        hub.origin,
+        "POST",
+        `/api/v1/tasks/${localPeerId}/messages`,
+        {
+          token: hub.userToken,
+          opId: replayOpId,
+          body: {
+            targetTaskId: replayTargetId,
+            body: "accepted before delete",
+          },
+        },
+      );
+      assert.equal(
+        retried.status,
+        202,
+        "same-key retry after target deletion must replay 202 through local handler",
+      );
+      assert.equal(asObj(retried.body).messageId, origMessageId);
+      assert.equal(asObj(retried.body).deliveryId, origDeliveryId);
+      assert.equal(
+        hub.outbound.length,
+        0,
+        "local replay after target deletion must make zero outbound calls",
       );
 
       // 3. Either end is a direct remote child -> 409 remote_unsupported with ZERO outbound calls.
@@ -484,6 +548,218 @@ describe("PR ② review edge cases: pre-send disconnect, completed-op replay, tw
         owner.counters.configWrites.length,
         configWritesAfterClear,
         "rejected 409 config write must perform zero bridge config writes",
+      );
+
+      // Problem A regression guard: warm-up completes WHILE PUT /config is reading its body.
+      // setConfig captured the in-flight resume promise before readInput() and must succeed with 200.
+      const rWarmBody = await apiRequest(hub.origin, "POST", "/api/v1/tasks", {
+        token: hub.userToken,
+        body: {
+          parentId: hub.store.rootTaskId,
+          host: "owner",
+          agentId: "owner-agent",
+          title: "Warm Completes During ReadInput",
+        },
+      });
+      assert.equal(rWarmBody.status, 201);
+      const rWarmBodyId = String(asObj(rWarmBody.body).id);
+
+      let warmBodySessionStarted!: () => void;
+      const warmBodySessionStartedPromise = new Promise<void>((r) => {
+        warmBodySessionStarted = r;
+      });
+      let releaseWarmBodySession!: () => void;
+      const warmBodySessionGate = new Promise<void>((r) => {
+        releaseWarmBodySession = r;
+      });
+      owner.setNewSessionHook(async () => {
+        warmBodySessionStarted();
+        await warmBodySessionGate;
+      });
+
+      assert.equal(
+        (
+          await apiRequest(
+            hub.origin,
+            "GET",
+            `/api/v1/tasks/${rWarmBodyId}?warm=1`,
+            { token: hub.userToken },
+          )
+        ).status,
+        200,
+      );
+      await warmBodySessionStartedPromise;
+      const leaseBeforeWarmBody = owner.tasks.authority.leaseFor(rWarmBodyId);
+      assert.ok(leaseBeforeWarmBody);
+
+      let enteredReadInputA!: () => void;
+      const enteredReadInputAPromise = new Promise<void>((r) => {
+        enteredReadInputA = r;
+      });
+      owner.setSetConfigReadInputHook((taskId) => {
+        if (taskId === rWarmBodyId) enteredReadInputA();
+      });
+      const writesBeforeWarmBody = owner.counters.configWrites.length;
+      const warmBodyUrl = new URL(
+        `/api/v1/tasks/${rWarmBodyId}/config/model`,
+        owner.origin,
+      );
+      const warmBodyStatus = await new Promise<number>((resolve, reject) => {
+        const req = httpRequest(
+          warmBodyUrl,
+          {
+            method: "PUT",
+            headers: {
+              Authorization: `Bearer ${owner.userToken}`,
+              "Content-Type": "application/json",
+            },
+          },
+          (res) => {
+            res.resume();
+            res.on("end", () => {
+              resolve(res.statusCode ?? 0);
+            });
+          },
+        );
+        req.on("error", reject);
+        req.write("{");
+        void (async () => {
+          await enteredReadInputAPromise;
+          owner.setSetConfigReadInputHook(undefined);
+          // Finish warm-up completely while PUT /config is paused inside readInput().
+          owner.setNewSessionHook(undefined);
+          releaseWarmBodySession();
+          await waitFor(
+            () =>
+              owner.tasks.getPendingResume(rWarmBodyId) === undefined &&
+              !owner.tasks.authority.accepts(leaseBeforeWarmBody),
+            { message: "warm-up did not finish while readInput was paused" },
+          );
+          req.end('"value":"owner-agent-alt-model"}');
+        })();
+      });
+      assert.equal(
+        warmBodyStatus,
+        200,
+        "setConfig must return 200 when in-flight warm-up completes during readInput",
+      );
+      assert.equal(
+        owner.store.getTask(rWarmBodyId)?.model,
+        "owner-agent-alt-model",
+      );
+      assert.equal(
+        owner.counters.configWrites.length,
+        writesBeforeWarmBody + 1,
+      );
+
+      // Problem B regression guard: a waiter arriving after liveTasks.add(id)
+      // but before restoreTaskConfig finishes must wait for the pending resume.
+      const rLiveWindow = await apiRequest(
+        hub.origin,
+        "POST",
+        "/api/v1/tasks",
+        {
+          token: hub.userToken,
+          body: {
+            parentId: hub.store.rootTaskId,
+            host: "owner",
+            agentId: "owner-agent",
+            title: "Waiter During Config Recovery",
+          },
+        },
+      );
+      assert.equal(rLiveWindow.status, 201);
+      const rLiveWindowId = String(asObj(rLiveWindow.body).id);
+      // Store a non-default model so restoreTaskConfig calls bridge.setConfigOption
+      // AFTER liveTasks.add(rLiveWindowId) has already run.
+      owner.store.updateTaskConfig(
+        rLiveWindowId,
+        "model",
+        "owner-agent-alt-model",
+      );
+
+      let restoreConfigStarted!: () => void;
+      const restoreConfigStartedPromise = new Promise<void>((r) => {
+        restoreConfigStarted = r;
+      });
+      let releaseRestoreConfig!: () => void;
+      const restoreConfigGate = new Promise<void>((r) => {
+        releaseRestoreConfig = r;
+      });
+      let waiterWroteBeforeRestoreFinished = false;
+      let restoreFinished = false;
+      owner.setSetConfigOptionHook(async (id) => {
+        if (id === "model") {
+          restoreConfigStarted();
+          await restoreConfigGate;
+          restoreFinished = true;
+        } else if (id === "reasoning-effort" && !restoreFinished) {
+          waiterWroteBeforeRestoreFinished = true;
+        }
+      });
+
+      assert.equal(
+        (
+          await apiRequest(
+            hub.origin,
+            "GET",
+            `/api/v1/tasks/${rLiveWindowId}?warm=1`,
+            { token: hub.userToken },
+          )
+        ).status,
+        200,
+      );
+      await restoreConfigStartedPromise;
+      // At this exact barrier, liveTasks.has(rLiveWindowId) is already true,
+      // while pendingResumes still holds the in-flight recovery promise.
+      assert.ok(owner.tasks.getPendingResume(rLiveWindowId));
+
+      let waiterEnteredResume!: () => void;
+      const waiterEnteredResumePromise = new Promise<void>((r) => {
+        waiterEnteredResume = r;
+      });
+      owner.setEnsureResumedHook((taskId) => {
+        if (taskId === rLiveWindowId) waiterEnteredResume();
+      });
+      let waiterSettled = false;
+      const waiterPromise = apiRequest(
+        hub.origin,
+        "PUT",
+        `/api/v1/tasks/${rLiveWindowId}/config/reasoning-effort`,
+        { token: hub.userToken, body: { value: "high" } },
+      ).then((res) => {
+        waiterSettled = true;
+        return res;
+      });
+
+      await waiterEnteredResumePromise;
+      owner.setEnsureResumedHook(undefined);
+      // Give the event loop a couple of turns so an unblocked waiter would
+      // reach bridge.setConfigOption("reasoning-effort") and settle immediately.
+      await new Promise((r) => setTimeout(r, 30));
+      assert.equal(
+        waiterWroteBeforeRestoreFinished,
+        false,
+        "waiter must not write to bridge before in-flight config recovery finishes",
+      );
+      assert.equal(
+        waiterSettled,
+        false,
+        "waiter arriving after liveTasks.add but before config recovery finishes must wait",
+      );
+
+      releaseRestoreConfig();
+      const waiterRes = await waiterPromise;
+      owner.setSetConfigOptionHook(undefined);
+      assert.equal(waiterRes.status, 200);
+      assert.equal(
+        waiterWroteBeforeRestoreFinished,
+        false,
+        "bridge write must only happen after config recovery finished",
+      );
+      assert.equal(
+        owner.store.getTask(rLiveWindowId)?.reasoning_effort,
+        "high",
       );
     } finally {
       await hub.close();
@@ -818,6 +1094,11 @@ describe("PR ② review edge cases: pre-send disconnect, completed-op replay, tw
         0,
         "direct-child deferred commands must reject locally with 409 without forwarding",
       );
+      assert.equal(
+        hub.opsCount(),
+        0,
+        "direct-child 409 rejections must not write hub ops",
+      );
 
       // Deferred commands never fan out: addressing a deeper descendant directly on hub
       // returns 404 task_not_routed with zero outbound calls and zero writes.
@@ -853,8 +1134,8 @@ describe("PR ② review edge cases: pre-send disconnect, completed-op replay, tw
         assert.equal(res.status, 404, `${c.label} must return 404`);
         assert.equal(
           asObj(res.body).code,
-          "task_not_routed",
-          `${c.label} must return task_not_routed without fan-out`,
+          undefined,
+          `${c.label} must fall through to local handler 404 without fan-out`,
         );
       }
       assert.equal(
@@ -949,8 +1230,8 @@ describe("PR ② review edge cases: pre-send disconnect, completed-op replay, tw
         assert.equal(res.status, 404, `${c.label} must return 404`);
         assert.equal(
           asObj(res.body).code,
-          "task_not_routed",
-          `${c.label} must return task_not_routed without fan-out`,
+          undefined,
+          `${c.label} must fall through to local handler 404 without fan-out`,
         );
       }
       assert.equal(
@@ -959,14 +1240,15 @@ describe("PR ② review edge cases: pre-send disconnect, completed-op replay, tw
         "two-endpoint messages must never forward",
       );
 
-      // Zero task, edge, event, prompt, or ops writes on BOTH hub and owner.
+      // Zero task, edge, event, prompt, or remote ops writes on hub and owner
+      // (the 4 unscoped deep-descendant deferred requests intentionally fell through
+      // to hub's local handler with their X-Client-Op-Id and returned local 404).
       assert.equal(hub.store.listRemoteChildren().length, hubEdgesBefore);
       assert.equal(owner.store.listTasks().length, ownerTasksBefore);
       assert.equal(owner.store.getTask(deepId)?.parent_id, r1Id);
       assert.equal(owner.store.getEvents(deepId).length, ownerEventsBefore);
       assert.equal(owner.counters.prompts, ownerPromptsBefore);
       assert.equal(owner.counters.promptAccepted, ownerPromptAcceptedBefore);
-      assert.equal(hub.opsCount(), 0);
       assert.equal(owner.opsCount(), 0);
 
       // Local control case on owner: the exact same schema-valid attachment payload

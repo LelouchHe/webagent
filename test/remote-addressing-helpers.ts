@@ -105,6 +105,9 @@ export interface AddressingNode {
       | undefined,
   ): void;
   setNewSessionHook(fn: (() => Promise<void>) | undefined): void;
+  setSetConfigOptionHook(
+    fn: ((id: string, value: string | boolean) => Promise<void>) | undefined,
+  ): void;
   setEnsureResumedHook(fn: ((taskId: string) => void) | undefined): void;
   setSetConfigReadInputHook(fn: ((taskId: string) => void) | undefined): void;
   setExecutionAvailable(available: boolean): void;
@@ -148,6 +151,8 @@ function buildAgentRegistry(
   pendingPermissions: Map<string, { requestId: string; toolName: string }>,
   isExecutionAvailable: () => boolean,
   getNewSessionHook: () => (() => Promise<void>) | undefined,
+  getSetConfigOptionHook: () =>
+    ((id: string, value: string | boolean) => Promise<void>) | undefined,
 ): AgentRegistry {
   const agents: Record<string, { cmd: string }> = {};
   for (const id of agentIds) {
@@ -198,6 +203,8 @@ function buildAgentRegistry(
           id: string,
           value: string | boolean,
         ) => {
+          const hook = getSetConfigOptionHook();
+          if (hook) await hook(id, value);
           counters.configWrites.push({ sessionId, id, value: String(value) });
           const opts =
             sessions.get(sessionId) ??
@@ -264,6 +271,8 @@ export async function createAddressingNode(
   let fetchInterceptor = options.fetchInterceptor;
   let requestInterceptor = options.requestInterceptor;
   let newSessionHook: (() => Promise<void>) | undefined;
+  let setConfigOptionHook:
+    ((id: string, value: string | boolean) => Promise<void>) | undefined;
   let ensureResumedHook: ((taskId: string) => void) | undefined;
   let setConfigReadInputHook: ((taskId: string) => void) | undefined;
   let executionAvailable = options.executionAvailable ?? true;
@@ -405,6 +414,7 @@ export async function createAddressingNode(
       pendingPermissions,
       () => executionAvailable,
       () => newSessionHook,
+      () => setConfigOptionHook,
     );
     const state = new TaskStateManager();
     const authority = new ExecutionAuthority();
@@ -536,6 +546,9 @@ export async function createAddressingNode(
     },
     setNewSessionHook(fn) {
       newSessionHook = fn;
+    },
+    setSetConfigOptionHook(fn) {
+      setConfigOptionHook = fn;
     },
     setEnsureResumedHook(fn) {
       ensureResumedHook = fn;
