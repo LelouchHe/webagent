@@ -152,14 +152,19 @@ time. An entry without a "closing condition" is a wish, not an issue.
   implemented, while MCP tools remain scoped to explicit direct edges; browser
   real-time SSE relay and task-tree projection land in the next slice (PR ③).
   *Closing:* ship SSE relay (D4) and browser task-tree projection (D5).
-- **Deferred remote commands return `409 remote_unsupported` (and non-TaskHost
-  routes remain local).** Remote `archive`, `unarchive`, direct `DELETE` on a
-  remote task, `prompt` with attachment references, and cross-instance
-  collaboration `POST /api/v1/tasks/:id/messages` return `409 remote_unsupported`.
-  Attachment uploads/downloads (`404`/`401`), share links (`404`), inbox
-  consumption (materializes on the hub with defaults), and file viewer (reads
-  hub local paths) are deferred out of the MVP task core. *Closing:* implement
-  the contract-12 follow-up slices.
+- **Deferred remote commands return `409 remote_unsupported` for direct
+  children and `404 task_not_routed` for deeper descendants (and non-TaskHost
+  routes remain local).** Deferred single-task commands (`archive`, `unarchive`,
+  `DELETE`, `prompt` with attachment references) never fan out: a direct child
+  on the hub or a scoped local hit returns `409 remote_unsupported`, while a
+  remote descendant deeper than a direct child addressed directly on the hub
+  returns `404 task_not_routed` with zero writes and zero fan-out (trading some
+  diagnostic specificity to guarantee stale cascade deletes never trigger global
+  searches). Cross-instance collaboration `POST /api/v1/tasks/:id/messages`
+  returns `409 remote_unsupported`. Attachment uploads/downloads (`404`/`401`),
+  share links (`404`), inbox consumption (materializes on the hub with
+  defaults), and file viewer (reads hub local paths) are deferred out of the MVP
+  task core. *Closing:* implement the contract-12 follow-up slices.
 - **Self-pointing `[hosts.<name>]` aliases are a configuration error.** Because
   a service has no global instance identity, configuring a host alias that
   points back to the same service causes `host: "<self>"` create placement to
@@ -190,6 +195,13 @@ time. An entry without a "closing condition" is a wish, not an issue.
   request's total deadline and does not propagate remaining-deadline headers.
   *Closing:* add optional route caching or deadline propagation only if deep
   multi-hop fan-out stalls become observable in practice.
+- **Empty-slot materialization lease matching has a theoretical ABA boundary on
+  task-id reuse.** `TaskExecutionController.emptySlotMaterializations` cleans up
+  entries on task deletion and binding replacement; if a task id is hard-deleted
+  and later recreated with the exact same id so generation numbers restart from
+  `1`, an in-flight lease captured before the hard delete would share the same
+  `(taskId, generation)` pair. *Closing:* accepted boundary (task ids are UUIDs
+  or deterministic op ids never reused after delete); no extra counter added.
 - **An offline owner blocks deleting its hub parent.** Deleting a hub task (or
   exiting Root) synchronously deletes each remote child first; while an owner is
   offline or unreachable, the delete fails and preserves the parent (analogous

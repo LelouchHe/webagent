@@ -1062,10 +1062,38 @@
             "$ref": "#/components/responses/TaskNotRouted"
           },
           "409": {
-            "$ref": "#/components/responses/RemoteUnsupported"
+            "description": "Remote delete unsupported (code: remote_unsupported), or local task busy / remote delete rejected / state changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "./schemas/tasks.json#/$defs/RemoteUnsupportedError"
+                    },
+                    {
+                      "$ref": "./schemas/common.json#/$defs/ErrorResponse"
+                    }
+                  ]
+                }
+              }
+            }
           },
           "502": {
-            "$ref": "#/components/responses/BadGateway"
+            "description": "Upstream routing gateway failure (host_error / upstream_unauthorized) or remote cascade delete outcome unknown",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "./schemas/tasks.json#/$defs/RoutingGatewayError"
+                    },
+                    {
+                      "$ref": "./schemas/common.json#/$defs/ErrorResponse"
+                    }
+                  ]
+                }
+              }
+            }
           },
           "504": {
             "$ref": "#/components/responses/GatewayTimeout"
@@ -1726,7 +1754,21 @@
             "$ref": "#/components/responses/TaskNotRouted"
           },
           "409": {
-            "$ref": "#/components/responses/RemoteUnsupported"
+            "description": "Remote unarchive unsupported (code: remote_unsupported) or local task/ancestor conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "./schemas/tasks.json#/$defs/RemoteUnsupportedError"
+                    },
+                    {
+                      "$ref": "./schemas/common.json#/$defs/ErrorResponse"
+                    }
+                  ]
+                }
+              }
+            }
           },
           "502": {
             "$ref": "#/components/responses/BadGateway"

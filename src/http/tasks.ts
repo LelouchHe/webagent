@@ -329,20 +329,6 @@ export function parseCreateTaskBody(
   } catch {
     return { ok: false, payload: { error: "Invalid JSON" } };
   }
-  if (
-    raw !== null &&
-    typeof raw === "object" &&
-    !Array.isArray(raw) &&
-    Object.hasOwn(raw, "inheritFromTaskId")
-  ) {
-    return {
-      ok: false,
-      payload: {
-        error:
-          "inheritFromTaskId is no longer supported; tasks inherit config from their parent",
-      },
-    };
-  }
   const parsed = CreateTaskRequestSchema.safeParse(raw);
   if (!parsed.success) {
     const field = parsed.error.issues[0].path[0];
@@ -350,11 +336,13 @@ export function parseCreateTaskBody(
       ok: false,
       payload: {
         error:
-          field === "host"
-            ? "host must be a string or null"
-            : field === "agentId"
-              ? "agentId must be a string"
-              : "Invalid task create request body",
+          field === "inheritFromTaskId"
+            ? "inheritFromTaskId is no longer supported; tasks inherit config from their parent"
+            : field === "host"
+              ? "host must be a string or null"
+              : field === "agentId"
+                ? "agentId must be a string"
+                : "Invalid task create request body",
       },
     };
   }
