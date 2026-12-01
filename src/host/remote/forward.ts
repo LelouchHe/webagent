@@ -91,9 +91,13 @@ export async function executeForwardHttpAttempt(
 
   const timeoutMs = input.timeoutMs ?? deps.defaultTimeoutMs;
   const timeoutSignal = AbortSignal.timeout(timeoutMs);
-  const signal = input.signal
-    ? AbortSignal.any([input.signal, timeoutSignal])
-    : timeoutSignal;
+  // Once an idempotent request (clientOpId !== null) has passed credential
+  // resolution and is about to be sent, client disconnect must not cancel it.
+  const cancelInFlight = input.clientOpId === null;
+  const fetchSignal =
+    cancelInFlight && input.signal
+      ? AbortSignal.any([input.signal, timeoutSignal])
+      : timeoutSignal;
 
   try {
     const response = await deps.fetchImpl(buildUrl(deps.baseUrl, input.path), {
@@ -101,7 +105,7 @@ export async function executeForwardHttpAttempt(
       headers: buildForwardHeaders(token, input),
       body: forwardBodyInit(input),
       redirect: "error",
-      signal,
+      signal: fetchSignal,
     });
     const responseBytes = Buffer.from(await response.arrayBuffer());
     const contentType =
@@ -113,7 +117,7 @@ export async function executeForwardHttpAttempt(
       body: responseBytes,
     };
   } catch (error) {
-    if (input.signal?.aborted) {
+    if (cancelInFlight && input.signal?.aborted) {
       return { kind: "aborted" };
     }
     if (timeoutSignal.aborted) {

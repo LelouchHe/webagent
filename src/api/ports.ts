@@ -16,12 +16,9 @@ export type OpClaimResult =
   | { kind: "conflict" }
   | { kind: "replay"; response: StoredOpResponse };
 
-export type OpLookupResult =
-  Exclude<OpClaimResult, { kind: "new" }> | { kind: "absent" };
-
 export interface OpsPersistencePort {
   claim(key: string, fingerprint: string, now?: number): OpClaimResult;
-  lookup?(key: string, fingerprint: string, now?: number): OpLookupResult;
+  hasCompleted?(key: string, fingerprint: string, now?: number): boolean;
   complete(
     key: string,
     response: StoredOpResponse,
@@ -55,12 +52,11 @@ export interface ForwardTaskRequestInput {
   readonly clientOpId: string | null;
   readonly edges: readonly TaskRoutingEdge[];
   /**
-   * Abort signal for upstream client disconnect. Wired only when
-   * `clientOpId === null`; idempotent writes let already-started branches finish.
+   * Abort signal for upstream client disconnect. Checked before every hop and
+   * during credential resolution (immediately before fetch) for all requests;
+   * wired into the in-flight fetch only when `clientOpId === null`.
    */
   readonly signal?: AbortSignal;
-  /** Returns true once the upstream client has disconnected. */
-  readonly isDisconnected?: () => boolean;
 }
 
 export type ForwardTaskResponse =
@@ -80,10 +76,21 @@ export type ForwardTaskResponse =
       readonly host: string;
     };
 
+export interface TaskRoutePlanOptions {
+  /**
+   * When true and scope is `"all"`, a local tombstone resolves as `"local"` in
+   * the same lookup (used by create to reject local tombstones as 400).
+   */
+  readonly treatUnscopedTombstoneAsLocal?: boolean;
+}
+
 export interface TaskRoutingPort {
-  planRoute(taskId: string, scope: TaskRoutingScope): TaskRoutePlan;
+  planRoute(
+    taskId: string,
+    scope: TaskRoutingScope,
+    options?: TaskRoutePlanOptions,
+  ): TaskRoutePlan;
   hasCandidateEdges(scope: TaskRoutingScope): boolean;
-  isLocalTombstone(taskId: string): boolean;
   rootTaskId(): string;
   forwardRequest(input: ForwardTaskRequestInput): Promise<ForwardTaskResponse>;
 }

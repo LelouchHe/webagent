@@ -330,13 +330,10 @@ export interface OpsAdapter {
     innerHandler: (req: IncomingMessage, res: ServerResponse) => Promise<void>,
   ): Promise<void>;
   /**
-   * Read-only replay/conflict/pending check for an already-recorded operation
-   * id. Never claims a new row; returns `false` when no matching entry exists.
+   * True when this node already holds a completed local ops record matching
+   * the request's `(caller, opId, fingerprint)` within TTL. Read-only.
    */
-  tryReplayExisting(
-    req: IncomingMessage,
-    res: ServerResponse,
-  ): Promise<boolean>;
+  hasCompleted(req: IncomingMessage, bodyBytes: Buffer): boolean;
 }
 
 export function createOpsAdapter(deps: OpsAdapterDeps): OpsAdapter {
@@ -551,38 +548,8 @@ export function createOpsAdapter(deps: OpsAdapterDeps): OpsAdapter {
     );
   }
 
-  function writePersistedLookup(
-    res: ServerResponse,
-    found: Exclude<
-      ReturnType<NonNullable<OpsPersistencePort["lookup"]>>,
-      { kind: "absent" }
-    >,
-  ): void {
-    if (found.kind === "conflict") {
-      sendJsonError(
-        res,
-        HTTP_STATUS.CONFLICT,
-        "Client operation ID conflict",
-        "op_conflict",
-      );
-      return;
-    }
-    if (found.kind === "pending") {
-      sendJsonError(
-        res,
-        HTTP_STATUS.CONFLICT,
-        "Previous attempt with this operation ID did not complete",
-        "op_aborted",
-      );
-      return;
-    }
-    writeStoredResponse(res, found.response);
-  }
-
-  async function tryReplayExisting(
-    req: IncomingMessage,
-    res: ServerResponse,
-  ): Promise<boolean> {
+  function hasCompleted(req: IncomingMessage, bodyBytes: Buffer): boolean {
+    if (!deps.ops.hasCompleted) return false;
     const method = (req.method ?? "GET").toUpperCase();
     const url = req.url ?? "/";
     const queryStart = url.indexOf("?");
@@ -597,69 +564,18 @@ export function createOpsAdapter(deps: OpsAdapterDeps): OpsAdapter {
     }
     const parsedOpId = parseClientOpIdHeader(req);
     if (parsedOpId.kind !== "valid") return false;
-
-    const preBuffered = getBufferedRequestBody(req);
-    const bodyResult: BodyReadOutcome =
-      preBuffered !== undefined
-        ? { kind: "ok", bytes: preBuffered }
-        : await readFullRequestBody(req);
-    if (bodyResult.kind !== "ok") {
-      if (bodyResult.kind === "aborted") {
-        if (!isResponseClosed(res)) res.end();
-      } else {
-        sendJsonError(
-          res,
-          HTTP_STATUS.INTERNAL_SERVER_ERROR,
-          "Internal Server Error",
-        );
-      }
-      return true;
-    }
-    setBufferedRequestBody(req, bodyResult.bytes);
-
     const key = opIdentity(
       OPS_NAMESPACE,
       opCallerScope(deps.getPrincipal(req)),
       parsedOpId.opId,
     );
-    const fingerprint = computeRequestFingerprint(
-      method,
-      url,
-      bodyResult.bytes,
-    );
-
-    const active = inFlight.get(key);
-    if (active) {
-      if (active.fingerprint !== fingerprint) {
-        sendJsonError(
-          res,
-          HTTP_STATUS.CONFLICT,
-          "Client operation ID conflict",
-          "op_conflict",
-        );
-        return true;
-      }
-      try {
-        writeStoredResponse(res, await active.promise);
-      } catch {
-        sendJsonError(
-          res,
-          HTTP_STATUS.INTERNAL_SERVER_ERROR,
-          "Internal Server Error",
-        );
-      }
-      return true;
-    }
-
-    const found = deps.ops.lookup?.(key, fingerprint, clock());
-    if (!found || found.kind === "absent") return false;
-    writePersistedLookup(res, found);
-    return true;
+    const fingerprint = computeRequestFingerprint(method, url, bodyBytes);
+    return deps.ops.hasCompleted(key, fingerprint, clock());
   }
 
   return {
     activeKeys: inFlight,
     handle,
-    tryReplayExisting,
+    hasCompleted,
   };
 }

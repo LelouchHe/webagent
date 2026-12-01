@@ -380,8 +380,7 @@ async function forwardEdges(
     contentType: requestContentType(ctx.req),
     clientOpId: ctx.clientOpId,
     edges,
-    signal: ctx.clientOpId === null ? ctx.abortController.signal : undefined,
-    isDisconnected: () => ctx.abortController.signal.aborted,
+    signal: ctx.abortController.signal,
   });
 }
 
@@ -389,16 +388,27 @@ async function handleSingleTaskRouting(
   ctx: RoutingContext,
   route: Extract<MatchedTaskRoute, { kind: "single" }>,
 ): Promise<"handled" | "local"> {
+  let preBufferedBody: Buffer | undefined;
+  if (
+    ctx.scope.kind === "all" &&
+    ctx.clientOpId !== null &&
+    OPS_WRITE_METHODS.has(ctx.method)
+  ) {
+    const bodyOutcome = await readAndBufferBody(
+      ctx.req,
+      ctx.res,
+      ctx.onRequestBodyReadStart,
+    );
+    if (bodyOutcome.kind === "done") return "handled";
+    preBufferedBody = bodyOutcome.bytes;
+    if (ctx.opsAdapter.hasCompleted(ctx.req, preBufferedBody)) {
+      return "local";
+    }
+  }
+
   const plan = ctx.taskRouter.planRoute(route.taskId, ctx.scope);
 
   if (plan.kind === "miss") {
-    if (
-      ctx.scope.kind === "all" &&
-      ctx.clientOpId !== null &&
-      (await ctx.opsAdapter.tryReplayExisting(ctx.req, ctx.res))
-    ) {
-      return "handled";
-    }
     writeTaskNotRouted(ctx.res);
     return "handled";
   }
@@ -425,8 +435,8 @@ async function handleSingleTaskRouting(
     return "local";
   }
 
-  let body: Buffer | undefined;
-  if (OPS_WRITE_METHODS.has(ctx.method)) {
+  let body = preBufferedBody;
+  if (body === undefined && OPS_WRITE_METHODS.has(ctx.method)) {
     const bodyOutcome = await readAndBufferBody(
       ctx.req,
       ctx.res,
@@ -438,13 +448,6 @@ async function handleSingleTaskRouting(
 
   const forwarded = await forwardEdges(ctx, plan.edges, body);
   if (forwarded.kind === "miss") {
-    if (
-      ctx.scope.kind === "all" &&
-      ctx.clientOpId !== null &&
-      (await ctx.opsAdapter.tryReplayExisting(ctx.req, ctx.res))
-    ) {
-      return "handled";
-    }
     writeTaskNotRouted(ctx.res);
     return "handled";
   }
@@ -494,16 +497,11 @@ async function handleCreateTaskRouting(
     return "local";
   }
 
-  // An unscoped create naming a local tombstone parent is refused locally as
-  // parent_not_found rather than forwarded or treated as an external parent.
-  if (
-    ctx.scope.kind === "all" &&
-    ctx.taskRouter.isLocalTombstone(body.parentId)
-  ) {
-    return "local";
-  }
-
-  const plan = ctx.taskRouter.planRoute(body.parentId, ctx.scope);
+  // Single lookup: for unscoped creates, a local tombstone resolves as "local"
+  // so local create rejects it as parent_not_found rather than forwarding.
+  const plan = ctx.taskRouter.planRoute(body.parentId, ctx.scope, {
+    treatUnscopedTombstoneAsLocal: true,
+  });
   if (plan.kind === "local") return "local";
   if (plan.kind === "miss") {
     writeTaskNotRouted(ctx.res);
@@ -517,6 +515,33 @@ async function handleCreateTaskRouting(
   }
   writeForwardTerminalOrGateway(ctx.res, forwarded);
   return "handled";
+}
+
+function mergeTwoEndpointEdges(
+  sourceTaskId: string,
+  targetTaskId: string,
+  sourceEdges: readonly TaskRoutingEdge[],
+  targetEdges: readonly TaskRoutingEdge[],
+): TaskRoutingEdge[] {
+  const direct: TaskRoutingEdge[] = [];
+  const fanout: TaskRoutingEdge[] = [];
+  const seen = new Set<string>();
+  const add = (edge: TaskRoutingEdge) => {
+    const key = `${edge.host}\0${edge.remoteTaskId}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    if (
+      edge.remoteTaskId === sourceTaskId ||
+      edge.remoteTaskId === targetTaskId
+    ) {
+      direct.push(edge);
+    } else {
+      fanout.push(edge);
+    }
+  };
+  for (const edge of sourceEdges) add(edge);
+  for (const edge of targetEdges) add(edge);
+  return [...direct, ...fanout];
 }
 
 async function handleCollaborationRouting(
@@ -559,27 +584,21 @@ async function handleCollaborationRouting(
     return "local";
   }
 
-  let firstGatewayError: Extract<
-    ForwardTaskResponse,
-    { kind: "gateway_error" }
-  > | null = null;
-  const candidatePlans = [sourcePlan, targetPlan];
-  for (const plan of candidatePlans) {
-    if (plan.kind !== "forward") continue;
-    const forwarded = await forwardEdges(ctx, plan.edges, bodyOutcome.bytes);
-    if (forwarded.kind === "aborted" || forwarded.kind === "terminal") {
+  const mergedEdges = mergeTwoEndpointEdges(
+    sourceTaskId,
+    targetTaskId,
+    sourcePlan.kind === "forward" ? sourcePlan.edges : [],
+    targetPlan.kind === "forward" ? targetPlan.edges : [],
+  );
+
+  if (mergedEdges.length > 0) {
+    const forwarded = await forwardEdges(ctx, mergedEdges, bodyOutcome.bytes);
+    if (forwarded.kind !== "miss") {
       writeForwardTerminalOrGateway(ctx.res, forwarded);
       return "handled";
     }
-    if (forwarded.kind === "gateway_error") {
-      firstGatewayError ??= forwarded;
-    }
   }
 
-  if (firstGatewayError) {
-    writeForwardTerminalOrGateway(ctx.res, firstGatewayError);
-    return "handled";
-  }
   if (ctx.scope.kind === "subtree") {
     writeTaskNotRouted(ctx.res);
     return "handled";

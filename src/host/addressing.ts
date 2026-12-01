@@ -2,6 +2,7 @@ import type {
   ForwardTaskRequestInput,
   ForwardTaskResponse,
   TaskRoutePlan,
+  TaskRoutePlanOptions,
   TaskRoutingEdge,
   TaskRoutingPort,
   TaskRoutingScope,
@@ -22,15 +23,14 @@ export interface RemoteForwardTransport {
 
 /**
  * True when `taskId` is live locally and reachable downward from `rootTaskId`
- * along live `parent_id` links. Soft-deleted tombstones are not live and break
- * the chain.
+ * along live `parent_id` links. Callers must verify `rootTaskId` is live once
+ * before calling so edge loops do not re-read the scope root per edge.
  */
 function isTaskInLiveSubtree(
   store: Pick<Store, "getTask">,
   taskId: string,
   rootTaskId: string,
 ): boolean {
-  if (!store.getTask(rootTaskId)) return false;
   let current = store.getTask(taskId);
   const seen = new Set<string>();
   while (current) {
@@ -127,7 +127,11 @@ export function createTaskRouter(deps: {
   const { store, remote } = deps;
 
   return {
-    planRoute(taskId: string, scope: TaskRoutingScope): TaskRoutePlan {
+    planRoute(
+      taskId: string,
+      scope: TaskRoutingScope,
+      options?: TaskRoutePlanOptions,
+    ): TaskRoutePlan {
       // Narrow scope first: an absent or tombstoned scope root yields an empty
       // scope and an immediate miss before inspecting local hits or edges.
       if (scope.kind === "subtree" && !store.getTask(scope.rootTaskId)) {
@@ -139,7 +143,11 @@ export function createTaskRouter(deps: {
           ? store.getTask(localTaskId) !== undefined
           : isTaskInLiveSubtree(store, localTaskId, scope.rootTaskId);
 
-      if (inScope(taskId)) {
+      if (scope.kind === "all" && options?.treatUnscopedTombstoneAsLocal) {
+        if (store.getTaskIncludingDeleted(taskId) !== undefined) {
+          return { kind: "local" };
+        }
+      } else if (inScope(taskId)) {
         return { kind: "local" };
       }
 
@@ -181,11 +189,6 @@ export function createTaskRouter(deps: {
         .some((link) => inScope(link.local_task_id));
     },
 
-    isLocalTombstone(taskId: string): boolean {
-      const row = store.getTaskIncludingDeleted(taskId);
-      return row !== undefined && row.deleted_at !== null;
-    },
-
     rootTaskId(): string {
       return store.rootTaskId;
     },
@@ -196,7 +199,7 @@ export function createTaskRouter(deps: {
       let firstFailure: GatewayFailure | null = null;
 
       for (const edge of input.edges) {
-        if (input.isDisconnected?.()) {
+        if (input.signal?.aborted) {
           return { kind: "aborted" };
         }
         if (!remote?.forwardHttpRequest) {
@@ -217,7 +220,7 @@ export function createTaskRouter(deps: {
           contentType: input.contentType,
           parentsScope: edge.remoteTaskId,
           clientOpId: input.clientOpId,
-          signal: input.clientOpId === null ? input.signal : undefined,
+          signal: input.signal,
         });
 
         if (attempt.kind === "aborted") {
