@@ -756,7 +756,7 @@ function installTaskFromDetail(task: TaskDetail): void {
     taskId: task.id,
     agentId: task.agentId ?? null,
     parentId: task.parentId,
-    parentAgentId: task.parentAgentId ?? null,
+    parentAgentId: task.parentAgentId,
     cwd: task.cwd,
     cwdDisplay: task.cwdDisplay,
     title: task.title,

@@ -385,7 +385,7 @@ async function fallbackToNextTaskImpl(
         taskId: task.id,
         agentId: task.agentId ?? null,
         parentId: task.parentId,
-        parentAgentId: task.parentAgentId ?? null,
+        parentAgentId: task.parentAgentId,
         cwd: task.cwd,
         cwdDisplay: task.cwdDisplay,
         title: task.title,
@@ -2106,7 +2106,7 @@ export function handleEvent(
       // no request; a payload without them leaves a hint-less fallback read.
       setCurrentTask(
         msg.taskId,
-        msg.parentId !== undefined && msg.parentAgentId !== undefined
+        msg.parentId !== undefined
           ? { parentId: msg.parentId, agentId: msg.parentAgentId }
           : undefined,
       );

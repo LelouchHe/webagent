@@ -6,7 +6,7 @@ import type {
 import { quoteShellWord } from "../../src/shared/task-reference.ts";
 import type { TaskPath } from "../../src/task-path.ts";
 import * as api from "./api.ts";
-import type { LiveSource, LiveState } from "./live-source.ts";
+import { onceSource, type LiveSource, type LiveState } from "./live-source.ts";
 import {
   isViewedTaskArchived,
   loadTaskTree,
@@ -202,11 +202,29 @@ export function buildRemoteNeighborhood(
 }
 
 export function compareTaskNodes(a: TaskNode, b: TaskNode): number {
-  return (a.title ?? a.id).localeCompare(b.title ?? b.id);
+  return (
+    (a.title ?? a.id).localeCompare(b.title ?? b.id) || a.id.localeCompare(b.id)
+  );
 }
 
 export function taskNodeName(node: TaskNode): string {
   return node.title ?? node.id;
+}
+
+function taskNodeSegment(node: TaskNode, map: Map<string, TaskNode>): string {
+  const name = node.title;
+  if (name === null) return node.id;
+  const parent = node.parentId ? map.get(node.parentId) : undefined;
+  if (
+    parent?.children.some(
+      (sibling) =>
+        sibling.id !== node.id &&
+        (sibling.title === name || sibling.id === name),
+    )
+  ) {
+    return node.id;
+  }
+  return name;
 }
 
 export function statusLabel(node: TaskNode): string {
@@ -223,7 +241,7 @@ export function taskNodePath(
   while (current && !seen.has(current.id)) {
     seen.add(current.id);
     if (current.parentId === null) break;
-    segments.push(taskNodeName(current));
+    segments.push(taskNodeSegment(current, map));
     current = map.get(current.parentId);
   }
   const path = segments.reverse().map(quoteShellWord).join("/");
@@ -240,10 +258,12 @@ export function formatNodeTargetPath(
   const current = neighborhood.current;
   if (!current) return quoteShellWord(node.id);
   if (node.id === current.id) return ".";
-  if (node.parentId === current.id) return quoteShellWord(taskNodeName(node));
+  if (node.parentId === current.id) {
+    return quoteShellWord(taskNodeSegment(node, neighborhood.map));
+  }
   if (current.parentId !== null && node.id === current.parentId) return "..";
   if (current.parentId !== null && node.parentId === current.parentId) {
-    return `../${quoteShellWord(taskNodeName(node))}`;
+    return `../${quoteShellWord(taskNodeSegment(node, neighborhood.map))}`;
   }
   return quoteShellWord(node.id);
 }
@@ -369,20 +389,35 @@ function containsLocalTask(tree: TaskTreeData, taskId: string): boolean {
 }
 
 /**
- * Load the `@` neighborhood for execution (`Enter`) and browse expansion.
- * Uses the exact same source rules as candidate generation.
+ * Single neighborhood loader shared by `@` candidates, Tab expansion, and
+ * Enter execution:
+ * - Picks the local list (archived if the viewed task is archived, otherwise
+ *   active) when it contains `currentId`.
+ * - Falls back to the remote detail neighborhood otherwise (or the hub active
+ *   Root for absolute `/` paths). An archived-list failure never blocks the
+ *   detail fallback.
  */
 export async function loadTaskNeighborhood(
   currentId: string | null,
   absolute: boolean,
 ): Promise<TaskNeighborhood> {
+  if (isViewedTaskArchived() && currentId !== null) {
+    try {
+      const archivedTree = await api.listTaskTree(true);
+      if (containsLocalTask(archivedTree, currentId)) {
+        return buildLocalNeighborhood(currentId, archivedTree);
+      }
+    } catch {
+      // Archived-list failure must not block the remote detail fallback.
+    }
+    if (absolute) {
+      return buildLocalNeighborhood(null, await loadTaskTree());
+    }
+    return fetchRemoteNeighborhood(currentId);
+  }
   const activeTree = await loadTaskTree();
   if (currentId === null || containsLocalTask(activeTree, currentId)) {
     return buildLocalNeighborhood(currentId, activeTree);
-  }
-  const archivedTree = await api.listTaskTree(true);
-  if (containsLocalTask(archivedTree, currentId)) {
-    return buildLocalNeighborhood(currentId, archivedTree);
   }
   if (absolute) {
     return buildLocalNeighborhood(null, activeTree);
@@ -391,113 +426,38 @@ export async function loadTaskNeighborhood(
 }
 
 /**
- * Live neighborhood source for `@` autocomplete candidates:
- * - Local active/archived tasks stay backed by their shared cached tree sources
- *   (now including remote child placeholder rows).
- * - Remote tasks (absent from the hub list) always re-read their detail
- *   neighborhood fresh when candidates are built; absolute `/` paths resolve
- *   against the hub's active local Root.
+ * Live neighborhood source for `@` autocomplete candidates backed by the same
+ * `loadTaskNeighborhood` loader via `onceSource`. While loading, paints cached
+ * local rows immediately when the shared local tree already contains `currentId`.
  */
 export function createNeighborhoodSource(
   currentId: string | null,
   absolute: boolean,
   archivedSource: LiveSource<TaskTreeData>,
 ): LiveSource<TaskNeighborhood> {
-  const primarySource = isViewedTaskArchived()
-    ? archivedSource
-    : taskTreeSource;
-  let primarySettled = false;
-  let fallback: LiveSource<TaskNeighborhood> | null = null;
-  let fallbackUnsub: (() => void) | null = null;
-  const listeners = new Set<() => void>();
-
-  const notify = (): void => {
-    for (const listener of [...listeners]) listener();
-  };
-
-  const ensureFallback = (): LiveSource<TaskNeighborhood> => {
-    if (fallback) return fallback;
-    if (absolute) {
-      fallback = {
-        read(): LiveState<TaskNeighborhood> {
-          const active = taskTreeSource.read();
-          if (active === "loading" || "error" in active) return active;
-          return buildLocalNeighborhood(null, active);
-        },
-        watch: (onChange) => taskTreeSource.watch(onChange),
-      };
-    } else if (currentId === null) {
-      fallback = {
-        read: () => EMPTY_REMOTE_NEIGHBORHOOD,
-        watch: () => () => undefined,
-      };
-    } else {
-      let state: LiveState<TaskNeighborhood> = "loading";
-      const subListeners = new Set<() => void>();
-      const settle = (next: LiveState<TaskNeighborhood>): void => {
-        state = next;
-        for (const l of [...subListeners]) l();
-      };
-      void fetchRemoteNeighborhood(currentId).then(
-        (n) => {
-          settle(n);
-        },
-        (err: unknown) => {
-          const message =
-            err instanceof Error && err.message ? err.message : "error";
-          settle({ error: message });
-        },
-      );
-      fallback = {
-        read: () => state,
-        watch: (onChange) => {
-          subListeners.add(onChange);
-          return () => {
-            subListeners.delete(onChange);
-          };
-        },
-      };
-    }
-    if (listeners.size > 0 && !fallbackUnsub) {
-      fallbackUnsub = fallback.watch(notify);
-    }
-    return fallback;
-  };
-
+  const viewedArchived = isViewedTaskArchived();
+  const primarySource = viewedArchived ? archivedSource : taskTreeSource;
+  const fresh = onceSource(() => loadTaskNeighborhood(currentId, absolute));
   return {
     read(): LiveState<TaskNeighborhood> {
-      const primary = primarySource.read();
-      if (primary === "loading" || "error" in primary) return primary;
-      if (currentId === null || containsLocalTask(primary, currentId)) {
-        return buildLocalNeighborhood(currentId, primary);
+      const resolved = fresh.read();
+      if (resolved !== "loading" && !("error" in resolved)) return resolved;
+      const cached = primarySource.read();
+      if (cached !== "loading" && !("error" in cached)) {
+        return buildLocalNeighborhood(currentId, cached);
       }
-      if (!primarySettled) {
-        return buildLocalNeighborhood(currentId, primary);
-      }
-      return ensureFallback().read();
+      return resolved;
     },
     watch(onChange) {
-      listeners.add(onChange);
-      const stopPrimary = primarySource.watch(() => {
-        primarySettled = true;
-        const primary = primarySource.read();
-        if (
-          primary !== "loading" &&
-          !("error" in primary) &&
-          currentId !== null &&
-          !containsLocalTask(primary, currentId)
-        ) {
-          ensureFallback();
-        }
-        onChange();
-      });
+      const stopPrimary = viewedArchived
+        ? null
+        : taskTreeSource.watch(() => {
+            if (fresh.read() === "loading") onChange();
+          });
+      const stopFresh = fresh.watch(onChange);
       return () => {
-        listeners.delete(onChange);
-        stopPrimary();
-        if (listeners.size === 0 && fallbackUnsub) {
-          fallbackUnsub();
-          fallbackUnsub = null;
-        }
+        stopPrimary?.();
+        stopFresh();
       };
     },
   };

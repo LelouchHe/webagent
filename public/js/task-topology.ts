@@ -58,8 +58,11 @@ export interface TaskTreeData {
 export interface ParentHint {
   /** The parent task, or null when the activated task has none. */
   parentId: string | null;
-  /** The parent's confirmed binding; only meaningful with a parent id. */
-  agentId: string | null;
+  /**
+   * The parent's confirmed binding; omitted when the parent is external and
+   * its binding is unknown to the responding instance.
+   */
+  agentId?: string | null;
 }
 
 let generation = 0;
@@ -163,6 +166,10 @@ export function setCurrentTask(taskId: string | null, hint?: ParentHint): void {
     return;
   }
   if (hint !== undefined) {
+    if (hint.parentId !== null && hint.agentId === undefined) {
+      beginParentLookup(taskId, hint.parentId);
+      return;
+    }
     parentRef = settleHint(taskId, hint);
     notifyChange();
     return;
@@ -221,7 +228,7 @@ function settleHint(taskId: string, hint: ParentHint): ParentRef {
         taskId,
         status: "known",
         parentId: hint.parentId,
-        agentId: hint.agentId,
+        agentId: hint.agentId ?? null,
       };
 }
 
@@ -309,6 +316,10 @@ function applyParentHint(taskId: string, hint: ParentHint): void {
   const ref = parentRef;
   if (ref?.taskId !== taskId) return;
   if (ref.status !== "unknown") return;
+  if (hint.parentId !== null && hint.agentId === undefined) {
+    beginParentLookup(taskId, hint.parentId);
+    return;
+  }
   parentRef = settleHint(taskId, hint);
   notifyChange();
 }

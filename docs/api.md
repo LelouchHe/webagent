@@ -126,7 +126,7 @@ All paths, query parameters, request/response schemas, and status codes are auth
   - `host: null`: suppress addressing and create on the receiving service directly (live local `parentId` becomes a local parent; local tombstone is rejected with `400`; any other non-local `parentId` becomes an external parent owned by the authenticated caller token name).
   - Execution config (`model`, `thinking`) inherits from the live local parent when the agent matches (otherwise defaults); the legacy `inheritFromTaskId` field is removed and rejected with `400`.
 - `POST /api/v1/tasks/bootstrap` — single-flight workspace Root bootstrap
-- `GET /api/v1/tasks/:id` — task detail (`?warm=1` for background warm-up). Includes `children` (live direct local children `{ id, title, workflowStatus }` plus remote child placeholders `{ id, title, host }` without `workflowStatus`; no archive filter; zero downstream requests). `parentId` returns the external parent id when there is no local parent.
+- `GET /api/v1/tasks/:id` — task detail (`?warm=1` for background warm-up). Includes `children` (live direct local children `{ id, title, workflowStatus }` plus remote child placeholders `{ id, title, host }` without `workflowStatus`; no archive filter; zero downstream requests). `parentId` returns the external parent id when there is no local parent, and `parentAgentId` is omitted when the parent is external so the client resolves it via `GET /api/v1/tasks/:parentId`.
 - `DELETE /api/v1/tasks/:id` — delete task (or Root exit)
 - `PUT /api/v1/tasks/:id/title` — rename task
 - `PUT /api/v1/tasks/:id/config/:configId` — update a task config option (model, mode, thinking, etc.)

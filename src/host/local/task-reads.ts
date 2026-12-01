@@ -237,12 +237,20 @@ export function createLocalTaskReads(deps: LocalTaskReadsDeps) {
           ),
           host: link.remote_host,
         }));
+      const { parentAgentId, ...activation } = buildActivationFields(
+        store,
+        freshTask,
+        { taskId: freshTask.id },
+      );
+      const hasExternalParent =
+        freshTask.parent_id === null && freshTask.remote_parent_id !== null;
       return {
         kind: "ok",
         data: {
           id: freshTask.id,
-          ...buildActivationFields(store, freshTask, { taskId: freshTask.id }),
+          ...activation,
           parentId: freshTask.parent_id ?? freshTask.remote_parent_id ?? null,
+          ...(hasExternalParent ? {} : { parentAgentId }),
           title: freshTask.title,
           source: freshTask.source,
           model: freshTask.model,
