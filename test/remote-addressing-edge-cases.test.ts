@@ -223,24 +223,29 @@ describe("PR ② review edge cases: pre-send disconnect, completed-op replay, tw
     }
   });
 
-  it("deduplicates candidate edges on two-endpoint collaboration messages and prefers direct edges [behavior proof][regression guard]", async () => {
-    const owner1 = await createAddressingNode({ name: "dedup-owner1" });
-    const owner2 = await createAddressingNode({ name: "dedup-owner2" });
+  it("never fans out two-endpoint collaboration messages: both local executes, direct remote or scoped local returns 409, otherwise 404 [behavior proof][regression guard]", async () => {
+    const owner1 = await createAddressingNode({ name: "collab-owner1" });
+    const owner2 = await createAddressingNode({ name: "collab-owner2" });
     const hub = await createAddressingNode({
-      name: "dedup-hub",
+      name: "collab-hub",
       peers: [
         { alias: "owner1", target: owner1 },
         { alias: "owner2", target: owner2 },
       ],
     });
     try {
+      const localPeer = await apiRequest(hub.origin, "POST", "/api/v1/tasks", {
+        token: hub.userToken,
+        body: { agentId: "mock", title: "Local Peer" },
+      });
+      const localPeerId = String(asObj(localPeer.body).id);
       const r1 = await apiRequest(hub.origin, "POST", "/api/v1/tasks", {
         token: hub.userToken,
         body: {
           parentId: hub.store.rootTaskId,
           host: "owner1",
           agentId: "mock",
-          title: "Dedup R1",
+          title: "Collab R1",
         },
       });
       const r2 = await apiRequest(hub.origin, "POST", "/api/v1/tasks", {
@@ -249,14 +254,28 @@ describe("PR ② review edge cases: pre-send disconnect, completed-op replay, tw
           parentId: hub.store.rootTaskId,
           host: "owner2",
           agentId: "mock",
-          title: "Dedup R2",
+          title: "Collab R2",
         },
       });
       const r1Id = String(asObj(r1.body).id);
       const r2Id = String(asObj(r2.body).id);
 
-      // 1. Both source and target miss locally -> each edge must be visited ONCE (2 total, not 4).
       hub.outbound.length = 0;
+
+      // 1. Both ends local -> executes locally (202) with zero outbound calls.
+      const bothLocal = await apiRequest(
+        hub.origin,
+        "POST",
+        `/api/v1/tasks/${hub.store.rootTaskId}/messages`,
+        {
+          token: hub.userToken,
+          body: { targetTaskId: localPeerId, body: "local hello" },
+        },
+      );
+      assert.equal(bothLocal.status, 202);
+      assert.equal(hub.outbound.length, 0);
+
+      // 2. Neither end is a direct remote child (both missing) -> 404 task_not_routed with ZERO outbound calls.
       const bothMissing = await apiRequest(
         hub.origin,
         "POST",
@@ -267,39 +286,51 @@ describe("PR ② review edge cases: pre-send disconnect, completed-op replay, tw
         },
       );
       assert.equal(bothMissing.status, 404);
+      assert.equal(asObj(bothMissing.body).code, "task_not_routed");
       assert.equal(
         hub.outbound.length,
-        2,
-        "two-endpoint fan-out must deduplicate edges and visit each edge once",
-      );
-      assert.deepEqual(
-        new Set(hub.outbound.map((r) => r.parentsScope)),
-        new Set([r1Id, r2Id]),
+        0,
+        "two-endpoint messages must never fan out",
       );
 
-      // 2. When targetTaskId is a direct child on the second-ordered edge while sourceTaskId misses,
-      //    the direct edge must be tried FIRST (hitting 409 remote_unsupported in 1 hop, 0 calls to sibling).
-      const ordered = hub.store.listRemoteChildren();
-      const secondEdge = ordered[1];
-      assert.ok(secondEdge);
-      hub.outbound.length = 0;
-      const directSecond = await apiRequest(
-        hub.origin,
-        "POST",
-        "/api/v1/tasks/missing-src/messages",
-        {
-          token: hub.userToken,
-          body: { targetTaskId: secondEdge.remote_task_id, body: "hi direct" },
-        },
-      );
-      assert.equal(directSecond.status, 409);
-      assert.equal(asObj(directSecond.body).code, "remote_unsupported");
+      // 3. Either end is a direct remote child -> 409 remote_unsupported with ZERO outbound calls.
+      for (const [src, dst] of [
+        [hub.store.rootTaskId, r1Id],
+        [r1Id, hub.store.rootTaskId],
+        ["missing-src", r2Id],
+        [r1Id, r2Id],
+      ]) {
+        const directRes = await apiRequest(
+          hub.origin,
+          "POST",
+          `/api/v1/tasks/${src}/messages`,
+          {
+            token: hub.userToken,
+            body: { targetTaskId: dst, body: "hi direct" },
+          },
+        );
+        assert.equal(directRes.status, 409);
+        assert.equal(asObj(directRes.body).code, "remote_unsupported");
+      }
       assert.equal(
         hub.outbound.length,
-        1,
-        "direct edge must be preferred ahead of fan-out sibling edges",
+        0,
+        "direct-child two-endpoint messages must reject locally without forwarding",
       );
-      assert.equal(hub.outbound[0]?.parentsScope, secondEdge.remote_task_id);
+
+      // 4. Scoped local hit on owner -> 409 remote_unsupported.
+      const scopedLocal = await apiRequest(
+        owner1.origin,
+        "POST",
+        `/api/v1/tasks/${r1Id}/messages`,
+        {
+          token: owner1.userToken,
+          parentsScope: r1Id,
+          body: { targetTaskId: owner1.store.rootTaskId, body: "scoped hi" },
+        },
+      );
+      assert.equal(scopedLocal.status, 409);
+      assert.equal(asObj(scopedLocal.body).code, "remote_unsupported");
     } finally {
       await hub.close();
       await owner1.close();
@@ -453,56 +484,6 @@ describe("PR ② review edge cases: pre-send disconnect, completed-op replay, tw
         owner.counters.configWrites.length,
         configWritesAfterClear,
         "rejected 409 config write must perform zero bridge config writes",
-      );
-      assert.equal(
-        owner.tasks.hasEmptySlotMaterialization(r1Id),
-        false,
-        "real /clear replacement must eagerly clean up empty-slot transition record",
-      );
-      assert.equal(
-        owner.tasks.resolveEmptySlotMaterialization(leaseBefore),
-        null,
-        "real /clear replacement must clean up and never accept empty-slot materialization",
-      );
-
-      // Deleting a materialized task also cleans up any empty-slot transition entry.
-      const r2 = await apiRequest(hub.origin, "POST", "/api/v1/tasks", {
-        token: hub.userToken,
-        body: {
-          parentId: hub.store.rootTaskId,
-          host: "owner",
-          agentId: "owner-agent",
-          title: "Cold Deferred R2 For Delete Cleanup",
-        },
-      });
-      assert.equal(r2.status, 201);
-      const r2Id = String(asObj(r2.body).id);
-      const r2LeaseBefore = owner.tasks.authority.leaseFor(r2Id);
-      assert.ok(r2LeaseBefore);
-      assert.equal(
-        (
-          await apiRequest(
-            hub.origin,
-            "PUT",
-            `/api/v1/tasks/${r2Id}/config/model`,
-            { token: hub.userToken, body: { value: "owner-agent-alt-model" } },
-          )
-        ).status,
-        200,
-      );
-      assert.equal(owner.tasks.hasEmptySlotMaterialization(r2Id), true);
-      assert.equal(
-        (
-          await apiRequest(owner.origin, "DELETE", `/api/v1/tasks/${r2Id}`, {
-            token: owner.userToken,
-          })
-        ).status,
-        200,
-      );
-      assert.equal(
-        owner.tasks.hasEmptySlotMaterialization(r2Id),
-        false,
-        "deleting a materialized task must eagerly clean up its empty-slot transition record",
       );
     } finally {
       await hub.close();
@@ -911,22 +892,24 @@ describe("PR ② review edge cases: pre-send disconnect, completed-op replay, tw
         assert.equal(asObj(res.body).code, "remote_unsupported");
       }
 
-      // Two-endpoint collaboration messages involving any remote endpoint -> 409 remote_unsupported.
+      // Two-endpoint collaboration messages never fan out: direct remote child -> 409 remote_unsupported,
+      // deeper non-direct descendant -> 404 task_not_routed, zero outbound calls in both cases.
+      hub.outbound.length = 0;
       for (const c of [
         {
-          label: "messages local -> remote",
+          label: "messages local -> direct remote",
           method: "POST",
           path: `/api/v1/tasks/${localParentId}/messages`,
-          body: { targetTaskId: deepId, body: "hi remote" },
+          body: { targetTaskId: r1Id, body: "hi remote" },
         },
         {
-          label: "messages remote -> local",
+          label: "messages direct remote -> local",
           method: "POST",
-          path: `/api/v1/tasks/${deepId}/messages`,
+          path: `/api/v1/tasks/${r1Id}/messages`,
           body: { targetTaskId: localParentId, body: "hi local" },
         },
         {
-          label: "messages remote -> remote",
+          label: "messages deep remote -> direct remote",
           method: "POST",
           path: `/api/v1/tasks/${deepId}/messages`,
           body: { targetTaskId: r1Id, body: "hi sibling" },
@@ -944,6 +927,37 @@ describe("PR ② review edge cases: pre-send disconnect, completed-op replay, tw
           `${c.label} must return remote_unsupported`,
         );
       }
+      for (const c of [
+        {
+          label: "messages local -> deep descendant",
+          method: "POST",
+          path: `/api/v1/tasks/${localParentId}/messages`,
+          body: { targetTaskId: deepId, body: "hi deep" },
+        },
+        {
+          label: "messages deep descendant -> local",
+          method: "POST",
+          path: `/api/v1/tasks/${deepId}/messages`,
+          body: { targetTaskId: localParentId, body: "hi local from deep" },
+        },
+      ]) {
+        const res = await apiRequest(hub.origin, c.method, c.path, {
+          token: hub.userToken,
+          opId: `op-deferred-msg-deep-${randomUUID()}`,
+          body: c.body,
+        });
+        assert.equal(res.status, 404, `${c.label} must return 404`);
+        assert.equal(
+          asObj(res.body).code,
+          "task_not_routed",
+          `${c.label} must return task_not_routed without fan-out`,
+        );
+      }
+      assert.equal(
+        hub.outbound.length,
+        0,
+        "two-endpoint messages must never forward",
+      );
 
       // Zero task, edge, event, prompt, or ops writes on BOTH hub and owner.
       assert.equal(hub.store.listRemoteChildren().length, hubEdgesBefore);

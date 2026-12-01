@@ -192,6 +192,12 @@ describe("core neutrality baseline: addressed routes forward to direct child pee
       ["POST", `/api/v1/tasks/${remoteChildId}/compact`, {}],
       ["POST", `/api/v1/tasks/${remoteChildId}/bash`, { command: "echo 1" }],
       ["POST", `/api/v1/tasks/${remoteChildId}/bash/cancel`],
+    ];
+
+    const deferredDirectCases: Array<[string, string, unknown?]> = [
+      ["POST", `/api/v1/tasks/${remoteChildId}/archive`],
+      ["POST", `/api/v1/tasks/${remoteChildId}/unarchive`],
+      ["DELETE", `/api/v1/tasks/${remoteChildId}`],
       [
         "POST",
         `/api/v1/tasks/${remoteChildId}/messages`,
@@ -203,15 +209,9 @@ describe("core neutrality baseline: addressed routes forward to direct child pee
         { targetTaskId: remoteChildId, body: "hello" },
       ],
     ];
-
-    const deferredDirectCases: Array<[string, string]> = [
-      ["POST", `/api/v1/tasks/${remoteChildId}/archive`],
-      ["POST", `/api/v1/tasks/${remoteChildId}/unarchive`],
-      ["DELETE", `/api/v1/tasks/${remoteChildId}`],
-    ];
-    for (const [method, path] of deferredDirectCases) {
+    for (const [method, path, body] of deferredDirectCases) {
       const callsBefore: number = peerFetchCalls;
-      const res = await reqJson(port, method, path);
+      const res = await reqJson(port, method, path, { body });
       assert.equal(
         res.status,
         409,

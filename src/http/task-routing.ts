@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type {
   ForwardTaskResponse,
+  TaskRoutePlan,
   TaskRoutingEdge,
   TaskRoutingPort,
   TaskRoutingScope,
@@ -8,7 +9,6 @@ import type {
 import { CollaborationMessageRequestSchema } from "../contracts/index.ts";
 import { HTTP_STATUS } from "../http-status.ts";
 import {
-  COLLABORATION_MESSAGE_ROUTE_RE,
   getBufferedRequestBody,
   OPS_WRITE_METHODS,
   parseClientOpIdHeader,
@@ -81,135 +81,12 @@ type MatchedTaskRoute =
   | { kind: "create" }
   | { kind: "invalid_uri" };
 
-interface SingleTaskRouteRule {
-  readonly method: string;
-  readonly source: "url" | "path";
-  readonly pattern: RegExp;
-  readonly deferred: boolean;
-  readonly checkPromptAttachments: boolean;
-}
-
-const SINGLE_TASK_ROUTE_RULES: readonly SingleTaskRouteRule[] = [
-  {
-    method: "GET",
-    source: "url",
-    pattern: /^\/api\/v1\/tasks\/([^/]+)\/status\/?$/,
-    deferred: false,
-    checkPromptAttachments: false,
-  },
-  {
-    method: "GET",
-    source: "path",
-    pattern: /^\/api\/v1\/tasks\/([^/]+)\/snapshot\/?$/,
-    deferred: false,
-    checkPromptAttachments: false,
-  },
-  {
-    method: "GET",
-    source: "path",
-    pattern: /^\/api\/v1\/tasks\/([^/]+)\/events$/,
-    deferred: false,
-    checkPromptAttachments: false,
-  },
-  {
-    method: "GET",
-    source: "url",
-    pattern: /^\/api\/v1\/tasks\/([^/]+)\/permissions\/?(\?.*)?$/,
-    deferred: false,
-    checkPromptAttachments: false,
-  },
-  {
-    method: "POST",
-    source: "url",
-    pattern: /^\/api\/v1\/tasks\/([^/]+)\/permissions\/([^/?]+)\/?$/,
-    deferred: false,
-    checkPromptAttachments: false,
-  },
-  {
-    method: "POST",
-    source: "url",
-    pattern: /^\/api\/v1\/tasks\/([^/]+)\/prompt\/?(\?.*)?$/,
-    deferred: false,
-    checkPromptAttachments: true,
-  },
-  {
-    method: "POST",
-    source: "url",
-    pattern: /^\/api\/v1\/tasks\/([^/]+)\/cancel\/?$/,
-    deferred: false,
-    checkPromptAttachments: false,
-  },
-  {
-    method: "PUT",
-    source: "url",
-    pattern: /^\/api\/v1\/tasks\/([^/]+)\/config\/([^/]+)\/?$/,
-    deferred: false,
-    checkPromptAttachments: false,
-  },
-  {
-    method: "PUT",
-    source: "url",
-    pattern: /^\/api\/v1\/tasks\/([^/]+)\/title\/?$/,
-    deferred: false,
-    checkPromptAttachments: false,
-  },
-  {
-    method: "POST",
-    source: "url",
-    pattern: /^\/api\/v1\/tasks\/([^/]+)\/bash\/?$/,
-    deferred: false,
-    checkPromptAttachments: false,
-  },
-  {
-    method: "POST",
-    source: "url",
-    pattern: /^\/api\/v1\/tasks\/([^/]+)\/bash\/cancel\/?$/,
-    deferred: false,
-    checkPromptAttachments: false,
-  },
-  {
-    method: "POST",
-    source: "url",
-    pattern: /^\/api\/v1\/tasks\/([^/?]+)\/clear\/?$/,
-    deferred: false,
-    checkPromptAttachments: false,
-  },
-  {
-    method: "POST",
-    source: "url",
-    pattern: /^\/api\/v1\/tasks\/([^/?]+)\/compact\/?$/,
-    deferred: false,
-    checkPromptAttachments: false,
-  },
-  {
-    method: "POST",
-    source: "url",
-    pattern: /^\/api\/v1\/tasks\/([^/]+)\/archive\/?(?:\?.*)?$/,
-    deferred: true,
-    checkPromptAttachments: false,
-  },
-  {
-    method: "POST",
-    source: "url",
-    pattern: /^\/api\/v1\/tasks\/([^/]+)\/unarchive\/?(?:\?.*)?$/,
-    deferred: true,
-    checkPromptAttachments: false,
-  },
-  {
-    method: "GET",
-    source: "path",
-    pattern: /^\/api\/v1\/tasks\/([^/]+)\/?$/,
-    deferred: false,
-    checkPromptAttachments: false,
-  },
-  {
-    method: "DELETE",
-    source: "path",
-    pattern: /^\/api\/v1\/tasks\/([^/]+)\/?$/,
-    deferred: true,
-    checkPromptAttachments: false,
-  },
-];
+const TASKS_PREFIX = "/api/v1/tasks/";
+/**
+ * Subpaths under `/api/v1/tasks/{id}/` that live outside `TaskHost` and stay
+ * local to the receiving instance without task-id addressing.
+ */
+const NON_ROUTED_TASK_SUBPATHS = new Set(["attachments", "share", "images"]);
 
 function decodeTaskId(raw: string): string | null {
   try {
@@ -227,28 +104,28 @@ function matchAddressedTaskRoute(
   if (method === "POST" && url === "/api/v1/tasks") {
     return { kind: "create" };
   }
-  const collabMatch = url.match(COLLABORATION_MESSAGE_ROUTE_RE);
-  if (collabMatch && method === "POST") {
-    const sourceTaskId = decodeTaskId(collabMatch[1]);
-    return sourceTaskId === null
-      ? { kind: "invalid_uri" }
-      : { kind: "collaboration", sourceTaskId };
+  if (!path.startsWith(TASKS_PREFIX)) return null;
+  const rest = path.slice(TASKS_PREFIX.length);
+  const slashIdx = rest.indexOf("/");
+  const rawId = slashIdx === -1 ? rest : rest.slice(0, slashIdx);
+  if (rawId === "" || rawId === "bootstrap") return null;
+
+  const subPath =
+    slashIdx === -1 ? "" : rest.slice(slashIdx + 1).replace(/\/+$/, "");
+  const firstSegment = subPath.split("/")[0] ?? "";
+  if (NON_ROUTED_TASK_SUBPATHS.has(firstSegment)) return null;
+
+  const taskId = decodeTaskId(rawId);
+  if (taskId === null) return { kind: "invalid_uri" };
+
+  if (method === "POST" && subPath === "messages") {
+    return { kind: "collaboration", sourceTaskId: taskId };
   }
-  for (const rule of SINGLE_TASK_ROUTE_RULES) {
-    if (rule.method !== method) continue;
-    const candidate = rule.source === "url" ? url : path;
-    const match = candidate.match(rule.pattern);
-    if (!match) continue;
-    const taskId = decodeTaskId(match[1]);
-    if (taskId === null) return { kind: "invalid_uri" };
-    return {
-      kind: "single",
-      taskId,
-      deferred: rule.deferred,
-      checkPromptAttachments: rule.checkPromptAttachments,
-    };
-  }
-  return null;
+  const deferred =
+    (method === "DELETE" && subPath === "") ||
+    (method === "POST" && (subPath === "archive" || subPath === "unarchive"));
+  const checkPromptAttachments = method === "POST" && subPath === "prompt";
+  return { kind: "single", taskId, deferred, checkPromptAttachments };
 }
 
 function isResponseClosed(res: ServerResponse): boolean {
@@ -541,31 +418,11 @@ async function handleCreateTaskRouting(
   return "handled";
 }
 
-function mergeTwoEndpointEdges(
-  sourceTaskId: string,
-  targetTaskId: string,
-  sourceEdges: readonly TaskRoutingEdge[],
-  targetEdges: readonly TaskRoutingEdge[],
-): TaskRoutingEdge[] {
-  const direct: TaskRoutingEdge[] = [];
-  const fanout: TaskRoutingEdge[] = [];
-  const seen = new Set<string>();
-  const add = (edge: TaskRoutingEdge) => {
-    const key = `${edge.host}\0${edge.remoteTaskId}`;
-    if (seen.has(key)) return;
-    seen.add(key);
-    if (
-      edge.remoteTaskId === sourceTaskId ||
-      edge.remoteTaskId === targetTaskId
-    ) {
-      direct.push(edge);
-    } else {
-      fanout.push(edge);
-    }
-  };
-  for (const edge of sourceEdges) add(edge);
-  for (const edge of targetEdges) add(edge);
-  return [...direct, ...fanout];
+function isDirectEdgePlan(taskId: string, plan: TaskRoutePlan): boolean {
+  return (
+    plan.kind === "forward" &&
+    plan.edges.some((edge) => edge.remoteTaskId === taskId)
+  );
 }
 
 async function handleCollaborationRouting(
@@ -598,36 +455,25 @@ async function handleCollaborationRouting(
   }
 
   const targetPlan = ctx.taskRouter.planRoute(targetTaskId, ctx.scope);
-
-  if (ctx.scope.kind === "subtree") {
-    if (targetPlan.kind === "local") {
-      writeRemoteUnsupported(ctx.res);
-      return "handled";
-    }
-  } else if (sourcePlan.kind === "local" && targetPlan.kind === "local") {
+  if (
+    ctx.scope.kind === "all" &&
+    sourcePlan.kind === "local" &&
+    targetPlan.kind === "local"
+  ) {
     return "local";
   }
 
-  const mergedEdges = mergeTwoEndpointEdges(
-    sourceTaskId,
-    targetTaskId,
-    sourcePlan.kind === "forward" ? sourcePlan.edges : [],
-    targetPlan.kind === "forward" ? targetPlan.edges : [],
-  );
-
-  if (mergedEdges.length > 0) {
-    const forwarded = await forwardEdges(ctx, mergedEdges, bodyOutcome.bytes);
-    if (forwarded.kind !== "miss") {
-      writeForwardTerminalOrGateway(ctx.res, forwarded);
-      return "handled";
-    }
-  }
-
-  if (ctx.scope.kind === "subtree") {
-    writeTaskNotRouted(ctx.res);
+  if (
+    (ctx.scope.kind === "subtree" && targetPlan.kind === "local") ||
+    isDirectEdgePlan(sourceTaskId, sourcePlan) ||
+    isDirectEdgePlan(targetTaskId, targetPlan)
+  ) {
+    writeRemoteUnsupported(ctx.res);
     return "handled";
   }
-  return "local";
+
+  writeTaskNotRouted(ctx.res);
+  return "handled";
 }
 
 export async function routeTaskRequest(

@@ -61,16 +61,14 @@ spot gaps, and decide what still needs to be added without reading every spec.
     path, strict `400 invalid_parents_scope` on empty/whitespace/comma/duplicate
     headers, and immediate `404` on missing or tombstoned scope root
   - deferred remote commands (`DELETE`, `archive`, `unarchive`, `prompt` with
-    schema-valid attachment references) never fan out: direct children and
-    scoped local hits return `409 remote_unsupported` without forwarding,
-    deeper descendants addressed directly on hub return `404 task_not_routed`
-    without forwarding, and two-endpoint `POST /tasks/:id/messages`
-    (local→remote, remote→local, remote→remote, deduplicated edge traversal)
-    returns `409 remote_unsupported` — all with zero task/edge/ops writes on
-    both sides while local-parent cascade delete stays intact (including stale
-    cascade DELETE and explicit MCP `/status`/`/cancel` scoped with
-    `X-WebAgent-Parents: <targetId>` making zero fan-out calls to an offline
-    unrelated child branch)
+    schema-valid attachment references) and two-endpoint
+    `POST /tasks/:id/messages` never fan out: direct children and scoped local
+    hits return `409 remote_unsupported` without forwarding, deeper descendants
+    addressed directly on hub return `404 task_not_routed` without forwarding
+    — all with zero task/edge/ops writes on both sides while local-parent
+    cascade delete stays intact (including stale cascade DELETE and explicit
+    MCP `/status`/`/cancel` scoped with `X-WebAgent-Parents: <targetId>` making
+    zero fan-out calls to an offline unrelated child branch)
   - ops seam & idempotency: routing before `ops` claim, zero hub `ops` rows on
     forwarded writes, raw body Buffer and raw URL preservation (`409 op_conflict`
     on JSON whitespace or trailing-slash diffs), pre-routing replay of completed
