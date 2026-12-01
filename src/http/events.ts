@@ -8,6 +8,10 @@ import {
   type RouteContext,
   type RouteDispatchResult,
 } from "./shared.ts";
+import {
+  parseParentsScopeHeader,
+  TASK_NOT_ROUTED_CODE,
+} from "./task-routing.ts";
 
 function handleSseTicket(ctx: RouteContext): void {
   const { req, res, deps } = ctx;
@@ -31,7 +35,7 @@ function handleSseTicket(ctx: RouteContext): void {
 }
 
 function handleEventsStream(ctx: RouteContext): void {
-  const { res, url, deps } = ctx;
+  const { req, res, url, deps } = ctx;
   const { sseManager } = deps;
   let tokenName: string | undefined;
   if (deps.authStore) {
@@ -47,6 +51,25 @@ function handleEventsStream(ctx: RouteContext): void {
     tokenName = principal.tokenName;
   }
 
+  const scope = parseParentsScopeHeader(req);
+  if (scope.kind === "invalid") {
+    json(res, HTTP_STATUS.BAD_REQUEST, {
+      error: "Invalid X-WebAgent-Parents header",
+    });
+    return;
+  }
+  let scopeTaskId: string | undefined;
+  if (scope.kind === "subtree") {
+    if (!sseManager.isLiveLocalTask(scope.rootTaskId)) {
+      json(res, HTTP_STATUS.NOT_FOUND, {
+        error: "Task not found",
+        code: TASK_NOT_ROUTED_CODE,
+      });
+      return;
+    }
+    scopeTaskId = scope.rootTaskId;
+  }
+
   const clientId = sseManager.generateClientId();
 
   res.writeHead(HTTP_STATUS.OK, {
@@ -59,6 +82,7 @@ function handleEventsStream(ctx: RouteContext): void {
     id: clientId,
     res,
     tokenName,
+    scopeTaskId,
   };
   sseManager.add(client);
 

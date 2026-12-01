@@ -729,13 +729,13 @@
       "get": {
         "operationId": "streamEvents",
         "tags": ["sync"],
-        "security": [{}, { "bearerAuth": [] }],
+        "security": [],
         "parameters": [
           {
             "name": "ticket",
             "in": "query",
-            "required": false,
-            "description": "Single-use ticket minted by POST /api/v1/sse-ticket. Required unless authenticated with a bearer token.",
+            "required": true,
+            "description": "Single-use ticket minted by POST /api/v1/sse-ticket.",
             "schema": {
               "type": "string"
             }
@@ -847,7 +847,7 @@
             "$ref": "#/components/responses/BadRequest"
           },
           "401": {
-            "description": "Missing or invalid ticket or bearer token",
+            "description": "Invalid or expired ticket",
             "content": {
               "application/json": {
                 "schema": {

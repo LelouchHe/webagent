@@ -18,6 +18,7 @@ import {
 import {
   createDirectoryHost,
   createLocalAgentDirectory,
+  createLocalSseFacts,
   createLocalTaskHost,
   createLocalTaskRouting,
   createTaskRouter,
@@ -294,6 +295,8 @@ const attachmentSecret = randomBytes(32);
 sseManager.setRevocationCheck(
   (tokenName) => !authStore.hasTokenName(tokenName),
 );
+const localSseFacts = createLocalSseFacts({ store });
+sseManager.setScopeFacts(localSseFacts);
 sseManager.setAttachmentSecret(attachmentSecret);
 sseManager.setLabelMapProvider((taskId) => tasks.getLabelMap(taskId));
 
@@ -327,8 +330,8 @@ const taskHost = createTaskHost({
     bashOutputLimit: config.limits.bash_output,
     agentIds: Object.keys(config.agents),
     pushService,
-    broadcast: (event) => {
-      sseManager.broadcast(event);
+    broadcast: (event, options) => {
+      sseManager.broadcast(event, options);
     },
     cancelTimeoutMs: config.limits.cancel_timeout,
   }),

@@ -15,7 +15,7 @@ import {
   COLLABORATION_MESSAGE_NAMESPACE,
   opIdentity,
 } from "../../op-identity.ts";
-import type { Store } from "../../store/index.ts";
+import type { Store, TaskDelete } from "../../store/index.ts";
 import {
   TaskBusyError,
   TaskNotFoundError,
@@ -32,8 +32,41 @@ import { buildActivationFields } from "./task-reads.ts";
 export interface LocalTaskLifecycleDeps {
   store: Store;
   tasks?: TaskManager;
-  broadcast: (event: AgentEvent) => void;
+  broadcast: (
+    event: AgentEvent,
+    options?: { readonly scopeAncestors?: ReadonlySet<string> },
+  ) => void;
   assertAgentCaller: (principal: AgentCaller) => void;
+}
+
+/**
+ * Reconstruct each deleted task's pre-deletion ancestor set (itself + its
+ * ancestors) from the `parentId` recorded atomically during deletion plus any
+ * still-live ancestors above the deleted root.
+ */
+function buildDeletedAncestryMap(
+  store: Pick<Store, "getTask">,
+  affected: readonly TaskDelete[],
+): Map<string, Set<string>> {
+  const deletedParents = new Map<string, string | null>();
+  for (const entry of affected) {
+    deletedParents.set(entry.id, entry.parentId);
+  }
+  const ancestryByTask = new Map<string, Set<string>>();
+  for (const entry of affected) {
+    const ancestors = new Set<string>();
+    let currentId: string | null = entry.id;
+    while (currentId !== null && !ancestors.has(currentId)) {
+      ancestors.add(currentId);
+      if (deletedParents.has(currentId)) {
+        currentId = deletedParents.get(currentId) ?? null;
+      } else {
+        currentId = store.getTask(currentId)?.parent_id ?? null;
+      }
+    }
+    ancestryByTask.set(entry.id, ancestors);
+  }
+  return ancestryByTask;
 }
 
 function classifyDeleteError(
@@ -97,14 +130,18 @@ export function createLocalTaskLifecycle(deps: LocalTaskLifecycleDeps) {
     try {
       const result = await tasks.exitRoot();
       const replacedBy = result.rootTaskId;
+      const deletedAncestry = buildDeletedAncestryMap(store, result.affected);
       for (const entry of result.affected) {
-        broadcast({
-          type: "task_deleted",
-          taskId: entry.id,
-          agentId: entry.agentId,
-          ...(entry.id === taskId ? { parentId: null, replacedBy } : {}),
-          ...(entry.id === taskId && clientOpId ? { clientOpId } : {}),
-        });
+        broadcast(
+          {
+            type: "task_deleted",
+            taskId: entry.id,
+            agentId: entry.agentId,
+            ...(entry.id === taskId ? { parentId: null, replacedBy } : {}),
+            ...(entry.id === taskId && clientOpId ? { clientOpId } : {}),
+          },
+          { scopeAncestors: deletedAncestry.get(entry.id) },
+        );
       }
       const root = store.getTask(replacedBy);
       if (root) {
@@ -279,14 +316,21 @@ export function createLocalTaskLifecycle(deps: LocalTaskLifecycleDeps) {
         return classifyDeleteError(store, taskId, err);
       }
 
+      const deletedAncestry = buildDeletedAncestryMap(
+        store,
+        affectedStore.affected,
+      );
       for (const entry of affectedStore.affected) {
-        broadcast({
-          type: "task_deleted",
-          taskId: entry.id,
-          agentId: entry.agentId,
-          ...(entry.id === taskId ? { parentId: task.parent_id } : {}),
-          ...(entry.id === taskId && clientOpId ? { clientOpId } : {}),
-        });
+        broadcast(
+          {
+            type: "task_deleted",
+            taskId: entry.id,
+            agentId: entry.agentId,
+            ...(entry.id === taskId ? { parentId: task.parent_id } : {}),
+            ...(entry.id === taskId && clientOpId ? { clientOpId } : {}),
+          },
+          { scopeAncestors: deletedAncestry.get(entry.id) },
+        );
       }
       return {
         kind: "deleted",

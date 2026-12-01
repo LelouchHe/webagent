@@ -22,10 +22,25 @@ const slog = log.scope("sse");
  */
 const SSE_HEARTBEAT_FRAME = "event: heartbeat\ndata: {}\n\n";
 
+export interface SseScopeFacts {
+  isLiveLocalTask(taskId: string): boolean;
+  isLocalTask(taskId: string): boolean;
+  isTaskInSubtree(taskId: string, scopeTaskId: string): boolean;
+}
+
+export interface BroadcastOptions {
+  /**
+   * Pre-computed ancestry (taskId + its ancestors) for events broadcast
+   * after the task has been removed from the store (e.g. task_deleted).
+   */
+  readonly scopeAncestors?: ReadonlySet<string>;
+}
+
 export interface SseClient {
   id: string;
   res: ServerResponse;
   tokenName?: string; // bound at connect via SSE ticket; used for revoke detection
+  scopeTaskId?: string; // present for X-WebAgent-Parents subtree-scoped streams
 }
 
 /**
@@ -38,6 +53,7 @@ export class SseManager {
   private readonly heartbeatInterval: number;
   private onRemoveCallback: ((clientId: string) => void) | null = null;
   private isTokenRevoked: ((tokenName: string) => boolean) | null = null;
+  private scopeFacts: SseScopeFacts | null = null;
   private attachmentSecret: Buffer | null = null;
   private getLabelMap: ((taskId: string) => LabelMap) | null = null;
   private readonly stagedToolRawOutputs = new Map<string, unknown>();
@@ -79,6 +95,16 @@ export class SseManager {
    */
   setLabelMapProvider(fn: (taskId: string) => LabelMap): void {
     this.getLabelMap = fn;
+  }
+
+  /** Install store-backed local task and ancestry checks for scoped streams. */
+  setScopeFacts(facts: SseScopeFacts): void {
+    this.scopeFacts = facts;
+  }
+
+  /** True when `taskId` is a live local task (fail-closed if facts unset). */
+  isLiveLocalTask(taskId: string): boolean {
+    return this.scopeFacts?.isLiveLocalTask(taskId) ?? false;
   }
 
   /** Install a revocation check called on every heartbeat. If it returns
@@ -192,6 +218,21 @@ export class SseManager {
     }
   }
 
+  private matchesLocalTask(
+    client: SseClient,
+    taskId: string | null,
+    scopeAncestors?: ReadonlySet<string>,
+  ): boolean {
+    if (client.scopeTaskId === undefined) return true;
+    if (taskId === null) return false;
+    if (scopeAncestors !== undefined) {
+      return scopeAncestors.has(client.scopeTaskId);
+    }
+    return (
+      this.scopeFacts?.isTaskInSubtree(taskId, client.scopeTaskId) ?? false
+    );
+  }
+
   /**
    * Broadcast a committed persisted event feed entry to connected SSE clients.
    */
@@ -220,6 +261,7 @@ export class SseManager {
     let rawOutputFrame: string | null = null;
     for (const client of snapshot) {
       if (client.res.writableEnded) continue;
+      if (!this.matchesLocalTask(client, entry.feed)) continue;
       feedFrame ??= `data: ${JSON.stringify(entry)}\n\n`;
       try {
         client.res.write(feedFrame);
@@ -240,14 +282,92 @@ export class SseManager {
   }
 
   /**
-   * Broadcast an event to all connected SSE clients.
+   * Broadcast an event to connected SSE clients matching the event's task scope.
    */
-  broadcast(event: AgentEvent): void {
+  broadcast(event: AgentEvent, options?: BroadcastOptions): void {
+    const rawTaskId = (event as Record<string, unknown>).taskId;
+    const taskId = typeof rawTaskId === "string" ? rawTaskId : null;
     const snapshot = [...this.clients.values()];
     for (const client of snapshot) {
       if (client.res.writableEnded) continue;
+      if (!this.matchesLocalTask(client, taskId, options?.scopeAncestors)) {
+        continue;
+      }
       this.sendEvent(client, event);
     }
+  }
+
+  /**
+   * Relay a raw upstream SSE frame byte-identical to subscribers reached by
+   * `localParentTaskId`. Unscoped subscribers skip frames whose task is local
+   * (they already received the local publication); scoped subscribers apply the
+   * normal subtree membership check against `localParentTaskId`.
+   */
+  relayRawFrame(
+    rawFrame: string,
+    localParentTaskId: string,
+    frameTaskId: string | null,
+  ): void {
+    const snapshot = [...this.clients.values()];
+    if (snapshot.length === 0) return;
+    const taskIsLocal =
+      frameTaskId !== null &&
+      (this.scopeFacts?.isLocalTask(frameTaskId) ?? false);
+    for (const client of snapshot) {
+      if (client.res.writableEnded) continue;
+      if (client.scopeTaskId === undefined) {
+        if (taskIsLocal) continue;
+      } else if (!(
+        this.scopeFacts?.isTaskInSubtree(
+          localParentTaskId,
+          client.scopeTaskId,
+        ) ?? false
+      )) {
+        continue;
+      }
+      try {
+        client.res.write(rawFrame);
+      } catch (err) {
+        slog.warn("write failed", { clientId: client.id, err: String(err) });
+        this.remove(client.id, "write-failed");
+      }
+    }
+  }
+
+  /**
+   * Disconnect subscribers whose stream receives frames from an edge attached
+   * to `localParentTaskId` (unscoped subscribers plus scoped subscribers whose
+   * scope contains `localParentTaskId`). Called when an upstream connects or
+   * reconnects so affected clients run their normal snapshot + catch-up path.
+   */
+  disconnectSubscribersForParent(
+    localParentTaskId: string,
+    reason = "upstream-connected",
+  ): number {
+    const snapshot = [...this.clients.values()];
+    let disconnected = 0;
+    for (const client of snapshot) {
+      if (client.res.writableEnded) continue;
+      if (
+        client.scopeTaskId !== undefined &&
+        !(
+          this.scopeFacts?.isTaskInSubtree(
+            localParentTaskId,
+            client.scopeTaskId,
+          ) ?? false
+        )
+      ) {
+        continue;
+      }
+      disconnected += 1;
+      try {
+        client.res.end();
+      } catch {
+        /* already torn down */
+      }
+      this.remove(client.id, reason);
+    }
+    return disconnected;
   }
 
   /** Get count of connected clients. */
