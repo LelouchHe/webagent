@@ -1223,7 +1223,27 @@ addressing traverses downward.
   upstream `401`) are logged with existing host failure reasons without altering
   the host-state model.
 
-<!-- diagram: hub -> owner -> owner2 per-edge SSE upstream subscription and raw frame relay -->
+```mermaid
+sequenceDiagram
+  participant Br as Browser (hub, unscoped)
+  participant H as hub
+  participant O as owner
+  participant O2 as owner2
+
+  Note over H,O: edge P -> R1 (R1 on owner)
+  Note over O,O2: edge Q -> R2 (Q in R1's subtree, R2 on owner2)
+  H->>O: POST /api/v1/sse-ticket (per-hop bearer)
+  H->>O: GET /events/stream?ticket=… , X-WebAgent-Parents: R1
+  O->>O2: POST /api/v1/sse-ticket (per-hop bearer)
+  O->>O2: GET /events/stream?ticket=… , X-WebAgent-Parents: R2
+
+  O2-->>O: frame of task in R2 subtree (raw bytes)
+  O->>O: relayed via edge Q -> R2: scope R1 contains Q?
+  O-->>H: same bytes
+  H->>H: relayed via edge P -> R1: unscoped subscriber
+  H-->>Br: same bytes
+  Note over Br: SyncFeedConsumer applies by feed/pos/prev
+```
 
 - **Scoped push and raw relay:** `SseManager` (`src/sse-manager.ts`) evaluates
   delivery using injected local ancestry facts (`src/host/local/sse-facts.ts`)
@@ -1244,7 +1264,31 @@ addressing traverses downward.
   Machine cycles are not task cycles; no frame ids, hop counts, or dedupe tables
   are needed.
 
-<!-- diagram: A <-> B opposite child edges showing loop-free scoped push -->
+```mermaid
+flowchart LR
+  subgraph A["machine A"]
+    P["P"]
+    S["S"]
+    BA["browser (unscoped)"]
+  end
+  subgraph B["machine B"]
+    Q["Q"]
+    R1["R1"]
+    BB["browser (unscoped)"]
+  end
+  P -- "child edge P → R1" --> R1
+  Q -- "child edge Q → S" --> S
+  R1 -. "frames of R1's subtree,<br/>stream scope R1" .-> P
+  S -. "frames of S's subtree,<br/>stream scope S" .-> Q
+  P --> BA
+  Q --> BB
+```
+
+Each upstream carries only its own child's subtree. A frame of `R1` reaches
+A because `R1` is in scope `R1`; it would return to B only if `P` lay inside
+`S`'s subtree, which would make `R1` a descendant of `S` — the task's single
+ancestor path revisiting B (round-trip delegation), not a loop. B's browsers
+then see `R1`'s ephemeral frames twice; this is a documented known limit.
 
 - **Recovery without hub sync state:** durable feed entries already carry
   `feed`/`pos`/`prev`, so browser `SyncFeedConsumer` ignores overlap and catches
@@ -1255,7 +1299,25 @@ addressing traverses downward.
   contains `localParentTaskId`, using the same ancestry check as push) so they
   reconnect, snapshot, and catch up without disturbing unrelated streams.
 
-<!-- diagram: upstream edge drop and reconnect disconnecting only reachable ancestor subscribers -->
+```mermaid
+sequenceDiagram
+  participant Br as browser (hub, unscoped)
+  participant X as other scoped stream (scope outside P)
+  participant H as hub
+  participant O as owner
+
+  Note over H,O: edge P -> R1, upstream connected
+  H--xO: upstream drops (owner restart / network)
+  Note over H: retry with existing backoff
+  H->>O: new ticket + GET /events/stream, scope R1
+  O-->>H: connected (reconnect, not first connect)
+  H->>Br: end stream (scope check: P reachable)
+  Note over X: not disconnected (P not in its scope)
+  Br->>H: reconnect, GET snapshot, GET events?after=
+  Note over Br: catches up through routed REST
+```
+
+A first connect (startup or a newly created edge) disconnects nobody.
 
 - **Detail relations and browser `@` navigation:** `GET /api/v1/tasks/:id`
   projects `children` (live local children `{ id, title, workflowStatus }` plus
