@@ -337,43 +337,29 @@ export function createLocalTaskLifecycle(deps: LocalTaskLifecycleDeps) {
           return { kind: "target_not_found" };
         case "same_task":
           return { kind: "same_task" };
-        case "replayed": {
-          const accepted = {
-            kind: "replayed" as const,
+        case "replayed":
+          return {
+            kind: "replayed",
             messageId: outcome.message.id,
             deliveryId: outcome.delivery.id,
             status: outcome.delivery.status,
             opId: options.opId,
           };
-          options.onAccepted?.(accepted);
-          return accepted;
-        }
         case "created": {
           store.updateTaskLastActive(options.sourceTaskId);
           const targetTaskId = outcome.targetTask.id;
           let drained = false;
-          const drain = () => {
-            if (drained) return;
-            drained = true;
-            void tasks.drainCollaborationDeliveries(targetTaskId);
-          };
-          if (options.onAccepted) {
-            options.onAccepted({
-              kind: "created",
-              messageId: outcome.message.id,
-              deliveryId: outcome.delivery.id,
-              status: outcome.delivery.status,
-              opId: options.opId,
-            });
-            drain();
-          }
           return {
             kind: "created",
             messageId: outcome.message.id,
             deliveryId: outcome.delivery.id,
             status: outcome.delivery.status,
             opId: options.opId,
-            afterResponse: drain,
+            afterResponse: () => {
+              if (drained) return;
+              drained = true;
+              void tasks.drainCollaborationDeliveries(targetTaskId);
+            },
           };
         }
       }

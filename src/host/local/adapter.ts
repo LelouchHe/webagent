@@ -668,7 +668,7 @@ export function createLocalTaskHost(deps: {
         created = await taskManager.createTask(
           targetBridge,
           cwd,
-          undefined,
+          expectedLocalParentId ?? undefined,
           effectiveLocalSource,
           {
             ...(localDeterministicId === undefined

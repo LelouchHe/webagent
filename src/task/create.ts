@@ -424,9 +424,8 @@ export class TaskCreateController {
       throw new InvalidTaskDirectoryError(taskCwd);
     }
 
-    const effectiveInheritFromId = inheritFromTaskId ?? opts?.parentId ?? null;
-    const sourceTask = effectiveInheritFromId
-      ? this.deps.store.getTask(effectiveInheritFromId)
+    const sourceTask = inheritFromTaskId
+      ? this.deps.store.getTask(inheritFromTaskId)
       : null;
     // Execution config describes one agent's environment. A child created for a
     // *different* agent than the source starts from that agent's own defaults;

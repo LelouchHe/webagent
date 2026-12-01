@@ -609,7 +609,7 @@ export interface TaskOps {
   sendCollaborationMessage(
     caller: UserCaller,
     options: SendCollaborationMessageInput,
-  ): Promise<SendCollaborationMessageResult>;
+  ): SendCollaborationMessageResult;
   cancel(command: TaskCancelCommand): Promise<TaskCancelResult>;
   create(
     caller: Caller,

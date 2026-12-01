@@ -343,19 +343,6 @@ export interface SendCollaborationMessageInput {
   targetTaskId: string;
   body: string;
   opId: string | null;
-  /**
-   * Optional synchronous response hook invoked in the exact same turn as
-   * commit (before `afterResponse` drains deliveries), preserving
-   * `commit -> 202 -> drain` atomicity even when `sendCollaborationMessage`
-   * returns a Promise.
-   */
-  onAccepted?: (accepted: {
-    kind: "created" | "replayed";
-    messageId: string;
-    deliveryId: string;
-    status: CollaborationDeliveryStatus;
-    opId: string | null;
-  }) => void;
 }
 
 export type SendCollaborationMessageResult =

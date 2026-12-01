@@ -674,6 +674,12 @@ export class TaskManager implements ObligationHost {
     return this.execution.ensureResumed(bridge, taskId);
   }
 
+  resolveEmptySlotMaterialization(
+    capturedLease: ExecutionLease | null,
+  ): ExecutionLease | null {
+    return this.execution.resolveEmptySlotMaterialization(capturedLease);
+  }
+
   applyStoredConfig(
     ...args: Parameters<TaskConfigWarmController["applyStoredConfig"]>
   ): ConfigOption[] {

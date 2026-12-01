@@ -226,7 +226,7 @@ export function createTaskHost(deps: {
       return local.delete(caller, input);
     },
 
-    async sendCollaborationMessage(caller, options) {
+    sendCollaborationMessage(caller, options) {
       return local.sendCollaborationMessage(caller, options);
     },
 

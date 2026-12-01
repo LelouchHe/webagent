@@ -251,7 +251,7 @@ export interface TaskHost {
   sendCollaborationMessage(
     caller: UserCaller,
     options: SendCollaborationMessageInput,
-  ): Promise<SendCollaborationMessageResult>;
+  ): SendCollaborationMessageResult;
   create(command: TaskCreateHostCommand): Promise<TaskCreateResult>;
   cancel(command: TaskCancelHostCommand): Promise<TaskCancelResult>;
   send(command: TaskSendHostCommand): Promise<TaskSendResult>;

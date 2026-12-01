@@ -3,6 +3,7 @@ import { z } from "zod";
 import {
   CancelTaskResponseSchema as TaskCancelResponseSchema,
   ConfigOptionSchema,
+  StoredEventSchema,
   WorkflowStatusSchema,
 } from "../../contracts/index.ts";
 import { HTTP_STATUS } from "../../http-status.ts";
@@ -37,18 +38,9 @@ import {
   responseError,
 } from "./directory.ts";
 import {
-  executeForwardHttpAttempt,
-  FORWARD_REQUEST_TIMEOUT_MS,
-  type ForwardHttpAttemptInput,
-  type ForwardHttpAttemptResult,
-} from "./forward.ts";
-import {
-  decodeOwnerTaskEventsWith,
-  type OwnerTaskHistoryEvent,
-} from "./history.ts";
-import {
   buildTaskHistoryRead,
   uniqueTaskHistorySeqs,
+  type CanonicalTaskHistoryEvent,
 } from "../../task-history.ts";
 
 const REQUEST_TIMEOUT_MS = 8_000;
@@ -83,6 +75,13 @@ const TaskCreateResponseSchema = z.object({
   }),
 });
 
+const TaskEventSchema = z.object(StoredEventSchema.shape).extend({
+  id: z.number().int().optional(),
+  taskId: z.string().min(1),
+  seq: z.number().int().positive(),
+  createdAt: z.string(),
+});
+
 const RemoteTaskStatusSchema = z.object({
   title: z.string().nullable(),
   workflowStatus: WorkflowStatusSchema,
@@ -106,14 +105,58 @@ const FeedEntrySchema = z.object({
   data: z.unknown(),
 });
 
-export type { OwnerTaskHistoryEvent };
+const TaskFeedEntrySchema = z.object({
+  feed: z.string().min(1),
+  pos: z.number().int().positive(),
+  prev: z.number().int().nonnegative(),
+  data: TaskEventSchema,
+});
+
+export interface OwnerTaskHistoryEvent extends CanonicalTaskHistoryEvent {
+  parsedData: Record<string, unknown>;
+}
 
 export function decodeOwnerTaskEvents(
   raw: unknown,
   taskId: string,
 ): OwnerTaskHistoryEvent[] {
-  return decodeOwnerTaskEventsWith(raw, taskId, () => {
+  const parsed = z.object({ events: z.array(z.unknown()) }).safeParse(raw);
+  if (!parsed.success) {
     throw new HostConnectionFailure("invalid_response");
+  }
+  return parsed.data.events.map((event) => {
+    const entry = TaskFeedEntrySchema.safeParse(event);
+    if (
+      !entry.success ||
+      entry.data.feed !== taskId ||
+      entry.data.data.taskId !== taskId ||
+      entry.data.pos !== entry.data.data.seq
+    ) {
+      throw new HostConnectionFailure("invalid_response");
+    }
+    const row = entry.data.data;
+    let parsedData: unknown;
+    try {
+      parsedData = JSON.parse(row.data) as unknown;
+    } catch {
+      throw new HostConnectionFailure("invalid_response");
+    }
+    if (
+      !parsedData ||
+      typeof parsedData !== "object" ||
+      Array.isArray(parsedData)
+    ) {
+      throw new HostConnectionFailure("invalid_response");
+    }
+    return {
+      task_id: row.taskId,
+      seq: row.seq,
+      type: row.type,
+      created_at: row.createdAt,
+      from_ref: row.fromRef,
+      data: row.data,
+      parsedData: parsedData as Record<string, unknown>,
+    };
   });
 }
 
@@ -138,7 +181,6 @@ export interface HostConnectionOptions {
   timer?: SyncTimer;
   createRetries?: number;
   probeTimeoutMs?: number;
-  forwardTimeoutMs?: number;
 }
 
 const DEFAULT_TIMER: SyncTimer = {
@@ -202,7 +244,6 @@ export class HostConnection {
   private readonly timer: SyncTimer;
   private readonly createRetries: number;
   private readonly probeTimeoutMs: number;
-  private readonly forwardTimeoutMs: number;
   private tokenCommand: Promise<string> | null = null;
 
   constructor(config: HostConfig, options: HostConnectionOptions = {}) {
@@ -211,8 +252,6 @@ export class HostConnection {
     this.timer = options.timer ?? DEFAULT_TIMER;
     this.createRetries = Math.max(0, options.createRetries ?? 2);
     this.probeTimeoutMs = options.probeTimeoutMs ?? REMOTE_PROBE_TIMEOUT_MS;
-    this.forwardTimeoutMs =
-      options.forwardTimeoutMs ?? FORWARD_REQUEST_TIMEOUT_MS;
     this.requestTransport = options.requestTransport ?? {
       send: async (opId, request, signal) => {
         const token = request.token ?? (await this.resolveToken(signal));
@@ -575,18 +614,12 @@ export class HostConnection {
     });
   }
 
-  async forwardHttpRequest(
-    input: ForwardHttpAttemptInput,
-  ): Promise<ForwardHttpAttemptResult> {
-    return executeForwardHttpAttempt(
-      {
-        baseUrl: this.config.url,
-        fetchImpl: this.fetchImpl,
-        resolveToken: (signal) => this.resolveToken(signal),
-        defaultTimeoutMs: this.forwardTimeoutMs,
-      },
-      input,
-    );
+  forwardContext() {
+    return {
+      baseUrl: this.config.url,
+      fetchImpl: this.fetchImpl,
+      resolveToken: (signal?: AbortSignal) => this.resolveToken(signal),
+    };
   }
 
   feedTransport(): SyncFeedTransport<unknown> {

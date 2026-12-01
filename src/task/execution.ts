@@ -99,6 +99,16 @@ export class TaskExecutionController {
   private readonly deps: TaskExecutionDeps;
   /** Deduplicates concurrent resume calls for the same task. */
   private readonly pendingResumes = new Map<string, Promise<void>>();
+  /**
+   * Records the latest empty-slot materialization transition per task so
+   * `setConfig` can accept ONLY the lease produced when an empty execution slot
+   * materialized under `assertBindingUnmoved`, without ever allowing a real
+   * execution replacement through.
+   */
+  private readonly emptySlotMaterializations = new Map<
+    string,
+    { fromGeneration: number; lease: ExecutionLease }
+  >();
 
   constructor(deps: TaskExecutionDeps) {
     this.deps = deps;
@@ -621,7 +631,7 @@ export class TaskExecutionController {
           taskId,
           task,
           this.bridgeAgentId(bridge),
-          { attach: firstBinding },
+          { attach: firstBinding, startLease },
         );
       }
       // Mint a fresh capability for the restored task: any token from
@@ -707,7 +717,7 @@ export class TaskExecutionController {
     taskId: string,
     task: TaskRow,
     agentId: string,
-    opts: { attach: boolean },
+    opts: { attach: boolean; startLease: ExecutionLease | null },
   ): Promise<AgentEvent> {
     const execution = this.buildMcpServerForExecution(
       taskId,
@@ -752,6 +762,12 @@ export class TaskExecutionController {
       this.deps.sessionCapabilities?.revokeOtherTokens(taskId, execution.token);
     }
     const lease = this.currentLease(taskId);
+    if (!opts.attach && opts.startLease && lease) {
+      this.emptySlotMaterializations.set(taskId, {
+        fromGeneration: opts.startLease.generation,
+        lease,
+      });
+    }
     bridge.sessionMapped?.(created.sessionId, taskId);
     this.promoteCapability(execution?.token, taskId);
     const configOptions = await this.deps.restoreTaskConfig(
@@ -780,6 +796,27 @@ export class TaskExecutionController {
       ...this.parentFields(task),
       configOptions: this.deps.applyStoredConfig(configOptions, task),
     };
+  }
+
+  /**
+   * If `capturedLease` was superseded solely by this task's empty-slot
+   * materialization under `assertBindingUnmoved`, return the committed lease
+   * (only while that committed lease is still current). Any real replacement
+   * advances generation past `entry.lease` and returns `null`.
+   */
+  resolveEmptySlotMaterialization(
+    capturedLease: ExecutionLease | null,
+  ): ExecutionLease | null {
+    if (!capturedLease) return null;
+    const entry = this.emptySlotMaterializations.get(capturedLease.taskId);
+    if (entry?.fromGeneration !== capturedLease.generation) {
+      return null;
+    }
+    if (!this.deps.authority.accepts(entry.lease)) {
+      this.emptySlotMaterializations.delete(capturedLease.taskId);
+      return null;
+    }
+    return entry.lease;
   }
 
   /**

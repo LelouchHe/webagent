@@ -58,7 +58,13 @@ export function createLocalTaskWrites(deps: LocalTaskWritesDeps) {
               : errorMessage(err),
         };
       }
-      const capturedLease = tasks.authority.leaseFor(taskId);
+      let activeLease = tasks.authority.leaseFor(taskId);
+      const acceptEmptySlotMaterialization = () => {
+        if (!tasks.authority.accepts(activeLease)) {
+          activeLease =
+            tasks.resolveEmptySlotMaterialization(activeLease) ?? activeLease;
+        }
+      };
 
       const parsed = await readInput();
       if (parsed.kind === "invalid_json") {
@@ -74,8 +80,9 @@ export function createLocalTaskWrites(deps: LocalTaskWritesDeps) {
         };
       }
 
+      acceptEmptySlotMaterialization();
       if (
-        !tasks.authority.accepts(capturedLease) ||
+        !tasks.authority.accepts(activeLease) ||
         store.getBindingAgent(taskId) !== execution.agentId
       ) {
         return { kind: "execution_replaced" };
@@ -90,8 +97,9 @@ export function createLocalTaskWrites(deps: LocalTaskWritesDeps) {
         };
       }
 
+      acceptEmptySlotMaterialization();
       if (
-        !tasks.authority.accepts(capturedLease) ||
+        !tasks.authority.accepts(activeLease) ||
         store.getBindingAgent(taskId) !== execution.agentId
       ) {
         return { kind: "execution_replaced" };

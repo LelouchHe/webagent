@@ -31,9 +31,11 @@ import {
   REMOTE_STATUS_TIMEOUT_MS,
   type HostTaskCancelRequest,
 } from "./connection.ts";
-import type {
-  ForwardHttpAttemptInput,
-  ForwardHttpAttemptResult,
+import {
+  executeForwardHttpAttempt,
+  FORWARD_REQUEST_TIMEOUT_MS,
+  type ForwardHttpAttemptInput,
+  type ForwardHttpAttemptResult,
 } from "./forward.ts";
 import type {
   HostRuntimeState,
@@ -75,6 +77,7 @@ export class HostRegistry implements RemoteTaskCreateTransport {
   private readonly connections = new Map<string, HostConnection>();
   private readonly workers = new Map<string, HostLinkWorker>();
   private readonly statusTimeoutMs: number;
+  private readonly forwardTimeoutMs: number;
   private started = false;
   private readonly options?: HostRegistryOptions;
 
@@ -84,6 +87,8 @@ export class HostRegistry implements RemoteTaskCreateTransport {
   ) {
     this.options = options;
     this.statusTimeoutMs = options?.statusTimeoutMs ?? REMOTE_STATUS_TIMEOUT_MS;
+    this.forwardTimeoutMs =
+      options?.forwardTimeoutMs ?? FORWARD_REQUEST_TIMEOUT_MS;
     for (const [name, config] of Object.entries(configs)) {
       this.states.set(name, {
         name,
@@ -94,7 +99,6 @@ export class HostRegistry implements RemoteTaskCreateTransport {
       });
       const connection = new HostConnection(config, {
         fetch: options?.fetch,
-        forwardTimeoutMs: options?.forwardTimeoutMs,
       });
       this.connections.set(name, connection);
       if (options?.createLinkWorker) {
@@ -203,7 +207,13 @@ export class HostRegistry implements RemoteTaskCreateTransport {
         reason: `Host "${host}" is not configured`,
       };
     }
-    return connection.forwardHttpRequest(input);
+    return executeForwardHttpAttempt(
+      {
+        ...connection.forwardContext(),
+        defaultTimeoutMs: this.forwardTimeoutMs,
+      },
+      input,
+    );
   }
 
   hasConnections(): boolean {

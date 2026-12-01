@@ -87,28 +87,13 @@ export async function handleCollaborationMessageRoute(
   }
   const body = parsedBody.data;
 
-  const responseState = { acceptedWritten: false };
-  const outcome = await taskOps.sendCollaborationMessage(
+  const outcome = taskOps.sendCollaborationMessage(
     { kind: "user", tokenName: principal?.name },
     {
       sourceTaskId,
       targetTaskId: body.targetTaskId,
       body: body.body,
       opId,
-      onAccepted: (accepted) => {
-        responseState.acceptedWritten = true;
-        json(
-          res,
-          HTTP_STATUS.ACCEPTED,
-          buildAcceptedResponse(
-            accepted.messageId,
-            accepted.deliveryId,
-            accepted.status,
-            accepted.opId,
-          ),
-          req,
-        );
-      },
     },
   );
 
@@ -141,34 +126,30 @@ export async function handleCollaborationMessageRoute(
       json(res, HTTP_STATUS.INTERNAL_SERVER_ERROR, { error: outcome.message });
       return;
     case "replayed":
-      if (!responseState.acceptedWritten) {
-        json(
-          res,
-          HTTP_STATUS.ACCEPTED,
-          buildAcceptedResponse(
-            outcome.messageId,
-            outcome.deliveryId,
-            outcome.status,
-            outcome.opId,
-          ),
-          req,
-        );
-      }
+      json(
+        res,
+        HTTP_STATUS.ACCEPTED,
+        buildAcceptedResponse(
+          outcome.messageId,
+          outcome.deliveryId,
+          outcome.status,
+          outcome.opId,
+        ),
+        req,
+      );
       return;
     case "created":
-      if (!responseState.acceptedWritten) {
-        json(
-          res,
-          HTTP_STATUS.ACCEPTED,
-          buildAcceptedResponse(
-            outcome.messageId,
-            outcome.deliveryId,
-            outcome.status,
-            outcome.opId,
-          ),
-          req,
-        );
-      }
+      json(
+        res,
+        HTTP_STATUS.ACCEPTED,
+        buildAcceptedResponse(
+          outcome.messageId,
+          outcome.deliveryId,
+          outcome.status,
+          outcome.opId,
+        ),
+        req,
+      );
       outcome.afterResponse();
       return;
   }

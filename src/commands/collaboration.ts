@@ -14,7 +14,7 @@ export interface TaskCollaborationCommands {
   sendCollaborationMessage(
     caller: UserCaller,
     options: SendCollaborationMessageInput,
-  ): Promise<SendCollaborationMessageResult>;
+  ): SendCollaborationMessageResult;
   send(
     caller: AgentCaller,
     targetTaskId: string,
