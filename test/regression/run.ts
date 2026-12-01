@@ -90,6 +90,8 @@ interface Instance {
   sseFramesConsumed: number;
   sseClientId: string | null;
   compareSseDrain: boolean;
+  relayedSseFrames: Set<number>;
+  relayedSseLogCursor: number;
 }
 
 interface InstanceSet {
@@ -354,6 +356,8 @@ async function createInstances(
         sseFramesConsumed: 0,
         sseClientId: null,
         compareSseDrain: true,
+        relayedSseFrames: new Set(),
+        relayedSseLogCursor: 0,
       });
     }
     return { instances, forwarders };
@@ -559,14 +563,16 @@ async function consumeSse(
         if (data && !data.startsWith("{}")) {
           const event = JSON.parse(data) as Json;
           if (typeof event === "object" && event && "type" in event) {
-            instance.sse.push(event);
             if (
               event.type === "connected" &&
               typeof event.clientId === "string"
             ) {
               instance.sseClientId = event.clientId;
             }
-            trackBusy(instance, event);
+            if (!isRelayedSseFrame(instance, instance.sseFramesConsumed)) {
+              instance.sse.push(event);
+              trackBusy(instance, event);
+            }
           }
         }
         boundary = buffer.indexOf("\n\n");
@@ -584,6 +590,26 @@ async function consumeSse(
       );
     }
   }
+}
+
+function isRelayedSseFrame(instance: Instance, frameIndex: number): boolean {
+  if (instance.sseClientId === null) return false;
+  if (instance.relayedSseFrames.has(frameIndex)) return true;
+  const lines = readLines(instance.observerLog);
+  for (let i = instance.relayedSseLogCursor; i < lines.length; i += 1) {
+    const entry = lines[i] as JsonObject;
+    if (
+      entry.kind === "sse-write" &&
+      entry.clientId === instance.sseClientId &&
+      Array.isArray(entry.relayedFrames)
+    ) {
+      for (const n of entry.relayedFrames) {
+        if (typeof n === "number") instance.relayedSseFrames.add(n);
+      }
+    }
+  }
+  instance.relayedSseLogCursor = lines.length;
+  return instance.relayedSseFrames.has(frameIndex);
 }
 
 function trackBusy(instance: Instance, event: JsonObject): void {

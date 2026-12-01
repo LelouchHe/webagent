@@ -25,7 +25,7 @@ export interface LocalTaskRoutingPort {
  * along live `parent_id` links. Callers must verify `rootTaskId` is live once
  * before calling so edge loops do not re-read the scope root per edge.
  */
-function isTaskInLiveSubtree(
+export function isTaskInLiveSubtree(
   store: Pick<Store, "getTask">,
   taskId: string,
   rootTaskId: string,

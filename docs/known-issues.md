@@ -146,12 +146,32 @@ time. An entry without a "closing condition" is a wish, not an issue.
   terminates the process, and otherwise it leaves the pump idle until a
   subsequent wake. *Closing:* the adapter catches
   head-read errors and schedules a pump retry.
-- **Browser SSE relay and remote task tree projection are not yet wired.**
-  REST task-id addressing (including remote rename, reads, prompts, config,
-  cancel, bash, permissions, clear, compact, and create routing) is
-  implemented, while MCP tools remain scoped to explicit direct edges; browser
-  real-time SSE relay and task-tree projection land in the next slice (PR ③).
-  *Closing:* ship SSE relay (D4) and browser task-tree projection (D5).
+- **Round-trip delegation duplicates ephemeral SSE frames on revisiting machines.**
+  If a machine appears `N` times on a task's ancestor path (round-trip
+  delegation), it receives that task's ephemeral SSE frames `N` times; durable
+  persisted feed entries are deduplicated by `SyncFeedConsumer` via
+  `feed`/`pos`. *Closing:* accepted trade-off of stateless per-edge raw relay.
+- **A viewed remote page whose route disappears without a terminal frame behaves
+  like the local case.** If a remote task's route disappears without its
+  terminal frame reaching the viewer (delete, archive, or `child_left`
+  ordering), the page falls into the same state as an equivalent local task
+  today. *Closing:* follow local lifecycle UX improvements if needed.
+- **Relayed attachment URLs are owner-signed and push suppression is local.**
+  Attachment URLs inside raw relayed frames are signed by the owner and do not
+  open on the hub, and Web Push suppression is not coordinated cross-host.
+  *Closing:* cross-host attachment proxying and push coordination are deferred
+  to contract-12.
+- **Frames produced between a new edge's commit and its upstream's first connect
+  are not replayed live.** During the brief millisecond window after a new
+  remote child edge commits and before its upstream finishes its first connect
+  (for example, an agent creates a remote child and messages it immediately
+  while a hub browser already views that child), live frames are not replayed
+  and browsers are not disconnected; the next persisted frame lets the browser
+  catch up through its normal gap fill. *Closing:* accepted trade-off to avoid
+  disturbing browsers on remote child creation.
+- **Cold-opening a remote task while its owner is offline falls into the
+  existing fallback.** Reopen the task after its owner returns. *Closing:*
+  accepted offline boundary; no hub-side task snapshot cache planned.
 - **Deferred remote commands and two-endpoint messages only reject on explicit
   routing reasons (and non-TaskHost routes remain local).** Deferred single-task
   commands (`archive`, `unarchive`, `DELETE`, `prompt` with attachment

@@ -31,6 +31,8 @@ other, so a task may run on another machine and still be addressed the same way.
           v                             v                               v
  +---------------------------------------------------------------------------------+
  | Entry          http/  (REST, SSE feed, auth gate, ops idempotency, static)      |
+ |                       task routing layer: task id local -> below;             |
+ |                       elsewhere -> raw forward down a child edge (host/remote) |
  |                mcp/   (capability -> caller, tool registration)                 |
  |                       parse, authenticate, present -- no business logic         |
  +---------------------------------------------------------------------------------+
@@ -46,7 +48,8 @@ other, so a task may run on another machine and still be addressed the same way.
  |        +-------------------------------+   +-----------------------------------+|
  |        | host/local/                   |   | host/remote/                      ||
  |        |   task-reads / writes /       |   |   HostConnection: request + link  ||--+
- |        |   lifecycle / prompt / ...    |   |                                   ||  |
+ |        |   lifecycle / prompt / ...    |   |   forward: raw REST by task id    ||  |
+ |        |   routing / sse-facts         |   |   sse-relay: upstream per edge    ||  |
  |        +---------------+---------------+   +-----------------------------------+|  |
  +------------------------|--------------------------------------------------------+  |
  | Execution & storage    v                                                        |  |
@@ -92,9 +95,10 @@ Full definitions: [Vocabulary](../vocabulary.md).
 **A command** (create, cancel, send, read, directory lookup):
 
 ```text
- REST / MCP --> Core (authorize, rules) --> Host port --> local: TaskManager / Store
-                                                     \--> remote: request to the peer's REST
-                                                          (peer runs the same path locally)
+ REST --> routing layer --(task local)--> Core (authorize, rules) --> Host port --> local
+                     \--(elsewhere)--> same raw request to a child edge's peer
+                                       (peer routes and runs the same path locally)
+ MCP  --> Core --> Host port --> local, or remote: explicit request along a direct edge
 ```
 
 Both REST task routes and MCP task tools reach Core through the single `TaskOps`
@@ -116,6 +120,8 @@ SSE/ticket) outside `src/commands/`. See
  ACP process --> AgentBridge --> event-handler --> Store (raw event) + TaskState
              --> at outer commit: projection (delivery status, labels, signed URLs)
              --> SSE feed to clients        (and Web Push when nobody is looking)
+             --> scoped SSE to parent hosts (each remote child edge subscribes;
+                 frames relayed raw up the task's ancestor path)
              --> link outbox to a peer      (collaboration messages, receipts, notices)
 ```
 
@@ -123,11 +129,14 @@ Stored events stay raw; display-only labels and fresh signed URLs are added at
 egress. See [Events and egress](server.md#events-and-egress) and
 [Client Architecture](client.md).
 
-**Across hosts**: a hub and an owner talk in exactly two ways. State that must
-not be lost (messages, reports, receipts, notices) travels on the **link**,
-committed locally first and delivered in order. Everything else is one
-**request** with three outcomes: success, rejected, or unknown. See
-[Multi-host](multi-host.md#two-paths-for-every-remote-call).
+**Across hosts**: the machine holding an edge's parent is a client of the
+machine holding its child, in exactly three ways. State that must not be lost
+(messages, reports, receipts, notices) travels on the **link**, committed
+locally first and delivered in order. Commands are a **request** (explicit MCP
+calls, or browser REST forwarded raw by task id) with three outcomes: success,
+rejected, or unknown. Live events come up the **SSE relay**, one scoped
+subscription per remote child edge. See
+[Multi-host](multi-host.md#three-paths-for-every-remote-call).
 
 ## Contracts and the client SDK
 

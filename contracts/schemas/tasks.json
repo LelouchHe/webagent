@@ -144,6 +144,48 @@
         "$ref": "#/$defs/TaskListEntry"
       }
     },
+    "LocalTaskDetailChild": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "title", "workflowStatus"],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "title": {
+          "type": ["string", "null"]
+        },
+        "workflowStatus": {
+          "$ref": "./common.json#/$defs/WorkflowStatus"
+        }
+      }
+    },
+    "RemoteTaskDetailChild": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "title", "host"],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "title": {
+          "type": ["string", "null"]
+        },
+        "host": {
+          "type": "string"
+        }
+      }
+    },
+    "TaskDetailChild": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/LocalTaskDetailChild"
+        },
+        {
+          "$ref": "#/$defs/RemoteTaskDetailChild"
+        }
+      ]
+    },
     "TaskDetail": {
       "type": "object",
       "additionalProperties": false,
@@ -155,7 +197,8 @@
         "mode",
         "parentId",
         "archived",
-        "configOptions"
+        "configOptions",
+        "children"
       ],
       "properties": {
         "id": {
@@ -198,6 +241,12 @@
           "type": "array",
           "items": {
             "$ref": "./common.json#/$defs/ConfigOption"
+          }
+        },
+        "children": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TaskDetailChild"
           }
         }
       }

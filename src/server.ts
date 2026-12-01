@@ -18,6 +18,7 @@ import {
 import {
   createDirectoryHost,
   createLocalAgentDirectory,
+  createLocalSseFacts,
   createLocalTaskHost,
   createLocalTaskRouting,
   createTaskRouter,
@@ -28,7 +29,7 @@ import {
   LinkSyncHubPusher,
   LinkSyncOwner,
 } from "./host/index.ts";
-import { HostConnection } from "./host/index.ts";
+import { HostConnection, RemoteSseRelay } from "./host/index.ts";
 import { retryDelay } from "./host/index.ts";
 import {
   SSE_HEARTBEAT_INTERVAL_MS,
@@ -294,6 +295,21 @@ const attachmentSecret = randomBytes(32);
 sseManager.setRevocationCheck(
   (tokenName) => !authStore.hasTokenName(tokenName),
 );
+const localSseFacts = createLocalSseFacts({ store });
+sseManager.setScopeFacts(localSseFacts);
+const remoteSseRelay = new RemoteSseRelay({
+  openStream: (host, remoteTaskId, signal) =>
+    hostRegistry.openTaskEventStream(host, remoteTaskId, signal),
+  listEdges: () => localSseFacts.listRemoteChildEdges(),
+  onEdgesChanged: (observer) =>
+    localSseFacts.onRemoteChildEdgesCommitted(observer),
+  onReconnected: (edge) => {
+    sseManager.disconnectSubscribersForParent(edge.localParentTaskId);
+  },
+  onFrame: (edge, rawFrame) => {
+    sseManager.relayRawFrame(rawFrame, edge.localParentTaskId);
+  },
+});
 sseManager.setAttachmentSecret(attachmentSecret);
 sseManager.setLabelMapProvider((taskId) => tasks.getLabelMap(taskId));
 
@@ -460,6 +476,7 @@ async function shutdown() {
   console.log("\n[server] shutting down...");
   clearInterval(hourlyMaintenanceTimer);
   clearInterval(linkHeartbeat);
+  remoteSseRelay.stop();
   hostRegistry.stopAll();
   sseManager.stopHeartbeat();
   messageCleanup.stop();
@@ -531,6 +548,9 @@ server.listen(config.port, config.host, () => {
     // condition, never a boot gate or a daemon restart.
     tasks.hydrate();
     hostRegistry.start();
+    if (Object.keys(config.hosts).length > 0) {
+      remoteSseRelay.start();
+    }
     console.log(
       `[agents] ${Object.keys(config.agents).join(", ")} start on demand`,
     );

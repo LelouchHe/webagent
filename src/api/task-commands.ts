@@ -5,6 +5,7 @@ import type {
   PromptAttachmentRef,
   PromptRequest,
   PublicPendingPermission,
+  TaskDetailChild,
   TaskEventsResponse,
   TaskListEntry,
   TaskSnapshotResponse,
@@ -211,7 +212,7 @@ export interface TaskDetailResult {
   cwd: string | undefined;
   cwdDisplay: string | undefined;
   parentId: string | null;
-  parentAgentId: string | null;
+  parentAgentId?: string | null;
   agentId: string | null;
   title: string | null;
   source: string;
@@ -220,6 +221,7 @@ export interface TaskDetailResult {
   workflowStatus: TaskWorkflowStatus;
   archived: boolean;
   configOptions: ConfigOption[];
+  children: TaskDetailChild[];
 }
 
 export type GetTaskDetailResult =

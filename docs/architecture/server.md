@@ -251,7 +251,7 @@ General `/api/**` writes with `X-Client-Op-Id` pass through `createOpsAdapter()`
    empty / >128 / duplicate physical header ──────────────► 400 invalid_op_id
    bypass list (/tasks, /tasks/:id/messages, /link/entries)► run fact-based handler
    read full body (abort before EOF → close, no claim)
-   key = opIdentity(OPS_NAMESPACE, host:<n>|token:<n>, opId)
+   key = opIdentity(OPS_NAMESPACE, token:<name>, opId)
    fingerprint = sha256(method + "\0" + url + "\0" + rawBody)
         │
         ├─ inFlight.get(key)? ─ differs ──────────────────► 409 op_conflict
@@ -340,9 +340,15 @@ Behavior of an agent's execution:
 persists events to the Store, updates `TaskState`, and hands frames to the
 `SseManager`. `PushService` receives the notifiable events.
 
-- **SSE** — `SseManager.broadcast()` sends an ephemeral event to every global
-  client; committed persisted rows use the outer-commit feed path, and there is
-  no per-task SSE filter. A named heartbeat frame every 15 seconds keeps
+- **SSE** — `SseManager.broadcast()` sends an ephemeral event to every
+  unscoped client (browsers); committed persisted rows use the outer-commit
+  feed path. A stream opened with `X-WebAgent-Parents` (a parent host's
+  upstream) receives only frames of tasks in that subtree, judged by local
+  ancestry facts (`host/local/sse-facts.ts`). Frames arriving on this
+  instance's own upstreams (`host/remote/sse-relay.ts`, one per remote child
+  edge) are written raw by `SseManager.relayRawFrame()` to the same subscribers
+  under the same scope rule; see
+  [Multi-host SSE relay](multi-host.md#sse-relay). A named heartbeat frame every 15 seconds keeps
   proxies from closing idle streams and re-checks token revocation.
 - **Egress rewrites** — the internal lease stamp is dropped before an event
   leaves the server; attachment paths are relabeled and image URLs are signed at

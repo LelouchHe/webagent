@@ -22,10 +22,16 @@ const slog = log.scope("sse");
  */
 const SSE_HEARTBEAT_FRAME = "event: heartbeat\ndata: {}\n\n";
 
+export interface SseScopeFacts {
+  isLiveLocalTask(taskId: string): boolean;
+  isTaskInSubtree(taskId: string, scopeTaskId: string): boolean;
+}
+
 export interface SseClient {
   id: string;
   res: ServerResponse;
   tokenName?: string; // bound at connect via SSE ticket; used for revoke detection
+  scopeTaskId?: string; // present for X-WebAgent-Parents subtree-scoped streams
 }
 
 /**
@@ -38,6 +44,7 @@ export class SseManager {
   private readonly heartbeatInterval: number;
   private onRemoveCallback: ((clientId: string) => void) | null = null;
   private isTokenRevoked: ((tokenName: string) => boolean) | null = null;
+  private scopeFacts: SseScopeFacts | null = null;
   private attachmentSecret: Buffer | null = null;
   private getLabelMap: ((taskId: string) => LabelMap) | null = null;
   private readonly stagedToolRawOutputs = new Map<string, unknown>();
@@ -79,6 +86,16 @@ export class SseManager {
    */
   setLabelMapProvider(fn: (taskId: string) => LabelMap): void {
     this.getLabelMap = fn;
+  }
+
+  /** Install store-backed local task and ancestry checks for scoped streams. */
+  setScopeFacts(facts: SseScopeFacts): void {
+    this.scopeFacts = facts;
+  }
+
+  /** True when `taskId` is a live local task (fail-closed if facts unset). */
+  isLiveLocalTask(taskId: string): boolean {
+    return this.scopeFacts?.isLiveLocalTask(taskId) ?? false;
   }
 
   /** Install a revocation check called on every heartbeat. If it returns
@@ -192,6 +209,14 @@ export class SseManager {
     }
   }
 
+  private matchesScope(client: SseClient, taskId: string | null): boolean {
+    if (client.scopeTaskId === undefined) return true;
+    if (taskId === null) return false;
+    return (
+      this.scopeFacts?.isTaskInSubtree(taskId, client.scopeTaskId) ?? false
+    );
+  }
+
   /**
    * Broadcast a committed persisted event feed entry to connected SSE clients.
    */
@@ -220,6 +245,7 @@ export class SseManager {
     let rawOutputFrame: string | null = null;
     for (const client of snapshot) {
       if (client.res.writableEnded) continue;
+      if (!this.matchesScope(client, entry.feed)) continue;
       feedFrame ??= `data: ${JSON.stringify(entry)}\n\n`;
       try {
         client.res.write(feedFrame);
@@ -240,14 +266,66 @@ export class SseManager {
   }
 
   /**
-   * Broadcast an event to all connected SSE clients.
+   * Broadcast an event to connected SSE clients matching the event's task scope.
    */
   broadcast(event: AgentEvent): void {
+    const rawTaskId =
+      event.type === "message_consumed"
+        ? null
+        : (event as Record<string, unknown>).taskId;
+    const taskId = typeof rawTaskId === "string" ? rawTaskId : null;
     const snapshot = [...this.clients.values()];
     for (const client of snapshot) {
       if (client.res.writableEnded) continue;
+      if (!this.matchesScope(client, taskId)) continue;
       this.sendEvent(client, event);
     }
+  }
+
+  /**
+   * Relay a raw upstream SSE frame byte-identical to subscribers reached by
+   * `localParentTaskId` (unscoped subscribers, plus scoped subscribers whose
+   * scope contains `localParentTaskId`).
+   */
+  relayRawFrame(rawFrame: string, localParentTaskId: string): void {
+    const snapshot = [...this.clients.values()];
+    if (snapshot.length === 0) return;
+    for (const client of snapshot) {
+      if (client.res.writableEnded) continue;
+      if (!this.matchesScope(client, localParentTaskId)) continue;
+      try {
+        client.res.write(rawFrame);
+      } catch (err) {
+        slog.warn("write failed", { clientId: client.id, err: String(err) });
+        this.remove(client.id, "write-failed");
+      }
+    }
+  }
+
+  /**
+   * Disconnect subscribers whose stream receives frames from an edge attached
+   * to `localParentTaskId` (unscoped subscribers plus scoped subscribers whose
+   * scope contains `localParentTaskId`). Called when an upstream reconnects
+   * after a drop so affected clients run their normal snapshot + catch-up path.
+   */
+  disconnectSubscribersForParent(
+    localParentTaskId: string,
+    reason = "upstream-connected",
+  ): number {
+    const snapshot = [...this.clients.values()];
+    let disconnected = 0;
+    for (const client of snapshot) {
+      if (client.res.writableEnded) continue;
+      if (!this.matchesScope(client, localParentTaskId)) continue;
+      disconnected += 1;
+      try {
+        client.res.end();
+      } catch {
+        /* already torn down */
+      }
+      this.remove(client.id, reason);
+    }
+    return disconnected;
   }
 
   /** Get count of connected clients. */

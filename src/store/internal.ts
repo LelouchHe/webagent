@@ -43,6 +43,7 @@ export interface StoreInternal {
   getDescendantTaskIds(id: string): string[];
   listChildren(parentId: string): string[];
   getCurrentExecutionBinding(taskId: string): AgentSessionRow | undefined;
+  currentBinding(taskId: string): ExecutionBinding | null;
   reparentChildrenToRoot(parentId: string): void;
   failOutstandingDeliveriesForDeletedTask(taskId: string): string[];
   broadcastDeliveryStatus(
@@ -151,6 +152,7 @@ export interface StoreInternalWiring {
   readonly db: Database.Database;
   readonly facade: StoreInternalFacade;
   readonly tasks: {
+    currentBinding(taskId: string): ExecutionBinding | null;
     listChildren(parentId: string): string[];
     reparentChildrenToRoot(parentId: string): void;
     requireLiveTask(taskId: string): TaskRow;
@@ -199,6 +201,7 @@ export function createStoreInternal(
     listChildren: (parentId) => tasks.listChildren(parentId),
     getCurrentExecutionBinding: (taskId) =>
       facade.getCurrentExecutionBinding(taskId),
+    currentBinding: (taskId) => tasks.currentBinding(taskId),
     reparentChildrenToRoot: (parentId) => {
       tasks.reparentChildrenToRoot(parentId);
     },

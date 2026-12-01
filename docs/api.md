@@ -126,7 +126,7 @@ All paths, query parameters, request/response schemas, and status codes are auth
   - `host: null`: suppress addressing and create on the receiving service directly (live local `parentId` becomes a local parent; local tombstone is rejected with `400`; any other non-local `parentId` becomes an external parent owned by the authenticated caller token name).
   - Execution config (`model`, `thinking`) inherits from the live local parent when the agent matches (otherwise defaults); the legacy `inheritFromTaskId` field is removed and rejected with `400`.
 - `POST /api/v1/tasks/bootstrap` — single-flight workspace Root bootstrap
-- `GET /api/v1/tasks/:id` — task detail (`?warm=1` for background warm-up)
+- `GET /api/v1/tasks/:id` — task detail (`?warm=1` for background warm-up). Includes `children` (live direct local children `{ id, title, workflowStatus }` plus remote child placeholders `{ id, title, host }` without `workflowStatus`; no archive filter; zero downstream requests). `parentId` returns the external parent id when there is no local parent, and `parentAgentId` is omitted when the parent is external so the client resolves it via `GET /api/v1/tasks/:parentId`.
 - `DELETE /api/v1/tasks/:id` — delete task (or Root exit)
 - `PUT /api/v1/tasks/:id/title` — rename task
 - `PUT /api/v1/tasks/:id/config/:configId` — update a task config option (model, mode, thinking, etc.)
@@ -220,9 +220,15 @@ bash_output + ...   → bash_result        (flushed on bash process close)
 
 ### SSE Architecture
 
-`SseManager` (`src/sse-manager.ts`) manages all global SSE clients:
+`SseManager` (`src/sse-manager.ts`) manages all global SSE clients on `GET /api/v1/events/stream?ticket=<ticket>`:
 
-- **Broadcast:** every authenticated global client receives committed feed entries and ephemeral events; per-task filtering and ordered recovery happen in the client's `SyncFeedConsumer` (see [Client Architecture](architecture/client.md)).
+- **Admission (ticket-only):** every client — browser and peer service alike — authenticates by minting a single-use short-lived ticket via `POST /api/v1/sse-ticket` (using its Bearer token) and opening `GET /api/v1/events/stream?ticket=<ticket>`. The stream endpoint itself does not accept a Bearer token.
+- **Optional scope (`X-WebAgent-Parents`):** a client may pass a single task id in `X-WebAgent-Parents`. If present, the header must be well-formed (else `400 invalid_parents_scope`) and must name a live local task (else `404 task_not_routed`); it never falls back to unscoped.
+- **Scoped push:**
+  - Unscoped clients (browsers) receive all local task frames, instance frames, and relayed frames from remote child edges.
+  - Scoped clients (scope `S`) receive task frames only (no instance frames, no `connected`/`heartbeat` relay): local task `T` when `S` is `T` or an ancestor of `T`, and relayed frames from a remote child edge `(local parent P → child R)` when `S` is `P` or an ancestor of `P`. Persisted feed entries and their `tool_call_raw_output` companion are scoped together.
+  - Per-task ordering and catch-up happen in the client's `SyncFeedConsumer` (see [Client Architecture](architecture/client.md)).
+- **Raw relay and recovery:** relayed upstream frames are written byte-identical (no `sendEvent` re-projection, label enrichment, or attachment re-signing); upstream `connected` and `heartbeat` frames are never relayed. When an upstream edge stream reconnects after a drop (not on its first connect), the hub disconnects exactly the subscribers reachable by that edge (unscoped clients and scoped clients whose scope contains the edge's local parent) so they recover via their normal reconnect snapshot + catch-up path.
 - **Heartbeat:** named `event: heartbeat\ndata: {}\n\n` every 15s (and once immediately on connect) to keep proxies/HTTP3 connections alive and drive visibility TTL refresh.
 - **Cleanup:** clients are unregistered on socket `close` (disconnect / network drop).
 

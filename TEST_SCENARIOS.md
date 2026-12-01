@@ -100,6 +100,49 @@ spot gaps, and decide what still needs to be added without reading every spec.
   - local-only REST `GET /tasks` and `?archived=true` (zero remote calls,
     `RemoteChildTaskSummary` DTO placeholders) alongside MCP `task_list` live
     `/status` and `unreachable` regression guard
+- `test/remote-sse-relay.test.ts` and `test/remote-sse-recovery.test.ts` (PR ③ multi-instance SSE relay, scoped push, recovery, and detail projection)
+  - delivery matrix counted server-side for persisted, `tool_call_raw_output`, and
+    ephemeral frames across opposite edges (`A ↔ B`) and chain
+    (`hub → owner → owner2`): exact-once delivery to every in-scope stream, zero
+    to out-of-scope streams, out-of-subtree local tasks and instance frames
+    (including `message_consumed` carrying an in-subtree `taskId`) excluded,
+    byte-identical raw relay
+  - admission and framing: ticket-only stream admission (Bearer rejected),
+    `400 invalid_parents_scope` body on malformed header, `404 task_not_routed`
+    on unknown/tombstoned scope, hub ticket flow (`POST /sse-ticket` then
+    `GET /events/stream?ticket=…`), upstream `401` logged with existing host
+    failure reasons while link state stays healthy, upstream `connected` and
+    `heartbeat` never relayed, and chunk-split SSE frame parsing
+  - recovery and edge lifecycle (barrier- and controllable-clock-driven, no
+    fixed sleeps): breaking one of two opposite edges after both relays digest
+    their first connect reconnects ancestor subscribers with bounded reconnects
+    and real `GET /snapshot`-point post-snapshot ephemeral ordering without
+    disconnecting the unrelated reverse stream; creating a remote child never
+    disconnects any browser or ancestor stream and live frames flow over the
+    existing streams; edge removal via delete cascade or `child_left` aborts
+    in-flight fetch / cancels retry timer with zero extra fetches; owner
+    restart (SQLite kept) recovers an open subscriber
+  - detail relations (`GET /api/v1/tasks/:id`): identical local/remote shape,
+    live local children only (`{ id, title, workflowStatus }`), remote child
+    edges (`{ id, title, host }`, no `workflowStatus`, zero downstream
+    requests), external `parentId` on detail only when no local parent, and
+    `parentAgentId` omitted for external parents
+- `test/remote-task-command.test.ts` (PR ③ browser `@` remote neighborhood, status bar, and bare `+`/`/new` unit tests)
+  - hub `@` includes remote child placeholders (`R1`) while `/switch` stays
+    local-only, and same-name local/remote siblings disambiguate by id in fill,
+    intermediate path segments, Tab expansion, and Enter while keeping titles
+    for display
+  - remote task `@` builds candidates from fresh detail `children` via one
+    shared loader (archived-list failure never blocks detail fallback), supports
+    `@..` to detail `parentId`, `@../` siblings from parent detail `children`,
+    Tab expansion and Enter parity, chain `R2` `@..` and children, and absolute
+    `/` resolution from the hub's local Root even when the owner's Root is
+    archived
+  - omitted `parentAgentId` on external-parent detail triggers existing
+    `GET /api/v1/tasks/:parentId` lookup so matching non-default agents show no
+    status-bar mismatch prefix
+  - bare `+` and bare `/new` on a remote task skip hub-side `api.getFileInfo`
+    cwd pre-check while `+ <path>` still validates locally
 - `test/mcp-task-host.test.ts` and `test/host-connection.test.ts`
   - Core emits one structured `{agentId, host?}` target through one injected `TaskCreateHost` call
   - MCP and REST carry bare `agent`/`agentId` plus separate `host`; combined
@@ -1942,6 +1985,19 @@ spot gaps, and decide what still needs to be added without reading every spec.
   - `^P` button publishes; viewer page (`/s/<token>`) loads under strict CSP with no violations and renders the sanitized event stream
   - public JSON (`/api/v1/shared/<token>/events`) does not leak `task_id`
   - unknown token → HTTP 410
+
+### Multi-host remote SSE & navigation
+
+- `remote-sse.spec.ts` (real hub, owner, and owner2 servers with mock agents)
+  - remote task live streaming output and interactive permission approval render
+    once in a hub browser (live + catch-up)
+  - `@` navigation reaches a remote child placeholder (`R1`), its direct child
+    by relative name, a sibling via `@../`, `@..` back to hub parent, and bare
+    `+` / bare `/new` on a remote task create children on the owner
+  - URL hash `#<id>` opens a remote task directly, and owner restart (SQLite
+    kept) recovers live output on an open hub page
+  - chain `hub → owner → owner2` live output renders in a hub browser and `@..`
+    from `R2` navigates to `R1`
 
 ### Screenshots (separate script, not in E2E suite)
 
