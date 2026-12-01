@@ -449,9 +449,6 @@
         "cwd": {
           "type": "string"
         },
-        "inheritFromTaskId": {
-          "type": ["string", "null"]
-        },
         "source": {
           "type": "string"
         },
@@ -463,6 +460,49 @@
         },
         "agentId": {
           "type": "string"
+        },
+        "host": {
+          "type": ["string", "null"]
+        }
+      }
+    },
+    "TaskNotRoutedError": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["error", "code"],
+      "properties": {
+        "error": {
+          "type": "string"
+        },
+        "code": {
+          "const": "task_not_routed"
+        }
+      }
+    },
+    "RemoteUnsupportedError": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["error", "code"],
+      "properties": {
+        "error": {
+          "type": "string"
+        },
+        "code": {
+          "const": "remote_unsupported"
+        }
+      }
+    },
+    "RoutingGatewayError": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["error", "code", "host"],
+      "properties": {
+        "error": {
+          "type": "string"
+        },
+        "code": {
+          "type": "string",
+          "enum": ["host_error", "upstream_unauthorized"]
         },
         "host": {
           "type": "string"

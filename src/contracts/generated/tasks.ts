@@ -148,14 +148,34 @@ export type TaskEventsResponse = z.infer<typeof TaskEventsResponseSchema>;
 
 export const CreateTaskRequestSchema = z.object({
   cwd: z.string().optional(),
-  inheritFromTaskId: z.string().nullable().optional(),
   source: z.string().optional(),
   parentId: z.string().nullable().optional(),
   title: z.string().optional(),
   agentId: z.string().optional(),
-  host: z.string().optional(),
+  host: z.string().nullable().optional(),
 });
 export type CreateTaskRequest = z.infer<typeof CreateTaskRequestSchema>;
+
+export const TaskNotRoutedErrorSchema = z.strictObject({
+  error: z.string(),
+  code: z.literal("task_not_routed"),
+});
+export type TaskNotRoutedError = z.infer<typeof TaskNotRoutedErrorSchema>;
+
+export const RemoteUnsupportedErrorSchema = z.strictObject({
+  error: z.string(),
+  code: z.literal("remote_unsupported"),
+});
+export type RemoteUnsupportedError = z.infer<
+  typeof RemoteUnsupportedErrorSchema
+>;
+
+export const RoutingGatewayErrorSchema = z.strictObject({
+  error: z.string(),
+  code: z.enum(["host_error", "upstream_unauthorized"]),
+  host: z.string(),
+});
+export type RoutingGatewayError = z.infer<typeof RoutingGatewayErrorSchema>;
 
 export const CreateTaskResponseSchema = z.strictObject({
   id: z.string(),
