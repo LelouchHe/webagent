@@ -32,6 +32,10 @@ import {
   type HostTaskCancelRequest,
 } from "./connection.ts";
 import type {
+  ForwardHttpAttemptInput,
+  ForwardHttpAttemptResult,
+} from "./forward.ts";
+import type {
   HostRuntimeState,
   HostConnectionState,
   HostUnreachableReason,
@@ -54,6 +58,7 @@ export interface HostLinkWorker {
 export interface HostRegistryOptions {
   fetch?: typeof globalThis.fetch;
   statusTimeoutMs?: number;
+  forwardTimeoutMs?: number;
   listLinks: () => RemoteTask[];
   createLinkWorker?: (input: {
     host: string;
@@ -89,6 +94,7 @@ export class HostRegistry implements RemoteTaskCreateTransport {
       });
       const connection = new HostConnection(config, {
         fetch: options?.fetch,
+        forwardTimeoutMs: options?.forwardTimeoutMs,
       });
       this.connections.set(name, connection);
       if (options?.createLinkWorker) {
@@ -186,20 +192,18 @@ export class HostRegistry implements RemoteTaskCreateTransport {
     return Promise.all(links.map((link) => this.readChildStatusItem(link)));
   }
 
-  /** Remote children of the given local parents, for list egress. */
-  async listRemoteChildrenOf(
-    parentTaskIds: ReadonlySet<string>,
-  ): Promise<Array<TaskListItem & { parentTaskId: string }>> {
-    if (this.connections.size === 0) return [];
-    const links = (this.options?.listLinks() ?? []).filter((link) =>
-      parentTaskIds.has(link.localTaskId),
-    );
-    return Promise.all(
-      links.map(async (link) => ({
-        ...(await this.readChildStatusItem(link)),
-        parentTaskId: link.localTaskId,
-      })),
-    );
+  async forwardHttpRequest(
+    host: string,
+    input: ForwardHttpAttemptInput,
+  ): Promise<ForwardHttpAttemptResult> {
+    const connection = this.connections.get(host);
+    if (!connection) {
+      return {
+        kind: "network",
+        reason: `Host "${host}" is not configured`,
+      };
+    }
+    return connection.forwardHttpRequest(input);
   }
 
   hasConnections(): boolean {

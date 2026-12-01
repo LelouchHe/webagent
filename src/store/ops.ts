@@ -17,6 +17,9 @@ export type OpClaimResult =
   | { kind: "conflict" }
   | { kind: "replay"; response: StoredOpResponse };
 
+export type OpLookupResult =
+  Exclude<OpClaimResult, { kind: "new" }> | { kind: "absent" };
+
 interface OpRow {
   fingerprint: string;
   status: number | null;
@@ -101,6 +104,36 @@ export class OpsStore {
         .run(key, fingerprint, now);
       return { kind: "new", createdAt: now };
     })();
+  }
+
+  lookup(
+    key: string,
+    fingerprint: string,
+    now: number = Date.now(),
+  ): OpLookupResult {
+    const existing = this.db
+      .prepare(
+        "SELECT fingerprint, status, headers, body, created_at FROM ops WHERE key = ?",
+      )
+      .get(key) as OpRow | undefined;
+
+    if (!existing || now - existing.created_at >= OPS_TTL_MS) {
+      return { kind: "absent" };
+    }
+    if (existing.fingerprint !== fingerprint) {
+      return { kind: "conflict" };
+    }
+    if (existing.status === null) {
+      return { kind: "pending" };
+    }
+    return {
+      kind: "replay",
+      response: {
+        status: existing.status,
+        headers: parseStoredHeaders(existing.headers),
+        body: toBuffer(existing.body),
+      },
+    };
   }
 
   complete(

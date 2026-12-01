@@ -16,13 +16,76 @@ export type OpClaimResult =
   | { kind: "conflict" }
   | { kind: "replay"; response: StoredOpResponse };
 
+export type OpLookupResult =
+  Exclude<OpClaimResult, { kind: "new" }> | { kind: "absent" };
+
 export interface OpsPersistencePort {
   claim(key: string, fingerprint: string, now?: number): OpClaimResult;
+  lookup?(key: string, fingerprint: string, now?: number): OpLookupResult;
   complete(
     key: string,
     response: StoredOpResponse,
     expectedCreatedAt?: number,
   ): boolean;
+}
+
+// --- Task ID addressing & cross-host forwarding port ---
+
+export const PARENTS_SCOPE_HEADER = "X-WebAgent-Parents";
+
+export type TaskRoutingScope =
+  { kind: "all" } | { kind: "subtree"; rootTaskId: string };
+
+export interface TaskRoutingEdge {
+  readonly host: string;
+  readonly remoteTaskId: string;
+  readonly localParentTaskId: string;
+}
+
+export type TaskRoutePlan =
+  | { kind: "local" }
+  | { kind: "forward"; edges: readonly TaskRoutingEdge[] }
+  | { kind: "miss" };
+
+export interface ForwardTaskRequestInput {
+  readonly method: string;
+  readonly url: string;
+  readonly body?: Buffer;
+  readonly contentType?: string;
+  readonly clientOpId: string | null;
+  readonly edges: readonly TaskRoutingEdge[];
+  /**
+   * Abort signal for upstream client disconnect. Wired only when
+   * `clientOpId === null`; idempotent writes let already-started branches finish.
+   */
+  readonly signal?: AbortSignal;
+  /** Returns true once the upstream client has disconnected. */
+  readonly isDisconnected?: () => boolean;
+}
+
+export type ForwardTaskResponse =
+  | {
+      readonly kind: "terminal";
+      readonly status: number;
+      readonly contentType: string;
+      readonly body: Buffer;
+    }
+  | { readonly kind: "miss" }
+  | { readonly kind: "aborted" }
+  | {
+      readonly kind: "gateway_error";
+      readonly status: 502 | 504;
+      readonly code: "host_error" | "upstream_unauthorized";
+      readonly error: string;
+      readonly host: string;
+    };
+
+export interface TaskRoutingPort {
+  planRoute(taskId: string, scope: TaskRoutingScope): TaskRoutePlan;
+  hasCandidateEdges(scope: TaskRoutingScope): boolean;
+  isLocalTombstone(taskId: string): boolean;
+  rootTaskId(): string;
+  forwardRequest(input: ForwardTaskRequestInput): Promise<ForwardTaskResponse>;
 }
 
 // --- Attachment metadata port ---

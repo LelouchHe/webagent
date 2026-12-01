@@ -20,6 +20,12 @@ export function decodeRemoteDeleteRejection(
   | undefined {
   const typed = RemoteDeleteRejectionSchema.safeParse(body);
   if (typed.success) {
+    if (
+      status === HTTP_STATUS.NOT_FOUND &&
+      typed.data.code === "task_not_routed"
+    ) {
+      return { kind: "deleted" };
+    }
     return { kind: "rejected", status, reason: typed.data.error };
   }
   if (
