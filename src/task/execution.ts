@@ -95,19 +95,17 @@ export interface TaskExecutionDeps {
   ensureResumed(bridge: SessionBridge, taskId: string): Promise<void>;
 }
 
+export interface EmptySlotMaterialization {
+  readonly fromGeneration: number;
+  readonly lease: ExecutionLease;
+}
+
 export class TaskExecutionController {
   private readonly deps: TaskExecutionDeps;
   /** Deduplicates concurrent resume calls for the same task. */
-  private readonly pendingResumes = new Map<string, Promise<void>>();
-  /**
-   * Records the latest empty-slot materialization transition per task so
-   * `setConfig` can accept ONLY the lease produced when an empty execution slot
-   * materialized under `assertBindingUnmoved`, without ever allowing a real
-   * execution replacement through.
-   */
-  private readonly emptySlotMaterializations = new Map<
+  private readonly pendingResumes = new Map<
     string,
-    { fromGeneration: number; lease: ExecutionLease }
+    Promise<EmptySlotMaterialization | null>
   >();
 
   constructor(deps: TaskExecutionDeps) {
@@ -302,7 +300,6 @@ export class TaskExecutionController {
     // binding commit above already advanced the generation, so this write
     // belongs to the new one.
     this.deps.clearStoredExecutionConfig(taskId);
-    this.emptySlotMaterializations.delete(taskId);
     this.deps.liveTasks.delete(taskId);
     this.deps.resetTaskRuntime(taskId);
     this.deps.store.failOutstandingDeliveriesForTaskClear(taskId);
@@ -571,7 +568,11 @@ export class TaskExecutionController {
   }
 
   /** Resume a task — returns event to send to the requesting client. */
-  async resumeTask(bridge: SessionBridge, taskId: string): Promise<AgentEvent> {
+  async resumeTask(
+    bridge: SessionBridge,
+    taskId: string,
+    onMaterialized?: (materialization: EmptySlotMaterialization) => void,
+  ): Promise<AgentEvent> {
     const agentId = this.attachExecutionBridge(bridge);
     let task = this.liveTask(taskId);
     if (!task) throw new Error("Task not found");
@@ -632,7 +633,7 @@ export class TaskExecutionController {
           taskId,
           task,
           this.bridgeAgentId(bridge),
-          { attach: firstBinding, startLease },
+          { attach: firstBinding, startLease, onMaterialized },
         );
       }
       // Mint a fresh capability for the restored task: any token from
@@ -718,7 +719,11 @@ export class TaskExecutionController {
     taskId: string,
     task: TaskRow,
     agentId: string,
-    opts: { attach: boolean; startLease: ExecutionLease | null },
+    opts: {
+      attach: boolean;
+      startLease: ExecutionLease | null;
+      onMaterialized?: (materialization: EmptySlotMaterialization) => void;
+    },
   ): Promise<AgentEvent> {
     const execution = this.buildMcpServerForExecution(
       taskId,
@@ -763,14 +768,7 @@ export class TaskExecutionController {
       this.deps.sessionCapabilities?.revokeOtherTokens(taskId, execution.token);
     }
     const lease = this.currentLease(taskId);
-    if (!opts.attach && opts.startLease && lease) {
-      this.emptySlotMaterializations.set(taskId, {
-        fromGeneration: opts.startLease.generation,
-        lease,
-      });
-    } else {
-      this.emptySlotMaterializations.delete(taskId);
-    }
+    this.notifyEmptySlotMaterialized(opts, lease);
     bridge.sessionMapped?.(created.sessionId, taskId);
     this.promoteCapability(execution?.token, taskId);
     const configOptions = await this.deps.restoreTaskConfig(
@@ -801,48 +799,43 @@ export class TaskExecutionController {
     };
   }
 
-  clearEmptySlotMaterialization(taskId: string): void {
-    this.emptySlotMaterializations.delete(taskId);
-  }
-
-  hasEmptySlotMaterialization(taskId: string): boolean {
-    return this.emptySlotMaterializations.has(taskId);
-  }
-
-  /**
-   * If `capturedLease` was superseded solely by this task's empty-slot
-   * materialization under `assertBindingUnmoved`, return the committed lease
-   * (only while that committed lease is still current). Any real replacement
-   * advances generation past `entry.lease` and returns `null`.
-   */
-  resolveEmptySlotMaterialization(
-    capturedLease: ExecutionLease | null,
-  ): ExecutionLease | null {
-    if (!capturedLease) return null;
-    const entry = this.emptySlotMaterializations.get(capturedLease.taskId);
-    if (entry?.fromGeneration !== capturedLease.generation) {
-      return null;
+  private notifyEmptySlotMaterialized(
+    opts: {
+      attach: boolean;
+      startLease: ExecutionLease | null;
+      onMaterialized?: (materialization: EmptySlotMaterialization) => void;
+    },
+    lease: ExecutionLease | null,
+  ): void {
+    if (!opts.attach && opts.startLease && lease) {
+      opts.onMaterialized?.({
+        fromGeneration: opts.startLease.generation,
+        lease,
+      });
     }
-    if (!this.deps.authority.accepts(entry.lease)) {
-      this.emptySlotMaterializations.delete(capturedLease.taskId);
-      return null;
-    }
-    return entry.lease;
   }
 
   /**
    * Ensure a task is resumed (live in ACP). Deduplicates concurrent calls.
    * Unlike resumeTask(), this is fire-and-forget safe — callers that only
-   * need the task alive (but not the event payload) can await this.
+   * need the task alive (but not the event payload) can await this. Returns
+   * the empty-slot materialization transition if this resume materialized an
+   * empty execution slot.
    */
-  async ensureResumed(bridge: SessionBridge, taskId: string): Promise<void> {
-    if (this.deps.liveTasks.has(taskId)) return;
+  async ensureResumed(
+    bridge: SessionBridge,
+    taskId: string,
+  ): Promise<EmptySlotMaterialization | null> {
+    if (this.deps.liveTasks.has(taskId)) return null;
 
     const existing = this.pendingResumes.get(taskId);
     if (existing) return existing;
 
-    const p = this.resumeTask(bridge, taskId)
-      .then(() => {})
+    let materialized: EmptySlotMaterialization | null = null;
+    const p = this.resumeTask(bridge, taskId, (m) => {
+      materialized = m;
+    })
+      .then(() => materialized)
       .finally(() => this.pendingResumes.delete(taskId));
     this.pendingResumes.set(taskId, p);
     return p;

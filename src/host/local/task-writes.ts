@@ -59,12 +59,9 @@ export function createLocalTaskWrites(deps: LocalTaskWritesDeps) {
         };
       }
       let activeLease = tasks.authority.leaseFor(taskId);
-      const acceptEmptySlotMaterialization = () => {
-        if (!tasks.authority.accepts(activeLease)) {
-          activeLease =
-            tasks.resolveEmptySlotMaterialization(activeLease) ?? activeLease;
-        }
-      };
+      const isExecutionCurrent = () =>
+        tasks.authority.accepts(activeLease) &&
+        store.getBindingAgent(taskId) === execution.agentId;
 
       const parsed = await readInput();
       if (parsed.kind === "invalid_json") {
@@ -80,16 +77,21 @@ export function createLocalTaskWrites(deps: LocalTaskWritesDeps) {
         };
       }
 
-      acceptEmptySlotMaterialization();
-      if (
-        !tasks.authority.accepts(activeLease) ||
-        store.getBindingAgent(taskId) !== execution.agentId
-      ) {
+      if (!isExecutionCurrent()) {
         return { kind: "execution_replaced" };
       }
 
       try {
-        await tasks.ensureResumed(execution.bridge, taskId);
+        const materialized = await tasks.ensureResumed(
+          execution.bridge,
+          taskId,
+        );
+        if (
+          activeLease &&
+          materialized?.fromGeneration === activeLease.generation
+        ) {
+          activeLease = materialized.lease;
+        }
       } catch (err) {
         return {
           kind: "resume_failed",
@@ -97,11 +99,7 @@ export function createLocalTaskWrites(deps: LocalTaskWritesDeps) {
         };
       }
 
-      acceptEmptySlotMaterialization();
-      if (
-        !tasks.authority.accepts(activeLease) ||
-        store.getBindingAgent(taskId) !== execution.agentId
-      ) {
+      if (!isExecutionCurrent()) {
         return { kind: "execution_replaced" };
       }
 

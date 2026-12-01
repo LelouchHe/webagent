@@ -195,13 +195,6 @@ time. An entry without a "closing condition" is a wish, not an issue.
   request's total deadline and does not propagate remaining-deadline headers.
   *Closing:* add optional route caching or deadline propagation only if deep
   multi-hop fan-out stalls become observable in practice.
-- **Empty-slot materialization lease matching has a theoretical ABA boundary on
-  task-id reuse.** `TaskExecutionController.emptySlotMaterializations` cleans up
-  entries on task deletion and binding replacement; if a task id is hard-deleted
-  and later recreated with the exact same id so generation numbers restart from
-  `1`, an in-flight lease captured before the hard delete would share the same
-  `(taskId, generation)` pair. *Closing:* accepted boundary (task ids are UUIDs
-  or deterministic op ids never reused after delete); no extra counter added.
 - **An offline owner blocks deleting its hub parent.** Deleting a hub task (or
   exiting Root) synchronously deletes each remote child first; while an owner is
   offline or unreachable, the delete fails and preserves the parent (analogous

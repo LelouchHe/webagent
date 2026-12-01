@@ -211,8 +211,12 @@ export class TaskManager implements ObligationHost {
     ) => {
       this.syncBusy(taskId, promptId, recoveryOrigin);
     };
-    const ensureResumed = (bridge: SessionBridge, taskId: string) =>
-      this.ensureResumed(bridge, taskId);
+    const ensureResumed = async (
+      bridge: SessionBridge,
+      taskId: string,
+    ): Promise<void> => {
+      await this.ensureResumed(bridge, taskId);
+    };
     const attachExecutionBridge = <T extends SessionBridge>(bridge: T) =>
       this.attachExecutionBridge(bridge);
     const bridgeAgentId = (bridge: SessionBridge) =>
@@ -462,9 +466,6 @@ export class TaskManager implements ObligationHost {
       retireExecution: (taskId, agentId, agentSessionId) => {
         this.execution.retireExecution(taskId, agentId, agentSessionId);
       },
-      clearEmptySlotMaterialization: (taskId) => {
-        this.execution.clearEmptySlotMaterialization(taskId);
-      },
       zeroExecutionConfig: (taskId, task, lease) =>
         this.configWarm.zeroExecutionConfig(taskId, task, lease),
       restoreTaskConfig,
@@ -673,18 +674,8 @@ export class TaskManager implements ObligationHost {
     return this.execution.resumeTask(bridge, taskId);
   }
 
-  ensureResumed(bridge: SessionBridge, taskId: string): Promise<void> {
+  ensureResumed(bridge: SessionBridge, taskId: string) {
     return this.execution.ensureResumed(bridge, taskId);
-  }
-
-  resolveEmptySlotMaterialization(
-    capturedLease: ExecutionLease | null,
-  ): ExecutionLease | null {
-    return this.execution.resolveEmptySlotMaterialization(capturedLease);
-  }
-
-  hasEmptySlotMaterialization(taskId: string): boolean {
-    return this.execution.hasEmptySlotMaterialization(taskId);
   }
 
   applyStoredConfig(
