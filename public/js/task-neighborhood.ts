@@ -388,6 +388,12 @@ function containsLocalTask(tree: TaskTreeData, taskId: string): boolean {
   return tree.tasks.some((task) => task.id === taskId);
 }
 
+let cachedArchivedTree: TaskTreeData | null = null;
+
+export function resetArchivedTaskTreeCacheForTest(): void {
+  cachedArchivedTree = null;
+}
+
 /**
  * Single neighborhood loader shared by `@` candidates, Tab expansion, and
  * Enter execution:
@@ -404,6 +410,7 @@ export async function loadTaskNeighborhood(
   if (isViewedTaskArchived() && currentId !== null) {
     try {
       const archivedTree = await api.listTaskTree(true);
+      cachedArchivedTree = archivedTree;
       if (containsLocalTask(archivedTree, currentId)) {
         return buildLocalNeighborhood(currentId, archivedTree);
       }
@@ -428,21 +435,21 @@ export async function loadTaskNeighborhood(
 /**
  * Live neighborhood source for `@` autocomplete candidates backed by the same
  * `loadTaskNeighborhood` loader via `onceSource`. While loading, paints cached
- * local rows immediately when the shared local tree already contains `currentId`.
+ * local rows immediately when the shared local tree already has a value.
  */
 export function createNeighborhoodSource(
   currentId: string | null,
   absolute: boolean,
-  archivedSource: LiveSource<TaskTreeData>,
 ): LiveSource<TaskNeighborhood> {
   const viewedArchived = isViewedTaskArchived();
-  const primarySource = viewedArchived ? archivedSource : taskTreeSource;
   const fresh = onceSource(() => loadTaskNeighborhood(currentId, absolute));
   return {
     read(): LiveState<TaskNeighborhood> {
       const resolved = fresh.read();
       if (resolved !== "loading" && !("error" in resolved)) return resolved;
-      const cached = primarySource.read();
+      const cached: LiveState<TaskTreeData> = viewedArchived
+        ? (cachedArchivedTree ?? "loading")
+        : taskTreeSource.read();
       if (cached !== "loading" && !("error" in cached)) {
         return buildLocalNeighborhood(currentId, cached);
       }

@@ -23,7 +23,6 @@ import {
 } from "./create-command.ts";
 import { configuredAgentIds } from "./agent-directory.ts";
 import { agentHintRow } from "./agent-hint.ts";
-import type { TaskTreeData } from "./task-topology.ts";
 import {
   compareTaskNodes,
   createNeighborhoodSource,
@@ -31,6 +30,7 @@ import {
   getNeighborhoodChildrenAtPath,
   getNeighborhoodLocalScope,
   loadTaskNeighborhood,
+  resetArchivedTaskTreeCacheForTest,
   resolveNeighborhoodPathNodes,
   statusLabel,
   taskNodeName,
@@ -41,7 +41,6 @@ import {
   deriveLive,
   errorsAsEmpty,
   onceSource,
-  refreshingSource,
   type LiveSource,
 } from "./live-source.ts";
 import { setInputValue, state } from "./state.ts";
@@ -50,19 +49,9 @@ import { switchToTask } from "./task-navigation.ts";
 import { isTaskCommand } from "./input-command.ts";
 import { addSystem } from "./render.ts";
 
-/**
- * The archived tree the `@` picker shows inside a local archived tree. One
- * shared source: reopening the picker paints the last read at once and
- * refreshes it on the next watch, matching the active list and recent-paths
- * pickers.
- */
-export let archivedTaskTreeSource: LiveSource<TaskTreeData> = refreshingSource(
-  () => api.listTaskTree(true),
-);
-
-/** Test seam: a cold source between test cases. */
+/** Test seam: a cold archived-tree cache between test cases. */
 export function resetArchivedTaskListSourceForTest(): void {
-  archivedTaskTreeSource = refreshingSource(() => api.listTaskTree(true));
+  resetArchivedTaskTreeCacheForTest();
 }
 import * as api from "./api.ts";
 import type { Candidate } from "./slash-tree.ts";
@@ -205,11 +194,7 @@ export function buildTaskCommandCandidates(
   }
 
   return deriveLive(
-    createNeighborhoodSource(
-      state.taskId,
-      parsed.path.absolute,
-      archivedTaskTreeSource,
-    ),
+    createNeighborhoodSource(state.taskId, parsed.path.absolute),
     (neighborhood) => buildMessageCandidates(parsed, neighborhood),
   );
 }
