@@ -18,6 +18,7 @@ WebAgent exposes a **REST + SSE** API for managing durable agent tasks, sending 
 - [Conventions](#conventions)
   - [Timestamps](#timestamps)
   - [Idempotency (`X-Client-Op-Id`)](#idempotency-x-client-op-id)
+  - [Task Addressing (`X-WebAgent-Parents`)](#task-addressing-x-webagent-parents)
   - [Authentication and Scopes](#authentication-and-scopes)
 - [Endpoint Index](#endpoint-index)
   - [Tasks and Execution](#tasks-and-execution)
@@ -87,7 +88,17 @@ Write endpoints (`POST`/`PUT`/`PATCH`/`DELETE`) under `/api/**` accept an option
   creation bypasses the generic `ops` adapter. HTTP caller scopes are
   `token:<authenticated name>` (agent callers use `agent:<task id>`).
 - **Peer link push** (`POST /api/v1/link/entries`): deduplicates by the envelope's own `id`, not `X-Client-Op-Id`.
-- **All other `/api/**` writes:** backed by the 24-hour `ops` table (`src/http/ops-adapter.ts`) — exact response snapshot replay, in-flight coalescing, `409 op_conflict` on fingerprint mismatch, and `409 op_aborted` on crash-orphaned `pending` rows. Static `401`/`403` auth checks always run before replay.
+- **All other `/api/**` writes:** backed by the 24-hour `ops` table (`src/http/ops-adapter.ts`) — exact response snapshot replay, in-flight coalescing, `409 op_conflict` on fingerprint mismatch, and `409 op_aborted` on crash-orphaned `pending` rows. Static `401`/`403` auth checks and task-id routing always run before `ops` claim, so only the executing instance persists `ops` records.
+
+### Task Addressing (`X-WebAgent-Parents`)
+
+REST task commands address tasks solely by task id; each instance knows only its own local tasks and its direct remote child edges (`remote_tasks`).
+
+- **`X-WebAgent-Parents` (service-to-service only):** optional single task-id header added automatically by forwarding services to narrow routing to that task's live local subtree. Clients and browsers do not send it. Invalid, empty, whitespace-containing, comma-joined, or duplicate values return `400` (`code: "invalid_parents_scope"`).
+- **Routing and forwarding:** when a task id is live locally within scope, the request executes locally. Otherwise the service checks direct remote child edges within scope (trying a direct child match first, or fanning out sequentially to candidate child edges in scope), replacing `X-WebAgent-Parents` with each candidate edge's child task id, authenticating with the per-hop peer bearer token, and forwarding the raw URL and raw body bytes unchanged.
+- **Miss vs. terminal responses:** `404` with `code: "task_not_routed"` is the routing-layer miss signal decided before business execution and `ops` claim. Any other response from a downstream hit (including sub-resource `404` or business `503`) is terminal and returned unchanged.
+- **Gateway errors:** unreachable or errored upstream hops map to `502` (`code: "host_error"`), hop timeouts to `504` (`code: "host_error"`), and upstream `401` credential rejections to `502` (`code: "upstream_unauthorized"`).
+- **Deferred and two-endpoint remote operations:** `POST /archive`, `POST /unarchive`, direct `DELETE /api/v1/tasks/:id`, `POST /prompt` with attachment references, and `POST /api/v1/tasks/:sourceTaskId/messages` when either endpoint is remote return `409` (`code: "remote_unsupported"`) with zero writes. Internal parent-delete cascades and MCP edge calls keep their existing transports.
 
 ### Authentication and Scopes
 
@@ -106,12 +117,12 @@ All paths, query parameters, request/response schemas, and status codes are auth
 
 ### Tasks and Execution
 
-- `GET /api/v1/tasks` — list active or archived (`?archived=true`) tasks, optional `?source=` / `?agent=` filter
-- `POST /api/v1/tasks` — create a task (local or remote target via `host`). On
-  the receiving instance, a live local `parentId` means local creation, a
-  local tombstone means `404`, and any other id means the caller's external
-  parent; that external relation is stored atomically with the deferred owner
-  task. Omitted/null `parentId` keeps the local Root default.
+- `GET /api/v1/tasks` — list active or archived (`?archived=true`) tasks from local storage only (zero remote calls), optional `?source=` / `?agent=` filter; direct remote child placeholders (`RemoteChildTaskSummary`) are constructed from local child edges and local known titles.
+- `POST /api/v1/tasks` — create a task with tri-state `host` and task-id addressing on `parentId`:
+  - `host` omitted: address `parentId` to its owning service `N` and create locally on `N` (omitted/`null` `parentId` targets local Root; missing `parentId` anywhere returns `404 task_not_routed` with zero writes; local tombstone returns `400`).
+  - `host: "<name>"`: address `parentId` to its owning service `N`, then `N` places the child on its neighbor `<name>` by sending `{ …, host: null }` without `X-WebAgent-Parents`; only `N` records the child edge.
+  - `host: null`: suppress addressing and create on the receiving service directly (live local `parentId` becomes a local parent; local tombstone is rejected with `400`; any other non-local `parentId` becomes an external parent owned by the authenticated caller token name).
+  - Execution config (`model`, `thinking`) inherits from the live local parent when the agent matches (otherwise defaults); the legacy `inheritFromTaskId` field is removed and rejected with `400`.
 - `POST /api/v1/tasks/bootstrap` — single-flight workspace Root bootstrap
 - `GET /api/v1/tasks/:id` — task detail (`?warm=1` for background warm-up)
 - `DELETE /api/v1/tasks/:id` — delete task (or Root exit)

@@ -489,9 +489,9 @@ click carries the unresolved ID as `/?message=<id>` until startup consumes it.
 ### New Task Creation
 
 ```typescript
-requestNewTask({ cwd, inheritFromTaskId, agentId })
+requestNewTask({ cwd, parentId, agentId })
   → state.awaitingNewTask = true
-  → api.createTask({ cwd, inheritFromTaskId, agentId })
+  → api.createTask({ cwd, parentId, agentId })
   → server broadcasts task_created
   → handleEvent checks awaitingNewTask === true → accepts the new task
 ```

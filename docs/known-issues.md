@@ -146,9 +146,50 @@ time. An entry without a "closing condition" is a wish, not an issue.
   terminates the process, and otherwise it leaves the pump idle until a
   subsequent wake. *Closing:* the adapter catches
   head-read errors and schedules a pump retry.
-- **Remote rename and browser task routing are not yet cross-host.** Rename is
-  still local-only and the browser does not yet address remote Task entries.
-  *Closing:* implement cross-host naming (E7) and browser routing slices.
+- **Browser SSE relay and remote task tree projection are not yet wired.**
+  REST and MCP task-id addressing (including remote rename, reads, prompts,
+  config, cancel, bash, permissions, clear, compact, and create routing) are
+  implemented, while browser real-time SSE relay and task-tree projection land
+  in the next slice (PR ③). *Closing:* ship SSE relay (D4) and browser task-tree
+  projection (D5).
+- **Deferred remote commands return `409 remote_unsupported` (and non-TaskHost
+  routes remain local).** Remote `archive`, `unarchive`, direct `DELETE` on a
+  remote task, `prompt` with attachment references, and cross-instance
+  collaboration `POST /api/v1/tasks/:id/messages` return `409 remote_unsupported`.
+  Attachment uploads/downloads (`404`/`401`), share links (`404`), inbox
+  consumption (materializes on the hub with defaults), and file viewer (reads
+  hub local paths) are deferred out of the MVP task core. *Closing:* implement
+  the contract-12 follow-up slices.
+- **Self-pointing `[hosts.<name>]` aliases are a configuration error.** Because
+  a service has no global instance identity, configuring a host alias that
+  points back to the same service causes `host: "<self>"` create placement to
+  treat the parent as local on the receiving side rather than forming a remote
+  edge. *Closing:* operational configuration limit; do not configure a host
+  pointing to itself.
+- **Unlink race before an addressed request arrives.** If a remote child edge is
+  detached (`child_left` / unarchive / delete) while an addressed request is in
+  flight, the request may still reach the owner before the edge removal commits
+  or return `404 task_not_routed` immediately after. *Closing:* accepted
+  distributed consistency boundary; no global distributed lock.
+- **R1 can share a title with a hub sibling task.** Sibling title uniqueness is
+  enforced only within each instance's SQLite table, never across hosts;
+  callers disambiguate by task id. *Closing:* accepted design boundary.
+- **Nonexistent task id lookups fan out sequentially across all in-scope direct
+  children.** Because addressing performs no caching, learning, or probing, a
+  `404 task_not_routed` visits every in-scope direct child branch before
+  returning `404`. *Closing:* add optional next-hop caching or SSE route
+  learning in contract-12 if fan-out latency becomes observable.
+- **Owner database reset / history replacement is not covered by recovery.** If
+  an owner replaces its SQLite database while keeping the same host URL, hub
+  cursors and client snapshots do not reconcile the reset history. *Closing:*
+  explicit DB-reset recovery flow in contract-12.
+- **Calling `PUT /api/v1/tasks/:id/config/:configId` on an unactivated deferred
+  remote task can return `409 execution_replaced`.** `setConfig`
+  (`src/host/local/task-writes.ts`) captures the task's execution lease before
+  `ensureResumed()`, and materializing a deferred empty execution slot bumps
+  the task's generation so the post-resume lease check rejects the call.
+  *Closing:* adopt or refresh the lease across deferred-slot materialization in
+  `setConfig`.
 - **An offline owner blocks deleting its hub parent.** Deleting a hub task (or
   exiting Root) synchronously deletes each remote child first; while an owner is
   offline or unreachable, the delete fails and preserves the parent (analogous
