@@ -81,39 +81,21 @@ with child edge `X → Y @ B`. A request for an id `Z` that exists nowhere
 terminates because each hop narrows the scope to a deeper subtree; the edge
 that would lead back (`T → X`) starts at an ancestor outside the current scope.
 
-```mermaid
-sequenceDiagram
-  participant Br as Browser
-  participant B as B (T, edge T -> X @ A)
-  participant A as A (X, edge X -> Y @ B)
-
-  Br->>B: GET /api/v1/tasks/Z/status (no X-WebAgent-Parents = all)
-  B->>B: Z not local; edges in scope: T -> X @ A
-  B->>A: same raw request, X-WebAgent-Parents: X
-  A->>A: Z not in X subtree; edges in X subtree: X -> Y @ B
-  A->>B: same raw request, X-WebAgent-Parents: Y
-  B->>B: Z not in Y subtree; no edges start inside Y subtree
-  B-->>A: 404 task_not_routed
-  A-->>B: 404 task_not_routed
-  B-->>Br: 404 task_not_routed
+```text
+ Browser ──GET /tasks/Z/status──▶ B   no scope = all; Z not local; edge T→X@A
+                                  B ──same request, Parents: X──▶ A   Z not in X's subtree; edge X→Y@B
+                                  A ──same request, Parents: Y──▶ B   Z not in Y's subtree; no edges
+ Browser ◀──404── B ◀──404── A ◀──404 task_not_routed── B
 ```
 
 A hit ends the search: the executing service answers through its normal local
 path, and every hop returns that response unchanged.
 
-```mermaid
-sequenceDiagram
-  participant Br as Browser
-  participant H as hub (P, edge P -> R1 @ owner)
-  participant O as owner (R1 subtree holds T)
-
-  Br->>H: POST /api/v1/tasks/T/prompt (X-Client-Op-Id: K)
-  H->>H: auth; routing before ops: T not local, edge P -> R1 in scope
-  H->>O: same raw path + body bytes, X-Client-Op-Id: K, X-WebAgent-Parents: R1, hub's bearer
-  O->>O: routing: T live in R1 subtree -> local
-  O->>O: ops claim K -> TaskOps.submitPrompt -> local execution
-  O-->>H: 202
-  H-->>Br: 202 (hub wrote no ops row)
+```text
+ Browser ──POST /tasks/T/prompt (op K)──▶ hub   T not local; edge P→R1 in scope; no ops claim
+ hub ──same path + body bytes, op K, Parents: R1, hub bearer──▶ owner
+                                         owner: T in R1's subtree → ops claim K → submitPrompt
+ Browser ◀──202── hub ◀──202── owner     (hub wrote no ops row)
 ```
 
 **Miss vs. terminal and the `ops` seam.** Routing runs after authentication and
@@ -786,27 +768,18 @@ with separate `agentId` and tri-state `host` fields and fact-based idempotency
 > mean "create locally on the parent's host", not REST's placement-suppression
 > `host: null`.
 
-```mermaid
-sequenceDiagram
-  participant Br as Browser
-  participant H as hub
-  participant O as owner
+```text
+ host omitted: create next to the parent (T on owner)
+   Browser ──POST /tasks {parentId: T}──▶ hub ──same request, Parents: R1──▶ owner
+                                          owner: T local → create here, local parent T
+   Browser ◀──201── hub ◀──201 {parentId: T}── owner      (hub records no edge)
 
-  Note over Br,O: host omitted: create next to the parent
-  Br->>H: POST /api/v1/tasks {parentId: T}  (T on owner)
-  H->>O: same raw request, X-WebAgent-Parents: R1
-  O->>O: T local -> N = owner; host omitted -> create here, local parent T
-  O-->>H: 201 {parentId: T}
-  H-->>Br: 201 (hub records no edge)
-
-  Note over Br,O: host named: N places on its neighbor
-  Br->>H: POST /api/v1/tasks {parentId: P, host: "owner"}  (P on hub)
-  H->>H: P local -> N = hub; resolve "owner" in hub config
-  H->>O: POST /api/v1/tasks {parentId: P, host: null} (no X-WebAgent-Parents)
-  O->>O: host null -> create here; P not local -> external parent of caller
-  O-->>H: 201 {parentId: null}
-  H->>H: record child edge P -> new @ owner
-  H-->>Br: 201
+ host named: N places on its neighbor (P on hub)
+   Browser ──POST /tasks {parentId: P, host: "owner"}──▶ hub   P local → N = hub
+   hub ──POST /tasks {parentId: P, host: null}, no Parents──▶ owner
+                                          owner: P not local → external parent of caller
+   hub ◀──201 {parentId: null}── owner;  hub records child edge P → new @ owner
+   Browser ◀──201── hub
 ```
 
 In a round trip (B's `T` created `X` on A; `X` asks for `host: "b"`), A is N
@@ -1231,26 +1204,17 @@ addressing traverses downward.
   upstream `401`) are logged with existing host failure reasons without altering
   the host-state model.
 
-```mermaid
-sequenceDiagram
-  participant Br as Browser (hub, unscoped)
-  participant H as hub
-  participant O as owner
-  participant O2 as owner2
+```text
+ edges: hub P → R1 @ owner;  owner Q → R2 @ owner2  (Q inside R1's subtree)
 
-  Note over H,O: edge P -> R1 (R1 on owner)
-  Note over O,O2: edge Q -> R2 (Q in R1's subtree, R2 on owner2)
-  H->>O: POST /api/v1/sse-ticket (per-hop bearer)
-  H->>O: GET /events/stream?ticket=… , X-WebAgent-Parents: R1
-  O->>O2: POST /api/v1/sse-ticket (per-hop bearer)
-  O->>O2: GET /events/stream?ticket=… , X-WebAgent-Parents: R2
+ subscribe (each: ticket with the per-hop bearer, then the stream)
+   hub   ──GET /events/stream, Parents: R1──▶ owner
+   owner ──GET /events/stream, Parents: R2──▶ owner2
 
-  O2-->>O: frame of task in R2 subtree (raw bytes)
-  O->>O: relayed via edge Q -> R2: scope R1 contains Q?
-  O-->>H: same bytes
-  H->>H: relayed via edge P -> R1: unscoped subscriber
-  H-->>Br: same bytes
-  Note over Br: SyncFeedConsumer applies by feed/pos/prev
+ a frame of a task under R2, same bytes on every hop
+   owner2 ──▶ owner    via edge Q→R2: scope R1 contains Q → push
+   owner  ──▶ hub      via edge P→R1: browser is unscoped → push
+   hub    ──▶ browser  SyncFeedConsumer applies by feed/pos/prev
 ```
 
 - **Scoped push and raw relay:** `SseManager` (`src/sse-manager.ts`) evaluates
@@ -1272,24 +1236,15 @@ sequenceDiagram
   Machine cycles are not task cycles; no frame ids, hop counts, or dedupe tables
   are needed.
 
-```mermaid
-flowchart LR
-  subgraph A["machine A"]
-    P["P"]
-    S["S"]
-    BA["browser (unscoped)"]
-  end
-  subgraph B["machine B"]
-    Q["Q"]
-    R1["R1"]
-    BB["browser (unscoped)"]
-  end
-  P -- "child edge P → R1" --> R1
-  Q -- "child edge Q → S" --> S
-  R1 -. "frames of R1's subtree,<br/>stream scope R1" .-> P
-  S -. "frames of S's subtree,<br/>stream scope S" .-> Q
-  P --> BA
-  Q --> BB
+```text
+        machine A                    machine B
+   ┌────────────┐     P → R1     ┌────────────┐
+   │ P          │───────────────▶│ R1         │
+   │ S          │◀───────────────│ Q          │
+   └────────────┘     Q → S      └────────────┘
+
+ A's upstream to B: scope R1, carries only R1's subtree → P's subscribers
+ B's upstream to A: scope S,  carries only S's subtree  → Q's subscribers
 ```
 
 Each upstream carries only its own child's subtree. A frame of `R1` reaches
@@ -1307,22 +1262,14 @@ then see `R1`'s ephemeral frames twice; this is a documented known limit.
   contains `localParentTaskId`, using the same ancestry check as push) so they
   reconnect, snapshot, and catch up without disturbing unrelated streams.
 
-```mermaid
-sequenceDiagram
-  participant Br as browser (hub, unscoped)
-  participant X as other scoped stream (scope outside P)
-  participant H as hub
-  participant O as owner
-
-  Note over H,O: edge P -> R1, upstream connected
-  H--xO: upstream drops (owner restart / network)
-  Note over H: retry with existing backoff
-  H->>O: new ticket + GET /events/stream, scope R1
-  O-->>H: connected (reconnect, not first connect)
-  H->>Br: end stream (scope check: P reachable)
-  Note over X: not disconnected (P not in its scope)
-  Br->>H: reconnect, GET snapshot, GET events?after=
-  Note over Br: catches up through routed REST
+```text
+ edge P → R1, upstream connected
+   hub ──✕── owner                              upstream drops (owner restart / network)
+   hub ──ticket + stream, Parents: R1──▶ owner   retry with the existing backoff
+   hub ◀──connected── owner                      a reconnect, not a first connect
+   hub: end streams that P reaches (unscoped browsers, scopes containing P);
+        streams whose scope does not contain P stay open
+   browser ──reconnect, snapshot, events?after=──▶ hub   catch up through routed REST
 ```
 
 A first connect (startup or a newly created edge) disconnects nobody.

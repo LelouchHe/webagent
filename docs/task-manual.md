@@ -89,21 +89,14 @@ A Task has two related lifecycles: execution and acceptance. The Agent owns
 execution; the parent or user decides whether the submitted result is accepted.
 The normal delegated shape is:
 
-```mermaid
-flowchart TD
-    A[Create Task] --> B[Send first Task Contract]
-    B --> C[Run the work]
-    C -->|Work continues without the requester| W[Record waiting and end the turn]
-    W -->|Own child or background work wakes it| C
-    C --> D[Submit typed done or blocked handoff]
-    D --> E[Parent receives full handoff]
-    E --> F{Parent verifies contract, result, and evidence}
-    F -->|Accept| G[Parent completes its own Task when its goal is satisfied]
-    F -->|Focused follow-up| H[Parent sends follow-up instruction]
-    H --> C
-    F -->|Still blocked| I[Keep Task blocked]
-    I --> J[Resume after missing input or decision]
-    J --> C
+```text
+ create Task → send first Task Contract → run the work
+   run ── continues without the requester ──→ record waiting, end the turn
+          (its own child or background work wakes it → run)
+   run ──→ submit typed done / blocked handoff → parent receives it → parent verifies
+     verify ── accept ────────────→ parent completes its own Task when its goal is satisfied
+     verify ── focused follow-up ─→ parent sends follow-up → run
+     verify ── still blocked ─────→ keep Task blocked → resume after the missing input → run
 ```
 
 `task_update(done, ...)` submits a result; it does not mean a parent accepted
