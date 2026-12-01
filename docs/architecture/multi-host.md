@@ -836,8 +836,10 @@ cleaning up only what it created.
   (zero outbound remote calls). For listed local parents, the hub constructs
   `RemoteChildTaskSummary` placeholders (`{ id, host, parentId, title }`)
   directly from local `remote_tasks` `child` edges and local known titles
-  (`null` if unknown), with no live `/status` polling. (Browser task-tree
-  projection reading owner archived lists lands in PR ③.)
+  (`null` if unknown), with no live `/status` polling. For remote tasks viewed
+  in the browser, `@` navigation reads `GET /api/v1/tasks/:id` `children` and
+  `parentId` directly while the sidebar stays local-only (see
+  [SSE relay](#sse-relay)).
 - **MCP `task_list` is unchanged:** it includes the hub's local family plus its
   direct remote children marked by `host`, reading live `GET /api/v1/tasks/:id/status`
   in parallel under one shared ~2-second deadline and reporting
@@ -1200,6 +1202,73 @@ cross-cutting rules so individual features do not diverge:
    as subtree deletion) belong in the service and routing layers, not inside a
    host adapter.
 
+## SSE relay
+
+Live events travel up the exact same remote child edges that REST task-id
+addressing traverses downward.
+
+- **Connection model:** the machine holding a remote child edge's local parent
+  is an ordinary client of the machine holding the child, using the same
+  ticket-based flow as a browser. REST addresses down `(P → R)`; SSE subscribes
+  up `(P ← R)`.
+- **One upstream per remote child edge:** `RemoteSseRelay`
+  (`src/host/remote/sse-relay.ts`) maintains one always-on upstream per
+  `remote_tasks` row with role `child` (opened at startup and on post-commit
+  edge creation; stopped and cancelled on edge removal via delete cascade or
+  `child_left`). Each connect mints a ticket via `POST /api/v1/sse-ticket` with
+  the per-hop bearer, then opens `GET /api/v1/events/stream?ticket=…` with
+  `X-WebAgent-Parents: <remote child id>`. Stream admission remains ticket-only;
+  a present scope header must be well-formed (`400`) and name a live local task
+  (`404 task_not_routed`), never falling back to unscoped. Relay failures (e.g.,
+  upstream `401`) are logged with existing host failure reasons without altering
+  the host-state model.
+
+<!-- diagram: hub -> owner -> owner2 per-edge SSE upstream subscription and raw frame relay -->
+
+- **Scoped push and raw relay:** `SseManager` (`src/sse-manager.ts`) evaluates
+  delivery using injected local ancestry facts (`src/host/local/sse-facts.ts`)
+  without branching on who called:
+  - A subscription with scope `S` receives local task `T` when `S` is `T` or an
+    ancestor of `T`, and relayed frames from edge `(local parent P → child R)`
+    when `S` is `P` or an ancestor of `P`. Persisted feed entries and their
+    `tool_call_raw_output` companion are scoped together.
+  - Unscoped subscriptions (browsers) receive all local frames and all relayed
+    frames.
+  - Relayed frames are written byte-identical (no re-projection, label
+    enrichment, or attachment re-signing). Per-stream `connected` and
+    `heartbeat` frames are never relayed; scoped streams carry task frames only.
+- **Why there are no loops:** every task has at most one parent, so frames
+  follow one unique upward ancestor path. Even when two machines hold opposite
+  edges (`A → B` and `B → A`), each edge's upstream is scoped to its own remote
+  child subtree and pushes only to ancestors of that edge's local parent.
+  Machine cycles are not task cycles; no frame ids, hop counts, or dedupe tables
+  are needed.
+
+<!-- diagram: A <-> B opposite child edges showing loop-free scoped push -->
+
+- **Recovery without hub sync state:** durable feed entries already carry
+  `feed`/`pos`/`prev`, so browser `SyncFeedConsumer` ignores overlap and catches
+  up through routed `GET /api/v1/tasks/:id/events?after=`. Whenever an upstream
+  connects (first connect or reconnect), `SseManager` disconnects exactly the
+  subscribers reachable by that edge (unscoped subscribers plus scoped
+  subscribers whose scope contains `localParentTaskId`, using the same ancestry
+  check as push) so they reconnect, snapshot, and catch up without disturbing
+  unrelated streams.
+
+<!-- diagram: upstream edge drop and reconnect disconnecting only reachable ancestor subscribers -->
+
+- **Detail relations and browser `@` navigation:** `GET /api/v1/tasks/:id`
+  projects `children` (live local children `{ id, title, workflowStatus }` plus
+  local remote child edges `{ id, title, host }` with zero downstream requests)
+  and falls back `parentId` to the external parent id when there is no local
+  parent. The sidebar and `/switch` stay local-only. In `@` navigation, a task
+  in the hub list uses the local list plus remote child placeholders; any other
+  (remote) task uses its detail `children`, `@..` navigates to detail
+  `parentId` by id (no upward routing), siblings come from the parent's detail
+  `children`, and absolute `/` paths resolve from the hub's local Root. Bare
+  `+` and bare `/new` skip the hub-side `cwd` pre-check so creation on a remote
+  task uses the owner's default `cwd`.
+
 ## Differences from local
 
 A cross-host operation behaves like the same operation on one host; the
@@ -1257,7 +1326,7 @@ Two rules follow from it:
 | Remote cancel | Yes, REST via D2 addressing (verbatim `X-Client-Op-Id`), MCP `task_cancel` via single-hop fenced request |
 | Remote delete, unarchive, and archive boundary | Yes, synchronous children-first DELETE (including Root exit and recursion), owner `relation(child_left)` feed entries on delete/unarchive, hub archive preserves live remote child edges and accepted queued inbound rows; direct remote delete/archive/unarchive return `409 remote_unsupported` |
 | Remote agent directory (`agent_list` / `agent_get` with on-demand probe) | Yes, one-attempt requests; cold owner agents probed via `POST /agents/:id/probe` |
-| SSE relay & browser remote task tree | No (PR ③) |
+| SSE relay, detail `children`, & browser `@` remote navigation | Yes, per-edge ticket SSE relay (`X-WebAgent-Parents`), scoped push, connect-time ancestor recovery, detail `children` + external `parentId`, `@` remote neighborhood, bare `+`/`/new` |
 | Server-side search | No |
 
 See [Known issues](../known-issues.md) for limits and closing conditions.
