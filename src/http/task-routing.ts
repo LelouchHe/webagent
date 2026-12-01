@@ -291,6 +291,12 @@ async function isRequestDeferred(
   };
 }
 
+function finishDeferredMiss(ctx: RoutingContext): "handled" | "local" {
+  if (ctx.scope.kind === "all") return "local";
+  writeTaskNotRouted(ctx.res);
+  return "handled";
+}
+
 async function handleSingleTaskRouting(
   ctx: RoutingContext,
   route: Extract<MatchedTaskRoute, { kind: "single" }>,
@@ -318,7 +324,7 @@ async function handleSingleTaskRouting(
   if (plan.kind === "miss") {
     const check = await isRequestDeferred(ctx, route, preBufferedBody);
     if (check.kind === "done") return "handled";
-    if (check.deferred) return "local";
+    if (check.deferred) return finishDeferredMiss(ctx);
     writeTaskNotRouted(ctx.res);
     return "handled";
   }
@@ -342,7 +348,7 @@ async function handleSingleTaskRouting(
       writeRemoteUnsupported(ctx.res);
       return "handled";
     }
-    return "local";
+    return finishDeferredMiss(ctx);
   }
 
   let body = check.body;
@@ -463,7 +469,7 @@ async function handleCollaborationRouting(
 
   const targetTaskId = extractCollaborationTargetId(bodyOutcome.bytes);
   if (targetTaskId === null) {
-    return "local";
+    return finishDeferredMiss(ctx);
   }
 
   const targetPlan = ctx.taskRouter.planRoute(targetTaskId, ctx.scope);
@@ -475,7 +481,7 @@ async function handleCollaborationRouting(
     return "handled";
   }
 
-  return "local";
+  return finishDeferredMiss(ctx);
 }
 
 export async function routeTaskRequest(

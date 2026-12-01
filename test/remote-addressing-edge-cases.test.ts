@@ -395,6 +395,70 @@ describe("PR ② review edge cases: pre-send disconnect, completed-op replay, tw
       );
       assert.equal(scopedLocal.status, 409);
       assert.equal(asObj(scopedLocal.body).code, "remote_unsupported");
+
+      // 5. Scoped DELETE and scoped collaboration message aimed at a DISJOINT live
+      //    branch must return 404 task_not_routed — NEVER fall through to local!
+      const branchA = await apiRequest(hub.origin, "POST", "/api/v1/tasks", {
+        token: hub.userToken,
+        body: { agentId: "mock", title: "Disjoint Branch A" },
+      });
+      const branchB = await apiRequest(hub.origin, "POST", "/api/v1/tasks", {
+        token: hub.userToken,
+        body: { agentId: "mock", title: "Disjoint Branch B" },
+      });
+      const branchB2 = await apiRequest(hub.origin, "POST", "/api/v1/tasks", {
+        token: hub.userToken,
+        body: { agentId: "mock", title: "Disjoint Branch B2" },
+      });
+      const branchAId = String(asObj(branchA.body).id);
+      const branchBId = String(asObj(branchB.body).id);
+      const branchB2Id = String(asObj(branchB2.body).id);
+
+      hub.outbound.length = 0;
+      const opsBeforeScoped = hub.opsCount();
+      const eventsBeforeScoped = hub.store.getEvents(branchBId).length;
+
+      const scopedDeleteDisjoint = await apiRequest(
+        hub.origin,
+        "DELETE",
+        `/api/v1/tasks/${branchBId}`,
+        {
+          token: hub.userToken,
+          parentsScope: branchAId,
+          opId: `op-scoped-del-disjoint-${randomUUID()}`,
+        },
+      );
+      assert.equal(
+        scopedDeleteDisjoint.status,
+        404,
+        "scoped DELETE on disjoint live branch must return 404 task_not_routed",
+      );
+      assert.equal(asObj(scopedDeleteDisjoint.body).code, "task_not_routed");
+      assert.ok(
+        hub.store.getTask(branchBId),
+        "disjoint branch B must still be live (not deleted)",
+      );
+
+      const scopedMsgDisjoint = await apiRequest(
+        hub.origin,
+        "POST",
+        `/api/v1/tasks/${branchBId}/messages`,
+        {
+          token: hub.userToken,
+          parentsScope: branchAId,
+          opId: `op-scoped-msg-disjoint-${randomUUID()}`,
+          body: { targetTaskId: branchB2Id, body: "must not deliver" },
+        },
+      );
+      assert.equal(
+        scopedMsgDisjoint.status,
+        404,
+        "scoped collaboration message on disjoint live branches must return 404 task_not_routed",
+      );
+      assert.equal(asObj(scopedMsgDisjoint.body).code, "task_not_routed");
+      assert.equal(hub.store.getEvents(branchBId).length, eventsBeforeScoped);
+      assert.equal(hub.opsCount(), opsBeforeScoped);
+      assert.equal(hub.outbound.length, 0);
     } finally {
       await hub.close();
       await owner1.close();

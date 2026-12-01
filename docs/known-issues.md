@@ -212,6 +212,14 @@ time. An entry without a "closing condition" is a wish, not an issue.
   share `(taskId, generation)`. *Closing:* accepted boundary (task ids are
   UUIDs or deterministic op ids never reused after delete); no extra counter
   added.
+- **`setConfig` returns `409` if a separate warm-up starts and finishes while
+  the `PUT` body is still being read.** On a cold deferred R1, if `setConfig`
+  captures generation `G1` before `readInput()` when no resume is in flight yet,
+  and another connection starts and completes empty-slot materialization to `G2`
+  before the small JSON body finishes arriving, `setConfig` has no pre-captured
+  resume promise and returns `409 execution_replaced`. *Closing:* accepted rare
+  race boundary (client retries once against the now-warm task); no extra
+  tracking mechanism added.
 - **An offline owner blocks deleting its hub parent.** Deleting a hub task (or
   exiting Root) synchronously deletes each remote child first; while an owner is
   offline or unreachable, the delete fails and preserves the parent (analogous
