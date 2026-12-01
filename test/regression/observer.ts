@@ -86,6 +86,8 @@ function observeSseWrite(
     state = { buffer: "", frames: 0 };
     sseWrites.set(response, state);
   }
+  const relayed = (new Error().stack ?? "").includes("relayRawFrame");
+  const relayedFrames: number[] = [];
   state.buffer += chunk.toString();
   let boundary = state.buffer.indexOf("\n\n");
   while (boundary >= 0) {
@@ -93,6 +95,7 @@ function observeSseWrite(
     state.buffer = state.buffer.slice(boundary + 2);
     state.frames += 1;
     state.clientId ??= /"clientId":"([^"]+)"/.exec(frame)?.[1];
+    if (relayed) relayedFrames.push(state.frames);
     boundary = state.buffer.indexOf("\n\n");
   }
   if (state.clientId) {
@@ -100,6 +103,7 @@ function observeSseWrite(
       kind: "sse-write",
       clientId: state.clientId,
       frames: state.frames,
+      ...(relayedFrames.length > 0 ? { relayedFrames } : {}),
     });
   }
 }
@@ -113,9 +117,8 @@ for (const method of ["write", "end"] as const) {
     this: import("node:http").ServerResponse,
     ...args: unknown[]
   ) {
-    const result = Reflect.apply(original, this, args);
     observeSseWrite(this, args[0]);
-    return result;
+    return Reflect.apply(original, this, args);
   } as never;
 }
 
@@ -178,7 +181,25 @@ if (process.env.WEBAGENT_REGRESSION_SQL === "1") {
         const normalized = sql.trimStart();
         // `readonly` (not `reader`): `INSERT/UPDATE … RETURNING` returns rows but still writes.
         if (statement.readonly === true) {
-          record({ kind: "read" });
+          // Exclude SSE relay admission/scope-check reads (src/host/local/sse-facts.ts
+          // and handleEventsStream's initial pendingCount read in src/http/events.ts)
+          // so background upstream stream subscriptions do not perturb step read counts.
+          const isSseFactsQuery =
+            normalized.startsWith("SELECT s.*,") ||
+            normalized.startsWith("SELECT local_task_id, remote_task_id");
+          const isSseStreamPendingCount = normalized.startsWith(
+            "SELECT COUNT(*) AS count FROM inbox_messages",
+          );
+          const stack =
+            isSseFactsQuery || isSseStreamPendingCount
+              ? (new Error().stack ?? "")
+              : "";
+          const excluded =
+            (isSseFactsQuery && stack.includes("sse-facts.ts")) ||
+            (isSseStreamPendingCount && stack.includes("handleEventsStream"));
+          if (!excluded) {
+            record({ kind: "read" });
+          }
         } else {
           const group = transactionDepth > 0 ? transactionId : ++transactionId;
           record({
