@@ -28,7 +28,7 @@
         "name": "X-WebAgent-Parents",
         "in": "header",
         "required": false,
-        "description": "Service-to-service addressing scope naming a live task on the receiving instance whose local subtree is searched. Clients and browsers do not send this header; services set and replace it when forwarding along direct child edges.",
+        "description": "Service-to-service scope naming a live task on the receiving instance whose local subtree is searched (REST addressing) or streamed (GET /api/v1/events/stream). Clients and browsers do not send this header; services set and replace it along direct child edges.",
         "schema": {
           "type": "string",
           "minLength": 1,
@@ -729,16 +729,19 @@
       "get": {
         "operationId": "streamEvents",
         "tags": ["sync"],
-        "security": [],
+        "security": [{}, { "bearerAuth": [] }],
         "parameters": [
           {
             "name": "ticket",
             "in": "query",
-            "required": true,
-            "description": "Single-use ticket minted by POST /api/v1/sse-ticket.",
+            "required": false,
+            "description": "Single-use ticket minted by POST /api/v1/sse-ticket. Required unless authenticated with a bearer token.",
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "$ref": "#/components/parameters/ParentsScope"
           }
         ],
         "x-sse-events": {
@@ -831,7 +834,7 @@
         },
         "responses": {
           "200": {
-            "description": "Global client Server-Sent Events stream",
+            "description": "Server-Sent Events stream (unscoped global stream for browsers, or subtree-scoped task stream when X-WebAgent-Parents is set)",
             "content": {
               "text/event-stream": {
                 "schema": {
@@ -839,6 +842,22 @@
                 }
               }
             }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "description": "Missing or invalid ticket or bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas/common.json#/$defs/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/TaskNotRouted"
           }
         }
       }

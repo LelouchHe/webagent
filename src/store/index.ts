@@ -399,6 +399,10 @@ export class Store {
     return this.tasks.getTaskPath(id);
   }
 
+  listChildren(parentId: string) {
+    return this.tasks.listChildren(parentId);
+  }
+
   getDescendantTaskIds(rootId: string) {
     return this.tasks.getDescendantTaskIds(rootId);
   }

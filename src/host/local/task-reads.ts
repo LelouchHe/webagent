@@ -20,6 +20,7 @@ import type { TaskManager } from "../../task/index.ts";
 import type {
   ExternalParentTaskSummary,
   RemoteChildTaskSummary,
+  TaskDetailChild,
   TaskSummary,
 } from "../../types.ts";
 
@@ -215,11 +216,33 @@ export function createLocalTaskReads(deps: LocalTaskReadsDeps) {
             freshTask,
           )
         : [];
+      const localChildren: TaskDetailChild[] = [];
+      for (const childId of store.listChildren(freshTask.id)) {
+        const child = store.getTask(childId);
+        if (!child) continue;
+        localChildren.push({
+          id: child.id,
+          title: child.title,
+          workflowStatus: child.workflow_status,
+        });
+      }
+      const remoteChildren: TaskDetailChild[] = store
+        .listRemoteChildren()
+        .filter((link) => link.local_task_id === freshTask.id)
+        .map((link) => ({
+          id: link.remote_task_id,
+          title: store.getRemoteChildTitle(
+            link.local_task_id,
+            link.remote_task_id,
+          ),
+          host: link.remote_host,
+        }));
       return {
         kind: "ok",
         data: {
           id: freshTask.id,
           ...buildActivationFields(store, freshTask, { taskId: freshTask.id }),
+          parentId: freshTask.parent_id ?? freshTask.remote_parent_id ?? null,
           title: freshTask.title,
           source: freshTask.source,
           model: freshTask.model,
@@ -227,6 +250,7 @@ export function createLocalTaskReads(deps: LocalTaskReadsDeps) {
           workflowStatus: freshTask.workflow_status,
           archived: store.isArchivedTask(freshTask.id),
           configOptions,
+          children: [...localChildren, ...remoteChildren],
         },
       };
     },

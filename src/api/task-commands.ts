@@ -5,6 +5,7 @@ import type {
   PromptAttachmentRef,
   PromptRequest,
   PublicPendingPermission,
+  TaskDetailChild,
   TaskEventsResponse,
   TaskListEntry,
   TaskSnapshotResponse,
@@ -220,6 +221,7 @@ export interface TaskDetailResult {
   workflowStatus: TaskWorkflowStatus;
   archived: boolean;
   configOptions: ConfigOption[];
+  children: TaskDetailChild[];
 }
 
 export type GetTaskDetailResult =

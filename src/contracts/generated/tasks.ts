@@ -75,6 +75,26 @@ export type TaskListEntry = z.infer<typeof TaskListEntrySchema>;
 export const TaskListResponseSchema = z.array(TaskListEntrySchema);
 export type TaskListResponse = z.infer<typeof TaskListResponseSchema>;
 
+export const LocalTaskDetailChildSchema = z.strictObject({
+  id: z.string(),
+  title: z.string().nullable(),
+  workflowStatus: WorkflowStatusSchema,
+});
+export type LocalTaskDetailChild = z.infer<typeof LocalTaskDetailChildSchema>;
+
+export const RemoteTaskDetailChildSchema = z.strictObject({
+  id: z.string(),
+  title: z.string().nullable(),
+  host: z.string(),
+});
+export type RemoteTaskDetailChild = z.infer<typeof RemoteTaskDetailChildSchema>;
+
+export const TaskDetailChildSchema = z.union([
+  LocalTaskDetailChildSchema,
+  RemoteTaskDetailChildSchema,
+]);
+export type TaskDetailChild = z.infer<typeof TaskDetailChildSchema>;
+
 export const TaskDetailSchema = z.strictObject({
   id: z.string(),
   cwd: z.string().optional(),
@@ -89,6 +109,7 @@ export const TaskDetailSchema = z.strictObject({
   workflowStatus: WorkflowStatusSchema.optional(),
   archived: z.boolean(),
   configOptions: z.array(ConfigOptionSchema),
+  children: z.array(TaskDetailChildSchema),
 });
 export type TaskDetail = z.infer<typeof TaskDetailSchema>;
 
