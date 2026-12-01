@@ -76,7 +76,45 @@ six principles:
 6. **No caching, no learning, no TTL, no probing, no hop header.** Every lookup
    reads local `tasks` and `remote_tasks` directly.
 
-<!-- TODO(diagram): Addressing forwarding sequence diagram (including A/B mutual loop example) -->
+Forwarding down a ring. B holds `T` with child edge `T → X @ A`; A holds `X`
+with child edge `X → Y @ B`. A request for an id `Z` that exists nowhere
+terminates because each hop narrows the scope to a deeper subtree; the edge
+that would lead back (`T → X`) starts at an ancestor outside the current scope.
+
+```mermaid
+sequenceDiagram
+  participant Br as Browser
+  participant B as B (T, edge T -> X @ A)
+  participant A as A (X, edge X -> Y @ B)
+
+  Br->>B: GET /api/v1/tasks/Z/status (no X-WebAgent-Parents = all)
+  B->>B: Z not local; edges in scope: T -> X @ A
+  B->>A: same raw request, X-WebAgent-Parents: X
+  A->>A: Z not in X subtree; edges in X subtree: X -> Y @ B
+  A->>B: same raw request, X-WebAgent-Parents: Y
+  B->>B: Z not in Y subtree; no edges start inside Y subtree
+  B-->>A: 404 task_not_routed
+  A-->>B: 404 task_not_routed
+  B-->>Br: 404 task_not_routed
+```
+
+A hit ends the search: the executing service answers through its normal local
+path, and every hop returns that response unchanged.
+
+```mermaid
+sequenceDiagram
+  participant Br as Browser
+  participant H as hub (P, edge P -> R1 @ owner)
+  participant O as owner (R1 subtree holds T)
+
+  Br->>H: POST /api/v1/tasks/T/prompt (X-Client-Op-Id: K)
+  H->>H: auth; routing before ops: T not local, edge P -> R1 in scope
+  H->>O: same raw path + body bytes, X-Client-Op-Id: K, X-WebAgent-Parents: R1, hub's bearer
+  O->>O: routing: T live in R1 subtree -> local
+  O->>O: ops claim K -> TaskOps.submitPrompt -> local execution
+  O-->>H: 202
+  H-->>Br: 202 (hub wrote no ops row)
+```
 
 **Miss vs. terminal and the `ops` seam.** Routing runs after authentication and
 before `opsAdapter.handle` (`src/http/task-routing.ts` + `src/host/addressing.ts`).
@@ -740,7 +778,32 @@ with separate `agentId` and tri-state `host` fields and fact-based idempotency
 > mean "create locally on the parent's host", not REST's placement-suppression
 > `host: null`.
 
-<!-- TODO(diagram): Create placement sequence diagram (omitted host / named host / host: null) -->
+```mermaid
+sequenceDiagram
+  participant Br as Browser
+  participant H as hub
+  participant O as owner
+
+  Note over Br,O: host omitted: create next to the parent
+  Br->>H: POST /api/v1/tasks {parentId: T}  (T on owner)
+  H->>O: same raw request, X-WebAgent-Parents: R1
+  O->>O: T local -> N = owner; host omitted -> create here, local parent T
+  O-->>H: 201 {parentId: T}
+  H-->>Br: 201 (hub records no edge)
+
+  Note over Br,O: host named: N places on its neighbor
+  Br->>H: POST /api/v1/tasks {parentId: P, host: "owner"}  (P on hub)
+  H->>H: P local -> N = hub; resolve "owner" in hub config
+  H->>O: POST /api/v1/tasks {parentId: P, host: null} (no X-WebAgent-Parents)
+  O->>O: host null -> create here; P not local -> external parent of caller
+  O-->>H: 201 {parentId: null}
+  H->>H: record child edge P -> new @ owner
+  H-->>Br: 201
+```
+
+In a round trip (B's `T` created `X` on A; `X` asks for `host: "b"`), A is N
+and sends `host: null` to B, so B creates locally with external parent `X`
+even though B's own edge `T → X @ A` would route `X` back to A.
 
 **Execution config inheritance:** `inheritFromTaskId` is removed from create
 requests and rejected with `400`. A newly created local child inherits `model`
