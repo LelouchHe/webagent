@@ -1,4 +1,5 @@
 import Database from "better-sqlite3";
+import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import {
@@ -13,11 +14,7 @@ import {
 } from "../execution-authority.ts";
 import type { TaskUpdateStatus } from "../shared/workflow-status.ts";
 import { AttachmentsStore } from "./attachments.ts";
-import {
-  CollaborationMessagesStore,
-  type IdempotentCollaborationMessageInput,
-  type IdempotentCollaborationMessageResult,
-} from "./collaboration-messages.ts";
+import { CollaborationMessagesStore } from "./collaboration-messages.ts";
 import { DeliveriesStore } from "./deliveries.ts";
 import { EventsStore } from "./events.ts";
 import { InboxStore } from "./inbox.ts";
@@ -38,21 +35,20 @@ import {
 } from "./task-lifecycle.ts";
 import { TasksStore } from "./tasks.ts";
 import {
+  emptyExecutionSlot,
   MessageNotFoundError,
-  type AttachmentInput,
   type CollaborationDeliveryStatusChange,
-  type CollaborationMessageInput,
   type EventRow,
   type LinkRemoteRole,
   type MessageInput,
   type OutboxRow,
-  type RemoteChildEdgeChange,
-  type SystemDeliveryInput,
   type WorkflowStatus,
 } from "./types.ts";
 
 export * from "./types.ts";
 export * from "./ops.ts";
+
+type Observer<T> = (value: T) => void;
 
 export class Store {
   private readonly db: Database.Database;
@@ -71,14 +67,11 @@ export class Store {
   private readonly taskLifecycle: TaskLifecycleStore;
   private readonly collaborationMessages: CollaborationMessagesStore;
   readonly ops: OpsStore;
-  private readonly deliveryStatusObservers: Array<
-    (change: CollaborationDeliveryStatusChange) => void
-  > = [];
+  private readonly deliveryStatusObservers: Observer<CollaborationDeliveryStatusChange>[] =
+    [];
   private outboxWriteDepth = 0;
   private pendingOutboxEntries: OutboxRow[] = [];
-  private readonly outboxObservers: Array<
-    (entries: readonly OutboxRow[]) => void
-  > = [];
+  private readonly outboxObservers: Observer<readonly OutboxRow[]>[] = [];
   private readonly committedEvents: CommittedEventTracker;
   /**
    * Binding facts belong to the outermost successful commit, not to any one
@@ -88,9 +81,7 @@ export class Store {
    */
   private bindingWriteDepth = 0;
   private pendingBindingChanges: BindingChange[] = [];
-  private readonly bindingObservers: Array<
-    (changes: readonly BindingChange[]) => void
-  > = [];
+  private readonly bindingObservers: Observer<readonly BindingChange[]>[] = [];
 
   get rootTaskId(): string {
     return this.rootId;
@@ -126,10 +117,8 @@ export class Store {
       },
       failOutstandingDeliveriesForDeletedTask: (taskId) =>
         this.deliveries.failOutstandingDeliveriesForDeletedTask(taskId),
-      deleteRemoteRelationsForLocalTaskInTransaction: (taskId) => {
-        this.remoteRelations.deleteRemoteRelationsForLocalTaskInTransaction(
-          taskId,
-        );
+      onLocalTaskDeleted: (id) => {
+        this.remoteRelations.recordRemovedChildEdges(id);
       },
     });
     this.events = new EventsStore(this.db, {
@@ -146,9 +135,6 @@ export class Store {
       facade: this,
       tasks: this.tasks,
       getDeliveries: () => this.deliveries,
-      setRootTaskId: (taskId) => {
-        this.rootId = taskId;
-      },
       writeBindings: (fn) => this.writeBindings(fn),
       writeOutbox: (fn) => this.writeOutbox(fn),
       recordPendingOutboxEntry: (row) => {
@@ -213,9 +199,9 @@ export class Store {
   }
 
   onRemoteChildEdgesCommitted(
-    observer: (changes: readonly RemoteChildEdgeChange[]) => void,
+    ...args: Parameters<RemoteRelationsStore["onRemoteChildEdgesCommitted"]>
   ) {
-    return this.remoteRelations.onRemoteChildEdgesCommitted(observer);
+    return this.remoteRelations.onRemoteChildEdgesCommitted(...args);
   }
 
   onEventsCommitted(observer: (events: readonly EventRow[]) => void): void {
@@ -224,31 +210,30 @@ export class Store {
 
   private writeOutbox<T>(fn: () => T): T {
     const checkpoint = this.pendingOutboxEntries.length;
-    const edgeCheckpoint = this.remoteRelations.checkpointEdgeChanges();
     this.outboxWriteDepth += 1;
     let result: T;
     try {
-      result = this.db.transaction(fn)();
+      result = this.remoteRelations.withEdgeCheckpoint(() =>
+        this.db.transaction(fn)(),
+      );
     } catch (error) {
       this.pendingOutboxEntries.length = checkpoint;
-      this.remoteRelations.rewindEdgeChanges(edgeCheckpoint);
       this.outboxWriteDepth -= 1;
       if (this.outboxWriteDepth === 0) this.pendingOutboxEntries = [];
       throw error;
     }
     this.outboxWriteDepth -= 1;
-    if (this.outboxWriteDepth === 0) {
-      this.flushOutboxEntries();
-      this.remoteRelations.flushEdgeChanges();
-    }
+    if (this.outboxWriteDepth === 0) this.flushOutboxEntries();
     return result;
   }
 
   private flushOutboxEntries(): void {
     const batch = this.pendingOutboxEntries;
     this.pendingOutboxEntries = [];
-    if (batch.length === 0) return;
-    for (const observer of this.outboxObservers) observer(batch);
+    if (batch.length > 0) {
+      for (const observer of this.outboxObservers) observer(batch);
+    }
+    this.remoteRelations.flushEdgeChanges();
   }
 
   /**
@@ -328,11 +313,10 @@ export class Store {
     return this.remoteRelations.getLatestInboundSourceLabel(...args);
   }
 
-  getRemoteChildTitle(localParentTaskId: string, remoteTaskId: string) {
-    return this.remoteRelations.getRemoteChildTitle(
-      localParentTaskId,
-      remoteTaskId,
-    );
+  getRemoteChildTitle(
+    ...args: Parameters<RemoteRelationsStore["getRemoteChildTitle"]>
+  ) {
+    return this.remoteRelations.getRemoteChildTitle(...args);
   }
 
   recordRemoteChild(
@@ -446,7 +430,52 @@ export class Store {
    * Root, this refuses instead of deleting the Root that exit just created.
    */
   replaceRoot(expectedRootId: string, options?: TaskDeleteStoreOptions) {
-    return this.taskLifecycle.replaceRoot(expectedRootId, options);
+    const oldId = this.rootTaskId;
+    if (oldId !== expectedRootId) {
+      throw new Error(`Root ${expectedRootId} was already replaced`);
+    }
+    const old = this.getTaskIncludingDeleted(oldId);
+    if (!old) throw new Error("Root task not found");
+    const newId = randomUUID();
+    try {
+      const affected = this.writeBindings(() => {
+        const binding = this.tasks.currentBinding(oldId);
+        const now = Date.now();
+        this.db
+          .prepare(
+            `INSERT INTO tasks
+             (id, cwd, source, parent_id, title, model, reasoning_effort, created_at, last_active_at)
+             VALUES (?, ?, 'root', NULL, ?, ?, ?, ?, ?)`,
+          )
+          .run(
+            newId,
+            old.cwd,
+            old.title ?? "root",
+            old.model,
+            old.reasoning_effort,
+            now,
+            now,
+          );
+        if (binding) {
+          this.tasks.insertBindingRow(
+            newId,
+            binding.agentId,
+            emptyExecutionSlot(newId),
+          );
+          this.collectBindingChange(newId, null);
+        }
+        this.db
+          .prepare("UPDATE workspace SET root_task_id = ? WHERE id = 1")
+          .run(newId);
+        this.rootId = newId;
+        return this.taskLifecycle.deleteTaskInScope(oldId, options).affected;
+      });
+      return { rootTaskId: newId, affected };
+    } catch (error) {
+      // Nothing committed: the old Root is still the Root.
+      this.rootId = oldId;
+      throw error;
+    }
   }
 
   archiveTask(id: string) {
@@ -765,14 +794,18 @@ export class Store {
     return this.linkApply.failOutboxMessageOnTimeout(...args);
   }
 
-  createCollaborationMessage(input: CollaborationMessageInput) {
-    return this.collaborationMessages.createCollaborationMessage(input);
+  createCollaborationMessage(
+    ...args: Parameters<
+      CollaborationMessagesStore["createCollaborationMessage"]
+    >
+  ) {
+    return this.collaborationMessages.createCollaborationMessage(...args);
   }
 
   createOrReplayCollaborationMessage(
-    input: IdempotentCollaborationMessageInput,
-  ): IdempotentCollaborationMessageResult {
-    return this.collaborationMessages.createOrReplay(input);
+    ...args: Parameters<CollaborationMessagesStore["createOrReplay"]>
+  ) {
+    return this.collaborationMessages.createOrReplay(...args);
   }
 
   enqueueTargetCollaboration(
@@ -791,16 +824,16 @@ export class Store {
     this.deliveries.recordCallerSend(...args);
   }
 
-  createSystemDelivery(input: SystemDeliveryInput) {
-    return this.deliveries.createSystemDelivery(input);
+  createSystemDelivery(
+    ...args: Parameters<DeliveriesStore["createSystemDelivery"]>
+  ) {
+    return this.deliveries.createSystemDelivery(...args);
   }
 
   getRuntimeMessageKind(
-    taskId: string,
-    messageId: string,
-    types: readonly string[],
+    ...args: Parameters<DeliveriesStore["getRuntimeMessageKind"]>
   ) {
-    return this.deliveries.getRuntimeMessageKind(taskId, messageId, types);
+    return this.deliveries.getRuntimeMessageKind(...args);
   }
 
   /**
@@ -887,19 +920,15 @@ export class Store {
   }
 
   failedDeliveryIdsForRecipient(
-    recipientTaskId: string,
-    failureReason: string,
+    ...args: Parameters<DeliveriesStore["failedDeliveryIdsForRecipient"]>
   ) {
-    return this.deliveries.failedDeliveryIdsForRecipient(
-      recipientTaskId,
-      failureReason,
-    );
+    return this.deliveries.failedDeliveryIdsForRecipient(...args);
   }
 
   // ===== attachments =====
 
-  insertAttachment(input: AttachmentInput) {
-    return this.attachments.insertAttachment(input);
+  insertAttachment(...args: Parameters<AttachmentsStore["insertAttachment"]>) {
+    return this.attachments.insertAttachment(...args);
   }
 
   countAttachments(taskId: string, kind: string) {

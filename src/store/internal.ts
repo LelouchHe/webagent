@@ -32,7 +32,6 @@ export interface InsertDeliveryMessageInput {
 export interface StoreInternal {
   readonly db: Database.Database;
   getRootTaskId(): string;
-  setRootTaskId(taskId: string): void;
   isRootTaskId(taskId: string): boolean;
   writeBindings<T>(fn: () => T): T;
   writeOutbox<T>(fn: () => T): T;
@@ -175,7 +174,6 @@ export interface StoreInternalWiring {
       failureReason?: string | null,
     ): boolean;
   };
-  setRootTaskId(taskId: string): void;
   writeBindings<T>(fn: () => T): T;
   writeOutbox<T>(fn: () => T): T;
   recordPendingOutboxEntry(row: OutboxRow): void;
@@ -189,9 +187,6 @@ export function createStoreInternal(
   return {
     db,
     getRootTaskId: () => facade.rootTaskId,
-    setRootTaskId: (taskId) => {
-      wiring.setRootTaskId(taskId);
-    },
     isRootTaskId: (taskId) => facade.isRootTaskId(taskId),
     writeBindings: (fn) => wiring.writeBindings(fn),
     writeOutbox: (fn) => wiring.writeOutbox(fn),

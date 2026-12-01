@@ -548,7 +548,9 @@ server.listen(config.port, config.host, () => {
     // condition, never a boot gate or a daemon restart.
     tasks.hydrate();
     hostRegistry.start();
-    remoteSseRelay.start();
+    if (Object.keys(config.hosts).length > 0) {
+      remoteSseRelay.start();
+    }
     console.log(
       `[agents] ${Object.keys(config.agents).join(", ")} start on demand`,
     );

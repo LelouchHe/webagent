@@ -2,13 +2,12 @@ import { randomUUID } from "node:crypto";
 import type { ExecutionBinding } from "../execution-authority.ts";
 import { formatFieldBlock } from "../shared/field-block.ts";
 import type { LinkRelationData } from "../shared/link-envelope.ts";
-import {
-  emptyExecutionSlot,
-  type ArchiveSystemMessage,
-  type ArchiveTaskResult,
-  type DeletedExternalParent,
-  type TaskDelete,
-  type UnarchiveTaskResult,
+import type {
+  ArchiveSystemMessage,
+  ArchiveTaskResult,
+  DeletedExternalParent,
+  TaskDelete,
+  UnarchiveTaskResult,
 } from "./types.ts";
 import { stringifyLinkData, type StoreInternal } from "./internal.ts";
 import type { LinkOutboxStore } from "./link-outbox.ts";
@@ -412,57 +411,6 @@ export class TaskLifecycleStore {
     );
   }
 
-  replaceRoot(
-    expectedRootId: string,
-    options?: TaskDeleteStoreOptions,
-  ): { rootTaskId: string; affected: TaskDelete[] } {
-    const oldId = this.store.getRootTaskId();
-    if (oldId !== expectedRootId) {
-      throw new Error(`Root ${expectedRootId} was already replaced`);
-    }
-    const old = this.store.getTaskIncludingDeleted(oldId);
-    if (!old) throw new Error("Root task not found");
-    const newId = randomUUID();
-    try {
-      const affected = this.store.writeBindings(() => {
-        const binding = this.store.currentBinding(oldId);
-        const now = Date.now();
-        this.store.db
-          .prepare(
-            `INSERT INTO tasks
-             (id, cwd, source, parent_id, title, model, reasoning_effort, created_at, last_active_at)
-             VALUES (?, ?, 'root', NULL, ?, ?, ?, ?, ?)`,
-          )
-          .run(
-            newId,
-            old.cwd,
-            old.title ?? "root",
-            old.model,
-            old.reasoning_effort,
-            now,
-            now,
-          );
-        if (binding) {
-          this.store.insertBindingRow(
-            newId,
-            binding.agentId,
-            emptyExecutionSlot(newId),
-          );
-          this.store.collectBindingChange(newId, null);
-        }
-        this.store.db
-          .prepare("UPDATE workspace SET root_task_id = ? WHERE id = 1")
-          .run(newId);
-        this.store.setRootTaskId(newId);
-        return this.deleteTaskInScope(oldId, options).affected;
-      });
-      return { rootTaskId: newId, affected };
-    } catch (error) {
-      this.store.setRootTaskId(oldId);
-      throw error;
-    }
-  }
-
   deleteTask(
     id: string,
     options?: TaskDeleteStoreOptions,
@@ -534,7 +482,7 @@ export class TaskLifecycleStore {
       );
     }
     if (mode === "hard") {
-      this.remoteRelations.deleteRemoteRelationsForLocalTaskInTransaction(id);
+      this.remoteRelations.recordRemovedChildEdges(id);
       this.store.db.prepare("DELETE FROM events WHERE task_id = ?").run(id);
       this.store.db.prepare("DELETE FROM tasks WHERE id = ?").run(id);
     }
