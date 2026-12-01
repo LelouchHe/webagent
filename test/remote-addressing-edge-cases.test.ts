@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { existsSync, writeFileSync } from "node:fs";
 import { request as httpRequest } from "node:http";
+import { join } from "node:path";
 import { describe, it } from "node:test";
 import {
   apiRequest,
@@ -37,10 +39,11 @@ describe("PR ② review edge cases: pre-send disconnect, completed-op replay, tw
       assert.equal(r1.status, 201);
       const r1Id = String(asObj(r1.body).id);
 
-      // Re-wire hub with a slow command-backed credential so resolution is in flight
-      // when the client disconnects, and wait past the command's duration afterward
-      // so an unaborted credential resolution would actually finish and dispatch fetch.
-      const slowTokenCmd = `!sh -c 'sleep 0.25; printf %s "${realToken}"'`;
+      // Re-wire hub with a gated command-backed credential that signals explicitly
+      // once started, then waits on a release file before printing the token.
+      const startedFile = join(hub.dir, "cred-started");
+      const releaseFile = join(hub.dir, "cred-release");
+      const slowTokenCmd = `!sh -c ': > "${startedFile}"; while [ ! -f "${releaseFile}" ]; do sleep 0.02; done; printf %s "${realToken}"'`;
       await hub.wirePeers([
         { alias: "owner", target: owner, token: slowTokenCmd },
       ]);
@@ -60,14 +63,17 @@ describe("PR ② review edge cases: pre-send disconnect, completed-op replay, tw
         },
       );
 
-      // Give the request time to enter credential resolution, then disconnect client.
-      await new Promise((r) => setTimeout(r, 80));
+      // Disconnect only after the credential command has explicitly started.
+      await waitFor(() => existsSync(startedFile), {
+        message: "credential command did not start",
+      });
       controller.abort();
       await assert.rejects(pending);
 
-      // Wait past the 250ms command duration so an unaborted resolution would have
-      // completed and sent the outbound HTTP request.
-      await new Promise((r) => setTimeout(r, 400));
+      // Release the gate so an unaborted credential command would finish immediately
+      // and dispatch the outbound HTTP request.
+      writeFileSync(releaseFile, "go");
+      await new Promise((r) => setTimeout(r, 250));
       assert.equal(
         hub.outbound.length,
         0,
@@ -350,7 +356,18 @@ describe("PR ② review edge cases: pre-send disconnect, completed-op replay, tw
       assert.equal(warmDetail.status, 200);
       await newSessionStartedPromise;
 
-      // While warm-up is in flight, send the first PUT /config/model through hub!
+      // While warm-up is in flight, send the first PUT /config/model through hub,
+      // and release newSession only after setConfig has explicitly entered ensureResumed.
+      let setConfigWaitingOnResume!: () => void;
+      const setConfigWaitingPromise = new Promise<void>((r) => {
+        setConfigWaitingOnResume = r;
+      });
+      owner.setEnsureResumedHook((taskId) => {
+        if (taskId === r1Id) {
+          setConfigWaitingOnResume();
+        }
+      });
+      const configWritesBefore = owner.counters.configWrites.length;
       const configPromise = apiRequest(
         hub.origin,
         "PUT",
@@ -358,8 +375,8 @@ describe("PR ② review edge cases: pre-send disconnect, completed-op replay, tw
         { token: hub.userToken, body: { value: "owner-agent-alt-model" } },
       );
 
-      // Let PUT /config reach ensureResumed, then release the warm-up newSession gate.
-      await new Promise((r) => setTimeout(r, 30));
+      await setConfigWaitingPromise;
+      owner.setEnsureResumedHook(undefined);
       owner.setNewSessionHook(undefined);
       releaseNewSession();
 
@@ -371,11 +388,24 @@ describe("PR ② review edge cases: pre-send disconnect, completed-op replay, tw
       );
       assert.equal(owner.store.getTask(r1Id)?.model, "owner-agent-alt-model");
       assert.equal(owner.counters.sessionsCreated, 1);
+      assert.equal(
+        owner.counters.configWrites.length,
+        configWritesBefore + 1,
+        "first config write must record exactly one real bridge config write",
+      );
 
       // Contrast guard: a REAL replacement (/clear) while setConfig awaits readInput
       // MUST still return HTTP 409 execution_replaced (not accept the new lease)!
       const leaseBefore = owner.tasks.authority.leaseFor(r1Id);
       assert.ok(leaseBefore);
+      let configWritesAfterClear = 0;
+      let enteredReadInput!: () => void;
+      const enteredReadInputPromise = new Promise<void>((r) => {
+        enteredReadInput = r;
+      });
+      owner.setSetConfigReadInputHook((taskId) => {
+        if (taskId === r1Id) enteredReadInput();
+      });
       const url = new URL(`/api/v1/tasks/${r1Id}/config/model`, owner.origin);
       const http409Promise = new Promise<number>((resolve, reject) => {
         const req = httpRequest(
@@ -398,7 +428,8 @@ describe("PR ② review edge cases: pre-send disconnect, completed-op replay, tw
         // Send opening brace so owner captures activeLease and pauses in readInput().
         req.write("{");
         void (async () => {
-          await new Promise((r) => setTimeout(r, 30));
+          await enteredReadInputPromise;
+          owner.setSetConfigReadInputHook(undefined);
           const clearRes = await apiRequest(
             hub.origin,
             "POST",
@@ -409,6 +440,7 @@ describe("PR ② review edge cases: pre-send disconnect, completed-op replay, tw
           await waitFor(() => !owner.tasks.authority.accepts(leaseBefore), {
             message: "clear did not advance generation",
           });
+          configWritesAfterClear = owner.counters.configWrites.length;
           req.end('"value":"owner-agent-default-model"}');
         })();
       });
@@ -418,9 +450,59 @@ describe("PR ② review edge cases: pre-send disconnect, completed-op replay, tw
         "real /clear replacement while setConfig is in flight must return 409",
       );
       assert.equal(
+        owner.counters.configWrites.length,
+        configWritesAfterClear,
+        "rejected 409 config write must perform zero bridge config writes",
+      );
+      assert.equal(
+        owner.tasks.hasEmptySlotMaterialization(r1Id),
+        false,
+        "real /clear replacement must eagerly clean up empty-slot transition record",
+      );
+      assert.equal(
         owner.tasks.resolveEmptySlotMaterialization(leaseBefore),
         null,
-        "real /clear replacement must never be accepted as empty-slot materialization",
+        "real /clear replacement must clean up and never accept empty-slot materialization",
+      );
+
+      // Deleting a materialized task also cleans up any empty-slot transition entry.
+      const r2 = await apiRequest(hub.origin, "POST", "/api/v1/tasks", {
+        token: hub.userToken,
+        body: {
+          parentId: hub.store.rootTaskId,
+          host: "owner",
+          agentId: "owner-agent",
+          title: "Cold Deferred R2 For Delete Cleanup",
+        },
+      });
+      assert.equal(r2.status, 201);
+      const r2Id = String(asObj(r2.body).id);
+      const r2LeaseBefore = owner.tasks.authority.leaseFor(r2Id);
+      assert.ok(r2LeaseBefore);
+      assert.equal(
+        (
+          await apiRequest(
+            hub.origin,
+            "PUT",
+            `/api/v1/tasks/${r2Id}/config/model`,
+            { token: hub.userToken, body: { value: "owner-agent-alt-model" } },
+          )
+        ).status,
+        200,
+      );
+      assert.equal(owner.tasks.hasEmptySlotMaterialization(r2Id), true);
+      assert.equal(
+        (
+          await apiRequest(owner.origin, "DELETE", `/api/v1/tasks/${r2Id}`, {
+            token: owner.userToken,
+          })
+        ).status,
+        200,
+      );
+      assert.equal(
+        owner.tasks.hasEmptySlotMaterialization(r2Id),
+        false,
+        "deleting a materialized task must eagerly clean up its empty-slot transition record",
       );
     } finally {
       await hub.close();
@@ -513,6 +595,407 @@ describe("PR ② review edge cases: pre-send disconnect, completed-op replay, tw
       const offlineR1 = offlineTasks.find((c) => c.id === r1Id);
       assert.ok(offlineR1);
       assert.equal(offlineR1.unreachable, true);
+    } finally {
+      await hub.close();
+      await owner.close();
+    }
+  });
+
+  it("never fans out stale cascade DELETE or MCP explicit status/cancel to an offline unrelated child branch [behavior proof][regression guard]", async () => {
+    const offlineC = await createAddressingNode({ name: "stale-offline-c" });
+    const ownerB = await createAddressingNode({ name: "stale-owner-b" });
+    const hubA = await createAddressingNode({
+      name: "stale-hub-a",
+      peers: [{ alias: "owner", target: ownerB }],
+    });
+    try {
+      await ownerB.wirePeers([{ alias: "c", target: offlineC }]);
+
+      // Unrelated child edge on B pointing to C.
+      const cChild = await apiRequest(ownerB.origin, "POST", "/api/v1/tasks", {
+        token: ownerB.userToken,
+        body: {
+          parentId: ownerB.store.rootTaskId,
+          host: "c",
+          agentId: "mock",
+          title: "Unrelated Child On C",
+        },
+      });
+      assert.equal(cChild.status, 201);
+
+      // Local parent P1 on A with remote child R1 on B (for cascade delete),
+      // and another remote child R2 under Root on A (for MCP status/cancel).
+      const p1 = await apiRequest(hubA.origin, "POST", "/api/v1/tasks", {
+        token: hubA.userToken,
+        body: { agentId: "mock", title: "Hub Parent P1" },
+      });
+      const p1Id = String(asObj(p1.body).id);
+      const r1 = await apiRequest(hubA.origin, "POST", "/api/v1/tasks", {
+        token: hubA.userToken,
+        body: {
+          parentId: p1Id,
+          host: "owner",
+          agentId: "mock",
+          title: "Stale Child R1",
+        },
+      });
+      const r1Id = String(asObj(r1.body).id);
+
+      const r2 = await apiRequest(hubA.origin, "POST", "/api/v1/tasks", {
+        token: hubA.userToken,
+        body: {
+          parentId: hubA.store.rootTaskId,
+          host: "owner",
+          agentId: "mock",
+          title: "Stale Child R2",
+        },
+      });
+      const r2Id = String(asObj(r2.body).id);
+
+      // B's user deletes R1 and R2 locally while A's watch is not consuming child_left
+      // (AddressingNode does not run background watch workers, so A keeps the stale edges).
+      assert.equal(
+        (
+          await apiRequest(ownerB.origin, "DELETE", `/api/v1/tasks/${r1Id}`, {
+            token: ownerB.userToken,
+          })
+        ).status,
+        200,
+      );
+      assert.equal(
+        (
+          await apiRequest(ownerB.origin, "DELETE", `/api/v1/tasks/${r2Id}`, {
+            token: ownerB.userToken,
+          })
+        ).status,
+        200,
+      );
+
+      // Take C offline and track any outbound calls from B.
+      let callsFromBToC = 0;
+      ownerB.setFetchInterceptor(async () => {
+        callsFromBToC += 1;
+        throw new TypeError("C is offline");
+      });
+      ownerB.outbound.length = 0;
+
+      // 1. A deletes parent P1: cascade DELETE for stale R1 gets immediate local 404 at B,
+      //    decoded by A as already deleted; A's parent delete succeeds with 200 and B makes 0 outbound calls!
+      const cascadeDel = await apiRequest(
+        hubA.origin,
+        "DELETE",
+        `/api/v1/tasks/${p1Id}`,
+        { token: hubA.userToken },
+      );
+      assert.equal(
+        cascadeDel.status,
+        200,
+        "stale cascade DELETE must succeed when owner already deleted R1 even if B has an offline child C",
+      );
+      assert.equal(hubA.store.getTask(p1Id), undefined);
+      assert.equal(
+        callsFromBToC,
+        0,
+        "stale cascade DELETE must never fan out from B to unrelated child C",
+      );
+      assert.equal(ownerB.outbound.length, 0);
+
+      // 2. MCP explicit task_list (/status) and task_cancel (/cancel) for disappeared R2
+      //    send X-WebAgent-Parents: <r2Id>, so B returns immediate 404 with 0 calls to C!
+      const mcpList = await mcpToolCall(
+        hubA,
+        hubA.store.rootTaskId,
+        "task_list",
+        {},
+      );
+      assert.equal(mcpList.isError, false, mcpList.text);
+      assert.equal(
+        callsFromBToC,
+        0,
+        "MCP explicit /status for disappeared R2 must make zero calls to C",
+      );
+      assert.equal(ownerB.outbound.length, 0);
+
+      const mcpCancel = await mcpToolCall(
+        hubA,
+        hubA.store.rootTaskId,
+        "task_cancel",
+        { target: r2Id, reason: "stop disappeared child" },
+      );
+      assert.equal(mcpCancel.isError, true);
+      assert.equal(
+        callsFromBToC,
+        0,
+        "MCP explicit /cancel for disappeared R2 must make zero calls to C",
+      );
+      assert.equal(ownerB.outbound.length, 0);
+    } finally {
+      await hubA.close();
+      await ownerB.close();
+      await offlineC.close();
+    }
+  });
+
+  it("rejects deferred and two-endpoint commands on remote tasks with 409 remote_unsupported and zero writes, while preserving local-parent cascade delete [behavior proof]", async () => {
+    const owner = await createAddressingNode({ name: "def-owner" });
+    const hub = await createAddressingNode({
+      name: "def-hub",
+      peers: [{ alias: "owner", target: owner }],
+    });
+    try {
+      const localParent = await apiRequest(
+        hub.origin,
+        "POST",
+        "/api/v1/tasks",
+        {
+          token: hub.userToken,
+          body: { agentId: "mock", title: "Local Parent" },
+        },
+      );
+      const localParentId = String(asObj(localParent.body).id);
+
+      const r1 = await apiRequest(hub.origin, "POST", "/api/v1/tasks", {
+        token: hub.userToken,
+        body: {
+          parentId: localParentId,
+          host: "owner",
+          agentId: "mock",
+          title: "Deferred R1",
+        },
+      });
+      const r1Id = String(asObj(r1.body).id);
+
+      const deepDesc = await apiRequest(owner.origin, "POST", "/api/v1/tasks", {
+        token: owner.userToken,
+        body: { parentId: r1Id, agentId: "mock", title: "Deep Descendant" },
+      });
+      const deepId = String(asObj(deepDesc.body).id);
+
+      const hubEdgesBefore = hub.store.listRemoteChildren().length;
+      const ownerTasksBefore = owner.store.listTasks().length;
+
+      const ownerEventsBefore = owner.store.getEvents(deepId).length;
+      const ownerPromptsBefore = owner.counters.prompts;
+      const ownerPromptAcceptedBefore = owner.counters.promptAccepted;
+      const validAttachmentBody = {
+        text: "see attached",
+        attachments: [
+          {
+            kind: "file",
+            attachmentId: "att-1",
+            displayName: "note.txt",
+            mimeType: "text/plain",
+          },
+        ],
+      };
+
+      const directDeferredCases: Array<{
+        label: string;
+        method: string;
+        path: string;
+        body?: unknown;
+      }> = [
+        {
+          label: "delete direct remote child",
+          method: "DELETE",
+          path: `/api/v1/tasks/${r1Id}`,
+        },
+        {
+          label: "archive direct remote child",
+          method: "POST",
+          path: `/api/v1/tasks/${r1Id}/archive`,
+        },
+        {
+          label: "unarchive direct remote child",
+          method: "POST",
+          path: `/api/v1/tasks/${r1Id}/unarchive`,
+        },
+        {
+          label: "prompt with schema-valid attachments on direct remote child",
+          method: "POST",
+          path: `/api/v1/tasks/${r1Id}/prompt`,
+          body: validAttachmentBody,
+        },
+      ];
+
+      hub.outbound.length = 0;
+      for (const c of directDeferredCases) {
+        const res = await apiRequest(hub.origin, c.method, c.path, {
+          token: hub.userToken,
+          opId: `op-deferred-direct-${randomUUID()}`,
+          body: c.body,
+        });
+        assert.equal(res.status, 409, `${c.label} must return 409`);
+        assert.equal(
+          asObj(res.body).code,
+          "remote_unsupported",
+          `${c.label} must return remote_unsupported`,
+        );
+      }
+      assert.equal(
+        hub.outbound.length,
+        0,
+        "direct-child deferred commands must reject locally with 409 without forwarding",
+      );
+
+      // Deferred commands never fan out: addressing a deeper descendant directly on hub
+      // returns 404 task_not_routed with zero outbound calls and zero writes.
+      for (const c of [
+        {
+          label: "delete deep descendant on hub",
+          method: "DELETE",
+          path: `/api/v1/tasks/${deepId}`,
+        },
+        {
+          label: "archive deep descendant on hub",
+          method: "POST",
+          path: `/api/v1/tasks/${deepId}/archive`,
+        },
+        {
+          label: "unarchive deep descendant on hub",
+          method: "POST",
+          path: `/api/v1/tasks/${deepId}/unarchive`,
+        },
+        {
+          label:
+            "prompt with schema-valid attachments on deep descendant on hub",
+          method: "POST",
+          path: `/api/v1/tasks/${deepId}/prompt`,
+          body: validAttachmentBody,
+        },
+      ]) {
+        const res = await apiRequest(hub.origin, c.method, c.path, {
+          token: hub.userToken,
+          opId: `op-deferred-deep-${randomUUID()}`,
+          body: c.body,
+        });
+        assert.equal(res.status, 404, `${c.label} must return 404`);
+        assert.equal(
+          asObj(res.body).code,
+          "task_not_routed",
+          `${c.label} must return task_not_routed without fan-out`,
+        );
+      }
+      assert.equal(
+        hub.outbound.length,
+        0,
+        "deferred commands on deeper descendants must never fan out",
+      );
+
+      // Scoped local hit on owner still returns 409 remote_unsupported with zero writes.
+      for (const c of [
+        {
+          label: "scoped delete on owner",
+          method: "DELETE",
+          path: `/api/v1/tasks/${deepId}`,
+        },
+        {
+          label: "scoped archive on owner",
+          method: "POST",
+          path: `/api/v1/tasks/${deepId}/archive`,
+        },
+        {
+          label: "scoped prompt with attachments on owner",
+          method: "POST",
+          path: `/api/v1/tasks/${deepId}/prompt`,
+          body: validAttachmentBody,
+        },
+      ]) {
+        const res = await apiRequest(owner.origin, c.method, c.path, {
+          token: owner.userToken,
+          parentsScope: r1Id,
+          opId: `op-deferred-scoped-${randomUUID()}`,
+          body: c.body,
+        });
+        assert.equal(res.status, 409, `${c.label} must return 409`);
+        assert.equal(asObj(res.body).code, "remote_unsupported");
+      }
+
+      // Two-endpoint collaboration messages involving any remote endpoint -> 409 remote_unsupported.
+      for (const c of [
+        {
+          label: "messages local -> remote",
+          method: "POST",
+          path: `/api/v1/tasks/${localParentId}/messages`,
+          body: { targetTaskId: deepId, body: "hi remote" },
+        },
+        {
+          label: "messages remote -> local",
+          method: "POST",
+          path: `/api/v1/tasks/${deepId}/messages`,
+          body: { targetTaskId: localParentId, body: "hi local" },
+        },
+        {
+          label: "messages remote -> remote",
+          method: "POST",
+          path: `/api/v1/tasks/${deepId}/messages`,
+          body: { targetTaskId: r1Id, body: "hi sibling" },
+        },
+      ]) {
+        const res = await apiRequest(hub.origin, c.method, c.path, {
+          token: hub.userToken,
+          opId: `op-deferred-msg-${randomUUID()}`,
+          body: c.body,
+        });
+        assert.equal(res.status, 409, `${c.label} must return 409`);
+        assert.equal(
+          asObj(res.body).code,
+          "remote_unsupported",
+          `${c.label} must return remote_unsupported`,
+        );
+      }
+
+      // Zero task, edge, event, prompt, or ops writes on BOTH hub and owner.
+      assert.equal(hub.store.listRemoteChildren().length, hubEdgesBefore);
+      assert.equal(owner.store.listTasks().length, ownerTasksBefore);
+      assert.equal(owner.store.getTask(deepId)?.parent_id, r1Id);
+      assert.equal(owner.store.getEvents(deepId).length, ownerEventsBefore);
+      assert.equal(owner.counters.prompts, ownerPromptsBefore);
+      assert.equal(owner.counters.promptAccepted, ownerPromptAcceptedBefore);
+      assert.equal(hub.opsCount(), 0);
+      assert.equal(owner.opsCount(), 0);
+
+      // Local control case on owner: the exact same schema-valid attachment payload
+      // succeeds with 202 and records real prompt/event writes, proving the 409 above
+      // intercepted a genuinely valid business operation.
+      const localCheck = await apiRequest(
+        owner.origin,
+        "POST",
+        `/api/v1/tasks/${deepId}/prompt`,
+        { token: owner.userToken, body: validAttachmentBody },
+      );
+      assert.equal(
+        localCheck.status,
+        202,
+        "local control with the exact same valid attachment payload must succeed with 202",
+      );
+      await waitFor(() => owner.counters.prompts === ownerPromptsBefore + 1, {
+        message: "local control attachment prompt did not execute",
+      });
+      await waitFor(() => owner.tasks.getGateBusyKind(deepId) === null, {
+        message: "local control task did not return idle",
+      });
+      assert.equal(
+        owner.counters.promptAccepted,
+        ownerPromptAcceptedBefore + 1,
+      );
+      assert.ok(
+        owner.store.getEvents(deepId).length > ownerEventsBefore,
+        "local control attachment prompt must write real task events",
+      );
+
+      // Deleting the local parent on hub still cascades cleanly to R1 on owner!
+      const cascadeDel = await apiRequest(
+        hub.origin,
+        "DELETE",
+        `/api/v1/tasks/${localParentId}`,
+        { token: hub.userToken },
+      );
+      assert.equal(cascadeDel.status, 200);
+      assert.equal(hub.store.getTask(localParentId), undefined);
+      assert.equal(hub.store.listRemoteChildren().length, 0);
+      assert.equal(owner.store.getTask(r1Id), undefined);
+      assert.equal(owner.store.getTask(deepId), undefined);
     } finally {
       await hub.close();
       await owner.close();

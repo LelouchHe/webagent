@@ -417,4 +417,65 @@ describe("HTTP ops adapter (binary fidelity, error boundaries, persistence failu
     assert.deepEqual(r2.body, r1.body);
     assert.equal(calls, 1);
   });
+
+  it("evaluates hasCompleted and claim against a single request instant so TTL expiry in between still replays", async () => {
+    const store = makeStore();
+    let now = 1_000_000;
+    let calls = 0;
+
+    const adapter = createOpsAdapter({
+      ops: store.ops,
+      getPrincipal: () => undefined,
+      clock: () => now,
+    });
+
+    const payloadBytes = Buffer.from(JSON.stringify({ ok: true }));
+    const server = http.createServer((req, res) => {
+      void (async () => {
+        // Simulate routing pre-check calling hasCompleted, then clock advancing
+        // past the 24h TTL before opsAdapter.handle runs on the same request.
+        const sawCompleted = adapter.hasCompleted(req, payloadBytes);
+        if (sawCompleted) {
+          now += 25 * 60 * 60 * 1000;
+        }
+        await adapter.handle(req, res, async (_r, innerRes) => {
+          calls += 1;
+          innerRes.writeHead(200, { "Content-Type": "application/json" });
+          innerRes.end(JSON.stringify({ executed: calls }));
+        });
+      })();
+    });
+    servers.push(server);
+    await new Promise<void>((resolve) =>
+      server.listen(0, "127.0.0.1", resolve),
+    );
+    const addr = server.address();
+    if (!addr || typeof addr === "string") throw new Error("no port");
+
+    const r1 = await rawHttpRequest(addr.port, {
+      method: "POST",
+      path: "/api/v1/ttl-snapshot",
+      headers: { "X-Client-Op-Id": "op-ttl-snapshot" },
+      body: JSON.stringify({ ok: true }),
+    });
+    assert.equal(r1.status, 200);
+    assert.equal(calls, 1);
+
+    // Advance close to TTL (still valid at hasCompleted), then the server advances
+    // past TTL between hasCompleted and handle; single request instant must still replay!
+    now += 23 * 60 * 60 * 1000;
+    const r2 = await rawHttpRequest(addr.port, {
+      method: "POST",
+      path: "/api/v1/ttl-snapshot",
+      headers: { "X-Client-Op-Id": "op-ttl-snapshot" },
+      body: JSON.stringify({ ok: true }),
+    });
+    assert.equal(r2.status, 200);
+    assert.deepEqual(r2.body, r1.body);
+    assert.equal(
+      calls,
+      1,
+      "TTL expiry between hasCompleted and claim on the same request must not re-execute",
+    );
+  });
 });

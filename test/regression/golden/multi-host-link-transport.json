@@ -644,7 +644,12 @@
                       }
                     }
                   }
-                },
+                }
+              ]
+            },
+            {
+              "taskId": "65be5181-7353-5694-9a12-8ab9ca31e613#report_receipt",
+              "events": [
                 {
                   "type": "collaboration_delivery",
                   "taskId": "65be5181-7353-5694-9a12-8ab9ca31e613",

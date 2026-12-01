@@ -105,6 +105,8 @@ export interface AddressingNode {
       | undefined,
   ): void;
   setNewSessionHook(fn: (() => Promise<void>) | undefined): void;
+  setEnsureResumedHook(fn: ((taskId: string) => void) | undefined): void;
+  setSetConfigReadInputHook(fn: ((taskId: string) => void) | undefined): void;
   setExecutionAvailable(available: boolean): void;
   mintPeerToken(name: string): Promise<string>;
   wirePeers(peers: PeerLinkSpec[]): Promise<void>;
@@ -262,6 +264,8 @@ export async function createAddressingNode(
   let fetchInterceptor = options.fetchInterceptor;
   let requestInterceptor = options.requestInterceptor;
   let newSessionHook: (() => Promise<void>) | undefined;
+  let ensureResumedHook: ((taskId: string) => void) | undefined;
+  let setConfigReadInputHook: ((taskId: string) => void) | undefined;
   let executionAvailable = options.executionAvailable ?? true;
 
   let store!: Store;
@@ -363,6 +367,17 @@ export async function createAddressingNode(
         onAccepted();
       });
     },
+    setConfig(
+      caller: Parameters<typeof base.setConfig>[0],
+      taskId: Parameters<typeof base.setConfig>[1],
+      configId: Parameters<typeof base.setConfig>[2],
+      readInput: Parameters<typeof base.setConfig>[3],
+    ) {
+      return base.setConfig(caller, taskId, configId, () => {
+        setConfigReadInputHook?.(taskId);
+        return readInput();
+      });
+    },
   });
 
   const boot = async (peers: PeerLinkSpec[], existingUserToken?: string) => {
@@ -417,6 +432,11 @@ export async function createAddressingNode(
     tasks.setRemoteTaskDeleter((host, taskId, beforeSend) =>
       hostRegistry.deleteRemote(host, taskId, beforeSend),
     );
+    const origEnsureResumed = tasks.ensureResumed.bind(tasks);
+    tasks.ensureResumed = (bridge, taskId) => {
+      ensureResumedHook?.(taskId);
+      return origEnsureResumed(bridge, taskId);
+    };
 
     const taskOps = wrapTaskOps(
       createLocalTaskOps({
@@ -516,6 +536,12 @@ export async function createAddressingNode(
     },
     setNewSessionHook(fn) {
       newSessionHook = fn;
+    },
+    setEnsureResumedHook(fn) {
+      ensureResumedHook = fn;
+    },
+    setSetConfigReadInputHook(fn) {
+      setConfigReadInputHook = fn;
     },
     setExecutionAvailable(available) {
       executionAvailable = available;
