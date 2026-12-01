@@ -815,6 +815,13 @@ export class TaskExecutionController {
     }
   }
 
+  /** Return any resume promise already in flight for `taskId` without starting one. */
+  getPendingResume(
+    taskId: string,
+  ): Promise<EmptySlotMaterialization | null> | undefined {
+    return this.pendingResumes.get(taskId);
+  }
+
   /**
    * Ensure a task is resumed (live in ACP). Deduplicates concurrent calls.
    * Unlike resumeTask(), this is fire-and-forget safe — callers that only
@@ -826,10 +833,9 @@ export class TaskExecutionController {
     bridge: SessionBridge,
     taskId: string,
   ): Promise<EmptySlotMaterialization | null> {
-    if (this.deps.liveTasks.has(taskId)) return null;
-
     const existing = this.pendingResumes.get(taskId);
     if (existing) return existing;
+    if (this.deps.liveTasks.has(taskId)) return null;
 
     let materialized: EmptySlotMaterialization | null = null;
     const p = this.resumeTask(bridge, taskId, (m) => {

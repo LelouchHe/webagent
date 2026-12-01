@@ -261,16 +261,34 @@ async function forwardEdges(
   });
 }
 
-function isDeferredSingleRoute(
+async function isRequestDeferred(
+  ctx: RoutingContext,
   route: Extract<MatchedTaskRoute, { kind: "single" }>,
-  body: Buffer | undefined,
-): boolean {
-  return (
-    route.deferred ||
-    (route.checkPromptAttachments &&
-      body !== undefined &&
-      hasPromptAttachmentReferences(body))
-  );
+  preBufferedBody: Buffer | undefined,
+): Promise<
+  { kind: "done" } | { kind: "ok"; deferred: boolean; body?: Buffer }
+> {
+  if (route.deferred) {
+    return { kind: "ok", deferred: true, body: preBufferedBody };
+  }
+  if (!route.checkPromptAttachments) {
+    return { kind: "ok", deferred: false, body: preBufferedBody };
+  }
+  let body = preBufferedBody;
+  if (body === undefined) {
+    const bodyOutcome = await readAndBufferBody(
+      ctx.req,
+      ctx.res,
+      ctx.onRequestBodyReadStart,
+    );
+    if (bodyOutcome.kind === "done") return { kind: "done" };
+    body = bodyOutcome.bytes;
+  }
+  return {
+    kind: "ok",
+    deferred: hasPromptAttachmentReferences(body),
+    body,
+  };
 }
 
 async function handleSingleTaskRouting(
@@ -298,33 +316,36 @@ async function handleSingleTaskRouting(
   const plan = ctx.taskRouter.planRoute(route.taskId, ctx.scope);
 
   if (plan.kind === "miss") {
+    const check = await isRequestDeferred(ctx, route, preBufferedBody);
+    if (check.kind === "done") return "handled";
+    if (check.deferred) return "local";
     writeTaskNotRouted(ctx.res);
     return "handled";
   }
 
   if (plan.kind === "local") {
     if (ctx.scope.kind === "subtree") {
-      if (route.deferred) {
+      const check = await isRequestDeferred(ctx, route, preBufferedBody);
+      if (check.kind === "done") return "handled";
+      if (check.deferred) {
         writeRemoteUnsupported(ctx.res);
         return "handled";
-      }
-      if (route.checkPromptAttachments) {
-        const bodyOutcome = await readAndBufferBody(
-          ctx.req,
-          ctx.res,
-          ctx.onRequestBodyReadStart,
-        );
-        if (bodyOutcome.kind === "done") return "handled";
-        if (hasPromptAttachmentReferences(bodyOutcome.bytes)) {
-          writeRemoteUnsupported(ctx.res);
-          return "handled";
-        }
       }
     }
     return "local";
   }
 
-  let body = preBufferedBody;
+  const check = await isRequestDeferred(ctx, route, preBufferedBody);
+  if (check.kind === "done") return "handled";
+  if (check.deferred) {
+    if (isDirectEdgePlan(route.taskId, plan)) {
+      writeRemoteUnsupported(ctx.res);
+      return "handled";
+    }
+    return "local";
+  }
+
+  let body = check.body;
   if (body === undefined && OPS_WRITE_METHODS.has(ctx.method)) {
     const bodyOutcome = await readAndBufferBody(
       ctx.req,
@@ -333,18 +354,6 @@ async function handleSingleTaskRouting(
     );
     if (bodyOutcome.kind === "done") return "handled";
     body = bodyOutcome.bytes;
-  }
-
-  if (isDeferredSingleRoute(route, body)) {
-    const isDirectChild = plan.edges.some(
-      (edge) => edge.remoteTaskId === route.taskId,
-    );
-    if (isDirectChild) {
-      writeRemoteUnsupported(ctx.res);
-    } else {
-      writeTaskNotRouted(ctx.res);
-    }
-    return "handled";
   }
 
   const forwarded = await forwardEdges(ctx, plan.edges, body);
@@ -430,7 +439,10 @@ async function handleCollaborationRouting(
   sourceTaskId: string,
 ): Promise<"handled" | "local"> {
   const sourcePlan = ctx.taskRouter.planRoute(sourceTaskId, ctx.scope);
-  if (ctx.scope.kind === "subtree" && sourcePlan.kind === "local") {
+  if (
+    (ctx.scope.kind === "subtree" && sourcePlan.kind === "local") ||
+    isDirectEdgePlan(sourceTaskId, sourcePlan)
+  ) {
     writeRemoteUnsupported(ctx.res);
     return "handled";
   }
@@ -456,24 +468,14 @@ async function handleCollaborationRouting(
 
   const targetPlan = ctx.taskRouter.planRoute(targetTaskId, ctx.scope);
   if (
-    ctx.scope.kind === "all" &&
-    sourcePlan.kind === "local" &&
-    targetPlan.kind === "local"
-  ) {
-    return "local";
-  }
-
-  if (
     (ctx.scope.kind === "subtree" && targetPlan.kind === "local") ||
-    isDirectEdgePlan(sourceTaskId, sourcePlan) ||
     isDirectEdgePlan(targetTaskId, targetPlan)
   ) {
     writeRemoteUnsupported(ctx.res);
     return "handled";
   }
 
-  writeTaskNotRouted(ctx.res);
-  return "handled";
+  return "local";
 }
 
 export async function routeTaskRequest(

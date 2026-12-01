@@ -674,6 +674,10 @@ export class TaskManager implements ObligationHost {
     return this.execution.resumeTask(bridge, taskId);
   }
 
+  getPendingResume(taskId: string) {
+    return this.execution.getPendingResume(taskId);
+  }
+
   ensureResumed(bridge: SessionBridge, taskId: string) {
     return this.execution.ensureResumed(bridge, taskId);
   }

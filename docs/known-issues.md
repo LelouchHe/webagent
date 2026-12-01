@@ -152,19 +152,21 @@ time. An entry without a "closing condition" is a wish, not an issue.
   implemented, while MCP tools remain scoped to explicit direct edges; browser
   real-time SSE relay and task-tree projection land in the next slice (PR ③).
   *Closing:* ship SSE relay (D4) and browser task-tree projection (D5).
-- **Deferred remote commands return `409 remote_unsupported` for direct
-  children and `404 task_not_routed` for deeper descendants (and non-TaskHost
-  routes remain local).** Deferred single-task commands (`archive`, `unarchive`,
-  `DELETE`, `prompt` with attachment references) never fan out: a direct child
-  on the hub or a scoped local hit returns `409 remote_unsupported`, while a
-  remote descendant deeper than a direct child addressed directly on the hub
-  returns `404 task_not_routed` with zero writes and zero fan-out (trading some
-  diagnostic specificity to guarantee stale cascade deletes never trigger global
-  searches). Cross-instance collaboration `POST /api/v1/tasks/:id/messages`
-  returns `409 remote_unsupported`. Attachment uploads/downloads (`404`/`401`),
-  share links (`404`), inbox consumption (materializes on the hub with
-  defaults), and file viewer (reads hub local paths) are deferred out of the MVP
-  task core. *Closing:* implement the contract-12 follow-up slices.
+- **Deferred remote commands and two-endpoint messages only reject on explicit
+  routing reasons (and non-TaskHost routes remain local).** Deferred single-task
+  commands (`archive`, `unarchive`, `DELETE`, `prompt` with attachment
+  references) and two-endpoint `POST /api/v1/tasks/:id/messages` never fan out:
+  the routing layer returns `409 remote_unsupported` without forwarding only
+  when scoped and hitting locally or when the target (either end for messages)
+  is a direct remote child (including when that owner is offline). Everything
+  else falls through to the local handler, so a remote descendant deeper than a
+  direct child addressed directly on the hub returns the local handler's `404`
+  instead of `409 remote_unsupported` (preserving local idempotent replay and
+  preventing stale cascade deletes from triggering global searches). Attachment
+  uploads/downloads (`404`/`401`), share links (`404`), inbox consumption
+  (materializes on the hub with defaults), and file viewer (reads hub local
+  paths) are deferred out of the MVP task core. *Closing:* implement the
+  contract-12 follow-up slices.
 - **Self-pointing `[hosts.<name>]` aliases are a configuration error.** Because
   a service has no global instance identity, configuring a host alias that
   points back to the same service causes `host: "<self>"` create placement to
@@ -195,6 +197,21 @@ time. An entry without a "closing condition" is a wish, not an issue.
   request's total deadline and does not propagate remaining-deadline headers.
   *Closing:* add optional route caching or deadline propagation only if deep
   multi-hop fan-out stalls become observable in practice.
+- **Unregistered methods or paths under `/api/v1/tasks/{id}/…` are forwarded by
+  the default prefix matcher.** Requests such as `GET /api/v1/tasks/R1/status?x=1`,
+  unregistered subpaths, or wrong HTTP methods under a routed task id are
+  forwarded rather than rejected by a duplicated route table, returning either
+  the owner's route-level `404` (terminal, passed back verbatim) or a gateway
+  error when the owner is offline. *Closing:* accepted boundary under Keep it
+  simple (clients do not send unregistered paths; no route table is maintained
+  in `task-routing.ts`).
+- **Generation reuse ABA boundary after hard delete + task-id rebuild.** Even
+  after removing the long-lived empty-slot transition Map, generation numbers
+  can still be reused if a task id is hard-deleted and later recreated with the
+  exact same id, so an in-flight lease captured before the hard delete would
+  share `(taskId, generation)`. *Closing:* accepted boundary (task ids are
+  UUIDs or deterministic op ids never reused after delete); no extra counter
+  added.
 - **An offline owner blocks deleting its hub parent.** Deleting a hub task (or
   exiting Root) synchronously deletes each remote child first; while an owner is
   offline or unreachable, the delete fails and preserves the parent (analogous
