@@ -12,8 +12,6 @@ export type { RemoteChildEdgeChange };
 export interface LocalSseFacts {
   /** True when `taskId` is a live local task (excludes tombstones). */
   isLiveLocalTask(taskId: string): boolean;
-  /** True when `taskId` belongs to this instance (including tombstones). */
-  isLocalTask(taskId: string): boolean;
   /**
    * True when `taskId` is a live local task and `scopeTaskId` is `taskId` or a
    * live ancestor of `taskId`.
@@ -30,19 +28,13 @@ export interface LocalSseFacts {
 export function createLocalSseFacts(deps: {
   store: Pick<
     Store,
-    | "getTask"
-    | "getTaskIncludingDeleted"
-    | "listRemoteChildren"
-    | "onRemoteChildEdgesCommitted"
+    "getTask" | "listRemoteChildren" | "onRemoteChildEdgesCommitted"
   >;
 }): LocalSseFacts {
   const { store } = deps;
   return {
     isLiveLocalTask(taskId: string): boolean {
       return store.getTask(taskId) !== undefined;
-    },
-    isLocalTask(taskId: string): boolean {
-      return store.getTaskIncludingDeleted(taskId) !== undefined;
     },
     isTaskInSubtree(taskId: string, scopeTaskId: string): boolean {
       return isTaskInLiveSubtree(store, taskId, scopeTaskId);

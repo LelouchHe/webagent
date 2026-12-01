@@ -498,7 +498,7 @@ export class TaskLifecycleStore {
     this.store.db
       .prepare("DELETE FROM shares WHERE task_id = ? AND shared_at IS NULL")
       .run(id);
-    const { activeShares, externalParent, parentId } = this.readDeleteInfo(id);
+    const { activeShares, externalParent } = this.readDeleteInfo(id);
     const hadOpenExternalAccount =
       externalParent !== undefined &&
       options?.hasOpenExternalAccount?.(id, externalParent.remoteTaskId) ===
@@ -541,7 +541,6 @@ export class TaskLifecycleStore {
     this.store.collectBindingChange(id, beforeBinding);
     affected.unshift({
       id,
-      parentId,
       mode,
       agentSessionId: binding?.agent_session_id ?? null,
       agentId: binding?.agent_key ?? null,
@@ -553,13 +552,11 @@ export class TaskLifecycleStore {
   private readDeleteInfo(id: string): {
     activeShares: number;
     externalParent: DeletedExternalParent | undefined;
-    parentId: string | null;
   } {
     const row = this.store.db
       .prepare(
         `SELECT
            (SELECT COUNT(*) FROM shares WHERE task_id = ? AND shared_at IS NOT NULL) AS active_shares,
-           t.parent_id,
            r.remote_host,
            r.remote_task_id
          FROM tasks t
@@ -570,14 +567,12 @@ export class TaskLifecycleStore {
       .get(id, id) as
       | {
           active_shares: number;
-          parent_id: string | null;
           remote_host: string | null;
           remote_task_id: string | null;
         }
       | undefined;
     return {
       activeShares: row?.active_shares ?? 0,
-      parentId: row?.parent_id ?? null,
       externalParent:
         row?.remote_host && row.remote_task_id
           ? {

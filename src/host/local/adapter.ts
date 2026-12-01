@@ -191,10 +191,7 @@ export function createLocalTaskHost(deps: {
   bashOutputLimit?: number;
   agentIds?: readonly string[];
   pushService?: Pick<PushService, "sendClose">;
-  broadcast?: (
-    event: AgentEvent,
-    options?: { readonly scopeAncestors?: ReadonlySet<string> },
-  ) => void;
+  broadcast?: (event: AgentEvent) => void;
   cancelTimeoutMs?: number;
 }): LocalTaskHost {
   const { store, tasks } = deps;

@@ -24,16 +24,7 @@ const SSE_HEARTBEAT_FRAME = "event: heartbeat\ndata: {}\n\n";
 
 export interface SseScopeFacts {
   isLiveLocalTask(taskId: string): boolean;
-  isLocalTask(taskId: string): boolean;
   isTaskInSubtree(taskId: string, scopeTaskId: string): boolean;
-}
-
-export interface BroadcastOptions {
-  /**
-   * Pre-computed ancestry (taskId + its ancestors) for events broadcast
-   * after the task has been removed from the store (e.g. task_deleted).
-   */
-  readonly scopeAncestors?: ReadonlySet<string>;
 }
 
 export interface SseClient {
@@ -218,16 +209,9 @@ export class SseManager {
     }
   }
 
-  private matchesLocalTask(
-    client: SseClient,
-    taskId: string | null,
-    scopeAncestors?: ReadonlySet<string>,
-  ): boolean {
+  private matchesScope(client: SseClient, taskId: string | null): boolean {
     if (client.scopeTaskId === undefined) return true;
     if (taskId === null) return false;
-    if (scopeAncestors !== undefined) {
-      return scopeAncestors.has(client.scopeTaskId);
-    }
     return (
       this.scopeFacts?.isTaskInSubtree(taskId, client.scopeTaskId) ?? false
     );
@@ -261,7 +245,7 @@ export class SseManager {
     let rawOutputFrame: string | null = null;
     for (const client of snapshot) {
       if (client.res.writableEnded) continue;
-      if (!this.matchesLocalTask(client, entry.feed)) continue;
+      if (!this.matchesScope(client, entry.feed)) continue;
       feedFrame ??= `data: ${JSON.stringify(entry)}\n\n`;
       try {
         client.res.write(feedFrame);
@@ -284,47 +268,28 @@ export class SseManager {
   /**
    * Broadcast an event to connected SSE clients matching the event's task scope.
    */
-  broadcast(event: AgentEvent, options?: BroadcastOptions): void {
+  broadcast(event: AgentEvent): void {
     const rawTaskId = (event as Record<string, unknown>).taskId;
     const taskId = typeof rawTaskId === "string" ? rawTaskId : null;
     const snapshot = [...this.clients.values()];
     for (const client of snapshot) {
       if (client.res.writableEnded) continue;
-      if (!this.matchesLocalTask(client, taskId, options?.scopeAncestors)) {
-        continue;
-      }
+      if (!this.matchesScope(client, taskId)) continue;
       this.sendEvent(client, event);
     }
   }
 
   /**
    * Relay a raw upstream SSE frame byte-identical to subscribers reached by
-   * `localParentTaskId`. Unscoped subscribers skip frames whose task is local
-   * (they already received the local publication); scoped subscribers apply the
-   * normal subtree membership check against `localParentTaskId`.
+   * `localParentTaskId` (unscoped subscribers, plus scoped subscribers whose
+   * scope contains `localParentTaskId`).
    */
-  relayRawFrame(
-    rawFrame: string,
-    localParentTaskId: string,
-    frameTaskId: string | null,
-  ): void {
+  relayRawFrame(rawFrame: string, localParentTaskId: string): void {
     const snapshot = [...this.clients.values()];
     if (snapshot.length === 0) return;
-    const taskIsLocal =
-      frameTaskId !== null &&
-      (this.scopeFacts?.isLocalTask(frameTaskId) ?? false);
     for (const client of snapshot) {
       if (client.res.writableEnded) continue;
-      if (client.scopeTaskId === undefined) {
-        if (taskIsLocal) continue;
-      } else if (!(
-        this.scopeFacts?.isTaskInSubtree(
-          localParentTaskId,
-          client.scopeTaskId,
-        ) ?? false
-      )) {
-        continue;
-      }
+      if (!this.matchesScope(client, localParentTaskId)) continue;
       try {
         client.res.write(rawFrame);
       } catch (err) {
@@ -348,17 +313,7 @@ export class SseManager {
     let disconnected = 0;
     for (const client of snapshot) {
       if (client.res.writableEnded) continue;
-      if (
-        client.scopeTaskId !== undefined &&
-        !(
-          this.scopeFacts?.isTaskInSubtree(
-            localParentTaskId,
-            client.scopeTaskId,
-          ) ?? false
-        )
-      ) {
-        continue;
-      }
+      if (!this.matchesScope(client, localParentTaskId)) continue;
       disconnected += 1;
       try {
         client.res.end();
