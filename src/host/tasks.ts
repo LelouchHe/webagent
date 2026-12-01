@@ -19,7 +19,6 @@ import {
 import type { Store } from "../store/index.ts";
 import { AgentNotReadyError, TaskNotFoundError } from "../task/index.ts";
 import { buildTaskCreatedSystemMessage } from "../task-created-message.ts";
-import type { RemoteChildTaskSummary } from "../types.ts";
 import type { LocalTaskHost } from "./local/adapter.ts";
 import { recordTaskCancelEvent } from "./local/task-cancel-record.ts";
 import type { HostRegistry, RemoteTaskTarget } from "./remote/registry.ts";
@@ -45,13 +44,13 @@ export interface RoutedRemoteHost {
   create?: RemoteTaskCreateTransport["create"];
   hasConnections?: () => boolean;
   listRemoteChildren?: (taskId: string) => Promise<TaskListItem[]>;
-  listRemoteChildrenOf?: HostRegistry["listRemoteChildrenOf"];
   resolveRemoteChild?: HostRegistry["resolveRemoteChild"];
   resolveRemoteChildByTaskId?: HostRegistry["resolveRemoteChildByTaskId"];
   cancelRemote?: HostRegistry["cancelRemote"];
   deleteRemote?: HostRegistry["deleteRemote"];
   queryRemote?: HostRegistry["queryRemote"];
   readRemote?: HostRegistry["readRemote"];
+  forwardHttpRequest?: HostRegistry["forwardHttpRequest"];
 }
 
 export type CancelRoute =
@@ -141,46 +140,26 @@ export function createTaskHost(deps: {
     },
 
     async listRestTasks(_caller, input): Promise<TaskListEntry[]> {
-      const { publicTasks, externalParents } = local.listRestTasksLocal(input);
-      const remoteTasks: RemoteChildTaskSummary[] = (
-        (await remote?.listRemoteChildrenOf?.(
-          new Set(publicTasks.map((task) => task.id)),
-        )) ?? []
-      )
-        .filter(
-          (item): item is typeof item & { host: string } =>
-            typeof item.host === "string",
-        )
-        .map((item) => ({
-          id: item.id,
-          host: item.host,
-          parentId: item.parentTaskId,
-          title: item.title ?? null,
-          ...(item.workflowStatus !== undefined
-            ? { workflowStatus: item.workflowStatus }
-            : {}),
-          ...(item.unreachable ? { unreachable: true } : {}),
-        }));
-      return [...publicTasks, ...remoteTasks, ...externalParents];
+      return local.listRestTasks(input);
     },
 
-    getStatus(caller, input) {
+    async getStatus(caller, input) {
       return local.getStatus(caller, input);
     },
 
-    getDetail(caller, input) {
+    async getDetail(caller, input) {
       return local.getDetail(caller, input);
     },
 
-    getSnapshot(_caller, input) {
+    async getSnapshot(_caller, input) {
       return local.getSnapshot(input);
     },
 
-    getEvents(caller, input) {
+    async getEvents(caller, input) {
       return local.getEvents(caller, input);
     },
 
-    listPermissions(_caller, taskId) {
+    async listPermissions(_caller, taskId) {
       return local.listPermissions(taskId);
     },
 
@@ -192,7 +171,7 @@ export function createTaskHost(deps: {
       return local.startBash(taskId, readInput);
     },
 
-    cancelBash(_caller, taskId) {
+    async cancelBash(_caller, taskId) {
       return local.cancelBash(taskId);
     },
 
@@ -220,11 +199,11 @@ export function createTaskHost(deps: {
       return local.respondPermission(taskId, requestId, readInput);
     },
 
-    archive(_caller, taskId) {
+    async archive(_caller, taskId) {
       return local.archive(taskId);
     },
 
-    unarchive(_caller, taskId) {
+    async unarchive(_caller, taskId) {
       return local.unarchive(taskId);
     },
 
@@ -246,10 +225,7 @@ export function createTaskHost(deps: {
       const assertCaller = () => {
         if (caller.kind !== "agent") return;
         local.assertAgentCaller(caller);
-        if (
-          input.parentId !== caller.taskId ||
-          input.inheritFromTaskId !== caller.taskId
-        ) {
+        if (input.parentId !== caller.taskId) {
           throw new Error("target_not_allowed");
         }
       };
@@ -280,10 +256,10 @@ export function createTaskHost(deps: {
         });
       };
 
-      if (target.host === undefined) {
+      if (target.host === undefined || target.host === null) {
         const localOutcome = await local.create(
           caller,
-          { ...input, agentId: target.agentId },
+          { ...input, agentId: target.agentId, host: target.host },
           assertCaller,
         );
         const { result } = localOutcome;
@@ -316,6 +292,12 @@ export function createTaskHost(deps: {
         throw new TaskRemoteCreateConfigError("thinking");
       }
       const remoteHost = target.host;
+      if (!remoteHost.trim()) {
+        throw new TaskCreateInputError(
+          "invalid_remote_host",
+          "host must be a non-empty string",
+        );
+      }
       const agentId = target.agentId;
       if (agentId === undefined) {
         throw new TaskCreateInputError(
@@ -327,16 +309,7 @@ export function createTaskHost(deps: {
       if (caller.kind === "user") {
         if (!localParentId.trim()) throw new Error("parent_not_found");
         const localParent = store.getTaskIncludingDeleted(localParentId);
-        if (!localParent) {
-          if (caller.tokenName !== undefined) {
-            throw new TaskCreateInputError(
-              "invalid_remote_host",
-              "Cannot relay a remote target for an external parent",
-            );
-          }
-          throw new Error("parent_not_found");
-        }
-        if (localParent.deleted_at !== null) {
+        if (localParent?.deleted_at !== null) {
           throw new Error("parent_not_found");
         }
       }

@@ -158,6 +158,10 @@ permission requests), or `null` when none has been observed. Unlike
 `lastEventAt`, it ignores user and system events, so a running turn with no
 agent activity is a silence signal rather than an activity claim.
 
+`task_list` keeps its live remote `/status` reads (parallel per direct remote
+child with `unreachable` when a read fails or the watch is down), distinct from
+REST `GET /api/v1/tasks`, which reads local storage only.
+
 ### `task_query`
 
 List a flat index of persisted event rows for the current Task or one visible
@@ -335,7 +339,10 @@ between.
 
 `agent` is always a bare id; a value containing `@` is invalid. When the
 deployment has configured hosts, the schema adds a separate `host` field whose
-description lists those host names. Omit `host` or pass null to create locally.
+description lists those host names. Omit `host` or pass `null` to create
+locally (on the current/parent Task's host — meaning "do not select a remote
+host", distinct from REST `POST /api/v1/tasks` where `host: null` means
+"suppress addressing and create directly on the receiving service").
 Naming a remote `host` requires an explicit bare `agent` id; there is no
 inheritance across the host boundary.
 With no configured hosts, the field is absent from the schema. The target

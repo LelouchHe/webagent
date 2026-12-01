@@ -51,6 +51,13 @@ export function getBufferedRequestBody(
   return bufferedRequestBodies.get(req);
 }
 
+export function setBufferedRequestBody(
+  req: IncomingMessage,
+  bytes: Buffer,
+): void {
+  bufferedRequestBodies.set(req, bytes);
+}
+
 export function isTokensAdminWriteRoute(method: string, url: string): boolean {
   return (
     (method === "POST" && url === "/api/v1/tokens") ||
@@ -158,12 +165,14 @@ function writeStoredResponse(
   }
 }
 
-type BodyReadOutcome =
+export type BodyReadOutcome =
   | { kind: "ok"; bytes: Buffer }
   | { kind: "aborted" }
   | { kind: "error"; error: unknown };
 
-function readFullRequestBody(req: IncomingMessage): Promise<BodyReadOutcome> {
+export function readFullRequestBody(
+  req: IncomingMessage,
+): Promise<BodyReadOutcome> {
   return new Promise((resolve) => {
     const chunks: Buffer[] = [];
     let settled = false;
@@ -320,14 +329,29 @@ export interface OpsAdapter {
     res: ServerResponse,
     innerHandler: (req: IncomingMessage, res: ServerResponse) => Promise<void>,
   ): Promise<void>;
+  /**
+   * True when this node already holds a completed local ops record matching
+   * the request's `(caller, opId, fingerprint)` within TTL. Read-only.
+   */
+  hasCompleted(req: IncomingMessage, bodyBytes: Buffer): boolean;
 }
 
 export function createOpsAdapter(deps: OpsAdapterDeps): OpsAdapter {
   const clock = deps.clock ?? (() => Date.now());
+  const requestNowByRequest = new WeakMap<IncomingMessage, number>();
   const inFlight = new Map<
     string,
     { fingerprint: string; promise: Promise<StoredOpResponse> }
   >();
+
+  function requestOpsNow(req: IncomingMessage): number {
+    let now = requestNowByRequest.get(req);
+    if (now === undefined) {
+      now = clock();
+      requestNowByRequest.set(req, now);
+    }
+    return now;
+  }
 
   async function executeClaimed(
     req: IncomingMessage,
@@ -406,7 +430,7 @@ export function createOpsAdapter(deps: OpsAdapterDeps): OpsAdapter {
       return;
     }
 
-    const claimed = deps.ops.claim(key, fingerprint, clock());
+    const claimed = deps.ops.claim(key, fingerprint, requestOpsNow(req));
     if (claimed.kind === "conflict") {
       sendJsonError(
         res,
@@ -499,7 +523,11 @@ export function createOpsAdapter(deps: OpsAdapterDeps): OpsAdapter {
       return;
     }
 
-    const bodyResult = await readFullRequestBody(req);
+    const preBuffered = getBufferedRequestBody(req);
+    const bodyResult: BodyReadOutcome =
+      preBuffered !== undefined
+        ? { kind: "ok", bytes: preBuffered }
+        : await readFullRequestBody(req);
     if (bodyResult.kind === "aborted") {
       if (!isResponseClosed(res)) res.end();
       return;
@@ -530,8 +558,34 @@ export function createOpsAdapter(deps: OpsAdapterDeps): OpsAdapter {
     );
   }
 
+  function hasCompleted(req: IncomingMessage, bodyBytes: Buffer): boolean {
+    if (!deps.ops.hasCompleted) return false;
+    const method = (req.method ?? "GET").toUpperCase();
+    const url = req.url ?? "/";
+    const queryStart = url.indexOf("?");
+    const path = queryStart === -1 ? url : url.slice(0, queryStart);
+    if (
+      !path.startsWith("/api/") ||
+      !OPS_WRITE_METHODS.has(method) ||
+      isOpsRejectedRoute(method, url, path) ||
+      isOpsBypassedRoute(method, url, path)
+    ) {
+      return false;
+    }
+    const parsedOpId = parseClientOpIdHeader(req);
+    if (parsedOpId.kind !== "valid") return false;
+    const key = opIdentity(
+      OPS_NAMESPACE,
+      opCallerScope(deps.getPrincipal(req)),
+      parsedOpId.opId,
+    );
+    const fingerprint = computeRequestFingerprint(method, url, bodyBytes);
+    return deps.ops.hasCompleted(key, fingerprint, requestOpsNow(req));
+  }
+
   return {
     activeKeys: inFlight,
     handle,
+    hasCompleted,
   };
 }

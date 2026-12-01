@@ -58,7 +58,21 @@ export function createLocalTaskWrites(deps: LocalTaskWritesDeps) {
               : errorMessage(err),
         };
       }
-      const capturedLease = tasks.authority.leaseFor(taskId);
+      let activeLease = tasks.authority.leaseFor(taskId);
+      const inFlightResume = tasks.getPendingResume(taskId);
+      const isExecutionCurrent = () =>
+        tasks.authority.accepts(activeLease) &&
+        store.getBindingAgent(taskId) === execution.agentId;
+      const adoptMaterialization = (
+        materialized: Awaited<ReturnType<TaskManager["ensureResumed"]>>,
+      ) => {
+        if (
+          activeLease &&
+          materialized?.fromGeneration === activeLease.generation
+        ) {
+          activeLease = materialized.lease;
+        }
+      };
 
       const parsed = await readInput();
       if (parsed.kind === "invalid_json") {
@@ -74,15 +88,16 @@ export function createLocalTaskWrites(deps: LocalTaskWritesDeps) {
         };
       }
 
-      if (
-        !tasks.authority.accepts(capturedLease) ||
-        store.getBindingAgent(taskId) !== execution.agentId
-      ) {
-        return { kind: "execution_replaced" };
-      }
-
       try {
-        await tasks.ensureResumed(execution.bridge, taskId);
+        if (!isExecutionCurrent() && inFlightResume) {
+          adoptMaterialization(await inFlightResume);
+        }
+        if (!isExecutionCurrent()) {
+          return { kind: "execution_replaced" };
+        }
+        adoptMaterialization(
+          await tasks.ensureResumed(execution.bridge, taskId),
+        );
       } catch (err) {
         return {
           kind: "resume_failed",
@@ -90,10 +105,7 @@ export function createLocalTaskWrites(deps: LocalTaskWritesDeps) {
         };
       }
 
-      if (
-        !tasks.authority.accepts(capturedLease) ||
-        store.getBindingAgent(taskId) !== execution.agentId
-      ) {
+      if (!isExecutionCurrent()) {
         return { kind: "execution_replaced" };
       }
 

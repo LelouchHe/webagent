@@ -186,7 +186,6 @@ export function newOpId(): string {
 export function createTask(
   opts?: {
     cwd?: string;
-    inheritFromTaskId?: string | null;
     parentId?: string | null;
     title?: string;
     /**
@@ -214,7 +213,6 @@ export function createTask(
   };
   if (host) body.host = host;
   if (opts?.cwd) body.cwd = opts.cwd;
-  if (opts?.inheritFromTaskId) body.inheritFromTaskId = opts.inheritFromTaskId;
   if (opts?.parentId) body.parentId = opts.parentId;
   if (opts?.title !== undefined) body.title = opts.title;
   // Create stays single-shot (retries: 0) until hard-deleted tasks retain replay identity.

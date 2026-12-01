@@ -122,13 +122,20 @@ describe("task list egress with remote children", () => {
   let apiToken: string;
   let hostToken: string;
   let otherHostToken: string;
-  let asked: ReadonlySet<string> | null = null;
 
   before(async () => {
     root = mkdtempSync(join(tmpdir(), "webagent-host-list-"));
     mkdirSync(join(root, "public"));
     store = new Store(root);
     store.ensureRootTask(root);
+    store.recordRemoteChild(store.rootTaskId, "remote-child", "owner", {
+      data: {
+        kind: "task_created",
+        taskId: "remote-child",
+        taskTitle: "Remote child",
+      },
+      fromRef: "user",
+    });
     store.createDeferredRemoteTask({
       id: "remote-owned",
       cwd: root,
@@ -150,19 +157,6 @@ describe("task list egress with remote children", () => {
       authStore,
       hostRegistry: {
         listHostStatus: () => [],
-        async listRemoteChildrenOf(parentTaskIds) {
-          asked = parentTaskIds;
-          return [
-            {
-              id: "remote-child",
-              relation: "child",
-              host: "owner",
-              title: "Remote child",
-              workflowStatus: "done",
-              parentTaskId: store.rootTaskId,
-            },
-          ];
-        },
       },
       publicDir: join(root, "public"),
       dataDir: root,
@@ -188,11 +182,10 @@ describe("task list egress with remote children", () => {
     rmSync(root, { recursive: true, force: true });
   });
 
-  it("appends the remote children of the listed parents", async () => {
+  it("appends local remote-child placeholders without any remote calls", async () => {
     const response = await request(port, "/api/v1/tasks", apiToken);
     assert.equal(response.status, 200);
     const entries = response.body as Array<Record<string, unknown>>;
-    assert.deepEqual(new Set(asked ?? []), new Set([store.rootTaskId]));
     assert.deepEqual(
       entries.find((entry) => entry.id === "remote-child"),
       {
@@ -200,7 +193,6 @@ describe("task list egress with remote children", () => {
         host: "owner",
         parentId: store.rootTaskId,
         title: "Remote child",
-        workflowStatus: "done",
       },
     );
 
@@ -213,7 +205,10 @@ describe("task list egress with remote children", () => {
     const archivedEntries = archivedResponse.body as Array<
       Record<string, unknown>
     >;
-    assert.deepEqual(new Set(asked ?? []), new Set(["remote-owned"]));
+    assert.equal(
+      archivedEntries.find((entry) => entry.id === "remote-child"),
+      undefined,
+    );
     assert.deepEqual(
       archivedEntries.find((entry) => entry.id === "external-parent"),
       {

@@ -377,12 +377,11 @@ export type SendCollaborationMessageResult =
 
 export interface RestTaskCreateInput {
   cwd?: string;
-  inheritFromTaskId?: string;
   source?: string;
   parentId?: string;
   title?: string;
   agentId?: string;
-  host?: string;
+  host?: string | null;
   opId: string | null;
 }
 

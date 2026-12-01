@@ -146,9 +146,80 @@ time. An entry without a "closing condition" is a wish, not an issue.
   terminates the process, and otherwise it leaves the pump idle until a
   subsequent wake. *Closing:* the adapter catches
   head-read errors and schedules a pump retry.
-- **Remote rename and browser task routing are not yet cross-host.** Rename is
-  still local-only and the browser does not yet address remote Task entries.
-  *Closing:* implement cross-host naming (E7) and browser routing slices.
+- **Browser SSE relay and remote task tree projection are not yet wired.**
+  REST task-id addressing (including remote rename, reads, prompts, config,
+  cancel, bash, permissions, clear, compact, and create routing) is
+  implemented, while MCP tools remain scoped to explicit direct edges; browser
+  real-time SSE relay and task-tree projection land in the next slice (PR ③).
+  *Closing:* ship SSE relay (D4) and browser task-tree projection (D5).
+- **Deferred remote commands and two-endpoint messages only reject on explicit
+  routing reasons (and non-TaskHost routes remain local).** Deferred single-task
+  commands (`archive`, `unarchive`, `DELETE`, `prompt` with attachment
+  references) and two-endpoint `POST /api/v1/tasks/:id/messages` never fan out:
+  the routing layer returns `409 remote_unsupported` without forwarding only
+  when scoped and hitting locally or when the target (either end for messages)
+  is a direct remote child (including when that owner is offline). Everything
+  else falls through to the local handler, so a remote descendant deeper than a
+  direct child addressed directly on the hub returns the local handler's `404`
+  instead of `409 remote_unsupported` (preserving local idempotent replay and
+  preventing stale cascade deletes from triggering global searches). Attachment
+  uploads/downloads (`404`/`401`), share links (`404`), inbox consumption
+  (materializes on the hub with defaults), and file viewer (reads hub local
+  paths) are deferred out of the MVP task core. *Closing:* implement the
+  contract-12 follow-up slices.
+- **Self-pointing `[hosts.<name>]` aliases are a configuration error.** Because
+  a service has no global instance identity, configuring a host alias that
+  points back to the same service causes `host: "<self>"` create placement to
+  treat the parent as local on the receiving side rather than forming a remote
+  edge. *Closing:* operational configuration limit; do not configure a host
+  pointing to itself.
+- **Unlink race before an addressed request arrives.** If a remote child edge is
+  detached (`child_left` / unarchive / delete) while an addressed request is in
+  flight, the request may still reach the owner before the edge removal commits
+  or return `404 task_not_routed` immediately after. *Closing:* accepted
+  distributed consistency boundary; no global distributed lock.
+- **R1 can share a title with a hub sibling task.** Sibling title uniqueness is
+  enforced only within each instance's SQLite table, never across hosts;
+  callers disambiguate by task id. *Closing:* accepted design boundary.
+- **Nonexistent task id lookups fan out sequentially across all in-scope direct
+  children.** Because addressing performs no caching, learning, or probing, a
+  `404 task_not_routed` visits every in-scope direct child branch before
+  returning `404`. *Closing:* add optional next-hop caching or SSE route
+  learning in contract-12 if fan-out latency becomes observable.
+- **Owner database reset / history replacement is not covered by recovery.** If
+  an owner replaces its SQLite database while keeping the same host URL, hub
+  cursors and client snapshots do not reconcile the reset history. *Closing:*
+  explicit DB-reset recovery flow in contract-12.
+- **Per-hop full-response timeouts can exhaust an outer request's budget in
+  nested searches.** When a deep branch hangs for the per-hop timeout, the
+  outer hop's own timeout can fire before a healthy sibling branch is tried.
+  Under Keep it simple, nested fan-out search is best effort within the
+  request's total deadline and does not propagate remaining-deadline headers.
+  *Closing:* add optional route caching or deadline propagation only if deep
+  multi-hop fan-out stalls become observable in practice.
+- **Unregistered methods or paths under `/api/v1/tasks/{id}/…` are forwarded by
+  the default prefix matcher.** Requests such as `GET /api/v1/tasks/R1/status?x=1`,
+  unregistered subpaths, or wrong HTTP methods under a routed task id are
+  forwarded rather than rejected by a duplicated route table, returning either
+  the owner's route-level `404` (terminal, passed back verbatim) or a gateway
+  error when the owner is offline. *Closing:* accepted boundary under Keep it
+  simple (clients do not send unregistered paths; no route table is maintained
+  in `task-routing.ts`).
+- **Generation reuse ABA boundary after hard delete + task-id rebuild.** Even
+  after removing the long-lived empty-slot transition Map, generation numbers
+  can still be reused if a task id is hard-deleted and later recreated with the
+  exact same id, so an in-flight lease captured before the hard delete would
+  share `(taskId, generation)`. *Closing:* accepted boundary (task ids are
+  UUIDs or deterministic op ids never reused after delete); no extra counter
+  added.
+- **`setConfig` returns `409` if a separate warm-up starts and finishes while
+  the `PUT` body is still being read.** On a cold deferred R1, if `setConfig`
+  captures generation `G1` before `readInput()` when no resume is in flight yet,
+  and another connection starts and completes empty-slot materialization to `G2`
+  before the small JSON body finishes arriving, `setConfig` has no pre-captured
+  resume promise and returns `409 execution_replaced`. *Closing:* accepted rare
+  race boundary (client retries once against the now-warm task); no extra
+  tracking mechanism added.
 - **An offline owner blocks deleting its hub parent.** Deleting a hub task (or
   exiting Root) synchronously deletes each remote child first; while an owner is
   offline or unreachable, the delete fails and preserves the parent (analogous

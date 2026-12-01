@@ -550,7 +550,7 @@ describe("Task REST API", () => {
       }
     });
 
-    it("rejects an unknown parent task with 400", async () => {
+    it("rejects an unknown parent task with 404 task_not_routed", async () => {
       const res = await makeRequest(
         port,
         "POST",
@@ -558,8 +558,11 @@ describe("Task REST API", () => {
         JSON.stringify({ parentId: "no-such-task" }),
       );
 
-      assert.equal(res.status, 400);
-      assert.match(res.body, /Parent task not found/);
+      assert.equal(res.status, 404);
+      assert.deepEqual(JSON.parse(res.body), {
+        error: "Task not found",
+        code: "task_not_routed",
+      });
       assert.deepEqual(store.listTasks(), []);
     });
 
@@ -612,8 +615,7 @@ describe("Task REST API", () => {
       assert.equal(body.cwd, tmpDir);
     });
 
-    it("creates a task inheriting from another", async () => {
-      // Create first task to inherit from
+    it("rejects retired inheritFromTaskId field on create", async () => {
       const res1 = await makeRequest(port, "POST", "/api/v1/tasks", "{}");
       const s1 = JSON.parse(res1.body);
 
@@ -623,9 +625,8 @@ describe("Task REST API", () => {
         "/api/v1/tasks",
         JSON.stringify({ inheritFromTaskId: s1.id }),
       );
-      assert.equal(res2.status, 201);
-      const s2 = JSON.parse(res2.body);
-      assert.notEqual(s2.id, s1.id);
+      assert.equal(res2.status, 400);
+      assert.match(res2.body, /inheritFromTaskId/);
     });
 
     it("creates a task with source field", async () => {

@@ -5,6 +5,7 @@ import type {
   GetTaskSnapshotResult,
   GetTaskStatusResult,
   RestTaskListInput,
+  TaskListEntry,
   UserCaller,
 } from "../../api/index.ts";
 import {
@@ -16,7 +17,11 @@ import { abbreviateHomePath } from "../../home-path.ts";
 import { isoFromMillis, isoFromMillisOrNull } from "../../shared/time.ts";
 import type { Store } from "../../store/index.ts";
 import type { TaskManager } from "../../task/index.ts";
-import type { ExternalParentTaskSummary, TaskSummary } from "../../types.ts";
+import type {
+  ExternalParentTaskSummary,
+  RemoteChildTaskSummary,
+  TaskSummary,
+} from "../../types.ts";
 
 export function buildActivationFields(
   store: Store,
@@ -53,11 +58,6 @@ export interface LocalTaskReadsDeps {
   store: Store;
   tasks?: TaskManager;
   attachmentSecret: Buffer;
-}
-
-export interface LocalRestTaskList {
-  publicTasks: TaskSummary[];
-  externalParents: ExternalParentTaskSummary[];
 }
 
 export function createLocalTaskReads(deps: LocalTaskReadsDeps) {
@@ -113,7 +113,7 @@ export function createLocalTaskReads(deps: LocalTaskReadsDeps) {
   }
 
   return {
-    listRestTasksLocal(input: RestTaskListInput): LocalRestTaskList {
+    listRestTasks(input: RestTaskListInput): TaskListEntry[] {
       const archivedIds = store.listArchivedTaskIds();
       const listedTasks = store.listTasks({
         ...(input.source ? { source: input.source } : {}),
@@ -139,6 +139,19 @@ export function createLocalTaskReads(deps: LocalTaskReadsDeps) {
         isRoot: store.isRootTaskId(task.id),
         archived: archivedIds.has(task.id),
       }));
+      const parentIds = new Set(publicTasks.map((task) => task.id));
+      const remoteTasks: RemoteChildTaskSummary[] = store
+        .listRemoteChildren()
+        .filter((link) => parentIds.has(link.local_task_id))
+        .map((link) => ({
+          id: link.remote_task_id,
+          host: link.remote_host,
+          parentId: link.local_task_id,
+          title: store.getRemoteChildTitle(
+            link.local_task_id,
+            link.remote_task_id,
+          ),
+        }));
       const externalParents: ExternalParentTaskSummary[] = [
         ...new Set(
           listedTasks
@@ -151,7 +164,7 @@ export function createLocalTaskReads(deps: LocalTaskReadsDeps) {
         parentId: null,
         title: null,
       }));
-      return { publicTasks, externalParents };
+      return [...publicTasks, ...remoteTasks, ...externalParents];
     },
 
     getStatus(

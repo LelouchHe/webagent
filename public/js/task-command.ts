@@ -898,7 +898,6 @@ async function executeCreateTask(
     parentId: currentTaskId,
     cwd,
     title,
-    inheritFromTaskId: currentTaskId,
     ...(agentId !== undefined ? { agentId } : {}),
   };
 

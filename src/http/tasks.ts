@@ -245,11 +245,14 @@ async function handleBootstrap(ctx: RouteContext): Promise<void> {
   }
 }
 
-function handleArchive(ctx: RouteContext, rawTaskId: string): void {
+async function handleArchive(
+  ctx: RouteContext,
+  rawTaskId: string,
+): Promise<void> {
   const { req, res, deps } = ctx;
   const caller = toUserCaller(principalByRequest.get(req));
   const taskId = decodeURIComponent(rawTaskId);
-  const result = deps.taskOps.archive(caller, taskId);
+  const result = await deps.taskOps.archive(caller, taskId);
   switch (result.kind) {
     case "not_found":
       json(res, HTTP_STATUS.NOT_FOUND, { error: "Task not found" });
@@ -276,11 +279,14 @@ function handleArchive(ctx: RouteContext, rawTaskId: string): void {
   }
 }
 
-function handleUnarchive(ctx: RouteContext, rawTaskId: string): void {
+async function handleUnarchive(
+  ctx: RouteContext,
+  rawTaskId: string,
+): Promise<void> {
   const { req, res, deps } = ctx;
   const caller = toUserCaller(principalByRequest.get(req));
   const taskId = decodeURIComponent(rawTaskId);
-  const result = deps.taskOps.unarchive(caller, taskId);
+  const result = await deps.taskOps.unarchive(caller, taskId);
   switch (result.kind) {
     case "not_found":
       json(res, HTTP_STATUS.NOT_FOUND, { error: "Task not found" });
@@ -312,7 +318,7 @@ function handleUnarchive(ctx: RouteContext, rawTaskId: string): void {
   }
 }
 
-function parseCreateTaskBody(
+export function parseCreateTaskBody(
   rawText: string,
 ):
   | { ok: true; body: CreateTaskRequest }
@@ -325,16 +331,39 @@ function parseCreateTaskBody(
   }
   const parsed = CreateTaskRequestSchema.safeParse(raw);
   if (!parsed.success) {
-    const field = parsed.error.issues[0]?.path[0];
+    const field = parsed.error.issues[0].path[0];
     return {
       ok: false,
       payload: {
         error:
-          field === "host"
-            ? "host must be a string"
-            : field === "agentId"
-              ? "agentId must be a string"
-              : "Invalid task create request body",
+          field === "inheritFromTaskId"
+            ? "inheritFromTaskId is no longer supported; tasks inherit config from their parent"
+            : field === "host"
+              ? "host must be a string or null"
+              : field === "agentId"
+                ? "agentId must be a string"
+                : "Invalid task create request body",
+      },
+    };
+  }
+  if (
+    typeof parsed.data.parentId === "string" &&
+    parsed.data.parentId.trim() === ""
+  ) {
+    return {
+      ok: false,
+      payload: {
+        error: "parentId must be a non-empty string",
+        code: "external_parent_required",
+      },
+    };
+  }
+  if (typeof parsed.data.host === "string" && parsed.data.host.trim() === "") {
+    return {
+      ok: false,
+      payload: {
+        error: "host must be a non-empty string",
+        code: "invalid_remote_host",
       },
     };
   }
@@ -361,7 +390,6 @@ async function handleCreateTask(ctx: RouteContext): Promise<void> {
   try {
     const outcome = await deps.taskOps.createFromRest(caller, {
       cwd: body.cwd,
-      inheritFromTaskId: body.inheritFromTaskId ?? undefined,
       source: body.source,
       parentId: body.parentId ?? undefined,
       title: body.title,
@@ -418,8 +446,13 @@ function handleTaskSubroutes(ctx: RouteContext): RouteDispatchResult {
   if (permListMatch && req.method === "GET") {
     const caller = toUserCaller(principalByRequest.get(req));
     const taskId = decodeURIComponent(permListMatch[1]);
-    json(res, HTTP_STATUS.OK, deps.taskOps.listPermissions(caller, taskId));
-    return true;
+    return (async () => {
+      json(
+        res,
+        HTTP_STATUS.OK,
+        await deps.taskOps.listPermissions(caller, taskId),
+      );
+    })();
   }
 
   // POST /api/v1/tasks/:id/permissions/:reqId
@@ -467,8 +500,7 @@ function handleTaskSubroutes(ctx: RouteContext): RouteDispatchResult {
     /^\/api\/v1\/tasks\/([^/]+)\/archive\/?(?:\?.*)?$/,
   );
   if (archiveMatch && req.method === "POST") {
-    handleArchive(ctx, archiveMatch[1]);
-    return true;
+    return handleArchive(ctx, archiveMatch[1]);
   }
 
   // POST /api/v1/tasks/:id/unarchive
@@ -476,8 +508,7 @@ function handleTaskSubroutes(ctx: RouteContext): RouteDispatchResult {
     /^\/api\/v1\/tasks\/([^/]+)\/unarchive\/?(?:\?.*)?$/,
   );
   if (unarchiveMatch && req.method === "POST") {
-    handleUnarchive(ctx, unarchiveMatch[1]);
-    return true;
+    return handleUnarchive(ctx, unarchiveMatch[1]);
   }
 
   return false;
@@ -506,16 +537,17 @@ export function handleTaskRoutes(ctx: RouteContext): RouteDispatchResult {
     // GET /api/v1/tasks/:id
     if (req.method === "GET") {
       const warm = requestParams.get("warm") === "1";
-      const result = deps.taskOps.getDetail(
-        toUserCaller(principalByRequest.get(req)),
-        { taskId, warm },
-      );
-      if (result.kind === "not_found") {
-        json(res, HTTP_STATUS.NOT_FOUND, { error: "Task not found" });
-        return true;
-      }
-      json(res, HTTP_STATUS.OK, result.data, req);
-      return true;
+      return (async () => {
+        const result = await deps.taskOps.getDetail(
+          toUserCaller(principalByRequest.get(req)),
+          { taskId, warm },
+        );
+        if (result.kind === "not_found") {
+          json(res, HTTP_STATUS.NOT_FOUND, { error: "Task not found" });
+          return;
+        }
+        json(res, HTTP_STATUS.OK, result.data, req);
+      })();
     }
 
     // DELETE /api/v1/tasks/:id

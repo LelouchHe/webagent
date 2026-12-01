@@ -52,7 +52,6 @@ describe("api module", () => {
     };
     const result = await api.createTask({
       cwd: "/tmp",
-      inheritFromTaskId: "s0",
       parentId: "s-parent",
     });
     assert.equal(fetchCalls.length, 1);
@@ -60,7 +59,6 @@ describe("api module", () => {
     assert.equal(fetchCalls[0].init!.method, "POST");
     const body = JSON.parse(fetchCalls[0].init!.body as string);
     assert.equal(body.cwd, "/tmp");
-    assert.equal(body.inheritFromTaskId, "s0");
     assert.equal(body.parentId, "s-parent");
     assert.equal(result.id, "s1");
   });

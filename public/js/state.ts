@@ -728,20 +728,17 @@ export function setBusy(on: boolean) {
 
 export function requestNewTask({
   cwd,
-  inheritFromTaskId = state.taskId,
   parentId = state.taskId,
   agentId,
   onError,
 }: {
   cwd?: string;
-  inheritFromTaskId?: string | null;
   parentId?: string | null;
   agentId?: string | null;
   onError?: (err: unknown) => void;
 } = {}) {
   void createNewTaskRequest({
     cwd,
-    inheritFromTaskId,
     parentId,
     agentId,
     onError,
@@ -749,19 +746,17 @@ export function requestNewTask({
 }
 
 export function requestBootstrapTask(): void {
-  void createNewTaskRequest({ bootstrap: true, inheritFromTaskId: null });
+  void createNewTaskRequest({ bootstrap: true });
 }
 
 export async function createNewTaskRequest({
   cwd,
-  inheritFromTaskId = state.taskId,
   parentId = state.taskId,
   agentId,
   bootstrap = false,
   onError,
 }: {
   cwd?: string;
-  inheritFromTaskId?: string | null;
   parentId?: string | null;
   agentId?: string | null;
   bootstrap?: boolean;
@@ -786,10 +781,7 @@ export async function createNewTaskRequest({
   try {
     const task = bootstrap
       ? await api.bootstrapTask(clientOpId)
-      : await api.createTask(
-          { cwd, inheritFromTaskId, parentId, agentId },
-          clientOpId,
-        );
+      : await api.createTask({ cwd, parentId, agentId }, clientOpId);
     state.newTaskRequestInFlight = false;
     if (!isCurrentRequest()) {
       // A superseded create (or a new connection) owns the metadata now; its

@@ -214,14 +214,12 @@ describe("MCP Task tool host", () => {
       agentId: "copilot",
       host: "mini",
       parentId: "alpha",
-      inheritFromTaskId: "alpha",
       title: "Remote",
     });
     await create.create(principal(), {
       opId: null,
       agentId: "copilot",
       parentId: "alpha",
-      inheritFromTaskId: "alpha",
       title: "Local",
     });
 
@@ -249,6 +247,7 @@ describe("MCP Task tool host", () => {
       {
         opId: null,
         agentId: "test-agent",
+        host: null,
         parentId: "external-parent",
         title: "Owner child",
         cwd: dir,
@@ -269,8 +268,7 @@ describe("MCP Task tool host", () => {
         cwd: dir,
       },
     );
-    assert.equal(relayRes.kind, "input");
-    assert.equal(relayRes.code, "invalid_remote_host");
+    assert.equal(relayRes.kind, "parent_not_found");
     assert.equal(remoteCalls, 0);
   });
 
@@ -286,7 +284,6 @@ describe("MCP Task tool host", () => {
       opId: null,
       agentId: "pi@mini",
       parentId: "alpha",
-      inheritFromTaskId: "alpha",
       title: "Invalid coordinate",
     });
     assert.equal(res.kind, "input");
@@ -309,6 +306,7 @@ describe("MCP Task tool host", () => {
       {
         opId: null,
         agentId: "test-agent",
+        host: null,
         parentId: "external-parent",
         title: "Remote child",
         cwd: dir,
@@ -372,6 +370,7 @@ describe("MCP Task tool host", () => {
         {
           opId: null,
           agentId: "missing",
+          host: null,
           parentId: "external-parent",
           title: "Remote child",
           cwd: dir,
@@ -385,6 +384,7 @@ describe("MCP Task tool host", () => {
         {
           opId: null,
           agentId: "test-agent",
+          host: null,
           parentId: "external-parent",
           title: "Remote child",
           cwd: join(dir, "missing"),
@@ -429,6 +429,7 @@ describe("MCP Task tool host", () => {
       {
         opId: null,
         agentId: "test-agent",
+        host: null,
         parentId: "external-parent",
         title: "Anchored remote child",
         cwd: dir,
@@ -807,7 +808,6 @@ describe("MCP Task tool host", () => {
         agentId: "test-agent",
         host: "mini",
         parentId: "alpha",
-        inheritFromTaskId: "alpha",
         title: "Stale remote child",
         model: "unsupported-but-unreachable",
       }),
@@ -889,7 +889,6 @@ describe("MCP Task tool host", () => {
       agentId: "test-agent",
       host: "mini",
       parentId: "alpha",
-      inheritFromTaskId: "alpha",
       title: "Remote child",
       cwd: "./remote-relative",
       source: "agent",
@@ -932,7 +931,6 @@ describe("MCP Task tool host", () => {
         agentId: "test-agent",
         host: "missing",
         parentId: "alpha",
-        inheritFromTaskId: "alpha",
         title: "Remote child",
       }),
       { kind: "host_not_configured", host: "missing" },
@@ -949,7 +947,6 @@ describe("MCP Task tool host", () => {
       opId: null,
       host: "mini",
       parentId: "alpha",
-      inheritFromTaskId: "alpha",
       title: "Missing agent",
     });
     assert.equal(res.kind, "input");
@@ -1001,7 +998,6 @@ describe("MCP Task tool host", () => {
         agentId: "test-agent",
         host: "mini",
         parentId: "alpha",
-        inheritFromTaskId: "alpha",
         title: "Remote child",
       }),
       { kind: "partial_success", host: "mini", remoteTaskId: "remote-child" },
@@ -1070,7 +1066,6 @@ describe("MCP Task tool host", () => {
         agentId: "test-agent",
         host: "owner",
         parentId: "alpha",
-        inheritFromTaskId: "alpha",
       });
       assert.equal(partialRes.kind, "partial_success");
       assert.equal(store.listRemoteChildren().length, 0);
@@ -1139,7 +1134,6 @@ describe("MCP Task tool host", () => {
       agentId: "owner-agent",
       host: "owner",
       parentId: "alpha",
-      inheritFromTaskId: "alpha",
     });
     const rows = store
       .getEvents("alpha")
@@ -1180,7 +1174,6 @@ describe("MCP Task tool host", () => {
         agentId: "test-agent",
         host: "mini",
         parentId: "alpha",
-        inheritFromTaskId: "alpha",
         title: "Remote child",
       }),
       { kind: "unknown", host: "mini", reason: "connection closed" },
@@ -1202,7 +1195,6 @@ describe("MCP Task tool host", () => {
         agentId: "test-agent",
         host: "mini",
         parentId: "alpha",
-        inheritFromTaskId: "alpha",
         title: "Remote child",
         model: "gpt-5",
       }),
@@ -1854,7 +1846,7 @@ describe("MCP Task tool host", () => {
           title: options.title as string,
           agentId: "test-agent",
           cwd,
-          parentId: inheritFromTaskId,
+          parentId: options.parentId as string,
           workflowStatus: "idle" as const,
           source,
           model: options.model as string,
@@ -1899,7 +1891,6 @@ describe("MCP Task tool host", () => {
       model: "m",
       thinking: "high",
       parentId: "alpha",
-      inheritFromTaskId: "alpha",
       source: "agent",
     });
     assert.equal(createRes.kind, "ok");
@@ -1955,7 +1946,6 @@ describe("MCP Task tool host", () => {
         opId: null,
         title: "Agent child",
         parentId: "alpha",
-        inheritFromTaskId: "alpha",
         source: "agent",
       });
       assert.equal(createdRes.kind, "ok");

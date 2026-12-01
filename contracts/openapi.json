@@ -23,6 +23,17 @@
           "minLength": 1,
           "maxLength": 128
         }
+      },
+      "ParentsScope": {
+        "name": "X-WebAgent-Parents",
+        "in": "header",
+        "required": false,
+        "description": "Service-to-service addressing scope naming a live task on the receiving instance whose local subtree is searched. Clients and browsers do not send this header; services set and replace it when forwarding along direct child edges.",
+        "schema": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        }
       }
     },
     "responses": {
@@ -62,6 +73,46 @@
           "application/json": {
             "schema": {
               "$ref": "./schemas/common.json#/$defs/ErrorResponse"
+            }
+          }
+        }
+      },
+      "TaskNotRouted": {
+        "description": "Task was not found locally or along any reachable direct child edge within scope",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "./schemas/tasks.json#/$defs/TaskNotRoutedError"
+            }
+          }
+        }
+      },
+      "RemoteUnsupported": {
+        "description": "Deferred cross-host command reached a remote task; run it on the owning instance",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "./schemas/tasks.json#/$defs/RemoteUnsupportedError"
+            }
+          }
+        }
+      },
+      "BadGateway": {
+        "description": "Upstream host unreachable or rejected credentials",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "./schemas/tasks.json#/$defs/RoutingGatewayError"
+            }
+          }
+        }
+      },
+      "GatewayTimeout": {
+        "description": "Upstream host timed out while addressing task",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "./schemas/tasks.json#/$defs/RoutingGatewayError"
             }
           }
         }
@@ -824,7 +875,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Local, remote child, and external parent task summaries",
+            "description": "Local tasks, local child-edge placeholders, and external parent placeholders (reads local storage only; makes zero remote requests)",
             "content": {
               "application/json": {
                 "schema": {
@@ -858,11 +909,51 @@
                 }
               }
             }
+          },
+          "404": {
+            "description": "Parent task was not routed within scope (code: task_not_routed) or soft-deleted create replay target (error: target_deleted)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "./schemas/tasks.json#/$defs/TaskNotRoutedError"
+                    },
+                    {
+                      "$ref": "./schemas/common.json#/$defs/ErrorResponse"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Upstream routing gateway failure (host_error / upstream_unauthorized) or remote create placement rejected, unknown, or partial_success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "./schemas/tasks.json#/$defs/RoutingGatewayError"
+                    },
+                    {
+                      "$ref": "./schemas/common.json#/$defs/ErrorResponse"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "504": {
+            "$ref": "#/components/responses/GatewayTimeout"
           }
         },
         "parameters": [
           {
             "$ref": "#/components/parameters/ClientOpId"
+          },
+          {
+            "$ref": "#/components/parameters/ParentsScope"
           }
         ]
       }
@@ -910,6 +1001,9 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "$ref": "#/components/parameters/ParentsScope"
           }
         ],
         "responses": {
@@ -922,6 +1016,15 @@
                 }
               }
             }
+          },
+          "404": {
+            "$ref": "#/components/responses/TaskNotRouted"
+          },
+          "502": {
+            "$ref": "#/components/responses/BadGateway"
+          },
+          "504": {
+            "$ref": "#/components/responses/GatewayTimeout"
           }
         }
       },
@@ -939,6 +1042,9 @@
           },
           {
             "$ref": "#/components/parameters/ClientOpId"
+          },
+          {
+            "$ref": "#/components/parameters/ParentsScope"
           }
         ],
         "responses": {
@@ -951,6 +1057,46 @@
                 }
               }
             }
+          },
+          "404": {
+            "$ref": "#/components/responses/TaskNotRouted"
+          },
+          "409": {
+            "description": "Remote delete unsupported (code: remote_unsupported), or local task busy / remote delete rejected / state changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "./schemas/tasks.json#/$defs/RemoteUnsupportedError"
+                    },
+                    {
+                      "$ref": "./schemas/common.json#/$defs/ErrorResponse"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Upstream routing gateway failure (host_error / upstream_unauthorized) or remote cascade delete outcome unknown",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "./schemas/tasks.json#/$defs/RoutingGatewayError"
+                    },
+                    {
+                      "$ref": "./schemas/common.json#/$defs/ErrorResponse"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "504": {
+            "$ref": "#/components/responses/GatewayTimeout"
           }
         }
       }
@@ -967,6 +1113,9 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "$ref": "#/components/parameters/ParentsScope"
           }
         ],
         "responses": {
@@ -979,6 +1128,15 @@
                 }
               }
             }
+          },
+          "404": {
+            "$ref": "#/components/responses/TaskNotRouted"
+          },
+          "502": {
+            "$ref": "#/components/responses/BadGateway"
+          },
+          "504": {
+            "$ref": "#/components/responses/GatewayTimeout"
           }
         }
       }
@@ -1003,6 +1161,9 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "$ref": "#/components/parameters/ParentsScope"
           }
         ],
         "responses": {
@@ -1015,6 +1176,15 @@
                 }
               }
             }
+          },
+          "404": {
+            "$ref": "#/components/responses/TaskNotRouted"
+          },
+          "502": {
+            "$ref": "#/components/responses/BadGateway"
+          },
+          "504": {
+            "$ref": "#/components/responses/GatewayTimeout"
           }
         }
       }
@@ -1079,6 +1249,9 @@
             "schema": {
               "type": "integer"
             }
+          },
+          {
+            "$ref": "#/components/parameters/ParentsScope"
           }
         ],
         "responses": {
@@ -1091,6 +1264,15 @@
                 }
               }
             }
+          },
+          "404": {
+            "$ref": "#/components/responses/TaskNotRouted"
+          },
+          "502": {
+            "$ref": "#/components/responses/BadGateway"
+          },
+          "504": {
+            "$ref": "#/components/responses/GatewayTimeout"
           }
         }
       }
@@ -1110,6 +1292,9 @@
           },
           {
             "$ref": "#/components/parameters/ClientOpId"
+          },
+          {
+            "$ref": "#/components/parameters/ParentsScope"
           }
         ],
         "requestBody": {
@@ -1136,11 +1321,20 @@
           "400": {
             "$ref": "#/components/responses/BadRequest"
           },
+          "404": {
+            "$ref": "#/components/responses/TaskNotRouted"
+          },
           "409": {
             "$ref": "#/components/responses/Conflict"
           },
+          "502": {
+            "$ref": "#/components/responses/BadGateway"
+          },
           "503": {
             "$ref": "#/components/responses/ServiceUnavailable"
+          },
+          "504": {
+            "$ref": "#/components/responses/GatewayTimeout"
           }
         }
       }
@@ -1160,6 +1354,9 @@
           },
           {
             "$ref": "#/components/parameters/ClientOpId"
+          },
+          {
+            "$ref": "#/components/parameters/ParentsScope"
           }
         ],
         "requestBody": {
@@ -1186,11 +1383,20 @@
           "400": {
             "$ref": "#/components/responses/BadRequest"
           },
+          "404": {
+            "$ref": "#/components/responses/TaskNotRouted"
+          },
           "409": {
             "$ref": "#/components/responses/Conflict"
           },
+          "502": {
+            "$ref": "#/components/responses/BadGateway"
+          },
           "503": {
             "$ref": "#/components/responses/ServiceUnavailable"
+          },
+          "504": {
+            "$ref": "#/components/responses/GatewayTimeout"
           }
         }
       }
@@ -1210,6 +1416,9 @@
           },
           {
             "$ref": "#/components/parameters/ClientOpId"
+          },
+          {
+            "$ref": "#/components/parameters/ParentsScope"
           }
         ],
         "responses": {
@@ -1222,6 +1431,15 @@
                 }
               }
             }
+          },
+          "404": {
+            "$ref": "#/components/responses/TaskNotRouted"
+          },
+          "502": {
+            "$ref": "#/components/responses/BadGateway"
+          },
+          "504": {
+            "$ref": "#/components/responses/GatewayTimeout"
           }
         }
       }
@@ -1249,6 +1467,9 @@
           },
           {
             "$ref": "#/components/parameters/ClientOpId"
+          },
+          {
+            "$ref": "#/components/parameters/ParentsScope"
           }
         ],
         "requestBody": {
@@ -1271,6 +1492,15 @@
                 }
               }
             }
+          },
+          "404": {
+            "$ref": "#/components/responses/TaskNotRouted"
+          },
+          "502": {
+            "$ref": "#/components/responses/BadGateway"
+          },
+          "504": {
+            "$ref": "#/components/responses/GatewayTimeout"
           }
         }
       }
@@ -1290,6 +1520,9 @@
           },
           {
             "$ref": "#/components/parameters/ClientOpId"
+          },
+          {
+            "$ref": "#/components/parameters/ParentsScope"
           }
         ],
         "requestBody": {
@@ -1312,6 +1545,15 @@
                 }
               }
             }
+          },
+          "404": {
+            "$ref": "#/components/responses/TaskNotRouted"
+          },
+          "502": {
+            "$ref": "#/components/responses/BadGateway"
+          },
+          "504": {
+            "$ref": "#/components/responses/GatewayTimeout"
           }
         }
       }
@@ -1331,6 +1573,9 @@
           },
           {
             "$ref": "#/components/parameters/ClientOpId"
+          },
+          {
+            "$ref": "#/components/parameters/ParentsScope"
           }
         ],
         "requestBody": {
@@ -1357,11 +1602,20 @@
           "400": {
             "$ref": "#/components/responses/BadRequest"
           },
+          "404": {
+            "$ref": "#/components/responses/TaskNotRouted"
+          },
           "409": {
             "$ref": "#/components/responses/Conflict"
           },
+          "502": {
+            "$ref": "#/components/responses/BadGateway"
+          },
           "503": {
             "$ref": "#/components/responses/ServiceUnavailable"
+          },
+          "504": {
+            "$ref": "#/components/responses/GatewayTimeout"
           }
         }
       }
@@ -1381,6 +1635,9 @@
           },
           {
             "$ref": "#/components/parameters/ClientOpId"
+          },
+          {
+            "$ref": "#/components/parameters/ParentsScope"
           }
         ],
         "requestBody": {
@@ -1403,6 +1660,15 @@
                 }
               }
             }
+          },
+          "404": {
+            "$ref": "#/components/responses/TaskNotRouted"
+          },
+          "502": {
+            "$ref": "#/components/responses/BadGateway"
+          },
+          "504": {
+            "$ref": "#/components/responses/GatewayTimeout"
           }
         }
       }
@@ -1422,6 +1688,9 @@
           },
           {
             "$ref": "#/components/parameters/ClientOpId"
+          },
+          {
+            "$ref": "#/components/parameters/ParentsScope"
           }
         ],
         "responses": {
@@ -1434,6 +1703,18 @@
                 }
               }
             }
+          },
+          "404": {
+            "$ref": "#/components/responses/TaskNotRouted"
+          },
+          "409": {
+            "$ref": "#/components/responses/RemoteUnsupported"
+          },
+          "502": {
+            "$ref": "#/components/responses/BadGateway"
+          },
+          "504": {
+            "$ref": "#/components/responses/GatewayTimeout"
           }
         }
       }
@@ -1453,6 +1734,9 @@
           },
           {
             "$ref": "#/components/parameters/ClientOpId"
+          },
+          {
+            "$ref": "#/components/parameters/ParentsScope"
           }
         ],
         "responses": {
@@ -1465,6 +1749,32 @@
                 }
               }
             }
+          },
+          "404": {
+            "$ref": "#/components/responses/TaskNotRouted"
+          },
+          "409": {
+            "description": "Remote unarchive unsupported (code: remote_unsupported) or local task/ancestor conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "./schemas/tasks.json#/$defs/RemoteUnsupportedError"
+                    },
+                    {
+                      "$ref": "./schemas/common.json#/$defs/ErrorResponse"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "502": {
+            "$ref": "#/components/responses/BadGateway"
+          },
+          "504": {
+            "$ref": "#/components/responses/GatewayTimeout"
           }
         }
       }
@@ -1484,6 +1794,9 @@
           },
           {
             "$ref": "#/components/parameters/ClientOpId"
+          },
+          {
+            "$ref": "#/components/parameters/ParentsScope"
           }
         ],
         "requestBody": {
@@ -1526,6 +1839,15 @@
                 }
               }
             }
+          },
+          "404": {
+            "$ref": "#/components/responses/TaskNotRouted"
+          },
+          "502": {
+            "$ref": "#/components/responses/BadGateway"
+          },
+          "504": {
+            "$ref": "#/components/responses/GatewayTimeout"
           }
         }
       }
@@ -1542,6 +1864,9 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "$ref": "#/components/parameters/ParentsScope"
           }
         ],
         "responses": {
@@ -1554,6 +1879,15 @@
                 }
               }
             }
+          },
+          "404": {
+            "$ref": "#/components/responses/TaskNotRouted"
+          },
+          "502": {
+            "$ref": "#/components/responses/BadGateway"
+          },
+          "504": {
+            "$ref": "#/components/responses/GatewayTimeout"
           }
         }
       }
@@ -1581,6 +1915,9 @@
           },
           {
             "$ref": "#/components/parameters/ClientOpId"
+          },
+          {
+            "$ref": "#/components/parameters/ParentsScope"
           }
         ],
         "requestBody": {
@@ -1603,6 +1940,29 @@
                 }
               }
             }
+          },
+          "404": {
+            "description": "Task was not routed within scope (code: task_not_routed) or permission request was not found / already handled (error: Permission not found)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "./schemas/tasks.json#/$defs/TaskNotRoutedError"
+                    },
+                    {
+                      "$ref": "./schemas/common.json#/$defs/ErrorResponse"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "502": {
+            "$ref": "#/components/responses/BadGateway"
+          },
+          "504": {
+            "$ref": "#/components/responses/GatewayTimeout"
           }
         }
       }
@@ -1622,6 +1982,9 @@
           },
           {
             "$ref": "#/components/parameters/ClientOpId"
+          },
+          {
+            "$ref": "#/components/parameters/ParentsScope"
           }
         ],
         "requestBody": {
@@ -1644,6 +2007,66 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "Invalid request body or source and target task must differ",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas/common.json#/$defs/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Task not routed within scope (code: task_not_routed), or local source/target/live task not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "./schemas/tasks.json#/$defs/TaskNotRoutedError"
+                    },
+                    {
+                      "$ref": "./schemas/common.json#/$defs/ErrorResponse"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Remote collaboration endpoint unsupported (code: remote_unsupported) or client operation ID conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "./schemas/tasks.json#/$defs/RemoteUnsupportedError"
+                    },
+                    {
+                      "$ref": "./schemas/common.json#/$defs/ErrorResponse"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "502": {
+            "$ref": "#/components/responses/BadGateway"
+          },
+          "503": {
+            "description": "Task manager not available",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas/common.json#/$defs/ErrorResponse"
+                }
+              }
+            }
+          },
+          "504": {
+            "$ref": "#/components/responses/GatewayTimeout"
           }
         }
       }

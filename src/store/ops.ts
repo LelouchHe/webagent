@@ -103,6 +103,19 @@ export class OpsStore {
     })();
   }
 
+  hasCompleted(
+    key: string,
+    fingerprint: string,
+    now: number = Date.now(),
+  ): boolean {
+    const row = this.db
+      .prepare(
+        "SELECT 1 FROM ops WHERE key = ? AND fingerprint = ? AND status IS NOT NULL AND ? - created_at < ?",
+      )
+      .get(key, fingerprint, now, OPS_TTL_MS);
+    return row !== undefined;
+  }
+
   complete(
     key: string,
     response: StoredOpResponse,

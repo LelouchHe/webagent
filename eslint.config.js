@@ -580,6 +580,29 @@ export default tseslint.config(
             noEntrypointDependency,
             noCommandsDependency,
             noOwnPackageIndex("host"),
+            {
+              group: ["**/store/**", "**/task/**"],
+              message:
+                "Routed Host modules compose host/local and host/remote ports; put local facts in host/local/ and transports in host/remote/.",
+            },
+            ...entrypointsFor(["api", "shared/sync", "contracts"]),
+          ],
+        },
+      ],
+    },
+  },
+  // Pre-existing top-level host/ debt pinned here (ratchet: may shrink, no new
+  // top-level host/*.ts files may add store/ or task/ imports).
+  {
+    files: ["src/host/tasks.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            noEntrypointDependency,
+            noCommandsDependency,
+            noOwnPackageIndex("host"),
             ...entrypointsFor([
               "store",
               "task",
@@ -587,6 +610,27 @@ export default tseslint.config(
               "shared/sync",
               "contracts",
             ]),
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ["src/host/link-sync.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            noEntrypointDependency,
+            noCommandsDependency,
+            noOwnPackageIndex("host"),
+            {
+              group: ["**/task/**"],
+              message:
+                "Routed Host modules compose host/local and host/remote ports; put local facts in host/local/ and transports in host/remote/.",
+            },
+            ...entrypointsFor(["store", "api", "shared/sync", "contracts"]),
           ],
         },
       ],

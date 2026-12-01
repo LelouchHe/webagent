@@ -10,7 +10,7 @@ export interface JsonSchemaObject {
   type?: string | string[];
   enum?: unknown[];
   const?: unknown;
-  properties?: Record<string, JsonSchema>;
+  properties?: Record<string, JsonSchema | false>;
   required?: string[];
   additionalProperties?: boolean;
   items?: JsonSchema;
@@ -293,6 +293,7 @@ function hasDisjointSharedProperty(a: JsonSchema, b: JsonSchema): boolean {
     if (!Object.prototype.hasOwnProperty.call(propsB, key)) continue;
     const pa = propsA[key];
     const pb = propsB[key];
+    if (pa === false || pb === false) continue;
     const paConst = Object.prototype.hasOwnProperty.call(pa, "const");
     const pbConst = Object.prototype.hasOwnProperty.call(pb, "const");
     if (
@@ -541,6 +542,14 @@ function compileObjectSchema(
   const requiredSet = new Set(required);
   const fields = propEntries.map(([propName, propSchema]) => {
     const propCtx = `${ctx}.properties.${propName}`;
+    if (propSchema === false) {
+      if (requiredSet.has(propName)) {
+        throw new Error(
+          `${propCtx}: forbidden property cannot also be required (fail closed)`,
+        );
+      }
+      return `${quoteKey(propName)}: z.never().optional()`;
+    }
     const hasDefault = Object.prototype.hasOwnProperty.call(
       propSchema,
       "default",

@@ -37,6 +37,106 @@ There is no multi-host protocol version. The host-scope removal uses the
 explicit cutover below; mixing old and new binaries or credentials is
 unsupported.
 
+## Addressing
+
+REST task commands address any task solely by its Task id. Addressing follows
+six principles:
+
+1. **`parentId` finds the owning service.** Like any Task id, `parentId` means
+   "find the service `N` that holds this task locally".
+2. **`host` on create is tri-state and interpreted by `N`.** Omitted creates
+   locally on `N`; `"X"` makes `N` place on its configured neighbor `X` by
+   sending `{ …, host: null }` with no `X-WebAgent-Parents` header; `null`
+   suppresses addressing and creates directly on the receiving service (local
+   parent if live locally, otherwise external parent on the caller's side).
+3. **Routing knows only direct children.** Each service inspects only its own
+   live local `tasks` and its own direct `remote_tasks` `child` edges — never
+   global topology.
+4. **Scope narrows first via `X-WebAgent-Parents`.** Incoming requests carry
+   either no header (unscoped = all live local tasks) or a single task id
+   `X-WebAgent-Parents: <rootId>` (scoped = `<rootId>`'s live local subtree).
+   The service narrows to that scope before checking local hits or direct child
+   edges:
+   - target is live locally within scope → execute locally (terminal);
+   - target matches a direct child edge within scope → forward directly to that
+     edge;
+   - otherwise → forward the exact request sequentially to each candidate child
+     edge within scope, replacing `X-WebAgent-Parents` with that edge's child
+     task id and authenticating with the per-hop peer bearer token.
+   Browsers and external clients do not send `X-WebAgent-Parents`; services add
+   and replace it automatically. Invalid, empty, whitespace-containing,
+   comma-joined, or duplicate headers return `400 invalid_parents_scope` and
+   never degrade to unscoped.
+5. **Machine loops cannot form task loops.** Even when instances are mutually
+   configured (`A ↔ B`) or form a ring (`A → B → C → A`), every hop moves
+   strictly downward along the task parent-child DAG. Because `X-WebAgent-Parents`
+   restricts each receiving hop to the subtree rooted at the child task on that
+   edge, ancestor edges outside that subtree are excluded and any miss
+   terminates in bounded hops with `404 task_not_routed`.
+6. **No caching, no learning, no TTL, no probing, no hop header.** Every lookup
+   reads local `tasks` and `remote_tasks` directly.
+
+Forwarding down a ring. B holds `T` with child edge `T → X @ A`; A holds `X`
+with child edge `X → Y @ B`. A request for an id `Z` that exists nowhere
+terminates because each hop narrows the scope to a deeper subtree; the edge
+that would lead back (`T → X`) starts at an ancestor outside the current scope.
+
+```mermaid
+sequenceDiagram
+  participant Br as Browser
+  participant B as B (T, edge T -> X @ A)
+  participant A as A (X, edge X -> Y @ B)
+
+  Br->>B: GET /api/v1/tasks/Z/status (no X-WebAgent-Parents = all)
+  B->>B: Z not local; edges in scope: T -> X @ A
+  B->>A: same raw request, X-WebAgent-Parents: X
+  A->>A: Z not in X subtree; edges in X subtree: X -> Y @ B
+  A->>B: same raw request, X-WebAgent-Parents: Y
+  B->>B: Z not in Y subtree; no edges start inside Y subtree
+  B-->>A: 404 task_not_routed
+  A-->>B: 404 task_not_routed
+  B-->>Br: 404 task_not_routed
+```
+
+A hit ends the search: the executing service answers through its normal local
+path, and every hop returns that response unchanged.
+
+```mermaid
+sequenceDiagram
+  participant Br as Browser
+  participant H as hub (P, edge P -> R1 @ owner)
+  participant O as owner (R1 subtree holds T)
+
+  Br->>H: POST /api/v1/tasks/T/prompt (X-Client-Op-Id: K)
+  H->>H: auth; routing before ops: T not local, edge P -> R1 in scope
+  H->>O: same raw path + body bytes, X-Client-Op-Id: K, X-WebAgent-Parents: R1, hub's bearer
+  O->>O: routing: T live in R1 subtree -> local
+  O->>O: ops claim K -> TaskOps.submitPrompt -> local execution
+  O-->>H: 202
+  H-->>Br: 202 (hub wrote no ops row)
+```
+
+**Miss vs. terminal and the `ops` seam.** Routing runs after authentication and
+before `opsAdapter.handle` (`src/http/task-routing.ts` + `src/host/addressing.ts`).
+Only the executing service claims and writes `ops` rows; forwarding hops reuse
+the raw request body `Buffer` and raw URL unchanged so `ops` fingerprinting and
+conflict detection (`409 op_conflict`) remain exact. A routing miss returns
+`404 { code: "task_not_routed" }` before any business handler or `ops` write.
+Once a task hits locally, its execution result (including sub-resource `404` or
+business `503`) is terminal and passed back unchanged. Unreachable or errored
+hops become `502 host_error`, hop timeouts `504 host_error`, and upstream `401`
+credential rejections `502 upstream_unauthorized`. Without `X-Client-Op-Id`,
+client disconnect aborts the in-flight hop and skips remaining edges; with
+`X-Client-Op-Id`, an already-forwarded write completes on the owner and replays
+identically.
+
+**Deferred and two-endpoint commands.** `archive`, `unarchive`, direct `DELETE`
+on a remote task, `prompt` with attachment references, and two-endpoint
+collaboration messages (`POST /api/v1/tasks/:sourceTaskId/messages` when either
+endpoint is remote) return `409 remote_unsupported` when scoped or remote, with
+zero writes on either side. Internal local-parent cascade `DELETE` and MCP
+direct-edge calls keep their existing transports.
+
 ## Credential cutover
 
 This is an operator cutover, not an online rolling upgrade. Run it once for
@@ -646,54 +746,83 @@ link.
 
 ## Create
 
-MCP `task_create` and REST `POST /api/v1/tasks` use the same Core command with
-separate `agentId` and `host` fields and a required `opId`. MCP generates a new
-op id per call; REST passes `X-Client-Op-Id` or `null`. Core authorizes the
-caller and calls either LocalHost or the RemoteHost transport. A Host returns
-the created Task's stable id, title, effective agent, cwd, model, and thinking;
-it does not record the caller-side transcript row.
+MCP `task_create` and REST `POST /api/v1/tasks` share the same Core command
+with separate `agentId` and tri-state `host` fields and fact-based idempotency
+(`opId` from `X-Client-Op-Id` or MCP).
 
-The remote transport sends one request through `shared/sync/request` with an
-8-second timeout. An unknown result is retried up to twice with the same op id;
-a still-unknown result is returned to the caller. The receiving instance
-classifies `parentId` by local fact: a live local Task is a local parent; a
-local tombstone is `404`; any id not present locally is the caller's external
-parent and records the caller's authenticated token name. Omitted/null
-`parentId` keeps the normal Root default.
+- **Omitted `host`:** `parentId` is addressed via D2 to the service `N` that
+  holds the parent locally (omitted/`null` `parentId` targets local Root; a
+  parent found nowhere returns `404 task_not_routed` with zero writes; a local
+  tombstone parent returns `400`). `N` creates the child locally with a local
+  `parent_id`; intermediate forwarding hops record no edge.
+- **Named `host: "X"`:** `parentId` is addressed via D2 to `N`. `N` then places
+  the child on its configured neighbor `X` via `HostConnection.createTask`
+  (8-second timeout, up to 2 bounded retries on unknown with the same op id),
+  sending `{ …, host: null }` with `N`'s bearer credential for `X` and **no**
+  `X-WebAgent-Parents` header (the parent id is not local on `X`). **Only `N`**
+  records the symmetric `child` edge after receiving a `201` with
+  `parentId: null`; intermediate hops return the response unchanged and record
+  no edge.
+- **`host: null`:** suppresses addressing and creates directly on the receiving
+  service. A live local `parentId` becomes a local parent; a local tombstone is
+  refused (`400`); any other non-local `parentId` becomes an external parent
+  owned by the authenticated caller token name (atomic deferred Task + empty
+  execution binding + creation anchor + `parent` relation, no ACP started).
 
-```text
-POST /api/v1/tasks {parentId: X}            (receiving instance, any caller)
-  X omitted / null ------------------------> local Root parent (unchanged)
-  X is a live local Task -------------------> local parent
-                                               ACP/session work, then under the
-                                               tree lock: X still alive? else reject
-  X is a local tombstone -------------------> parent not found (never external)
-  otherwise --------------------------------> external parent of the caller
-                                               remote_host = authenticated token name
-                                               one transaction: X still not local?
-                                                 insert Task + empty binding +
-                                                 creation anchor + parent relation
-                                               no ACP; reply parentId:null
+> **Atomic migration note (PR #97 → PR ②):** PR #97 inferred an external parent
+> for any non-local `parentId` without a wire flag. From PR ② onward, external
+> parent creation requires explicit `host: null` so ordinary creates whose
+> parent is missing return `404 task_not_routed` instead of silently creating an
+> orphaned external task. Hub and owner must switch together (same-version
+> cutover). In MCP `task_create`, omitting `host` or passing `null` continues to
+> mean "create locally on the parent's host", not REST's placement-suppression
+> `host: null`.
+
+```mermaid
+sequenceDiagram
+  participant Br as Browser
+  participant H as hub
+  participant O as owner
+
+  Note over Br,O: host omitted: create next to the parent
+  Br->>H: POST /api/v1/tasks {parentId: T}  (T on owner)
+  H->>O: same raw request, X-WebAgent-Parents: R1
+  O->>O: T local -> N = owner; host omitted -> create here, local parent T
+  O-->>H: 201 {parentId: T}
+  H-->>Br: 201 (hub records no edge)
+
+  Note over Br,O: host named: N places on its neighbor
+  Br->>H: POST /api/v1/tasks {parentId: P, host: "owner"}  (P on hub)
+  H->>H: P local -> N = hub; resolve "owner" in hub config
+  H->>O: POST /api/v1/tasks {parentId: P, host: null} (no X-WebAgent-Parents)
+  O->>O: host null -> create here; P not local -> external parent of caller
+  O-->>H: 201 {parentId: null}
+  H->>H: record child edge P -> new @ owner
+  H-->>Br: 201
 ```
 
-On the normal path only a hub's `task_create host=<owner>` reaches the external
-branch: the parent lives on the hub, and the hub has checked it before every
-send. A browser `/new` on a remote task is a command on its parent and goes to
-the parent's instance, where the parent is local.
+In a round trip (B's `T` created `X` on A; `X` asks for `host: "b"`), A is N
+and sends `host: null` to B, so B creates locally with external parent `X`
+even though B's own edge `T → X @ A` would route `X` back to A.
+
+**Execution config inheritance:** `inheritFromTaskId` is removed from create
+requests and rejected with `400`. A newly created local child inherits `model`
+and `thinking` from its live local parent when the target agent matches;
+cross-agent, root, and external-parent creates start from defaults. (Inbox
+`consumeMessage` retains its separate inheritance source.)
 
 Classification and commit share the corresponding write critical section. A
 live local parent is rechecked after ACP/session work and under the tree
 mutation lock: if it died meanwhile, creation is rejected and is never
-reclassified as external. The external branch rechecks that the parent id is
-still absent from local facts inside the same transaction that inserts the
-deferred Task, empty execution binding, creation anchor, and `parent` relation.
-It requires a bare explicit agent (there is no local parent to inherit one
-from) and never starts ACP. The response has the same shape as any create,
-including `model` and `thinking`. Replays check the surviving Task, external parent
-id, authenticated name, and agent. `POST /api/v1/tasks` remains fact-idempotent
-and bypasses the generic `ops` table.
+reclassified as external. The `host: null` external branch rechecks that the
+parent id is still absent from local facts inside the same transaction that
+inserts the deferred Task, empty execution binding, creation anchor, and
+`parent` relation. It requires a bare explicit agent and never starts ACP.
+Replays check the surviving Task, external parent id, authenticated name, and
+agent. `POST /api/v1/tasks` remains fact-idempotent and bypasses the generic
+`ops` table.
 
-After a `201`, Core records the hub's symmetric `child` row through a
+After a `201` from placement, `N` records its symmetric `child` row through a
 caller-generation fence and writes the same `Created task` row as a local
 create; recording an edge that already exists is a no-op, a different edge is a
 conflict. A concurrent duplicate that loses the primary-key race simply fails,
@@ -701,31 +830,29 @@ cleaning up only what it created.
 
 ## Read
 
-`TaskOps.list/query/read` are asynchronous. `task_list` includes the hub's local
-family plus its remote children marked by `host`. REST `GET /api/v1/tasks`
-appends the same remote children after their listed local parents; the browser
-uses them only so a reference to a remote child is not shown as removed.
+`TaskOps.list/query/read` and the REST read methods are asynchronous.
 
-Remote fields come from a live status read, not a mirror: the hub reads
-`GET /api/v1/tasks/:id/status` for every remote child in parallel under one
-shared ~2-second deadline that includes credential resolution and parsing.
-Status carries `title`, `workflowStatus`, `executionState`, `lastEventAt`, and
-`lastAgentActivityAt` alongside busy and pending-permission facts. Two facts
-are kept apart: fields from a successful read are shown as read, and
-`unreachable: true` is added when that read fails or the owner's watch is not
-connected.
+- **REST `GET /api/v1/tasks` and `?archived=true` read local storage only**
+  (zero outbound remote calls). For listed local parents, the hub constructs
+  `RemoteChildTaskSummary` placeholders (`{ id, host, parentId, title }`)
+  directly from local `remote_tasks` `child` edges and local known titles
+  (`null` if unknown), with no live `/status` polling. (Browser task-tree
+  projection reading owner archived lists lands in PR ③.)
+- **MCP `task_list` is unchanged:** it includes the hub's local family plus its
+  direct remote children marked by `host`, reading live `GET /api/v1/tasks/:id/status`
+  in parallel under one shared ~2-second deadline and reporting
+  `unreachable: true` when the read fails or the owner's watch is down.
 
-The owner applies the reverse relation to the same list read: for each listed
+The owner applies the reverse relation to its local list read: for each listed
 local Task with a `parent` row, it appends that external parent as
 `{host: null, id, parent_id: null, title: null}`. This is a reference
 existence fact, not a browsable local topology.
 
 `task_query` and `task_read` call `GET /api/v1/tasks/:id/events` on the owner
 and use the shared history projector, bounds, and MCP response shapes. These
-reads never start ACP. The hub restricts targets to its own `child` rows; the
-owner authorizes status and events reads by matching the target's `parent` row
-to the authenticated peer token name. Search cold-reads the complete owner
-history because the owner has no server-side search endpoint.
+reads never start ACP. The hub restricts MCP targets to its own `child` rows;
+search cold-reads the complete owner history because the owner has no
+server-side search endpoint.
 
 ## Agent directory
 
@@ -1104,25 +1231,33 @@ Two rules follow from it:
 | E8 | Deleting P is a synchronous children-first command: if a remote child cannot be deleted, the delete fails and preserves P; it is not all-or-nothing, and remote children already confirmed deleted are not restored. | Approved |
 | E9 | R1's `task_list` has no entry for its external parent P, and reading P is refused; R1 may still `task_send` to P. | Approved |
 | E10 | Remote create requires an explicit agent and does not accept model or thinking overrides. | Approved |
+| E11 | Task-id addressing reaches only tasks in this instance's downward direct-child subtrees; unrelated tasks on an owner return `404 task_not_routed`. | Approved |
+| E12 | Remote `archive`, `unarchive`, direct `DELETE` on a remote task, `prompt` with attachment references, and cross-instance collaboration messages return `409 remote_unsupported`; attachments, share links, and file viewer remain local (deferred to contract-12). | Approved |
+| E13 | Opening inbox from a remote task materializes and consumes on the hub with hub defaults (deferred to contract-12). | Approved |
+| E14 | Remote tasks do not emit Web Push notifications yet. | Approved |
+| E15 | R1 may share a title with a hub sibling task; callers disambiguate by task id. | Approved |
+| E16 | Resetting or replacing an owner's SQLite database is not covered by history recovery. | Approved |
+| E17 | Unknown task ids fan out sequentially across all in-scope direct child edges before returning `404 task_not_routed` (no routing cache or learning). | Approved |
 
 ## Current status
 
 | Flow | Implemented |
 | --- | --- |
 | UI `agent@host` create address | Yes |
+| Task-id addressing (`X-WebAgent-Parents`) & cross-host D3 REST commands (including remote rename) | Yes |
+| Tri-state `host` create (parent-routed, neighbor placement, `host: null` direct) | Yes |
 | Remote create | Yes, idempotent by op id, bounded retry on unknown |
-| Remote `task_list` fields | Yes, live status reads; `unreachable` on failure or watch down |
+| REST local-only `GET /tasks` placeholders & MCP live `task_list` `/status` | Yes |
 | Remote `task_query` / `task_read` | Yes, cold owner history |
 | Remote `task_send` | Yes, bidirectional link outbox (P → R1 and R1 → P ordinary messages); queued locally, receipts update state |
 | Remote `done` / `blocked` report | Yes, owner outbox pulled by the hub watch |
 | Single-source failure & obligation notices | Yes, sender-side atomic failure notices, owner `notice` feed entries (`no_update`, `no_activity`, `target_removed`) |
 | Offline handoff timeout T | Yes, hub pusher (`limits.remote_delivery_timeout`, default 10 min) |
 | Restart and reconnect | Yes, from durable cursors; no full catch-up |
-| Remote cancel | Yes, synchronous request (agent `task_cancel` and user REST) |
-| Remote delete, unarchive, and archive boundary | Yes, synchronous children-first DELETE (including Root exit and recursion), owner `relation(child_left)` feed entries on delete/unarchive, hub archive preserves live remote child edges and accepted queued inbound rows |
+| Remote cancel | Yes, REST via D2 addressing (verbatim `X-Client-Op-Id`), MCP `task_cancel` via single-hop fenced request |
+| Remote delete, unarchive, and archive boundary | Yes, synchronous children-first DELETE (including Root exit and recursion), owner `relation(child_left)` feed entries on delete/unarchive, hub archive preserves live remote child edges and accepted queued inbound rows; direct remote delete/archive/unarchive return `409 remote_unsupported` |
 | Remote agent directory (`agent_list` / `agent_get` with on-demand probe) | Yes, one-attempt requests; cold owner agents probed via `POST /agents/:id/probe` |
-| Remote rename | No |
-| Browser task routing | No |
+| SSE relay & browser remote task tree | No (PR ③) |
 | Server-side search | No |
 
 See [Known issues](../known-issues.md) for limits and closing conditions.

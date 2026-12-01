@@ -19,6 +19,8 @@ import {
   createDirectoryHost,
   createLocalAgentDirectory,
   createLocalTaskHost,
+  createLocalTaskRouting,
+  createTaskRouter,
 } from "./host/index.ts";
 import { createTaskHost } from "./host/index.ts";
 import {
@@ -334,6 +336,10 @@ const taskHost = createTaskHost({
   store,
 });
 const taskOps: TaskOps = createTaskOps(taskHost);
+const taskRouter = createTaskRouter({
+  local: createLocalTaskRouting({ store }),
+  remote: hostRegistry,
+});
 const directoryHost = createDirectoryHost({
   local: localAgentDirectory,
   remote: hostRegistry,
@@ -373,6 +379,7 @@ const coreServices = createCoreServices({
 
 const requestHandler = createRequestHandler({
   ...coreServices,
+  taskRouter,
   sseManager,
   publicDir: PUBLIC_DIR,
   dataDir: config.data_dir,

@@ -86,6 +86,10 @@ export interface MockBehavior {
 export interface ScenarioStep<State> {
   name: string;
   ignoreSql?: boolean;
+  projectSse?: (
+    instanceName: string,
+    sse: Array<{ taskId: string; events: Json[] }>,
+  ) => Array<{ taskId: string; events: Json[] }>;
   action: (
     client: RegressionClient,
     state: State,

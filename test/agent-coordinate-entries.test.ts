@@ -170,7 +170,7 @@ describe("coordinate entries", () => {
     // agent, never where the task runs.
     assert.equal(body.cwd, "/work");
     assert.equal(body.parentId, "old-1");
-    assert.equal(body.inheritFromTaskId, "old-1");
+    assert.equal(body.inheritFromTaskId, undefined);
   });
 
   it("a coordinate create and a bare create state the same directory", async () => {

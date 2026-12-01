@@ -101,6 +101,7 @@ function collectLocalRefs(
   }
   if (schema.properties) {
     for (const prop of Object.values(schema.properties)) {
+      if (prop === false) continue;
       collectLocalRefs(prop, currentFile, out);
     }
   }

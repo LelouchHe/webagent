@@ -32,11 +32,74 @@ spot gaps, and decide what still needs to be added without reading every spec.
 
 - `test/regression/scenarios/multi-host-create.ts` (two real runtimes, distinct agent directories)
   - REST and MCP both create `agent@host` Tasks through the same `TaskOps` command
-  - receiving `parentId` is classified as live local, local tombstone, or
-    not-local; omitted/null defaults to Root, while a not-local id records the
-    authenticated peer name as the external parent
+  - tri-state `host`: `host: null` suppresses addressing and classifies
+    `parentId` as live local, local tombstone (`400`), or external parent of the
+    authenticated caller; omitted `host` or named `host: "X"` addresses
+    `parentId` first (`404 task_not_routed` when nowhere found); omitted/null
+    `parentId` defaults to Root
   - only the executor owns the Task row; both instances persist their one-sided relation after restart
   - executor bindings remain empty (`no-execution:`) and no remote ACP process starts
+- `test/remote-addressing.test.ts` and `test/remote-addressing-create.test.ts` (multi-instance HTTP + MCP acceptance suite for PR ② addressing and create tri-state)
+  - immediate id addressing after REST and MCP remote create, owner-created
+    descendants, persistence across hub restart, and `404 task_not_routed` for
+    unrelated active/archived owner tasks
+  - multi-owner fan-out with scoped `X-WebAgent-Parents` misses, zero writes on
+    missed branches, fault tolerance across branch `401`/`502`/unreachable when
+    a sibling hits, and gateway error mapping (`502 host_error`,
+    `504 host_error`, `502 upstream_unauthorized`) vs. passthrough business `503`
+  - loop and chain termination: A/B mutual loop terminates in exact fixed hops
+    with per-hop replaced `X-WebAgent-Parents`, three-machine ring
+    (`A → B → C → A`), and chain (`hub → owner → owner2`) read/write addressing
+  - full D3 single-task command parity suite run identically against local and
+    remote tasks (detail, snapshot, status, events with query params, title,
+    config, permissions list/respond, prompt with acceptance callback count = 1,
+    cancel, bash, bash/cancel, compact with acceptance callback count = 1, clear)
+  - miss vs. terminal classification across sub-resource `404`, business `503`,
+    route-level `404`, and explicit `404 task_not_routed`, each paired with a
+    failing sibling branch
+  - `X-WebAgent-Parents` scope narrowing before local hit and direct-child fast
+    path, strict `400 invalid_parents_scope` on empty/whitespace/comma/duplicate
+    headers, and immediate `404` on missing or tombstoned scope root
+  - deferred remote commands (`DELETE`, `archive`, `unarchive`, `prompt` with
+    schema-valid attachment references) and two-endpoint
+    `POST /tasks/:id/messages` never fan out: the routing layer rejects with
+    `409 remote_unsupported` without forwarding only on scoped local hits or
+    direct remote children (even when offline), and everything else falls
+    through to the local handler (preserving local message replay after target
+    deletion with an unrelated remote child present, and returning the local
+    handler's `404` for deeper remote descendants) — all with zero task/edge/ops
+    writes on remote sides while local-parent cascade delete stays intact
+    (including stale cascade DELETE and explicit MCP `/status`/`/cancel` scoped
+    with `X-WebAgent-Parents: <targetId>` making zero fan-out calls to an
+    offline unrelated child branch)
+  - ops seam & idempotency: routing before `ops` claim, zero hub `ops` rows on
+    forwarded writes, raw body Buffer and raw URL preservation (`409 op_conflict`
+    on JSON whitespace or trailing-slash diffs), pre-routing replay of completed
+    local ops (e.g. post-delete retry with an offline unrelated child branch)
+    without turning non-local misses into `op_conflict`, real single-execution
+    write counters, and wrong-scope same-key never replaying cached `ops`
+  - client disconnects: headerless disconnect aborts in-flight branch 1 and
+    skips branch 2; disconnect during credential resolution even with
+    `X-Client-Op-Id` makes zero outbound requests and zero writes; disconnect
+    after `X-Client-Op-Id` send completes execution on owner and replays
+    identically
+  - create tri-state: omitted `host` parent-routed to owner (no hub edge),
+    `host: "owner"` via REST/MCP in unidirectional and mutual topologies,
+    round-trip delegation (`B → A → B`) verifying exact outbound headers/bodies
+    (no stale `X-WebAgent-Parents` on placement leg, `host: null`) and only `N`
+    recording the child edge, chain and three-machine ring create routing and
+    placement, `host: null` with live local/external/tombstone parent,
+    `404 task_not_routed` on missing parent with zero writes, same-agent local
+    parent config inheritance vs. defaults for cross-agent/true-no-parent/external
+    and inbox `consumeMessage` isolation under a non-default Root, rejection of
+    retired `inheritFromTaskId`, and fact-based create idempotency across lost
+    `201`
+  - cold deferred R1 config write while background warm-up is in flight reuses
+    only the empty-slot materialization lease under its fence while still
+    rejecting real execution replacement (`409`)
+  - local-only REST `GET /tasks` and `?archived=true` (zero remote calls,
+    `RemoteChildTaskSummary` DTO placeholders) alongside MCP `task_list` live
+    `/status` and `unreachable` regression guard
 - `test/mcp-task-host.test.ts` and `test/host-connection.test.ts`
   - Core emits one structured `{agentId, host?}` target through one injected `TaskCreateHost` call
   - MCP and REST carry bare `agent`/`agentId` plus separate `host`; combined

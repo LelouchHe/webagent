@@ -211,8 +211,12 @@ export class TaskManager implements ObligationHost {
     ) => {
       this.syncBusy(taskId, promptId, recoveryOrigin);
     };
-    const ensureResumed = (bridge: SessionBridge, taskId: string) =>
-      this.ensureResumed(bridge, taskId);
+    const ensureResumed = async (
+      bridge: SessionBridge,
+      taskId: string,
+    ): Promise<void> => {
+      await this.ensureResumed(bridge, taskId);
+    };
     const attachExecutionBridge = <T extends SessionBridge>(bridge: T) =>
       this.attachExecutionBridge(bridge);
     const bridgeAgentId = (bridge: SessionBridge) =>
@@ -670,7 +674,11 @@ export class TaskManager implements ObligationHost {
     return this.execution.resumeTask(bridge, taskId);
   }
 
-  ensureResumed(bridge: SessionBridge, taskId: string): Promise<void> {
+  getPendingResume(taskId: string) {
+    return this.execution.getPendingResume(taskId);
+  }
+
+  ensureResumed(bridge: SessionBridge, taskId: string) {
     return this.execution.ensureResumed(bridge, taskId);
   }
 

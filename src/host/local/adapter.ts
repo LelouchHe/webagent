@@ -44,6 +44,7 @@ import type {
   TaskCancelOutcome,
   TaskQueryInput,
   TaskQueryResult,
+  TaskListEntry,
   TaskListItem,
   TaskReadInput,
   TaskReadResult,
@@ -80,7 +81,7 @@ import { createLocalTaskCompact } from "./task-compact.ts";
 import { createLocalTaskLifecycle } from "./task-lifecycle.ts";
 import { createLocalTaskPermissions } from "./task-permissions.ts";
 import { createLocalTaskPrompt } from "./task-prompt.ts";
-import { createLocalTaskReads, type LocalRestTaskList } from "./task-reads.ts";
+import { createLocalTaskReads } from "./task-reads.ts";
 import { createLocalTaskWrites } from "./task-writes.ts";
 
 export interface LocalTaskHost {
@@ -94,7 +95,7 @@ export interface LocalTaskHost {
     command: TaskHistoryHostCommand<TaskQueryInput>,
   ): Promise<TaskQueryResult>;
   read(command: TaskHistoryHostCommand<TaskReadInput>): Promise<TaskReadResult>;
-  listRestTasksLocal(input: RestTaskListInput): LocalRestTaskList;
+  listRestTasks(input: RestTaskListInput): TaskListEntry[];
   getStatus(caller: UserCaller, input: { taskId: string }): GetTaskStatusResult;
   getDetail(
     caller: UserCaller,
@@ -261,8 +262,8 @@ export function createLocalTaskHost(deps: {
       broadcast(event);
     },
 
-    listRestTasksLocal(input) {
-      return reads.listRestTasksLocal(input);
+    listRestTasks(input) {
+      return reads.listRestTasks(input);
     },
 
     getStatus(caller, input) {
@@ -443,7 +444,7 @@ export function createLocalTaskHost(deps: {
           throw new Error("parent_not_found");
         }
         if (!parentRow) {
-          if (caller.tokenName === undefined) {
+          if (input.host !== null || caller.tokenName === undefined) {
             throw new Error("parent_not_found");
           }
           const remoteHost = caller.tokenName;
@@ -668,7 +669,7 @@ export function createLocalTaskHost(deps: {
         created = await taskManager.createTask(
           targetBridge,
           cwd,
-          input.inheritFromTaskId,
+          expectedLocalParentId ?? undefined,
           effectiveLocalSource,
           {
             ...(localDeterministicId === undefined

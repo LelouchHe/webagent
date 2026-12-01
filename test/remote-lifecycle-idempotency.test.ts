@@ -315,11 +315,13 @@ describe("Remote lifecycle idempotency: HostConnection single-hop retries, befor
     );
     cleanups.push(() => hubHttp.close());
 
-    // 1. REST-triggered remote cancel on r1: 1st response dropped, 2nd hits Owner ops and succeeds.
+    // 1. REST-triggered remote cancel on r1: Hub forwards caller's X-Client-Op-Id
+    //    verbatim without writing local ops; 1st response drops (502 host_error),
+    //    caller retry with the same opId replays from Owner ops and succeeds.
     await owner.tasks.resolveTaskExecution("r1");
     owner.tasks.activePrompts.add("r1");
     owner.tasks.syncBusy("r1");
-    const restCancelRes = await fetch(
+    const firstRestCancelRes = await fetch(
       `${hubHttp.origin}/api/v1/tasks/r1/cancel`,
       {
         method: "POST",
@@ -329,8 +331,23 @@ describe("Remote lifecycle idempotency: HostConnection single-hop retries, befor
         },
       },
     );
-    assert.equal(restCancelRes.status, 202);
-    assert.deepEqual(await restCancelRes.json(), {
+    assert.equal(firstRestCancelRes.status, 502);
+    assert.equal(
+      ((await firstRestCancelRes.json()) as { code?: string }).code,
+      "host_error",
+    );
+    const retryRestCancelRes = await fetch(
+      `${hubHttp.origin}/api/v1/tasks/r1/cancel`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${hub.userToken}`,
+          "X-Client-Op-Id": "upstream-rest-cancel",
+        },
+      },
+    );
+    assert.equal(retryRestCancelRes.status, 202);
+    assert.deepEqual(await retryRestCancelRes.json(), {
       ok: true,
       status: "cancelling",
     });
@@ -338,17 +355,12 @@ describe("Remote lifecycle idempotency: HostConnection single-hop retries, befor
       (a) => a.method === "POST" && a.path === "/api/v1/tasks/r1/cancel",
     );
     assert.equal(r1RestAttempts.length, 2);
-    assert.ok(r1RestAttempts[0].opId);
     assert.equal(
       r1RestAttempts[0].opId,
-      r1RestAttempts[1].opId,
-      "single-hop cancel retry must reuse generated opId",
-    );
-    assert.notEqual(
-      r1RestAttempts[0].opId,
       "upstream-rest-cancel",
-      "HostConnection generates its own single-hop opId",
+      "REST forwarding preserves caller X-Client-Op-Id verbatim",
     );
+    assert.equal(r1RestAttempts[1].opId, "upstream-rest-cancel");
     assert.equal(owner.cancelCalls, 1, "Owner executed cancel only once");
     owner.tasks.activePrompts.delete("r1");
     owner.tasks.syncBusy("r1");

@@ -775,7 +775,7 @@ describe("HTTP ops idempotency, legacy client_ops removal, and fixed task create
       h.port,
       "/api/v1/tasks",
       h.hostToken,
-      { agentId: "mock", parentId: "ext-p", title: "HostA Child" },
+      { agentId: "mock", parentId: "ext-p", host: null, title: "HostA Child" },
       `op-create-a-${randomUUID()}`,
     );
     assert.equal(ownedByA.status, 201);
@@ -1281,14 +1281,24 @@ describe("HTTP ops idempotency, legacy client_ops removal, and fixed task create
       h.port,
       "/api/v1/tasks",
       h.hostToken,
-      { agentId: "mock", parentId: "ext-bypass", title: "Bypass Child" },
+      {
+        agentId: "mock",
+        parentId: "ext-bypass",
+        host: null,
+        title: "Bypass Child",
+      },
       createOp,
     );
     const cr2 = await postJson(
       h.port,
       "/api/v1/tasks",
       h.hostToken,
-      { agentId: "mock", parentId: "ext-bypass", title: "Bypass Child" },
+      {
+        agentId: "mock",
+        parentId: "ext-bypass",
+        host: null,
+        title: "Bypass Child",
+      },
       createOp,
     );
     assert.equal(cr1.status, 201);
@@ -1436,6 +1446,7 @@ describe("HTTP ops idempotency, legacy client_ops removal, and fixed task create
     const reqBody = {
       agentId: "mock",
       parentId: "hub-parent-1",
+      host: null,
       title: "Remote survivor",
     };
 

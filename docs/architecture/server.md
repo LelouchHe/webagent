@@ -25,8 +25,13 @@ The entrypoint contracts live in [Client Architecture](client.md) and
  +-------------------------------+     +----------------------------------+
  | HTTP router (http/index.ts)   |     | MCP entry  (mcp/index.ts)        |
  |  request boundary, auth gate  |     |  capability token -> AgentCaller |
- |  ops adapter (ops-adapter.ts) |     |  tool registration (mcp/tools.ts)|
- |  share / files sub-routers    |     +----------------+------------+----+
+ |  task routing layer           |     |  tool registration (mcp/tools.ts)|
+ |   (http/task-routing.ts,      |     +----------------+------------+----+
+ |    host/addressing.ts)        |                      |            |
+ |   id elsewhere -> peer, raw   |                      |            |
+ |   id local -> fall through    |                      |            |
+ |  ops adapter (ops-adapter.ts) |                      |            |
+ |  share / files sub-routers    |                      |            |
  |  task routes -> UserCaller    |                      |            |
  +---------------+---------------+                      |            |
                  |   task routes          task tools    |            | directory tools
@@ -95,7 +100,9 @@ call to the neutral `TaskHost` port (`src/host/api.ts`), and ESLint enforces tha
 `src/commands/**` cannot import `store/`, `task/`, concrete `host/` modules, or
 arbitrary helpers. The routed `TaskHost` (`src/host/tasks.ts`) delegates local
 execution to `src/host/local/` (`adapter.ts` and `task-{reads,writes,lifecycle,prompt,compact,permissions,bash,cancel-record}.ts`)
-and preserves the existing remote branches (`host/remote/`). The MCP agent
+and preserves the existing remote branches (`host/remote/`). The routed layer
+does not read `store/` or `task/` directly; this is enforced by lint. The MCP
+agent
 directory follows the same two-layer pattern: `DirectoryOps`
 (`src/api/directory.ts`, implemented in `src/commands/directory.ts`) makes one
 routed call per command to the neutral `DirectoryHost` port (`src/host/api.ts`),
@@ -115,32 +122,42 @@ and wire presentation.
 
 `createRequestHandler()` in `src/http/index.ts` owns the HTTP dispatcher and
 handles requests in this order. The composition root injects the shared
-`TaskOps` instance; every REST task route parses its HTTP input, constructs a
-typed caller (`UserCaller` or `HostCaller`), invokes one `TaskOps` method, and
-serializes the typed result onto the wire.
+`TaskOps` instance; every REST task route that reaches it parses its HTTP
+input, constructs a typed `UserCaller`, invokes one `TaskOps` method, and
+serializes the typed result onto the wire. REST requests addressed by task id
+first pass the task routing layer (step 3): only requests for local tasks
+reach `TaskOps`; requests for tasks elsewhere are forwarded unchanged and
+never enter Core.
 
 1. **MCP** — `/mcp` is claimed first; that endpoint authenticates with its own
    per-session capability, not with a Bearer token.
 2. **Auth gate** — any `/api/**` path outside the public whitelist in
-   `src/auth-middleware.ts` requires a Bearer token. A `host`-scope token is
-   further limited to its explicit connection, task read, create, cancel,
-   delete, and dispatch allowlist; `/api/v1/tokens` writes also enforce
-   `admin` scope here before idempotency replay.
-3. **HTTP `ops` idempotency adapter** (`src/http/ops-adapter.ts`) — handles
+   `src/auth-middleware.ts` requires a Bearer token (`admin` or `api` scope);
+   `/api/v1/tokens` writes also enforce `admin` scope here before idempotency
+   replay.
+3. **Task routing layer** (`src/http/task-routing.ts`, decisions from
+   `src/host/addressing.ts`) — for REST routes addressed by a task id
+   (including `POST /api/v1/tasks` by `parentId`), decides before any `ops`
+   claim whether the target is local, forwarded to a direct child edge, or
+   fanned out to child edges with `X-WebAgent-Parents`. Local requests fall
+   through to the steps below; forwarded requests reuse the raw URL and body
+   bytes with a per-hop bearer and return the executor's response unchanged.
+   See [Addressing](./multi-host.md) for the rules and why they terminate.
+4. **HTTP `ops` idempotency adapter** (`src/http/ops-adapter.ts`) — handles
    `X-Client-Op-Id` across `/api/**` writes before sub-routers run: rejects
    unsupported credential/upload routes (`400 op_id_not_supported`) and
    malformed/duplicate headers (`400 invalid_op_id`), passes headerless writes
    and fact-based routes straight through, and deduplicates all other writes
    through `OpsStore` (`src/store/ops.ts`, 24h TTL) and in-flight coalescing.
-4. **Share routes** (`src/share/routes.ts`) — public viewer paths and owner
+5. **Share routes** (`src/share/routes.ts`) — public viewer paths and owner
    share endpoints, claimed before the generic API branch.
-5. **File routes** (`src/http/files.ts`) — task-less, read-only access to
+6. **File routes** (`src/http/files.ts`) — task-less, read-only access to
    local paths (`/api/v1/files/{info,list,content}`); `content` is served only
    through an HMAC-signed URL.
-6. **`/api/v1` and `/api/beta` routes** — tasks, messages, permissions, config,
+7. **`/api/v1` and `/api/beta` routes** — tasks, messages, permissions, config,
    recent paths, tokens, bash, attachments, SSE streams, inbox, push, and the
    rest of the [API Reference](../api.md).
-7. **Static files** — the app shell and hashed bundles; HTML entrypoints are
+8. **Static files** — the app shell and hashed bundles; HTML entrypoints are
    registered in `HTML_ENTRYPOINTS`.
 
 `withRequestErrorBoundary()` (`src/request-boundary.ts`) wraps the handler so a
@@ -392,8 +409,7 @@ Activating push on a device and troubleshooting are in
 
 **A browser creates a task** (`/new`, `+`): `POST /api/v1/tasks` → the HTTP
 entry checks `taskOps.executionAvailable`, parses its REST fields, and calls
-`TaskOps.createFromRest()` with a `UserCaller` (or `HostCaller` on an owner
-instance) → `src/commands/lifecycle.ts` validates title/parent defaults and
+`TaskOps.createFromRest()` with a `UserCaller` → `src/commands/lifecycle.ts` validates title/parent defaults and
 target coordinates and calls `TaskHost.create()` once → Host selects
 LocalHost (`src/host/local/adapter.ts`) → LocalHost chooses the target agent,
 resolves its transport, and calls `TaskManager.createTask()` → the task row,
@@ -403,9 +419,9 @@ binding, and creation record are persisted → `task_created` is broadcast.
 on the wire): REST calls `TaskOps.createFromRest()` and MCP calls
 `TaskOps.create()`, both delegating to `TaskHost.create()` → Host validates
 the initiating caller/parent before dispatch and sends one request through the
-configured `HostConnection` → the peer executes its `POST /api/v1/tasks` as a
-`HostCaller` (carrying a short agent id, so it enters LocalHost without another
-remote dispatch) and commits a Task, empty execution binding, and
+configured `HostConnection` with `host: null` → the peer executes its
+`POST /api/v1/tasks` locally without addressing (carrying a short agent id, so
+it enters LocalHost without another remote dispatch) and commits a Task, empty execution binding, and
 external-parent link without ACP before answering with the effective `task`
 plus optional `session` result → back on the initiator, Host re-checks the
 caller/parent after the peer response before recording its child link (see

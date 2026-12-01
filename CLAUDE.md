@@ -86,6 +86,10 @@ The network adds one more way to fail, nothing else.
   share one code path, one result shape, and one error format; behavior
   differs only by stored facts (such as a relation edge), never by request
   origin.
+- Task-id addressing knows only direct children: when a target is not local
+  within scope, forward the same request unchanged with `X-WebAgent-Parents`
+  narrowed to each candidate child id. Do not pursue global topology knowledge,
+  and do not open a separate code path for remote callers.
 
 ## Required invariants
 

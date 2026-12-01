@@ -217,7 +217,13 @@ async function runOnce(
       );
       await settle(instances, step.name);
       steps.push(
-        observeSteps(instances, step.name, response, step.ignoreSql === true),
+        observeSteps(
+          instances,
+          step.name,
+          response,
+          step.ignoreSql === true,
+          step.projectSse,
+        ),
       );
     }
     const snapshot =
@@ -774,16 +780,29 @@ function observeSteps(
   name: string,
   response: unknown,
   ignoreSql = false,
+  projectSse?: (
+    instanceName: string,
+    sse: Array<{ taskId: string; events: Json[] }>,
+  ) => Array<{ taskId: string; events: Json[] }>,
 ): StepResult {
   if (instances.size === 1) {
-    return observeStep([...instances.values()][0], name, response, ignoreSql);
+    const [only] = [...instances.values()];
+    const observed = observeStep(only, name, response, ignoreSql);
+    return projectSse
+      ? { ...observed, sse: projectSse(only.name, observed.sse) }
+      : observed;
   }
   return {
     name,
     response,
     instances: [...instances.values()].map((instance) => {
       const { sse, mock, sql } = observeStep(instance, name, null, ignoreSql);
-      return { name: instance.name, sse, mock, sql };
+      return {
+        name: instance.name,
+        sse: projectSse ? projectSse(instance.name, sse) : sse,
+        mock,
+        sql,
+      };
     }),
   };
 }

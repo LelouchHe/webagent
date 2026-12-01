@@ -396,6 +396,54 @@ export default scenario<State>({
       },
       {
         name: "post-disconnect-queues-and-recovers-once",
+        projectSse: (instanceName, sse) => {
+          if (instanceName !== "owner") return sse;
+          const childOneId = readTaskId(state.ownerDb, "Child One");
+          const expectedReportRows = readRows(
+            state.ownerDb,
+            `SELECT id FROM messages WHERE body LIKE '%Handled after post reconnect.%'`,
+          ) as Array<{ id: string }>;
+          assert.equal(expectedReportRows.length, 1);
+          const expectedMessageId = expectedReportRows[0].id;
+          const projected: Array<{ taskId: string; events: Json[] }> = [];
+          for (const group of sse) {
+            if (group.taskId !== childOneId) {
+              projected.push(group);
+              continue;
+            }
+            const receipts: Json[] = [];
+            const otherEvents: Json[] = [];
+            for (const event of group.events) {
+              if (
+                event &&
+                typeof event === "object" &&
+                !Array.isArray(event) &&
+                event.type === "collaboration_delivery" &&
+                event.messageId === expectedMessageId
+              ) {
+                receipts.push(event);
+              } else {
+                otherEvents.push(event);
+              }
+            }
+            // Child One's report receipt arrives on the link-ack path
+            // independently of Child One's own ACP turn wrap-up (state_patch);
+            // assert and project the receipt separately while keeping all other
+            // SSE frames in their exact arrival order.
+            assert.equal(receipts.length, 1);
+            assert.equal((receipts[0] as JsonObject).status, "delivered");
+            assert.equal(
+              (receipts[0] as JsonObject).messageId,
+              expectedMessageId,
+            );
+            projected.push({ taskId: group.taskId, events: otherEvents });
+            projected.push({
+              taskId: `${group.taskId}#report_receipt`,
+              events: receipts,
+            });
+          }
+          return projected;
+        },
         action: async (client) => {
           const link = client.forwarder("link");
           link.disconnect("post");

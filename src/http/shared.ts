@@ -6,6 +6,7 @@ import type {
   OpsPersistencePort,
   PushSubscriptionPort,
   ShareRouteHandler,
+  TaskRoutingPort,
   VisibilityCoordinatorPort,
 } from "../api/index.ts";
 import type { InboxService } from "../api/index.ts";
@@ -36,6 +37,7 @@ export const MIME: Record<string, string> = {
 
 export interface RequestHandlerDeps {
   taskOps: TaskOps;
+  taskRouter?: TaskRoutingPort;
   inbox: InboxService;
   system: SystemService;
   ops: OpsPersistencePort;

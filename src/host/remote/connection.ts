@@ -37,10 +37,10 @@ import {
   decodeRemoteAgentProbe,
   responseError,
 } from "./directory.ts";
-import type { CanonicalTaskHistoryEvent } from "../../task-history.ts";
 import {
   buildTaskHistoryRead,
   uniqueTaskHistorySeqs,
+  type CanonicalTaskHistoryEvent,
 } from "../../task-history.ts";
 
 const REQUEST_TIMEOUT_MS = 8_000;
@@ -293,7 +293,7 @@ export class HostConnection {
       request: {
         method: "POST",
         path: "/api/v1/tasks",
-        body: payload,
+        body: { ...payload, host: null },
         token,
         redirect: "error",
       },
@@ -415,6 +415,7 @@ export class HostConnection {
         path: `/api/v1/tasks/${encodeURIComponent(taskId)}/cancel`,
         body: input,
         token,
+        headers: { "X-WebAgent-Parents": taskId },
         redirect: "error",
       },
       beforeSend,
@@ -511,10 +512,13 @@ export class HostConnection {
     return { kind: "deleted" };
   }
 
-  async getJson(path: string): Promise<unknown> {
+  async getJson(
+    path: string,
+    headers?: Record<string, string>,
+  ): Promise<unknown> {
     const outcome = await sendSyncRequest({
       opId: null,
-      request: { method: "GET", path, redirect: "error" },
+      request: { method: "GET", path, headers, redirect: "error" },
       timeoutMs: REQUEST_TIMEOUT_MS,
       transport: this.requestTransport,
       timer: this.timer,
@@ -540,7 +544,12 @@ export class HostConnection {
     const path = `/api/v1/tasks/${encodeURIComponent(taskId)}/status`;
     const outcome = await sendSyncRequest({
       opId: null,
-      request: { method: "GET", path, redirect: "error" },
+      request: {
+        method: "GET",
+        path,
+        headers: { "X-WebAgent-Parents": taskId },
+        redirect: "error",
+      },
       timeoutMs,
       transport: this.requestTransport,
       timer: this.timer,
@@ -598,6 +607,7 @@ export class HostConnection {
   async readTaskEvents(taskId: string): Promise<OwnerTaskHistoryEvent[]> {
     const raw = await this.getJson(
       `/api/v1/tasks/${encodeURIComponent(taskId)}/events`,
+      { "X-WebAgent-Parents": taskId },
     );
     return decodeOwnerTaskEvents(raw, taskId);
   }
@@ -612,6 +622,14 @@ export class HostConnection {
       events: await this.readTaskEvents(taskId),
       seqs: input.seqs,
     });
+  }
+
+  forwardContext() {
+    return {
+      baseUrl: this.config.url,
+      fetchImpl: this.fetchImpl,
+      resolveToken: (signal?: AbortSignal) => this.resolveToken(signal),
+    };
   }
 
   feedTransport(): SyncFeedTransport<unknown> {
