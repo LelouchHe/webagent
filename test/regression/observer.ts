@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { appendFileSync } from "node:fs";
 import { createRequire, syncBuiltinESMExports } from "node:module";
 
@@ -68,6 +69,38 @@ const sseWrites = new WeakMap<
   { buffer: string; frames: number; clientId?: string }
 >();
 const http: typeof import("node:http") = require("node:http");
+
+/**
+ * Tracks whether the current HTTP request is admitting a scoped SSE stream
+ * (`GET /api/v1/events/stream` with `X-WebAgent-Parents`). Ordinary unscoped
+ * browser handshakes stay `false` so their SQL reads remain counted.
+ */
+const scopedSseAdmissionRequest = new AsyncLocalStorage<boolean>();
+
+// eslint-disable-next-line @typescript-eslint/unbound-method -- Reflect.apply preserves the server receiver
+const originalServerEmit = http.Server.prototype.emit as (
+  event: string | symbol,
+  ...args: unknown[]
+) => boolean;
+http.Server.prototype.emit = function (
+  this: import("node:http").Server,
+  event: string | symbol,
+  ...args: unknown[]
+) {
+  if (event === "request" && args[0] && typeof args[0] === "object") {
+    const req = args[0] as import("node:http").IncomingMessage;
+    const isScopedSseStream =
+      typeof req.url === "string" &&
+      req.url.startsWith("/api/v1/events/stream") &&
+      req.headers["x-webagent-parents"] !== undefined;
+    if (isScopedSseStream) {
+      return scopedSseAdmissionRequest.run(true, () =>
+        Reflect.apply(originalServerEmit, this, [event, ...args]),
+      );
+    }
+  }
+  return Reflect.apply(originalServerEmit, this, [event, ...args]);
+} as never;
 
 function observeSseWrite(
   response: import("node:http").ServerResponse,
@@ -181,22 +214,51 @@ if (process.env.WEBAGENT_REGRESSION_SQL === "1") {
         const normalized = sql.trimStart();
         // `readonly` (not `reader`): `INSERT/UPDATE … RETURNING` returns rows but still writes.
         if (statement.readonly === true) {
-          // Exclude SSE relay admission/scope-check reads (src/host/local/sse-facts.ts
-          // and handleEventsStream's initial pendingCount read in src/http/events.ts)
-          // so background upstream stream subscriptions do not perturb step read counts.
-          const isSseFactsQuery =
-            normalized.startsWith("SELECT s.*,") ||
-            normalized.startsWith("SELECT local_task_id, remote_task_id");
-          const isSseStreamPendingCount = normalized.startsWith(
+          // Classify and exclude only background SSE relay SQL reads so
+          // upstream subscriptions do not perturb step read counts, while
+          // keeping ordinary unscoped browser handshake reads counted:
+          // 1. Scoped SSE stream admission (`GET /api/v1/events/stream` with
+          //    `X-WebAgent-Parents`): `isLiveLocalTask` and initial `pendingCount`.
+          // 2. Relay startup edge discovery (`RemoteSseRelay` -> `listRemoteChildEdges`).
+          // 3. Relay publish/disconnect subtree checks (`SseManager.matchesScope`
+          //    -> `isTaskInSubtree`).
+          const isTaskRowRead = normalized.startsWith("SELECT s.*,");
+          const isRemoteChildEdgesRead = normalized.startsWith(
+            "SELECT local_task_id, remote_task_id",
+          );
+          const isInboxPendingCountRead = normalized.startsWith(
             "SELECT COUNT(*) AS count FROM inbox_messages",
           );
-          const stack =
-            isSseFactsQuery || isSseStreamPendingCount
-              ? (new Error().stack ?? "")
-              : "";
-          const excluded =
-            (isSseFactsQuery && stack.includes("sse-facts.ts")) ||
-            (isSseStreamPendingCount && stack.includes("handleEventsStream"));
+          let excluded = false;
+          if (
+            isTaskRowRead ||
+            isRemoteChildEdgesRead ||
+            isInboxPendingCountRead
+          ) {
+            const stack = new Error().stack ?? "";
+            const inScopedSseAdmission =
+              scopedSseAdmissionRequest.getStore() === true;
+            const isScopedAdmissionRead =
+              inScopedSseAdmission &&
+              ((isInboxPendingCountRead &&
+                stack.includes("handleEventsStream")) ||
+                (isTaskRowRead &&
+                  stack.includes("sse-facts.ts") &&
+                  stack.includes("isLiveLocalTask")));
+            const isRelayStartupEdgeRead =
+              isRemoteChildEdgesRead &&
+              stack.includes("sse-facts.ts") &&
+              stack.includes("sse-relay.ts");
+            const isRelayPublishScopeRead =
+              isTaskRowRead &&
+              stack.includes("sse-facts.ts") &&
+              stack.includes("isTaskInSubtree") &&
+              stack.includes("sse-manager.ts");
+            excluded =
+              isScopedAdmissionRead ||
+              isRelayStartupEdgeRead ||
+              isRelayPublishScopeRead;
+          }
           if (!excluded) {
             record({ kind: "read" });
           }
