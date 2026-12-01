@@ -79,9 +79,11 @@ describe("task pickers paint from the last list, then revalidate", () => {
   let dom: any;
   let commands: any;
   let taskCommand: any;
+  let topology: any;
   let installTaskAgentId: (id: string, agent: string) => void;
   let fetchCalls: string[];
   let listHandler: () => Promise<unknown>;
+  let archivedListHandler: () => Promise<unknown>;
 
   before(async () => {
     setupDOM();
@@ -92,6 +94,7 @@ describe("task pickers paint from the last list, then revalidate", () => {
     await import("../public/js/render.ts");
     commands = await import("../public/js/commands.ts");
     taskCommand = await import("../public/js/task-command.ts");
+    topology = await import("../public/js/task-topology.ts");
     // Escape dismisses the menu through the input's own key handler.
     await import("../public/js/input.ts");
   });
@@ -103,11 +106,15 @@ describe("task pickers paint from the last list, then revalidate", () => {
   beforeEach(() => {
     resetState(state, dom);
     commands.__resetCommandsForTest();
+    taskCommand.resetArchivedTaskListSourceForTest();
     fetchCalls = [];
     listHandler = () => Promise.resolve(okJson(TASKS));
+    archivedListHandler = () => Promise.resolve(okJson([]));
     globalThis.fetch = ((url: string) => {
       fetchCalls.push(url);
       if (url === TASK_LIST_URL) return listHandler();
+      if (url === `${TASK_LIST_URL}?archived=true`)
+        return archivedListHandler();
       if (url.startsWith("/api/v1/recent-paths"))
         return Promise.resolve(
           okJson([
@@ -539,5 +546,84 @@ describe("task pickers paint from the last list, then revalidate", () => {
 
     assert.match(dom.messages.textContent, /incomplete or not found: 'tests'/);
     assert.deepEqual(fetchCalls, [TASK_LIST_URL]);
+  });
+
+  it("@ menu updates live when another client archives a child while the menu stays open", async () => {
+    const withTwoChildren = [...TASKS, task("api-extra", "extra", "api")];
+    listHandler = () => Promise.resolve(okJson(withTwoChildren));
+    openMenu("@");
+    await tick();
+    assert.ok(rows().includes("unit"), "initial open shows child `unit`");
+    assert.ok(rows().includes("extra"), "initial open shows child `extra`");
+
+    // Another client archives `extra`; events.ts refreshes the active list.
+    listHandler = () => Promise.resolve(okJson(TASKS));
+    topology.noteTaskArchived("api-extra");
+    await topology.loadTaskListFresh();
+    await tick();
+
+    assert.ok(
+      !rows().includes("extra"),
+      "open @ menu must drop the archived child immediately",
+    );
+    assert.ok(rows().includes("unit"), "remaining child stays visible");
+    closeMenu();
+  });
+
+  it("@ menu and Enter use the archived tree when another client archives an ancestor", async () => {
+    state.taskId = "api";
+    topology.setCurrentTask("api");
+    openMenu("@");
+    await tick();
+    assert.ok(rows().includes(".."));
+    assert.ok(rows().includes("unit"));
+
+    // Another client archives ancestor `backend`: viewedTaskArchived stays
+    // false, active list loses `api`, and archived list holds the full subtree.
+    const archivedSubtree = [
+      task("backend", "backend", null),
+      task("api", "api", "backend"),
+      task("api-unit", "unit", "api"),
+      task("tests", "tests", "backend"),
+      task("deep", "deep", "tests"),
+    ];
+    listHandler = () =>
+      Promise.resolve(
+        okJson([
+          task("root", "Root", null),
+          task("frontend", "frontend", "root"),
+        ]),
+      );
+    archivedListHandler = () => Promise.resolve(okJson(archivedSubtree));
+    fetchCalls = [];
+
+    topology.noteTaskArchived("backend");
+    assert.equal(topology.isViewedTaskArchived(), false);
+    await topology.loadTaskListFresh();
+    await tick();
+
+    assert.ok(
+      rows().includes(".."),
+      "open @ menu switches to archived tree rather than emptying",
+    );
+    assert.ok(
+      rows().includes("unit"),
+      "open @ menu keeps local archived children",
+    );
+    assert.ok(
+      !fetchCalls.some((url) => url === "/api/v1/tasks/api"),
+      "local archived descendant must not fall back to remote detail fetch",
+    );
+
+    // Enter resolves a multi-hop path inside the archived tree (`deep` is 2
+    // hops away from `api`, which a neighbor-only detail graph cannot reach).
+    fetchCalls = [];
+    await taskCommand.executeTaskCommand("@../tests/deep/");
+    assert.equal(dom.input.value, "@/tests/deep/");
+    assert.ok(
+      !fetchCalls.some((url) => url === "/api/v1/tasks/api"),
+      "Enter must not fall back to remote detail fetch for archived local task",
+    );
+    closeMenu();
   });
 });

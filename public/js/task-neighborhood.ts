@@ -6,7 +6,13 @@ import type {
 import { quoteShellWord } from "../../src/shared/task-reference.ts";
 import type { TaskPath } from "../../src/task-path.ts";
 import * as api from "./api.ts";
-import { onceSource, type LiveSource, type LiveState } from "./live-source.ts";
+import {
+  deriveLive,
+  onceSource,
+  refreshingSource,
+  type LiveSource,
+  type LiveState,
+} from "./live-source.ts";
 import {
   isViewedTaskArchived,
   loadTaskTree,
@@ -388,17 +394,36 @@ function containsLocalTask(tree: TaskTreeData, taskId: string): boolean {
   return tree.tasks.some((task) => task.id === taskId);
 }
 
-let cachedArchivedTree: TaskTreeData | null = null;
+let archivedTaskTreeSource: LiveSource<TaskTreeData> = refreshingSource(() =>
+  api.listTaskTree(true),
+);
 
 export function resetArchivedTaskTreeCacheForTest(): void {
-  cachedArchivedTree = null;
+  archivedTaskTreeSource = refreshingSource(() => api.listTaskTree(true));
+}
+
+function isLiveError(state: unknown): state is { error: string } {
+  return (
+    typeof state === "object" &&
+    state !== null &&
+    !Array.isArray(state) &&
+    "error" in state
+  );
+}
+
+async function tryLoadArchivedTree(): Promise<TaskTreeData | null> {
+  try {
+    return await api.listTaskTree(true);
+  } catch {
+    // Archived-list failure must not block the remote detail fallback.
+    return null;
+  }
 }
 
 /**
- * Single neighborhood loader shared by `@` candidates, Tab expansion, and
- * Enter execution:
- * - Picks the local list (archived if the viewed task is archived, otherwise
- *   active) when it contains `currentId`.
+ * Single neighborhood loader shared by `@` Tab expansion and Enter execution:
+ * - Decides active vs archived by actual list membership (not only the viewed
+ *   archived flag, which misses ancestor-archive changes from other clients).
  * - Falls back to the remote detail neighborhood otherwise (or the hub active
  *   Root for absolute `/` paths). An archived-list failure never blocks the
  *   detail fallback.
@@ -407,24 +432,30 @@ export async function loadTaskNeighborhood(
   currentId: string | null,
   absolute: boolean,
 ): Promise<TaskNeighborhood> {
-  if (isViewedTaskArchived() && currentId !== null) {
-    try {
-      const archivedTree = await api.listTaskTree(true);
-      cachedArchivedTree = archivedTree;
-      if (containsLocalTask(archivedTree, currentId)) {
-        return buildLocalNeighborhood(currentId, archivedTree);
-      }
-    } catch {
-      // Archived-list failure must not block the remote detail fallback.
+  if (currentId === null) {
+    return buildLocalNeighborhood(null, await loadTaskTree());
+  }
+  if (isViewedTaskArchived()) {
+    const archivedTree = await tryLoadArchivedTree();
+    if (archivedTree && containsLocalTask(archivedTree, currentId)) {
+      return buildLocalNeighborhood(currentId, archivedTree);
+    }
+    const activeTree = await loadTaskTree();
+    if (containsLocalTask(activeTree, currentId)) {
+      return buildLocalNeighborhood(currentId, activeTree);
     }
     if (absolute) {
-      return buildLocalNeighborhood(null, await loadTaskTree());
+      return buildLocalNeighborhood(null, activeTree);
     }
     return fetchRemoteNeighborhood(currentId);
   }
   const activeTree = await loadTaskTree();
-  if (currentId === null || containsLocalTask(activeTree, currentId)) {
+  if (containsLocalTask(activeTree, currentId)) {
     return buildLocalNeighborhood(currentId, activeTree);
+  }
+  const archivedTree = await tryLoadArchivedTree();
+  if (archivedTree && containsLocalTask(archivedTree, currentId)) {
+    return buildLocalNeighborhood(currentId, archivedTree);
   }
   if (absolute) {
     return buildLocalNeighborhood(null, activeTree);
@@ -433,38 +464,113 @@ export async function loadTaskNeighborhood(
 }
 
 /**
- * Live neighborhood source for `@` autocomplete candidates backed by the same
- * `loadTaskNeighborhood` loader via `onceSource`. While loading, paints cached
- * local rows immediately when the shared local tree already has a value.
+ * Live neighborhood source for `@` autocomplete candidates:
+ * - Keeps local tasks subscribed live to `taskTreeSource` /
+ *   `archivedTaskTreeSource`, deciding active vs archived by actual list
+ *   membership so concurrent topology changes update an open menu.
+ * - Uses `onceSource` only for the remote detail fallback when neither local
+ *   list contains `currentId`.
  */
 export function createNeighborhoodSource(
   currentId: string | null,
   absolute: boolean,
 ): LiveSource<TaskNeighborhood> {
-  const viewedArchived = isViewedTaskArchived();
-  const fresh = onceSource(() => loadTaskNeighborhood(currentId, absolute));
+  if (currentId === null) {
+    return deriveLive(taskTreeSource, (tree) =>
+      buildLocalNeighborhood(null, tree),
+    );
+  }
+  const startArchived = isViewedTaskArchived();
+  let secondaryStarted = false;
+  let detailSource: LiveSource<TaskNeighborhood> | null = null;
+  let stopSecondary: (() => void) | null = null;
+  let stopDetail: (() => void) | null = null;
+
+  function readLocal(
+    source: LiveSource<TaskTreeData>,
+  ):
+    | { kind: "match"; tree: TaskTreeData }
+    | { kind: "miss"; tree: TaskTreeData }
+    | { kind: "loading" }
+    | { kind: "error"; error: string } {
+    const state = source.read();
+    if (state === "loading") return { kind: "loading" };
+    if (isLiveError(state)) return { kind: "error", error: state.error };
+    return containsLocalTask(state, currentId!)
+      ? { kind: "match", tree: state }
+      : { kind: "miss", tree: state };
+  }
+
   return {
     read(): LiveState<TaskNeighborhood> {
-      const resolved = fresh.read();
-      if (resolved !== "loading" && !("error" in resolved)) return resolved;
-      const cached: LiveState<TaskTreeData> = viewedArchived
-        ? (cachedArchivedTree ?? "loading")
-        : taskTreeSource.read();
-      if (cached !== "loading" && !("error" in cached)) {
-        return buildLocalNeighborhood(currentId, cached);
+      const active = readLocal(taskTreeSource);
+      const archived = readLocal(archivedTaskTreeSource);
+      if (startArchived) {
+        if (archived.kind === "match") {
+          return buildLocalNeighborhood(currentId, archived.tree);
+        }
+        if (archived.kind === "loading") return "loading";
+        if (active.kind === "match") {
+          return buildLocalNeighborhood(currentId, active.tree);
+        }
+        if (active.kind === "loading") return "loading";
+        if (active.kind === "error") return { error: active.error };
+        if (absolute) return buildLocalNeighborhood(null, active.tree);
+        return detailSource ? detailSource.read() : "loading";
       }
-      return resolved;
+      if (active.kind === "match") {
+        return buildLocalNeighborhood(currentId, active.tree);
+      }
+      if (active.kind === "loading") return "loading";
+      if (active.kind === "error") return { error: active.error };
+      if (archived.kind === "match") {
+        return buildLocalNeighborhood(currentId, archived.tree);
+      }
+      if (archived.kind === "loading" && secondaryStarted) return "loading";
+      if (absolute) return buildLocalNeighborhood(null, active.tree);
+      return detailSource ? detailSource.read() : "loading";
     },
     watch(onChange) {
-      const stopPrimary = viewedArchived
-        ? null
-        : taskTreeSource.watch(() => {
-            if (fresh.read() === "loading") onChange();
-          });
-      const stopFresh = fresh.watch(onChange);
+      let stopped = false;
+      const primary = startArchived ? archivedTaskTreeSource : taskTreeSource;
+      const secondary = startArchived ? taskTreeSource : archivedTaskTreeSource;
+
+      const reconcile = (): void => {
+        if (stopped) return;
+        const primaryState = readLocal(primary);
+        const primaryDoneWithoutMatch =
+          primaryState.kind === "miss" ||
+          (startArchived && primaryState.kind === "error");
+        if (primaryDoneWithoutMatch && !secondaryStarted) {
+          secondaryStarted = true;
+          stopSecondary = secondary.watch(handleChange);
+        }
+        if (primaryDoneWithoutMatch && secondaryStarted && !absolute) {
+          const secondaryState = readLocal(secondary);
+          const secondaryDoneWithoutMatch =
+            secondaryState.kind === "miss" ||
+            (!startArchived && secondaryState.kind === "error");
+          if (secondaryDoneWithoutMatch && detailSource === null) {
+            detailSource = onceSource(() => fetchRemoteNeighborhood(currentId));
+            stopDetail = detailSource.watch(handleChange);
+          }
+        }
+      };
+
+      const handleChange = (): void => {
+        if (stopped) return;
+        reconcile();
+        onChange();
+      };
+
+      const stopPrimary = primary.watch(handleChange);
+      reconcile();
+
       return () => {
-        stopPrimary?.();
-        stopFresh();
+        stopped = true;
+        stopPrimary();
+        stopSecondary?.();
+        stopDetail?.();
       };
     },
   };
