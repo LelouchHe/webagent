@@ -55,6 +55,7 @@ function handleEventsStream(ctx: RouteContext): void {
   if (scope.kind === "invalid") {
     json(res, HTTP_STATUS.BAD_REQUEST, {
       error: "Invalid X-WebAgent-Parents header",
+      code: "invalid_parents_scope",
     });
     return;
   }

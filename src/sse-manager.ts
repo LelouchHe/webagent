@@ -269,7 +269,10 @@ export class SseManager {
    * Broadcast an event to connected SSE clients matching the event's task scope.
    */
   broadcast(event: AgentEvent): void {
-    const rawTaskId = (event as Record<string, unknown>).taskId;
+    const rawTaskId =
+      event.type === "message_consumed"
+        ? null
+        : (event as Record<string, unknown>).taskId;
     const taskId = typeof rawTaskId === "string" ? rawTaskId : null;
     const snapshot = [...this.clients.values()];
     for (const client of snapshot) {
