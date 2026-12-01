@@ -462,6 +462,9 @@ export class TaskManager implements ObligationHost {
       retireExecution: (taskId, agentId, agentSessionId) => {
         this.execution.retireExecution(taskId, agentId, agentSessionId);
       },
+      clearEmptySlotMaterialization: (taskId) => {
+        this.execution.clearEmptySlotMaterialization(taskId);
+      },
       zeroExecutionConfig: (taskId, task, lease) =>
         this.configWarm.zeroExecutionConfig(taskId, task, lease),
       restoreTaskConfig,
@@ -678,6 +681,10 @@ export class TaskManager implements ObligationHost {
     capturedLease: ExecutionLease | null,
   ): ExecutionLease | null {
     return this.execution.resolveEmptySlotMaterialization(capturedLease);
+  }
+
+  hasEmptySlotMaterialization(taskId: string): boolean {
+    return this.execution.hasEmptySlotMaterialization(taskId);
   }
 
   applyStoredConfig(

@@ -134,8 +134,13 @@ export function createTaskRouter(deps: {
     ): TaskRoutePlan {
       // Narrow scope first: an absent or tombstoned scope root yields an empty
       // scope and an immediate miss before inspecting local hits or edges.
-      if (scope.kind === "subtree" && !store.getTask(scope.rootTaskId)) {
-        return { kind: "miss" };
+      if (scope.kind === "subtree") {
+        if (!store.getTask(scope.rootTaskId)) {
+          return { kind: "miss" };
+        }
+        if (taskId === scope.rootTaskId) {
+          return { kind: "local" };
+        }
       }
 
       const inScope = (localTaskId: string): boolean =>

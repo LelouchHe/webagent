@@ -302,6 +302,7 @@ export class TaskExecutionController {
     // binding commit above already advanced the generation, so this write
     // belongs to the new one.
     this.deps.clearStoredExecutionConfig(taskId);
+    this.emptySlotMaterializations.delete(taskId);
     this.deps.liveTasks.delete(taskId);
     this.deps.resetTaskRuntime(taskId);
     this.deps.store.failOutstandingDeliveriesForTaskClear(taskId);
@@ -767,6 +768,8 @@ export class TaskExecutionController {
         fromGeneration: opts.startLease.generation,
         lease,
       });
+    } else {
+      this.emptySlotMaterializations.delete(taskId);
     }
     bridge.sessionMapped?.(created.sessionId, taskId);
     this.promoteCapability(execution?.token, taskId);
@@ -796,6 +799,14 @@ export class TaskExecutionController {
       ...this.parentFields(task),
       configOptions: this.deps.applyStoredConfig(configOptions, task),
     };
+  }
+
+  clearEmptySlotMaterialization(taskId: string): void {
+    this.emptySlotMaterializations.delete(taskId);
+  }
+
+  hasEmptySlotMaterialization(taskId: string): boolean {
+    return this.emptySlotMaterializations.has(taskId);
   }
 
   /**

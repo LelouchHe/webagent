@@ -338,10 +338,20 @@ export interface OpsAdapter {
 
 export function createOpsAdapter(deps: OpsAdapterDeps): OpsAdapter {
   const clock = deps.clock ?? (() => Date.now());
+  const requestNowByRequest = new WeakMap<IncomingMessage, number>();
   const inFlight = new Map<
     string,
     { fingerprint: string; promise: Promise<StoredOpResponse> }
   >();
+
+  function requestOpsNow(req: IncomingMessage): number {
+    let now = requestNowByRequest.get(req);
+    if (now === undefined) {
+      now = clock();
+      requestNowByRequest.set(req, now);
+    }
+    return now;
+  }
 
   async function executeClaimed(
     req: IncomingMessage,
@@ -420,7 +430,7 @@ export function createOpsAdapter(deps: OpsAdapterDeps): OpsAdapter {
       return;
     }
 
-    const claimed = deps.ops.claim(key, fingerprint, clock());
+    const claimed = deps.ops.claim(key, fingerprint, requestOpsNow(req));
     if (claimed.kind === "conflict") {
       sendJsonError(
         res,
@@ -570,7 +580,7 @@ export function createOpsAdapter(deps: OpsAdapterDeps): OpsAdapter {
       parsedOpId.opId,
     );
     const fingerprint = computeRequestFingerprint(method, url, bodyBytes);
-    return deps.ops.hasCompleted(key, fingerprint, clock());
+    return deps.ops.hasCompleted(key, fingerprint, requestOpsNow(req));
   }
 
   return {

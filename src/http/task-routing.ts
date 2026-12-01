@@ -384,6 +384,18 @@ async function forwardEdges(
   });
 }
 
+function isDeferredSingleRoute(
+  route: Extract<MatchedTaskRoute, { kind: "single" }>,
+  body: Buffer | undefined,
+): boolean {
+  return (
+    route.deferred ||
+    (route.checkPromptAttachments &&
+      body !== undefined &&
+      hasPromptAttachmentReferences(body))
+  );
+}
+
 async function handleSingleTaskRouting(
   ctx: RoutingContext,
   route: Extract<MatchedTaskRoute, { kind: "single" }>,
@@ -444,6 +456,18 @@ async function handleSingleTaskRouting(
     );
     if (bodyOutcome.kind === "done") return "handled";
     body = bodyOutcome.bytes;
+  }
+
+  if (isDeferredSingleRoute(route, body)) {
+    const isDirectChild = plan.edges.some(
+      (edge) => edge.remoteTaskId === route.taskId,
+    );
+    if (isDirectChild) {
+      writeRemoteUnsupported(ctx.res);
+    } else {
+      writeTaskNotRouted(ctx.res);
+    }
+    return "handled";
   }
 
   const forwarded = await forwardEdges(ctx, plan.edges, body);

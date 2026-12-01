@@ -106,6 +106,7 @@ export interface TaskLifecycleDeps {
     agentId: string | null,
     agentSessionId: string | null,
   ): void;
+  clearEmptySlotMaterialization?(taskId: string): void;
   zeroExecutionConfig<
     T extends Pick<TaskRow, "model" | "mode" | "reasoning_effort">,
   >(
@@ -416,6 +417,7 @@ export class TaskLifecycleController {
       throw error;
     }
 
+    this.deps.clearEmptySlotMaterialization?.(taskId);
     this.deps.liveTasks.add(taskId);
     this.deps.endCreatingClaim(taskId);
     if (execution?.token) {
@@ -783,6 +785,7 @@ export class TaskLifecycleController {
   ): void {
     this.deps.sessionCapabilities?.revokeByTask(id);
     this.deps.publishedWarmIdentity.delete(id);
+    this.deps.clearEmptySlotMaterialization?.(id);
     this.deps.liveTasks.delete(id);
     this.deps.streamingBuffers.deleteTask(id);
     this.deps.endTurn(id, { sync: false });
