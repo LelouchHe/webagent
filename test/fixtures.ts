@@ -14,6 +14,7 @@ import type { AgentEvent } from "../src/types.ts";
 import {
   createLocalAgentDirectory,
   createLocalTaskHost,
+  createLocalTaskRouting,
   createTaskHost,
   createTaskRouter,
   type LocalAgentDirectory,
@@ -210,7 +211,7 @@ export function createTestRequestHandler(
     agentDirectory,
   });
   const taskRouter = createTaskRouter({
-    store: deps.store,
+    local: createLocalTaskRouting({ store: deps.store }),
     remote: deps.hostRegistry,
   });
   return createRequestHandler({

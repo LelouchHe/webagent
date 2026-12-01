@@ -19,6 +19,7 @@ import {
   createDirectoryHost,
   createLocalAgentDirectory,
   createLocalTaskHost,
+  createLocalTaskRouting,
   createTaskRouter,
 } from "./host/index.ts";
 import { createTaskHost } from "./host/index.ts";
@@ -336,7 +337,7 @@ const taskHost = createTaskHost({
 });
 const taskOps: TaskOps = createTaskOps(taskHost);
 const taskRouter = createTaskRouter({
-  store,
+  local: createLocalTaskRouting({ store }),
   remote: hostRegistry,
 });
 const directoryHost = createDirectoryHost({

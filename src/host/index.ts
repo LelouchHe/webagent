@@ -4,6 +4,7 @@ export * from "./directory.ts";
 export * from "./link-sync.ts";
 export * from "./local/adapter.ts";
 export * from "./local/directory.ts";
+export * from "./local/routing.ts";
 export * from "./remote/connection.ts";
 export * from "./remote/credentials.ts";
 export * from "./remote/forward.ts";

@@ -100,7 +100,9 @@ call to the neutral `TaskHost` port (`src/host/api.ts`), and ESLint enforces tha
 `src/commands/**` cannot import `store/`, `task/`, concrete `host/` modules, or
 arbitrary helpers. The routed `TaskHost` (`src/host/tasks.ts`) delegates local
 execution to `src/host/local/` (`adapter.ts` and `task-{reads,writes,lifecycle,prompt,compact,permissions,bash,cancel-record}.ts`)
-and preserves the existing remote branches (`host/remote/`). The MCP agent
+and preserves the existing remote branches (`host/remote/`). The routed layer
+does not read `store/` or `task/` directly; this is enforced by lint. The MCP
+agent
 directory follows the same two-layer pattern: `DirectoryOps`
 (`src/api/directory.ts`, implemented in `src/commands/directory.ts`) makes one
 routed call per command to the neutral `DirectoryHost` port (`src/host/api.ts`),

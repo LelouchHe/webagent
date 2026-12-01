@@ -19,7 +19,6 @@ import {
 import type { Store } from "../store/index.ts";
 import { AgentNotReadyError, TaskNotFoundError } from "../task/index.ts";
 import { buildTaskCreatedSystemMessage } from "../task-created-message.ts";
-import type { RemoteChildTaskSummary } from "../types.ts";
 import type { LocalTaskHost } from "./local/adapter.ts";
 import { recordTaskCancelEvent } from "./local/task-cancel-record.ts";
 import type { HostRegistry, RemoteTaskTarget } from "./remote/registry.ts";
@@ -141,21 +140,7 @@ export function createTaskHost(deps: {
     },
 
     async listRestTasks(_caller, input): Promise<TaskListEntry[]> {
-      const { publicTasks, externalParents } = local.listRestTasksLocal(input);
-      const parentIds = new Set(publicTasks.map((task) => task.id));
-      const remoteTasks: RemoteChildTaskSummary[] = store
-        .listRemoteChildren()
-        .filter((link) => parentIds.has(link.local_task_id))
-        .map((link) => ({
-          id: link.remote_task_id,
-          host: link.remote_host,
-          parentId: link.local_task_id,
-          title: store.getRemoteChildTitle(
-            link.local_task_id,
-            link.remote_task_id,
-          ),
-        }));
-      return [...publicTasks, ...remoteTasks, ...externalParents];
+      return local.listRestTasks(input);
     },
 
     async getStatus(caller, input) {
