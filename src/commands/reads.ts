@@ -40,16 +40,22 @@ export interface TaskReadCommands {
     caller: UserCaller,
     input: RestTaskListInput,
   ): Promise<TaskListEntry[]>;
-  getStatus(caller: UserCaller, input: { taskId: string }): GetTaskStatusResult;
+  getStatus(
+    caller: UserCaller,
+    input: { taskId: string },
+  ): Promise<GetTaskStatusResult>;
   getDetail(
     caller: UserCaller,
     input: { taskId: string; warm: boolean },
-  ): GetTaskDetailResult;
+  ): Promise<GetTaskDetailResult>;
   getSnapshot(
     caller: UserCaller,
     input: { taskId: string; warm: boolean },
-  ): GetTaskSnapshotResult;
-  getEvents(caller: UserCaller, input: GetTaskEventsInput): GetTaskEventsResult;
+  ): Promise<GetTaskSnapshotResult>;
+  getEvents(
+    caller: UserCaller,
+    input: GetTaskEventsInput,
+  ): Promise<GetTaskEventsResult>;
 }
 
 export function createTaskReadCommands(host: TaskHost): TaskReadCommands {

@@ -21,6 +21,7 @@ import {
   type RouteContext,
 } from "./shared.ts";
 import { CSP_POLICY, handleStaticFile, HTML_ENTRYPOINTS } from "./static.ts";
+import { routeTaskRequest } from "./task-routing.ts";
 import { handleTaskWriteRoutes } from "./task-writes.ts";
 import { handleTaskRoutes } from "./tasks.ts";
 
@@ -152,6 +153,17 @@ export function createRequestHandler(deps: RequestHandlerDeps): RequestHandler {
         Boolean(deps.authStore),
         principalByRequest.get(req),
       )
+    ) {
+      return;
+    }
+
+    if (
+      (await routeTaskRequest(req, res, {
+        taskRouter: deps.taskRouter,
+        opsAdapter,
+        executionAvailable: deps.taskOps.executionAvailable,
+        onRequestBodyReadStart: deps.onRequestBodyReadStart,
+      })) === "handled"
     ) {
       return;
     }

@@ -16,7 +16,7 @@ export interface TaskWriteCommands {
   listPermissions(
     caller: UserCaller,
     taskId: string,
-  ): PublicPendingPermission[];
+  ): Promise<PublicPendingPermission[]>;
   setTitle(
     caller: UserCaller,
     taskId: string,
@@ -27,7 +27,7 @@ export interface TaskWriteCommands {
     taskId: string,
     readInput: () => Promise<BashBodyReadResult>,
   ): Promise<StartBashResult>;
-  cancelBash(caller: UserCaller, taskId: string): CancelBashResult;
+  cancelBash(caller: UserCaller, taskId: string): Promise<CancelBashResult>;
   clear(
     caller: UserCaller,
     taskId: string,

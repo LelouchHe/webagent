@@ -368,7 +368,6 @@ function startChildTask(
   requestNewTask({
     cwd,
     agentId,
-    inheritFromTaskId: source.taskId,
     parentId: source.taskId,
     onError: (err) => {
       for (const line of taskAgentFailureLines(

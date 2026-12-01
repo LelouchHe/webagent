@@ -369,7 +369,6 @@ export function registerMcpTools(
         model: model ?? undefined,
         thinking: thinking ?? undefined,
         parentId: principal.caller.taskId,
-        inheritFromTaskId: principal.caller.taskId,
         source: "agent",
         opId: randomUUID(),
       });

@@ -443,13 +443,14 @@ export function handleTaskWriteRoutes(ctx: RouteContext): RouteDispatchResult {
   if (bashCancelMatch && req.method === "POST") {
     const caller = toUserCaller(principalByRequest.get(req));
     const taskId = decodeURIComponent(bashCancelMatch[1]);
-    const result = deps.taskOps.cancelBash(caller, taskId);
-    if (result.kind === "not_found") {
-      json(res, HTTP_STATUS.NOT_FOUND, { error: "Task not found" });
-      return true;
-    }
-    json(res, HTTP_STATUS.OK, { ok: true });
-    return true;
+    return (async () => {
+      const result = await deps.taskOps.cancelBash(caller, taskId);
+      if (result.kind === "not_found") {
+        json(res, HTTP_STATUS.NOT_FOUND, { error: "Task not found" });
+        return;
+      }
+      json(res, HTTP_STATUS.OK, { ok: true });
+    })();
   }
 
   // PUT /api/v1/tasks/:id/config/:configId

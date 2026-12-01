@@ -90,7 +90,7 @@ export type RemoteTaskDeleteAttempt =
 
 export interface TaskCreateTarget {
   agentId?: string;
-  host?: string;
+  host?: string | null;
 }
 
 export interface TaskCreateHostCommand {
@@ -186,20 +186,26 @@ export interface TaskHost {
     caller: UserCaller,
     input: RestTaskListInput,
   ): Promise<TaskListEntry[]>;
-  getStatus(caller: UserCaller, input: { taskId: string }): GetTaskStatusResult;
+  getStatus(
+    caller: UserCaller,
+    input: { taskId: string },
+  ): Promise<GetTaskStatusResult>;
   getDetail(
     caller: UserCaller,
     input: { taskId: string; warm: boolean },
-  ): GetTaskDetailResult;
+  ): Promise<GetTaskDetailResult>;
   getSnapshot(
     caller: UserCaller,
     input: { taskId: string; warm: boolean },
-  ): GetTaskSnapshotResult;
-  getEvents(caller: UserCaller, input: GetTaskEventsInput): GetTaskEventsResult;
+  ): Promise<GetTaskSnapshotResult>;
+  getEvents(
+    caller: UserCaller,
+    input: GetTaskEventsInput,
+  ): Promise<GetTaskEventsResult>;
   listPermissions(
     caller: UserCaller,
     taskId: string,
-  ): PublicPendingPermission[];
+  ): Promise<PublicPendingPermission[]>;
   setTitle(
     caller: UserCaller,
     taskId: string,
@@ -210,7 +216,7 @@ export interface TaskHost {
     taskId: string,
     readInput: () => Promise<BashBodyReadResult>,
   ): Promise<StartBashResult>;
-  cancelBash(caller: UserCaller, taskId: string): CancelBashResult;
+  cancelBash(caller: UserCaller, taskId: string): Promise<CancelBashResult>;
   clear(
     caller: UserCaller,
     taskId: string,
@@ -236,8 +242,8 @@ export interface TaskHost {
     requestId: string,
     readInput: () => Promise<PermissionResponseBodyReadResult>,
   ): Promise<RespondPermissionResult>;
-  archive(caller: UserCaller, taskId: string): ArchiveResult;
-  unarchive(caller: UserCaller, taskId: string): UnarchiveResult;
+  archive(caller: UserCaller, taskId: string): Promise<ArchiveResult>;
+  unarchive(caller: UserCaller, taskId: string): Promise<UnarchiveResult>;
   delete(
     caller: UserCaller,
     input: { taskId: string; clientOpId: string | null },
@@ -245,7 +251,7 @@ export interface TaskHost {
   sendCollaborationMessage(
     caller: UserCaller,
     options: SendCollaborationMessageInput,
-  ): SendCollaborationMessageResult;
+  ): Promise<SendCollaborationMessageResult>;
   create(command: TaskCreateHostCommand): Promise<TaskCreateResult>;
   cancel(command: TaskCancelHostCommand): Promise<TaskCancelResult>;
   send(command: TaskSendHostCommand): Promise<TaskSendResult>;

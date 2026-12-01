@@ -443,7 +443,7 @@ export function createLocalTaskHost(deps: {
           throw new Error("parent_not_found");
         }
         if (!parentRow) {
-          if (caller.tokenName === undefined) {
+          if (input.host !== null || caller.tokenName === undefined) {
             throw new Error("parent_not_found");
           }
           const remoteHost = caller.tokenName;
@@ -668,7 +668,7 @@ export function createLocalTaskHost(deps: {
         created = await taskManager.createTask(
           targetBridge,
           cwd,
-          input.inheritFromTaskId,
+          undefined,
           effectiveLocalSource,
           {
             ...(localDeterministicId === undefined

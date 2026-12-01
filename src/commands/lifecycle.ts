@@ -132,8 +132,8 @@ function normalizeCreateFailure(error: unknown): TaskCreateFailure | null {
 }
 
 export interface TaskLifecycleCommands {
-  archive(caller: UserCaller, taskId: string): ArchiveResult;
-  unarchive(caller: UserCaller, taskId: string): UnarchiveResult;
+  archive(caller: UserCaller, taskId: string): Promise<ArchiveResult>;
+  unarchive(caller: UserCaller, taskId: string): Promise<UnarchiveResult>;
   delete(
     caller: UserCaller,
     input: { taskId: string; clientOpId: string | null },
@@ -178,7 +178,6 @@ export function createTaskLifecycleCommands(
       }
       const createInput: TaskCreateInput = {
         cwd: input.cwd,
-        inheritFromTaskId: input.inheritFromTaskId,
         source,
         parentId: input.parentId,
         title: title ?? undefined,

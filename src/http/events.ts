@@ -6,6 +6,7 @@ import {
   principalByRequest,
   toUserCaller,
   type RouteContext,
+  type RouteDispatchResult,
 } from "./shared.ts";
 
 function handleSseTicket(ctx: RouteContext): void {
@@ -71,7 +72,10 @@ function handleEventsStream(ctx: RouteContext): void {
   sseManager.writeHeartbeat(client);
 }
 
-function handleTaskEvents(ctx: RouteContext, rawTaskId: string): void {
+async function handleTaskEvents(
+  ctx: RouteContext,
+  rawTaskId: string,
+): Promise<void> {
   const { req, res, requestParams, deps } = ctx;
   const taskId = decodeURIComponent(rawTaskId);
   const excludeThinking = requestParams.get("thinking") === "0";
@@ -88,7 +92,7 @@ function handleTaskEvents(ctx: RouteContext, rawTaskId: string): void {
     limitRaw != null
       ? Math.max(1, Math.min(10000, Number(limitRaw)))
       : undefined;
-  const result = deps.taskOps.getEvents(
+  const result = await deps.taskOps.getEvents(
     toUserCaller(principalByRequest.get(req)),
     {
       taskId,
@@ -107,7 +111,7 @@ function handleTaskEvents(ctx: RouteContext, rawTaskId: string): void {
   json(res, HTTP_STATUS.OK, result.data, req);
 }
 
-export function handleEventRoutes(ctx: RouteContext): boolean {
+export function handleEventRoutes(ctx: RouteContext): RouteDispatchResult {
   const { req, res, url, path, requestParams, deps } = ctx;
 
   // POST /api/v1/sse-ticket
@@ -120,16 +124,17 @@ export function handleEventRoutes(ctx: RouteContext): boolean {
   const statusMatch = url.match(/^\/api\/v1\/tasks\/([^/]+)\/status\/?$/);
   if (statusMatch && req.method === "GET") {
     const taskId = decodeURIComponent(statusMatch[1]);
-    const result = deps.taskOps.getStatus(
-      toUserCaller(principalByRequest.get(req)),
-      { taskId },
-    );
-    if (result.kind === "not_found") {
-      json(res, HTTP_STATUS.NOT_FOUND, { error: "Task not found" });
-      return true;
-    }
-    json(res, HTTP_STATUS.OK, result.data);
-    return true;
+    return (async () => {
+      const result = await deps.taskOps.getStatus(
+        toUserCaller(principalByRequest.get(req)),
+        { taskId },
+      );
+      if (result.kind === "not_found") {
+        json(res, HTTP_STATUS.NOT_FOUND, { error: "Task not found" });
+        return;
+      }
+      json(res, HTTP_STATUS.OK, result.data);
+    })();
   }
 
   // GET /api/v1/tasks/:id/snapshot
@@ -138,27 +143,28 @@ export function handleEventRoutes(ctx: RouteContext): boolean {
     const caller = toUserCaller(principalByRequest.get(req));
     const taskId = decodeURIComponent(snapshotMatch[1]);
     const warm = requestParams.get("warm") === "1";
-    const result = deps.taskOps.getSnapshot(caller, { taskId, warm });
-    switch (result.kind) {
-      case "not_found":
-        json(res, HTTP_STATUS.NOT_FOUND, { error: "Task not found" });
-        return true;
-      case "manager_unavailable":
-        json(res, HTTP_STATUS.SERVICE_UNAVAILABLE, {
-          error: "Task manager not available",
-        });
-        return true;
-      case "ok":
-        json(res, HTTP_STATUS.OK, result.data, req);
-        return true;
-    }
+    return (async () => {
+      const result = await deps.taskOps.getSnapshot(caller, { taskId, warm });
+      switch (result.kind) {
+        case "not_found":
+          json(res, HTTP_STATUS.NOT_FOUND, { error: "Task not found" });
+          return;
+        case "manager_unavailable":
+          json(res, HTTP_STATUS.SERVICE_UNAVAILABLE, {
+            error: "Task manager not available",
+          });
+          return;
+        case "ok":
+          json(res, HTTP_STATUS.OK, result.data, req);
+          return;
+      }
+    })();
   }
 
   // GET /api/v1/tasks/:id/events
   const eventsMatch = path.match(/^\/api\/v1\/tasks\/([^/]+)\/events$/);
   if (eventsMatch && req.method === "GET") {
-    handleTaskEvents(ctx, eventsMatch[1]);
-    return true;
+    return handleTaskEvents(ctx, eventsMatch[1]);
   }
 
   // GET /api/v1/events/stream — global SSE stream

@@ -176,11 +176,10 @@ export interface TaskCreateInput {
   title?: string;
   cwd?: string;
   agentId?: string;
-  host?: string;
+  host?: string | null;
   model?: string;
   thinking?: string;
   parentId?: string;
-  inheritFromTaskId?: string;
   source?: string;
   opId: string | null;
   workflowStatus?: TaskWorkflowStatus;
@@ -541,20 +540,26 @@ export interface TaskOps {
     caller: UserCaller,
     input: RestTaskListInput,
   ): Promise<TaskListEntry[]>;
-  getStatus(caller: UserCaller, input: { taskId: string }): GetTaskStatusResult;
+  getStatus(
+    caller: UserCaller,
+    input: { taskId: string },
+  ): Promise<GetTaskStatusResult>;
   getDetail(
     caller: UserCaller,
     input: { taskId: string; warm: boolean },
-  ): GetTaskDetailResult;
+  ): Promise<GetTaskDetailResult>;
   getSnapshot(
     caller: UserCaller,
     input: { taskId: string; warm: boolean },
-  ): GetTaskSnapshotResult;
-  getEvents(caller: UserCaller, input: GetTaskEventsInput): GetTaskEventsResult;
+  ): Promise<GetTaskSnapshotResult>;
+  getEvents(
+    caller: UserCaller,
+    input: GetTaskEventsInput,
+  ): Promise<GetTaskEventsResult>;
   listPermissions(
     caller: UserCaller,
     taskId: string,
-  ): PublicPendingPermission[];
+  ): Promise<PublicPendingPermission[]>;
   setTitle(
     caller: UserCaller,
     taskId: string,
@@ -565,7 +570,7 @@ export interface TaskOps {
     taskId: string,
     readInput: () => Promise<BashBodyReadResult>,
   ): Promise<StartBashResult>;
-  cancelBash(caller: UserCaller, taskId: string): CancelBashResult;
+  cancelBash(caller: UserCaller, taskId: string): Promise<CancelBashResult>;
   clear(
     caller: UserCaller,
     taskId: string,
@@ -591,8 +596,8 @@ export interface TaskOps {
     requestId: string,
     readInput: () => Promise<PermissionResponseBodyReadResult>,
   ): Promise<RespondPermissionResult>;
-  archive(caller: UserCaller, taskId: string): ArchiveResult;
-  unarchive(caller: UserCaller, taskId: string): UnarchiveResult;
+  archive(caller: UserCaller, taskId: string): Promise<ArchiveResult>;
+  unarchive(caller: UserCaller, taskId: string): Promise<UnarchiveResult>;
   delete(
     caller: UserCaller,
     input: { taskId: string; clientOpId: string | null },
@@ -604,7 +609,7 @@ export interface TaskOps {
   sendCollaborationMessage(
     caller: UserCaller,
     options: SendCollaborationMessageInput,
-  ): SendCollaborationMessageResult;
+  ): Promise<SendCollaborationMessageResult>;
   cancel(command: TaskCancelCommand): Promise<TaskCancelResult>;
   create(
     caller: Caller,
