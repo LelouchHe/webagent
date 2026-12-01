@@ -802,7 +802,6 @@ describe("createMcpEndpoint", () => {
             model: "model-x",
             thinking: undefined,
             parentId: "web-1",
-            inheritFromTaskId: "web-1",
             source: "agent",
           },
         ],

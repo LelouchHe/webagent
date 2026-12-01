@@ -322,6 +322,7 @@ describe("remote lifecycle: cancel resolver, auth, and routing", () => {
         },
         body: JSON.stringify({
           agentId: "pi",
+          host: null,
           parentId: "dead-parent",
           title: "Tombstone HTTP classification",
         }),
@@ -432,6 +433,7 @@ describe("remote lifecycle: cancel resolver, auth, and routing", () => {
           { kind: "user", tokenName: "hub-a" },
           {
             agentId: "pi",
+            host: null,
             parentId: `external-${mode}`,
             title: `Replay ${mode}`,
             opId,
@@ -457,6 +459,7 @@ describe("remote lifecycle: cancel resolver, auth, and routing", () => {
             { kind: "user", tokenName: "hub-a" },
             {
               agentId: "pi",
+              host: null,
               parentId: `external-${mode}`,
               title: `Replay ${mode}`,
               opId,
@@ -500,6 +503,7 @@ describe("remote lifecycle: cancel resolver, auth, and routing", () => {
         {
           agentId: "pi",
           cwd: dir,
+          host: null,
           parentId: "appeared-during-stat",
           title: "Must not become external",
           opId: "external-commit-race",

@@ -109,7 +109,7 @@ describe("commands", () => {
       assert.ok(createCall, "expected POST /api/v1/tasks");
       const body = JSON.parse(createCall.init.body);
       assert.equal(body.cwd, "/tmp/project");
-      assert.equal(body.inheritFromTaskId, "current-task");
+      assert.equal(body.inheritFromTaskId, undefined);
       assert.equal(
         body.parentId,
         "current-task",
@@ -266,7 +266,7 @@ describe("commands", () => {
         "A",
         "the probe must not reparent the child to the switched task",
       );
-      assert.equal(body.inheritFromTaskId, "A");
+      assert.equal(body.inheritFromTaskId, undefined);
       assert.equal(
         body.cwd,
         "/a/rel",

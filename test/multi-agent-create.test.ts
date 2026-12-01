@@ -89,7 +89,6 @@ describe("creating a task for a named agent", () => {
       const parent = await harness.request("POST", "/api/v1/tasks", {
         cwd: harness.dir,
         parentId: root,
-        inheritFromTaskId: root,
         agentId: AGENT_A,
       });
       assert.equal(parent.status, 201);
@@ -130,7 +129,7 @@ describe("creating a task for a named agent", () => {
   it("keeps inheriting when the target agent is the source agent", async () => {
     const harness = await startHarness();
     try {
-      const root = await bootRootOnA(harness);
+      await bootRootOnA(harness);
       const source = await harness.request("POST", "/api/v1/tasks", {
         cwd: harness.dir,
         agentId: AGENT_A,
@@ -152,13 +151,12 @@ describe("creating a task for a named agent", () => {
       assert.equal(harness.store.getTask(sourceId)?.model, "model-a2");
       assert.equal(harness.store.getTask(sourceId)?.reasoning_effort, "low");
 
-      // Regression guard: a same-agent child still inherits the source's
-      // stored execution config, exactly as before.
+      // Regression guard: a same-agent child still inherits its local parent's
+      // stored execution config, without inheritFromTaskId.
       const writesBefore = harness.agents.a.configWrites.length;
       const child = await harness.request("POST", "/api/v1/tasks", {
         cwd: harness.dir,
-        parentId: root,
-        inheritFromTaskId: sourceId,
+        parentId: sourceId,
         agentId: AGENT_A,
       });
       assert.equal(child.status, 201);
@@ -183,7 +181,7 @@ describe("creating a task for a named agent", () => {
   it("does not carry execution config to a different agent", async () => {
     const harness = await startHarness();
     try {
-      const root = await bootRootOnA(harness);
+      await bootRootOnA(harness);
       const source = await harness.request("POST", "/api/v1/tasks", {
         cwd: harness.dir,
         agentId: AGENT_A,
@@ -203,8 +201,7 @@ describe("creating a task for a named agent", () => {
 
       const child = await harness.request("POST", "/api/v1/tasks", {
         cwd: harness.dir,
-        parentId: root,
-        inheritFromTaskId: sourceId,
+        parentId: sourceId,
         agentId: AGENT_B,
       });
       assert.equal(child.status, 201);

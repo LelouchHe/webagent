@@ -83,6 +83,7 @@ export default scenario<State>({
         action: (client) =>
           client.instance("owner").rest("POST", "/api/v1/tasks", {
             agentId: "owner-only",
+            host: null,
             parentId: "external-only-parent",
             title: "API external child",
           }),

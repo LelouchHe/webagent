@@ -154,7 +154,6 @@ describe("+ title-first create", () => {
       parentId: "s1",
       cwd: "/work",
       title: "api-fix",
-      inheritFromTaskId: "s1",
     });
     // The "Created api-fix" row is the server's now (same shape the agent's
     // task_create writes), so the client must not fabricate a local copy — nor a

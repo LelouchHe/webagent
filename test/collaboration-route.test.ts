@@ -291,7 +291,6 @@ describe("S3 collaboration write routes", () => {
       {
         title: "agent-child",
         parentId: "parent",
-        inheritFromTaskId: "parent",
         source: "agent",
         opId: null,
       },

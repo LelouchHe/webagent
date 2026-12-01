@@ -378,7 +378,7 @@
                 }
               ]
             ],
-            "reads": 53
+            "reads": 57
           }
         }
       ]
@@ -677,7 +677,7 @@
                 }
               ]
             ],
-            "reads": 25
+            "reads": 26
           }
         }
       ]
@@ -1272,7 +1272,7 @@
                 }
               ]
             ],
-            "reads": 46
+            "reads": 47
           }
         }
       ]
@@ -1396,45 +1396,12 @@
                 {
                   "kind": "write",
                   "method": "run",
-                  "sql": "INSERT OR REPLACE INTO ops (key, fingerprint, status, headers, body, created_at)\n           VALUES (?, ?, NULL, NULL, NULL, ?)",
-                  "args": [
-                    "0aa7c8ee-40ca-58f3-bc8b-41ef11edb359",
-                    "85300f750375f8e3398897108bf88b196b6846ef3dd3c2a2d6be4e956b246e56",
-                    1789333200000
-                  ]
-                }
-              ],
-              [
-                {
-                  "kind": "write",
-                  "method": "run",
-                  "sql": "UPDATE ops\n           SET status = ?, headers = ?, body = ?\n           WHERE key = ? AND status IS NULL AND created_at = ?",
-                  "args": [
-                    202,
-                    "{\"content-type\":\"application/json\"}",
-                    {
-                      "type": "Buffer",
-                      "data": [
-                        123, 34, 111, 107, 34, 58, 116, 114, 117, 101, 44, 34,
-                        115, 116, 97, 116, 117, 115, 34, 58, 34, 99, 97, 110,
-                        99, 101, 108, 108, 105, 110, 103, 34, 125
-                      ]
-                    },
-                    "0aa7c8ee-40ca-58f3-bc8b-41ef11edb359",
-                    1789333200000
-                  ]
-                }
-              ],
-              [
-                {
-                  "kind": "write",
-                  "method": "run",
                   "sql": "UPDATE tasks SET workflow_status = ? WHERE id = ?",
                   "args": ["idle", "e0df3962-40eb-5b39-9063-f3b9ffbaccf2"]
                 }
               ]
             ],
-            "reads": 17
+            "reads": 19
           }
         },
         {
@@ -1443,7 +1410,7 @@
           "mock": [],
           "sql": {
             "writes": [],
-            "reads": 4
+            "reads": 3
           }
         }
       ]
@@ -1464,7 +1431,7 @@
                 {
                   "type": "collaboration_delivery",
                   "taskId": "00000000-0000-4000-8001-000000000005",
-                  "messageId": "00000000-0000-4000-8001-00000000000d",
+                  "messageId": "00000000-0000-4000-8001-00000000000c",
                   "status": "delivered",
                   "deliveredAt": "2026-09-13T21:00:00.000Z"
                 }
@@ -1542,8 +1509,8 @@
                     "e0df3962-40eb-5b39-9063-f3b9ffbaccf2",
                     6,
                     "system_message",
-                    "{\"kind\":\"collaboration\",\"messageId\":\"00000000-0000-4000-8001-00000000000d\",\"sourceTaskId\":\"00000000-0000-4000-8001-000000000005\",\"sourceLabel\":\"Cancel Parent\",\"targetTaskId\":\"e0df3962-40eb-5b39-9063-f3b9ffbaccf2\",\"targetLabel\":\"Cancel Worker\",\"role\":\"target\",\"title\":\"@\\\"Cancel Parent\\\" sent @\\\"Cancel Worker\\\"\",\"body\":\"hold until cancelled\"}",
-                    "msg:00000000-0000-4000-8001-00000000000d",
+                    "{\"kind\":\"collaboration\",\"messageId\":\"00000000-0000-4000-8001-00000000000c\",\"sourceTaskId\":\"00000000-0000-4000-8001-000000000005\",\"sourceLabel\":\"Cancel Parent\",\"targetTaskId\":\"e0df3962-40eb-5b39-9063-f3b9ffbaccf2\",\"targetLabel\":\"Cancel Worker\",\"role\":\"target\",\"title\":\"@\\\"Cancel Parent\\\" sent @\\\"Cancel Worker\\\"\",\"body\":\"hold until cancelled\"}",
+                    "msg:00000000-0000-4000-8001-00000000000c",
                     1789333200000
                   ]
                 }
@@ -1557,7 +1524,7 @@
                     "e0df3962-40eb-5b39-9063-f3b9ffbaccf2",
                     7,
                     "collaboration_prompt",
-                    "{\"messageIds\":[\"00000000-0000-4000-8001-00000000000d\"],\"text\":\"From \\\"Cancel Parent\\\" (task id 00000000-0000-4000-8001-000000000005):\\n---8<---\\nhold until cancelled\\n---8<---\",\"truncated\":false,\"rawSize\":107}",
+                    "{\"messageIds\":[\"00000000-0000-4000-8001-00000000000c\"],\"text\":\"From \\\"Cancel Parent\\\" (task id 00000000-0000-4000-8001-000000000005):\\n---8<---\\nhold until cancelled\\n---8<---\",\"truncated\":false,\"rawSize\":107}",
                     "system",
                     1789333200000
                   ]
@@ -1569,7 +1536,7 @@
                   "method": "run",
                   "sql": "INSERT INTO messages\n         (id, source_task_id, direct_target_task_id, source_actor, body, created_at)\n         VALUES (?, ?, ?, ?, ?, ?)",
                   "args": [
-                    "00000000-0000-4000-8001-00000000000d",
+                    "00000000-0000-4000-8001-00000000000c",
                     "00000000-0000-4000-8001-000000000005",
                     "e0df3962-40eb-5b39-9063-f3b9ffbaccf2",
                     "agent",
@@ -1582,7 +1549,7 @@
                   "method": "run",
                   "sql": "INSERT INTO message_projections\n           (message_id, task_id, role, created_at)\n           VALUES (?, ?, ?, ?)",
                   "args": [
-                    "00000000-0000-4000-8001-00000000000d",
+                    "00000000-0000-4000-8001-00000000000c",
                     "e0df3962-40eb-5b39-9063-f3b9ffbaccf2",
                     "target",
                     1789333200000
@@ -1593,10 +1560,10 @@
                   "method": "run",
                   "sql": "INSERT INTO deliveries\n           (id, message_id, recipient_task_id, idempotency_key, status, queued_at,\n            delivered_at, failed_at, failure_reason,\n            source_remote_role, source_remote_host, source_entry_id, source_label,\n            source_category)\n           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                   "args": [
-                    "00000000-0000-4000-8001-00000000000d",
-                    "00000000-0000-4000-8001-00000000000d",
+                    "00000000-0000-4000-8001-00000000000c",
+                    "00000000-0000-4000-8001-00000000000c",
                     "e0df3962-40eb-5b39-9063-f3b9ffbaccf2",
-                    "00000000-0000-4000-8001-00000000000d:e0df3962-40eb-5b39-9063-f3b9ffbaccf2",
+                    "00000000-0000-4000-8001-00000000000c:e0df3962-40eb-5b39-9063-f3b9ffbaccf2",
                     "queued",
                     1789333200000,
                     null,
@@ -1604,7 +1571,7 @@
                     null,
                     "parent",
                     "hub-connection",
-                    "00000000-0000-4000-8001-00000000000d",
+                    "00000000-0000-4000-8001-00000000000c",
                     "Cancel Parent",
                     "message"
                   ]
@@ -1617,7 +1584,7 @@
                   "sql": "UPDATE deliveries\n               SET status = 'delivered', delivered_at = ?, failed_at = NULL,\n                   failure_reason = NULL\n               WHERE id = ? AND status = ?",
                   "args": [
                     1789333200000,
-                    "00000000-0000-4000-8001-00000000000d",
+                    "00000000-0000-4000-8001-00000000000c",
                     "queued"
                   ]
                 },
@@ -1631,7 +1598,7 @@
                     "hub-connection",
                     1,
                     "receipt",
-                    "{\"originalEntryId\":\"00000000-0000-4000-8001-00000000000d\",\"status\":\"delivered\"}",
+                    "{\"originalEntryId\":\"00000000-0000-4000-8001-00000000000c\",\"status\":\"delivered\"}",
                     null,
                     1789333200000
                   ]
@@ -1646,7 +1613,7 @@
                 }
               ]
             ],
-            "reads": 27
+            "reads": 28
           }
         },
         {
@@ -1718,7 +1685,7 @@
                 {
                   "type": "collaboration_delivery",
                   "taskId": "00000000-0000-4000-8001-000000000005",
-                  "messageId": "00000000-0000-4000-8001-00000000000d",
+                  "messageId": "00000000-0000-4000-8001-00000000000c",
                   "status": "delivered",
                   "deliveredAt": "2026-09-13T21:00:00.000Z"
                 }
@@ -1839,7 +1806,7 @@
                     "00000000-0000-4000-8001-000000000005",
                     9,
                     "user_message",
-                    "{\"text\":\"dispatch work to worker\",\"clientOpId\":\"00000000-0000-4000-8001-00000000000c\"}",
+                    "{\"text\":\"dispatch work to worker\",\"clientOpId\":\"00000000-0000-4000-8001-00000000000b\"}",
                     "user",
                     1789333200000
                   ]
@@ -1851,7 +1818,7 @@
                   "method": "run",
                   "sql": "INSERT INTO messages\n         (id, source_task_id, direct_target_task_id, source_actor, body, created_at)\n         VALUES (?, ?, ?, ?, ?, ?)",
                   "args": [
-                    "00000000-0000-4000-8001-00000000000d",
+                    "00000000-0000-4000-8001-00000000000c",
                     "00000000-0000-4000-8001-000000000005",
                     "e0df3962-40eb-5b39-9063-f3b9ffbaccf2",
                     "agent",
@@ -1864,7 +1831,7 @@
                   "method": "run",
                   "sql": "INSERT INTO message_projections\n           (message_id, task_id, role, created_at)\n           VALUES (?, ?, ?, ?)",
                   "args": [
-                    "00000000-0000-4000-8001-00000000000d",
+                    "00000000-0000-4000-8001-00000000000c",
                     "00000000-0000-4000-8001-000000000005",
                     "source",
                     1789333200000
@@ -1875,10 +1842,10 @@
                   "method": "run",
                   "sql": "INSERT INTO deliveries\n           (id, message_id, recipient_task_id, idempotency_key, status, queued_at,\n            delivered_at, failed_at, failure_reason,\n            source_remote_role, source_remote_host, source_entry_id, source_label,\n            source_category)\n           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                   "args": [
-                    "00000000-0000-4000-8001-00000000000e",
                     "00000000-0000-4000-8001-00000000000d",
+                    "00000000-0000-4000-8001-00000000000c",
                     "e0df3962-40eb-5b39-9063-f3b9ffbaccf2",
-                    "00000000-0000-4000-8001-00000000000d:e0df3962-40eb-5b39-9063-f3b9ffbaccf2",
+                    "00000000-0000-4000-8001-00000000000c:e0df3962-40eb-5b39-9063-f3b9ffbaccf2",
                     "queued",
                     1789333200000,
                     null,
@@ -1899,8 +1866,8 @@
                     "00000000-0000-4000-8001-000000000005",
                     10,
                     "system_message",
-                    "{\"kind\":\"collaboration\",\"messageId\":\"00000000-0000-4000-8001-00000000000d\",\"sourceTaskId\":\"00000000-0000-4000-8001-000000000005\",\"sourceLabel\":\"Cancel Parent\",\"targetTaskId\":\"e0df3962-40eb-5b39-9063-f3b9ffbaccf2\",\"targetLabel\":\"Cancel Worker\",\"role\":\"source\",\"title\":\"@\\\"Cancel Parent\\\" sent @\\\"Cancel Worker\\\"\",\"body\":\"hold until cancelled\",\"deliveryStatus\":\"queued\"}",
-                    "msg:00000000-0000-4000-8001-00000000000d",
+                    "{\"kind\":\"collaboration\",\"messageId\":\"00000000-0000-4000-8001-00000000000c\",\"sourceTaskId\":\"00000000-0000-4000-8001-000000000005\",\"sourceLabel\":\"Cancel Parent\",\"targetTaskId\":\"e0df3962-40eb-5b39-9063-f3b9ffbaccf2\",\"targetLabel\":\"Cancel Worker\",\"role\":\"source\",\"title\":\"@\\\"Cancel Parent\\\" sent @\\\"Cancel Worker\\\"\",\"body\":\"hold until cancelled\",\"deliveryStatus\":\"queued\"}",
+                    "msg:00000000-0000-4000-8001-00000000000c",
                     1789333200000
                   ]
                 },
@@ -1909,13 +1876,13 @@
                   "method": "run",
                   "sql": "INSERT INTO outbox\n           (entry_id, remote_role, remote_host, prev, category, data_json,\n            delivery_id, created_at)\n           VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                   "args": [
-                    "00000000-0000-4000-8001-00000000000d",
+                    "00000000-0000-4000-8001-00000000000c",
                     "child",
                     "owner",
                     1,
                     "message",
                     "{\"sourceTaskId\":\"00000000-0000-4000-8001-000000000005\",\"targetTaskId\":\"e0df3962-40eb-5b39-9063-f3b9ffbaccf2\",\"sourceLabel\":\"Cancel Parent\",\"body\":\"hold until cancelled\"}",
-                    "00000000-0000-4000-8001-00000000000e",
+                    "00000000-0000-4000-8001-00000000000d",
                     1789333200000
                   ]
                 }
@@ -1935,7 +1902,7 @@
                   "sql": "UPDATE deliveries\n               SET status = 'delivered', delivered_at = ?, failed_at = NULL,\n                   failure_reason = NULL\n               WHERE id = ? AND status = ?",
                   "args": [
                     1789333200000,
-                    "00000000-0000-4000-8001-00000000000e",
+                    "00000000-0000-4000-8001-00000000000d",
                     "queued"
                   ]
                 },
@@ -1958,7 +1925,7 @@
                 }
               ]
             ],
-            "reads": 46
+            "reads": 47
           }
         }
       ]
@@ -2099,7 +2066,7 @@
                   "method": "run",
                   "sql": "INSERT OR REPLACE INTO ops (key, fingerprint, status, headers, body, created_at)\n           VALUES (?, ?, NULL, NULL, NULL, ?)",
                   "args": [
-                    "a80441e6-1030-5bb9-b89d-d93762b8eb53",
+                    "40ec8962-2b4d-587c-8dbc-5b8482192e54",
                     "ba2a1db6df0a85c5549832527bbc69ac44593487a3728ca7bb23852412a2065d",
                     1789333200000
                   ]
@@ -2121,7 +2088,7 @@
                         99, 101, 108, 108, 105, 110, 103, 34, 125
                       ]
                     },
-                    "a80441e6-1030-5bb9-b89d-d93762b8eb53",
+                    "40ec8962-2b4d-587c-8dbc-5b8482192e54",
                     1789333200000
                   ]
                 }
@@ -2135,7 +2102,7 @@
                 }
               ]
             ],
-            "reads": 23
+            "reads": 25
           }
         },
         {
@@ -2283,7 +2250,7 @@
                     "00000000-0000-4000-8001-000000000005",
                     13,
                     "user_message",
-                    "{\"text\":\"agent cancel worker\",\"clientOpId\":\"00000000-0000-4000-8001-00000000000f\"}",
+                    "{\"text\":\"agent cancel worker\",\"clientOpId\":\"00000000-0000-4000-8001-00000000000e\"}",
                     "user",
                     1789333200000
                   ]
@@ -2354,7 +2321,7 @@
                 }
               ]
             ],
-            "reads": 27
+            "reads": 28
           }
         }
       ]
@@ -2401,7 +2368,7 @@
                   "method": "run",
                   "sql": "INSERT OR REPLACE INTO ops (key, fingerprint, status, headers, body, created_at)\n           VALUES (?, ?, NULL, NULL, NULL, ?)",
                   "args": [
-                    "36d39cbc-96fc-5254-9251-a38a7a0d97a6",
+                    "0ac40cb0-9ce4-5b49-8ce3-cfe097caede5",
                     "ba2a1db6df0a85c5549832527bbc69ac44593487a3728ca7bb23852412a2065d",
                     1789333200000
                   ]
@@ -2423,13 +2390,13 @@
                         101, 34, 125
                       ]
                     },
-                    "36d39cbc-96fc-5254-9251-a38a7a0d97a6",
+                    "0ac40cb0-9ce4-5b49-8ce3-cfe097caede5",
                     1789333200000
                   ]
                 }
               ]
             ],
-            "reads": 7
+            "reads": 9
           }
         },
         {
@@ -2577,7 +2544,7 @@
                     "00000000-0000-4000-8001-000000000005",
                     17,
                     "user_message",
-                    "{\"text\":\"agent cancel worker\",\"clientOpId\":\"00000000-0000-4000-8001-000000000011\"}",
+                    "{\"text\":\"agent cancel worker\",\"clientOpId\":\"00000000-0000-4000-8001-000000000010\"}",
                     "user",
                     1789333200000
                   ]
@@ -2648,7 +2615,7 @@
                 }
               ]
             ],
-            "reads": 27
+            "reads": 28
           }
         }
       ]
@@ -2696,7 +2663,7 @@
                   "method": "run",
                   "sql": "INSERT OR REPLACE INTO ops (key, fingerprint, status, headers, body, created_at)\n           VALUES (?, ?, NULL, NULL, NULL, ?)",
                   "args": [
-                    "fd4928c8-7386-5365-aa0b-f76acae2259b",
+                    "3583b42e-e9eb-5383-a326-f6fb68a869a7",
                     "ba2a1db6df0a85c5549832527bbc69ac44593487a3728ca7bb23852412a2065d",
                     1789333200000
                   ]
@@ -2718,13 +2685,13 @@
                         101, 34, 125
                       ]
                     },
-                    "fd4928c8-7386-5365-aa0b-f76acae2259b",
+                    "3583b42e-e9eb-5383-a326-f6fb68a869a7",
                     1789333200000
                   ]
                 }
               ]
             ],
-            "reads": 8
+            "reads": 11
           }
         },
         {
@@ -2873,7 +2840,7 @@
                     "00000000-0000-4000-8001-000000000005",
                     21,
                     "user_message",
-                    "{\"text\":\"agent cancel worker\",\"clientOpId\":\"00000000-0000-4000-8001-000000000013\"}",
+                    "{\"text\":\"agent cancel worker\",\"clientOpId\":\"00000000-0000-4000-8001-000000000012\"}",
                     "user",
                     1789333200000
                   ]
@@ -2929,7 +2896,7 @@
                 }
               ]
             ],
-            "reads": 24
+            "reads": 25
           }
         }
       ]
@@ -3030,16 +2997,16 @@
             "task_id": "e0df3962-40eb-5b39-9063-f3b9ffbaccf2",
             "seq": 6,
             "type": "system_message",
-            "data": "{\"kind\":\"collaboration\",\"messageId\":\"00000000-0000-4000-8001-00000000000d\",\"sourceTaskId\":\"00000000-0000-4000-8001-000000000005\",\"sourceLabel\":\"Cancel Parent\",\"targetTaskId\":\"e0df3962-40eb-5b39-9063-f3b9ffbaccf2\",\"targetLabel\":\"Cancel Worker\",\"role\":\"target\",\"title\":\"@\\\"Cancel Parent\\\" sent @\\\"Cancel Worker\\\"\",\"body\":\"hold until cancelled\"}",
+            "data": "{\"kind\":\"collaboration\",\"messageId\":\"00000000-0000-4000-8001-00000000000c\",\"sourceTaskId\":\"00000000-0000-4000-8001-000000000005\",\"sourceLabel\":\"Cancel Parent\",\"targetTaskId\":\"e0df3962-40eb-5b39-9063-f3b9ffbaccf2\",\"targetLabel\":\"Cancel Worker\",\"role\":\"target\",\"title\":\"@\\\"Cancel Parent\\\" sent @\\\"Cancel Worker\\\"\",\"body\":\"hold until cancelled\"}",
             "created_at": 1789333200000,
-            "from_ref": "msg:00000000-0000-4000-8001-00000000000d"
+            "from_ref": "msg:00000000-0000-4000-8001-00000000000c"
           },
           {
             "id": 7,
             "task_id": "e0df3962-40eb-5b39-9063-f3b9ffbaccf2",
             "seq": 7,
             "type": "collaboration_prompt",
-            "data": "{\"messageIds\":[\"00000000-0000-4000-8001-00000000000d\"],\"text\":\"From \\\"Cancel Parent\\\" (task id 00000000-0000-4000-8001-000000000005):\\n---8<---\\nhold until cancelled\\n---8<---\",\"truncated\":false,\"rawSize\":107}",
+            "data": "{\"messageIds\":[\"00000000-0000-4000-8001-00000000000c\"],\"text\":\"From \\\"Cancel Parent\\\" (task id 00000000-0000-4000-8001-000000000005):\\n---8<---\\nhold until cancelled\\n---8<---\",\"truncated\":false,\"rawSize\":107}",
             "created_at": 1789333200000,
             "from_ref": "system"
           },
@@ -3099,7 +3066,7 @@
             "created_at": 1789333200000
           },
           {
-            "id": "00000000-0000-4000-8001-00000000000d",
+            "id": "00000000-0000-4000-8001-00000000000c",
             "source_task_id": "00000000-0000-4000-8001-000000000005",
             "direct_target_task_id": "e0df3962-40eb-5b39-9063-f3b9ffbaccf2",
             "source_actor": "agent",
@@ -3115,7 +3082,7 @@
             "created_at": 1789333200000
           },
           {
-            "message_id": "00000000-0000-4000-8001-00000000000d",
+            "message_id": "00000000-0000-4000-8001-00000000000c",
             "task_id": "e0df3962-40eb-5b39-9063-f3b9ffbaccf2",
             "role": "target",
             "created_at": 1789333200000
@@ -3139,10 +3106,10 @@
             "source_category": "message"
           },
           {
-            "id": "00000000-0000-4000-8001-00000000000d",
-            "message_id": "00000000-0000-4000-8001-00000000000d",
+            "id": "00000000-0000-4000-8001-00000000000c",
+            "message_id": "00000000-0000-4000-8001-00000000000c",
             "recipient_task_id": "e0df3962-40eb-5b39-9063-f3b9ffbaccf2",
-            "idempotency_key": "00000000-0000-4000-8001-00000000000d:e0df3962-40eb-5b39-9063-f3b9ffbaccf2",
+            "idempotency_key": "00000000-0000-4000-8001-00000000000c:e0df3962-40eb-5b39-9063-f3b9ffbaccf2",
             "status": "delivered",
             "queued_at": 1789333200000,
             "delivered_at": 1789333200000,
@@ -3150,7 +3117,7 @@
             "failure_reason": null,
             "source_remote_role": "parent",
             "source_remote_host": "hub-connection",
-            "source_entry_id": "00000000-0000-4000-8001-00000000000d",
+            "source_entry_id": "00000000-0000-4000-8001-00000000000c",
             "source_label": "Cancel Parent",
             "source_category": "message"
           }
@@ -3294,7 +3261,7 @@
             "task_id": "00000000-0000-4000-8001-000000000005",
             "seq": 9,
             "type": "user_message",
-            "data": "{\"text\":\"dispatch work to worker\",\"clientOpId\":\"00000000-0000-4000-8001-00000000000c\"}",
+            "data": "{\"text\":\"dispatch work to worker\",\"clientOpId\":\"00000000-0000-4000-8001-00000000000b\"}",
             "created_at": 1789333200000,
             "from_ref": "user"
           },
@@ -3303,9 +3270,9 @@
             "task_id": "00000000-0000-4000-8001-000000000005",
             "seq": 10,
             "type": "system_message",
-            "data": "{\"kind\":\"collaboration\",\"messageId\":\"00000000-0000-4000-8001-00000000000d\",\"sourceTaskId\":\"00000000-0000-4000-8001-000000000005\",\"sourceLabel\":\"Cancel Parent\",\"targetTaskId\":\"e0df3962-40eb-5b39-9063-f3b9ffbaccf2\",\"targetLabel\":\"Cancel Worker\",\"role\":\"source\",\"title\":\"@\\\"Cancel Parent\\\" sent @\\\"Cancel Worker\\\"\",\"body\":\"hold until cancelled\",\"deliveryStatus\":\"queued\"}",
+            "data": "{\"kind\":\"collaboration\",\"messageId\":\"00000000-0000-4000-8001-00000000000c\",\"sourceTaskId\":\"00000000-0000-4000-8001-000000000005\",\"sourceLabel\":\"Cancel Parent\",\"targetTaskId\":\"e0df3962-40eb-5b39-9063-f3b9ffbaccf2\",\"targetLabel\":\"Cancel Worker\",\"role\":\"source\",\"title\":\"@\\\"Cancel Parent\\\" sent @\\\"Cancel Worker\\\"\",\"body\":\"hold until cancelled\",\"deliveryStatus\":\"queued\"}",
             "created_at": 1789333200000,
-            "from_ref": "msg:00000000-0000-4000-8001-00000000000d"
+            "from_ref": "msg:00000000-0000-4000-8001-00000000000c"
           },
           {
             "id": 12,
@@ -3330,7 +3297,7 @@
             "task_id": "00000000-0000-4000-8001-000000000005",
             "seq": 13,
             "type": "user_message",
-            "data": "{\"text\":\"agent cancel worker\",\"clientOpId\":\"00000000-0000-4000-8001-00000000000f\"}",
+            "data": "{\"text\":\"agent cancel worker\",\"clientOpId\":\"00000000-0000-4000-8001-00000000000e\"}",
             "created_at": 1789333200000,
             "from_ref": "user"
           },
@@ -3366,7 +3333,7 @@
             "task_id": "00000000-0000-4000-8001-000000000005",
             "seq": 17,
             "type": "user_message",
-            "data": "{\"text\":\"agent cancel worker\",\"clientOpId\":\"00000000-0000-4000-8001-000000000011\"}",
+            "data": "{\"text\":\"agent cancel worker\",\"clientOpId\":\"00000000-0000-4000-8001-000000000010\"}",
             "created_at": 1789333200000,
             "from_ref": "user"
           },
@@ -3402,7 +3369,7 @@
             "task_id": "00000000-0000-4000-8001-000000000005",
             "seq": 21,
             "type": "user_message",
-            "data": "{\"text\":\"agent cancel worker\",\"clientOpId\":\"00000000-0000-4000-8001-000000000013\"}",
+            "data": "{\"text\":\"agent cancel worker\",\"clientOpId\":\"00000000-0000-4000-8001-000000000012\"}",
             "created_at": 1789333200000,
             "from_ref": "user"
           },
@@ -3435,7 +3402,7 @@
             "created_at": 1789333200000
           },
           {
-            "id": "00000000-0000-4000-8001-00000000000d",
+            "id": "00000000-0000-4000-8001-00000000000c",
             "source_task_id": "00000000-0000-4000-8001-000000000005",
             "direct_target_task_id": "e0df3962-40eb-5b39-9063-f3b9ffbaccf2",
             "source_actor": "agent",
@@ -3451,7 +3418,7 @@
             "created_at": 1789333200000
           },
           {
-            "message_id": "00000000-0000-4000-8001-00000000000d",
+            "message_id": "00000000-0000-4000-8001-00000000000c",
             "task_id": "00000000-0000-4000-8001-000000000005",
             "role": "source",
             "created_at": 1789333200000
@@ -3475,10 +3442,10 @@
             "source_category": null
           },
           {
-            "id": "00000000-0000-4000-8001-00000000000e",
-            "message_id": "00000000-0000-4000-8001-00000000000d",
+            "id": "00000000-0000-4000-8001-00000000000d",
+            "message_id": "00000000-0000-4000-8001-00000000000c",
             "recipient_task_id": "e0df3962-40eb-5b39-9063-f3b9ffbaccf2",
-            "idempotency_key": "00000000-0000-4000-8001-00000000000d:e0df3962-40eb-5b39-9063-f3b9ffbaccf2",
+            "idempotency_key": "00000000-0000-4000-8001-00000000000c:e0df3962-40eb-5b39-9063-f3b9ffbaccf2",
             "status": "delivered",
             "queued_at": 1789333200000,
             "delivered_at": 1789333200000,

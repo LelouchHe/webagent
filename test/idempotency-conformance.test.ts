@@ -186,6 +186,7 @@ describe("structural idempotency conformance", () => {
           {
             agentId: "mock",
             parentId: "ext-parent-1",
+            host: null,
             title: "Deterministic child",
           },
           id,
@@ -198,6 +199,7 @@ describe("structural idempotency conformance", () => {
           {
             agentId: "mock",
             parentId: "ext-parent-different",
+            host: null,
             title: "Deterministic child",
           },
           id,
@@ -215,6 +217,7 @@ describe("structural idempotency conformance", () => {
       {
         agentId: "mock",
         parentId: "ext-parent-1",
+        host: null,
         title: "Deterministic child",
       },
       opId,
@@ -233,6 +236,7 @@ describe("structural idempotency conformance", () => {
       {
         agentId: "mock",
         parentId: "ext-parent-1",
+        host: null,
         title: "Deterministic child",
       },
       opId,
@@ -273,6 +277,7 @@ describe("structural idempotency conformance", () => {
       {
         agentId: "mock",
         parentId: "ext-parent-1",
+        host: null,
         title: "Deterministic child",
       },
       opId,
@@ -371,6 +376,7 @@ describe("structural idempotency conformance", () => {
       {
         agentId: "mock",
         parentId: "ext-parent-push",
+        host: null,
         title: "Push target",
       },
       createOpId,

@@ -91,7 +91,7 @@ async function mcpCall(
   return { isError: Boolean(payload.result?.isError), text };
 }
 
-describe("core neutrality baseline: local-only routes never call peer for linked remote child id", () => {
+describe("core neutrality baseline: addressed routes forward to direct child peer while list stays local-only", () => {
   let dir: string;
   let store: Store;
   let tasks: TaskManager;
@@ -121,7 +121,7 @@ describe("core neutrality baseline: local-only routes never call peer for linked
       {
         fetch: async () => {
           peerFetchCalls += 1;
-          throw new Error("unexpected outbound peer call");
+          throw new Error("simulated unreachable peer");
         },
         listLinks: () =>
           store.listRemoteChildren().map((link) => ({
@@ -169,12 +169,23 @@ describe("core neutrality baseline: local-only routes never call peer for linked
     rmSync(dir, { recursive: true, force: true });
   });
 
-  it("returns 404 (or empty permissions) with zero peer HTTP calls on local-only read, lifecycle, bash, prompt, title, and message routes", async () => {
+  it("keeps GET /api/v1/tasks local-only with zero peer calls while forwarding addressed task routes to the linked direct child", async () => {
+    const activeList = await reqJson(port, "GET", "/api/v1/tasks");
+    assert.equal(activeList.status, 200);
+    const archivedList = await reqJson(
+      port,
+      "GET",
+      "/api/v1/tasks?archived=true",
+    );
+    assert.equal(archivedList.status, 200);
+    assert.equal(peerFetchCalls, 0, "REST list must make zero peer calls");
+
     const cases: Array<[string, string, unknown?]> = [
       ["GET", `/api/v1/tasks/${remoteChildId}`],
       ["GET", `/api/v1/tasks/${remoteChildId}/status`],
       ["GET", `/api/v1/tasks/${remoteChildId}/events`],
       ["GET", `/api/v1/tasks/${remoteChildId}/snapshot`],
+      ["GET", `/api/v1/tasks/${remoteChildId}/permissions`],
       ["PUT", `/api/v1/tasks/${remoteChildId}/title`, { value: "renamed" }],
       ["POST", `/api/v1/tasks/${remoteChildId}/prompt`, { text: "hi" }],
       ["POST", `/api/v1/tasks/${remoteChildId}/clear`, {}],
@@ -197,27 +208,24 @@ describe("core neutrality baseline: local-only routes never call peer for linked
     ];
 
     for (const [method, path, body] of cases) {
+      const callsBefore: number = peerFetchCalls;
       const res = await reqJson(port, method, path, { body });
       assert.equal(
         res.status,
-        404,
-        `${method} ${path} should return 404 for a linked remote child id`,
+        502,
+        `${method} ${path} should forward to the unreachable linked peer and return 502`,
+      );
+      assert.equal(
+        (res.body as { code?: string }).code,
+        "host_error",
+        `${method} ${path} should return host_error when the linked peer is unreachable`,
       );
       assert.equal(
         peerFetchCalls,
-        0,
-        `${method} ${path} must not trigger any outbound peer call`,
+        callsBefore + 1,
+        `${method} ${path} should forward directly to the linked peer`,
       );
     }
-
-    const perms = await reqJson(
-      port,
-      "GET",
-      `/api/v1/tasks/${remoteChildId}/permissions`,
-    );
-    assert.equal(perms.status, 200);
-    assert.deepEqual(perms.body, []);
-    assert.equal(peerFetchCalls, 0);
   });
 });
 

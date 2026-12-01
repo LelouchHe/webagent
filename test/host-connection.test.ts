@@ -111,6 +111,7 @@ describe("host connection helpers", () => {
       parentId: "local-parent",
       title: "Child",
       source: "agent",
+      host: null,
     });
   });
 

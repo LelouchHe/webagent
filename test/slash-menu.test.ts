@@ -470,7 +470,7 @@ describe("slash menu — Tab vs Click behavior", () => {
       "s1",
       "/new menu must attach the child under the current task",
     );
-    assert.equal(body.inheritFromTaskId, "s1");
+    assert.equal(body.inheritFromTaskId, undefined);
     assert.equal(body.title, undefined, "/new stays unnamed (id title)");
   });
 
@@ -714,7 +714,7 @@ describe("slash menu — Tab vs Click behavior", () => {
       "A",
       "the probe must not reparent the child to the switched task",
     );
-    assert.equal(body.inheritFromTaskId, "A");
+    assert.equal(body.inheritFromTaskId, undefined);
     assert.equal(body.cwd, "/a/rel");
   });
 

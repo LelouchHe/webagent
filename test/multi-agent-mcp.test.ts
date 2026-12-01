@@ -538,7 +538,6 @@ describe("mcp authority over the production host", () => {
     const pending = host.create(principalFor(token), {
       title: "kept child",
       parentId: source.taskId,
-      inheritFromTaskId: source.taskId,
       source: "agent",
       opId: null,
     });

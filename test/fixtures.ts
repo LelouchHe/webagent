@@ -15,6 +15,7 @@ import {
   createLocalAgentDirectory,
   createLocalTaskHost,
   createTaskHost,
+  createTaskRouter,
   type LocalAgentDirectory,
   type RoutedRemoteHost,
 } from "../src/host/index.ts";
@@ -208,8 +209,13 @@ export function createTestRequestHandler(
     taskOps,
     agentDirectory,
   });
+  const taskRouter = createTaskRouter({
+    store: deps.store,
+    remote: deps.hostRegistry,
+  });
   return createRequestHandler({
     ...coreServices,
+    taskRouter,
     sseManager: deps.sseManager,
     publicDir: deps.publicDir,
     dataDir: deps.dataDir,
