@@ -911,10 +911,38 @@
             }
           },
           "404": {
-            "$ref": "#/components/responses/TaskNotRouted"
+            "description": "Parent task was not routed within scope (code: task_not_routed) or soft-deleted create replay target (error: target_deleted)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "./schemas/tasks.json#/$defs/TaskNotRoutedError"
+                    },
+                    {
+                      "$ref": "./schemas/common.json#/$defs/ErrorResponse"
+                    }
+                  ]
+                }
+              }
+            }
           },
           "502": {
-            "$ref": "#/components/responses/BadGateway"
+            "description": "Upstream routing gateway failure (host_error / upstream_unauthorized) or remote create placement rejected, unknown, or partial_success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "./schemas/tasks.json#/$defs/RoutingGatewayError"
+                    },
+                    {
+                      "$ref": "./schemas/common.json#/$defs/ErrorResponse"
+                    }
+                  ]
+                }
+              }
+            }
           },
           "504": {
             "$ref": "#/components/responses/GatewayTimeout"
@@ -1872,7 +1900,21 @@
             }
           },
           "404": {
-            "$ref": "#/components/responses/TaskNotRouted"
+            "description": "Task was not routed within scope (code: task_not_routed) or permission request was not found / already handled (error: Permission not found)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "./schemas/tasks.json#/$defs/TaskNotRoutedError"
+                    },
+                    {
+                      "$ref": "./schemas/common.json#/$defs/ErrorResponse"
+                    }
+                  ]
+                }
+              }
+            }
           },
           "502": {
             "$ref": "#/components/responses/BadGateway"
@@ -1924,14 +1966,62 @@
               }
             }
           },
+          "400": {
+            "description": "Invalid request body or source and target task must differ",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas/common.json#/$defs/ErrorResponse"
+                }
+              }
+            }
+          },
           "404": {
-            "$ref": "#/components/responses/TaskNotRouted"
+            "description": "Task not routed within scope (code: task_not_routed), or local source/target/live task not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "./schemas/tasks.json#/$defs/TaskNotRoutedError"
+                    },
+                    {
+                      "$ref": "./schemas/common.json#/$defs/ErrorResponse"
+                    }
+                  ]
+                }
+              }
+            }
           },
           "409": {
-            "$ref": "#/components/responses/RemoteUnsupported"
+            "description": "Remote collaboration endpoint unsupported (code: remote_unsupported) or client operation ID conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "./schemas/tasks.json#/$defs/RemoteUnsupportedError"
+                    },
+                    {
+                      "$ref": "./schemas/common.json#/$defs/ErrorResponse"
+                    }
+                  ]
+                }
+              }
+            }
           },
           "502": {
             "$ref": "#/components/responses/BadGateway"
+          },
+          "503": {
+            "description": "Task manager not available",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas/common.json#/$defs/ErrorResponse"
+                }
+              }
+            }
           },
           "504": {
             "$ref": "#/components/responses/GatewayTimeout"

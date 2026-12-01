@@ -463,7 +463,8 @@
         },
         "host": {
           "type": ["string", "null"]
-        }
+        },
+        "inheritFromTaskId": false
       }
     },
     "TaskNotRoutedError": {

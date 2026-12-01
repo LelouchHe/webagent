@@ -153,6 +153,7 @@ export const CreateTaskRequestSchema = z.object({
   title: z.string().optional(),
   agentId: z.string().optional(),
   host: z.string().nullable().optional(),
+  inheritFromTaskId: z.never().optional(),
 });
 export type CreateTaskRequest = z.infer<typeof CreateTaskRequestSchema>;
 

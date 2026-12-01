@@ -147,11 +147,11 @@ time. An entry without a "closing condition" is a wish, not an issue.
   subsequent wake. *Closing:* the adapter catches
   head-read errors and schedules a pump retry.
 - **Browser SSE relay and remote task tree projection are not yet wired.**
-  REST and MCP task-id addressing (including remote rename, reads, prompts,
-  config, cancel, bash, permissions, clear, compact, and create routing) are
-  implemented, while browser real-time SSE relay and task-tree projection land
-  in the next slice (PR ③). *Closing:* ship SSE relay (D4) and browser task-tree
-  projection (D5).
+  REST task-id addressing (including remote rename, reads, prompts, config,
+  cancel, bash, permissions, clear, compact, and create routing) is
+  implemented, while MCP tools remain scoped to explicit direct edges; browser
+  real-time SSE relay and task-tree projection land in the next slice (PR ③).
+  *Closing:* ship SSE relay (D4) and browser task-tree projection (D5).
 - **Deferred remote commands return `409 remote_unsupported` (and non-TaskHost
   routes remain local).** Remote `archive`, `unarchive`, direct `DELETE` on a
   remote task, `prompt` with attachment references, and cross-instance
@@ -183,13 +183,13 @@ time. An entry without a "closing condition" is a wish, not an issue.
   an owner replaces its SQLite database while keeping the same host URL, hub
   cursors and client snapshots do not reconcile the reset history. *Closing:*
   explicit DB-reset recovery flow in contract-12.
-- **Calling `PUT /api/v1/tasks/:id/config/:configId` on an unactivated deferred
-  remote task can return `409 execution_replaced`.** `setConfig`
-  (`src/host/local/task-writes.ts`) captures the task's execution lease before
-  `ensureResumed()`, and materializing a deferred empty execution slot bumps
-  the task's generation so the post-resume lease check rejects the call.
-  *Closing:* adopt or refresh the lease across deferred-slot materialization in
-  `setConfig`.
+- **Per-hop full-response timeouts can exhaust an outer request's budget in
+  nested searches.** When a deep branch hangs for the per-hop timeout, the
+  outer hop's own timeout can fire before a healthy sibling branch is tried.
+  Under Keep it simple, nested fan-out search is best effort within the
+  request's total deadline and does not propagate remaining-deadline headers.
+  *Closing:* add optional route caching or deadline propagation only if deep
+  multi-hop fan-out stalls become observable in practice.
 - **An offline owner blocks deleting its hub parent.** Deleting a hub task (or
   exiting Root) synchronously deletes each remote child first; while an owner is
   offline or unreachable, the delete fails and preserves the parent (analogous
