@@ -41,9 +41,18 @@ export interface DeletedExternalParent {
   remoteTaskId: string;
 }
 
+export interface RemoteChildEdgeChange {
+  readonly kind: "added" | "removed";
+  readonly host: string;
+  readonly remoteTaskId: string;
+  readonly localParentTaskId: string;
+}
+
 /** One task removed by a delete (the requested id or a cascaded descendant). */
 export interface TaskDelete {
   id: string;
+  /** Local parent id captured right before deletion (for SSE scope ancestry). */
+  parentId: string | null;
   /** How this task itself was removed: hard (row gone) or soft (tombstoned). */
   mode: "hard" | "soft";
   /** The ACP execution bound at deletion time, for explicit retirement. */

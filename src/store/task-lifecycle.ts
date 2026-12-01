@@ -2,12 +2,13 @@ import { randomUUID } from "node:crypto";
 import type { ExecutionBinding } from "../execution-authority.ts";
 import { formatFieldBlock } from "../shared/field-block.ts";
 import type { LinkRelationData } from "../shared/link-envelope.ts";
-import type {
-  ArchiveSystemMessage,
-  ArchiveTaskResult,
-  DeletedExternalParent,
-  TaskDelete,
-  UnarchiveTaskResult,
+import {
+  emptyExecutionSlot,
+  type ArchiveSystemMessage,
+  type ArchiveTaskResult,
+  type DeletedExternalParent,
+  type TaskDelete,
+  type UnarchiveTaskResult,
 } from "./types.ts";
 import { stringifyLinkData, type StoreInternal } from "./internal.ts";
 import type { LinkOutboxStore } from "./link-outbox.ts";
@@ -411,6 +412,57 @@ export class TaskLifecycleStore {
     );
   }
 
+  replaceRoot(
+    expectedRootId: string,
+    options?: TaskDeleteStoreOptions,
+  ): { rootTaskId: string; affected: TaskDelete[] } {
+    const oldId = this.store.getRootTaskId();
+    if (oldId !== expectedRootId) {
+      throw new Error(`Root ${expectedRootId} was already replaced`);
+    }
+    const old = this.store.getTaskIncludingDeleted(oldId);
+    if (!old) throw new Error("Root task not found");
+    const newId = randomUUID();
+    try {
+      const affected = this.store.writeBindings(() => {
+        const binding = this.store.currentBinding(oldId);
+        const now = Date.now();
+        this.store.db
+          .prepare(
+            `INSERT INTO tasks
+             (id, cwd, source, parent_id, title, model, reasoning_effort, created_at, last_active_at)
+             VALUES (?, ?, 'root', NULL, ?, ?, ?, ?, ?)`,
+          )
+          .run(
+            newId,
+            old.cwd,
+            old.title ?? "root",
+            old.model,
+            old.reasoning_effort,
+            now,
+            now,
+          );
+        if (binding) {
+          this.store.insertBindingRow(
+            newId,
+            binding.agentId,
+            emptyExecutionSlot(newId),
+          );
+          this.store.collectBindingChange(newId, null);
+        }
+        this.store.db
+          .prepare("UPDATE workspace SET root_task_id = ? WHERE id = 1")
+          .run(newId);
+        this.store.setRootTaskId(newId);
+        return this.deleteTaskInScope(oldId, options).affected;
+      });
+      return { rootTaskId: newId, affected };
+    } catch (error) {
+      this.store.setRootTaskId(oldId);
+      throw error;
+    }
+  }
+
   deleteTask(
     id: string,
     options?: TaskDeleteStoreOptions,
@@ -446,7 +498,7 @@ export class TaskLifecycleStore {
     this.store.db
       .prepare("DELETE FROM shares WHERE task_id = ? AND shared_at IS NULL")
       .run(id);
-    const { activeShares, externalParent } = this.readDeleteInfo(id);
+    const { activeShares, externalParent, parentId } = this.readDeleteInfo(id);
     const hadOpenExternalAccount =
       externalParent !== undefined &&
       options?.hasOpenExternalAccount?.(id, externalParent.remoteTaskId) ===
@@ -482,12 +534,14 @@ export class TaskLifecycleStore {
       );
     }
     if (mode === "hard") {
+      this.remoteRelations.deleteRemoteRelationsForLocalTaskInTransaction(id);
       this.store.db.prepare("DELETE FROM events WHERE task_id = ?").run(id);
       this.store.db.prepare("DELETE FROM tasks WHERE id = ?").run(id);
     }
     this.store.collectBindingChange(id, beforeBinding);
     affected.unshift({
       id,
+      parentId,
       mode,
       agentSessionId: binding?.agent_session_id ?? null,
       agentId: binding?.agent_key ?? null,
@@ -499,11 +553,13 @@ export class TaskLifecycleStore {
   private readDeleteInfo(id: string): {
     activeShares: number;
     externalParent: DeletedExternalParent | undefined;
+    parentId: string | null;
   } {
     const row = this.store.db
       .prepare(
         `SELECT
            (SELECT COUNT(*) FROM shares WHERE task_id = ? AND shared_at IS NOT NULL) AS active_shares,
+           t.parent_id,
            r.remote_host,
            r.remote_task_id
          FROM tasks t
@@ -514,12 +570,14 @@ export class TaskLifecycleStore {
       .get(id, id) as
       | {
           active_shares: number;
+          parent_id: string | null;
           remote_host: string | null;
           remote_task_id: string | null;
         }
       | undefined;
     return {
       activeShares: row?.active_shares ?? 0,
+      parentId: row?.parent_id ?? null,
       externalParent:
         row?.remote_host && row.remote_task_id
           ? {

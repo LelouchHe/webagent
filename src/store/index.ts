@@ -1,5 +1,4 @@
 import Database from "better-sqlite3";
-import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import {
@@ -39,7 +38,6 @@ import {
 } from "./task-lifecycle.ts";
 import { TasksStore } from "./tasks.ts";
 import {
-  emptyExecutionSlot,
   MessageNotFoundError,
   type AttachmentInput,
   type CollaborationDeliveryStatusChange,
@@ -48,6 +46,7 @@ import {
   type LinkRemoteRole,
   type MessageInput,
   type OutboxRow,
+  type RemoteChildEdgeChange,
   type SystemDeliveryInput,
   type WorkflowStatus,
 } from "./types.ts";
@@ -127,6 +126,11 @@ export class Store {
       },
       failOutstandingDeliveriesForDeletedTask: (taskId) =>
         this.deliveries.failOutstandingDeliveriesForDeletedTask(taskId),
+      deleteRemoteRelationsForLocalTaskInTransaction: (taskId) => {
+        this.remoteRelations.deleteRemoteRelationsForLocalTaskInTransaction(
+          taskId,
+        );
+      },
     });
     this.events = new EventsStore(this.db, {
       recordCommittedEvent: (row) => {
@@ -142,6 +146,9 @@ export class Store {
       facade: this,
       tasks: this.tasks,
       getDeliveries: () => this.deliveries,
+      setRootTaskId: (taskId) => {
+        this.rootId = taskId;
+      },
       writeBindings: (fn) => this.writeBindings(fn),
       writeOutbox: (fn) => this.writeOutbox(fn),
       recordPendingOutboxEntry: (row) => {
@@ -205,24 +212,35 @@ export class Store {
     this.outboxObservers.push(observer);
   }
 
+  onRemoteChildEdgesCommitted(
+    observer: (changes: readonly RemoteChildEdgeChange[]) => void,
+  ) {
+    return this.remoteRelations.onRemoteChildEdgesCommitted(observer);
+  }
+
   onEventsCommitted(observer: (events: readonly EventRow[]) => void): void {
     this.committedEvents.onCommitted(observer);
   }
 
   private writeOutbox<T>(fn: () => T): T {
     const checkpoint = this.pendingOutboxEntries.length;
+    const edgeCheckpoint = this.remoteRelations.checkpointEdgeChanges();
     this.outboxWriteDepth += 1;
     let result: T;
     try {
       result = this.db.transaction(fn)();
     } catch (error) {
       this.pendingOutboxEntries.length = checkpoint;
+      this.remoteRelations.rewindEdgeChanges(edgeCheckpoint);
       this.outboxWriteDepth -= 1;
       if (this.outboxWriteDepth === 0) this.pendingOutboxEntries = [];
       throw error;
     }
     this.outboxWriteDepth -= 1;
-    if (this.outboxWriteDepth === 0) this.flushOutboxEntries();
+    if (this.outboxWriteDepth === 0) {
+      this.flushOutboxEntries();
+      this.remoteRelations.flushEdgeChanges();
+    }
     return result;
   }
 
@@ -428,52 +446,7 @@ export class Store {
    * Root, this refuses instead of deleting the Root that exit just created.
    */
   replaceRoot(expectedRootId: string, options?: TaskDeleteStoreOptions) {
-    const oldId = this.rootTaskId;
-    if (oldId !== expectedRootId) {
-      throw new Error(`Root ${expectedRootId} was already replaced`);
-    }
-    const old = this.getTaskIncludingDeleted(oldId);
-    if (!old) throw new Error("Root task not found");
-    const newId = randomUUID();
-    try {
-      const affected = this.writeBindings(() => {
-        const binding = this.tasks.currentBinding(oldId);
-        const now = Date.now();
-        this.db
-          .prepare(
-            `INSERT INTO tasks
-             (id, cwd, source, parent_id, title, model, reasoning_effort, created_at, last_active_at)
-             VALUES (?, ?, 'root', NULL, ?, ?, ?, ?, ?)`,
-          )
-          .run(
-            newId,
-            old.cwd,
-            old.title ?? "root",
-            old.model,
-            old.reasoning_effort,
-            now,
-            now,
-          );
-        if (binding) {
-          this.tasks.insertBindingRow(
-            newId,
-            binding.agentId,
-            emptyExecutionSlot(newId),
-          );
-          this.collectBindingChange(newId, null);
-        }
-        this.db
-          .prepare("UPDATE workspace SET root_task_id = ? WHERE id = 1")
-          .run(newId);
-        this.rootId = newId;
-        return this.taskLifecycle.deleteTaskInScope(oldId, options).affected;
-      });
-      return { rootTaskId: newId, affected };
-    } catch (error) {
-      // Nothing committed: the old Root is still the Root.
-      this.rootId = oldId;
-      throw error;
-    }
+    return this.taskLifecycle.replaceRoot(expectedRootId, options);
   }
 
   archiveTask(id: string) {

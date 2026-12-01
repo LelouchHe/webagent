@@ -42,6 +42,7 @@ export interface TasksStoreDeps {
   collectBindingChange(taskId: string, before: ExecutionBinding | null): void;
   recordCommittedEvent(row: EventRow): void;
   failOutstandingDeliveriesForDeletedTask(taskId: string): string[];
+  deleteRemoteRelationsForLocalTaskInTransaction(taskId: string): void;
 }
 
 export class TasksStore {
@@ -641,6 +642,7 @@ export class TasksStore {
           this.reparentChildrenToRoot(r.id);
         }
         this.deps.failOutstandingDeliveriesForDeletedTask(r.id);
+        this.deps.deleteRemoteRelationsForLocalTaskInTransaction(r.id);
         del.run(r.id);
         this.deps.collectBindingChange(r.id, beforeBinding);
         removed.push({

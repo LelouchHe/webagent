@@ -3,6 +3,7 @@ import type { WorkflowStatus } from "../shared/workflow-status.ts";
 import {
   emptyExecutionSlot,
   type LinkRemoteRole,
+  type RemoteChildEdgeChange,
   type TaskRow,
 } from "./types.ts";
 import type { StoreInternal } from "./internal.ts";
@@ -10,9 +11,37 @@ import type { StoreInternal } from "./internal.ts";
 export class RemoteRelationsStore {
   private readonly store: StoreInternal;
   private hasExternalParents = false;
+  private pendingEdgeChanges: RemoteChildEdgeChange[] = [];
+  private readonly edgeObservers = new Set<
+    (changes: readonly RemoteChildEdgeChange[]) => void
+  >();
 
   constructor(store: StoreInternal) {
     this.store = store;
+  }
+
+  onRemoteChildEdgesCommitted(
+    observer: (changes: readonly RemoteChildEdgeChange[]) => void,
+  ): () => void {
+    this.edgeObservers.add(observer);
+    return () => {
+      this.edgeObservers.delete(observer);
+    };
+  }
+
+  checkpointEdgeChanges(): number {
+    return this.pendingEdgeChanges.length;
+  }
+
+  rewindEdgeChanges(checkpoint: number): void {
+    this.pendingEdgeChanges.length = checkpoint;
+  }
+
+  flushEdgeChanges(): void {
+    const batch = this.pendingEdgeChanges;
+    this.pendingEdgeChanges = [];
+    if (batch.length === 0) return;
+    for (const observer of this.edgeObservers) observer(batch);
   }
 
   setHasExternalParents(value: boolean): void {
@@ -210,7 +239,7 @@ export class RemoteRelationsStore {
     remoteHost: string,
     creation?: { data: Record<string, unknown>; fromRef: string },
   ): boolean {
-    return this.store.db.transaction(() => {
+    return this.store.writeOutbox(() => {
       const existing = this.store.db
         .prepare(
           `SELECT local_task_id, remote_host FROM remote_tasks
@@ -234,6 +263,12 @@ export class RemoteRelationsStore {
            VALUES (?, ?, 'child', ?)`,
         )
         .run(localParentTaskId, remoteTaskId, remoteHost);
+      this.pendingEdgeChanges.push({
+        kind: "added",
+        host: remoteHost,
+        remoteTaskId,
+        localParentTaskId,
+      });
       if (creation) {
         this.store.saveEvent(
           localParentTaskId,
@@ -245,7 +280,7 @@ export class RemoteRelationsStore {
         );
       }
       return true;
-    })();
+    });
   }
 
   deleteRemoteChildInTransaction(
@@ -262,7 +297,16 @@ export class RemoteRelationsStore {
            AND remote_task_id = ?`,
       )
       .run(remoteHost, localParentTaskId, remoteTaskId);
-    return result.changes > 0;
+    if (result.changes > 0) {
+      this.pendingEdgeChanges.push({
+        kind: "removed",
+        host: remoteHost,
+        remoteTaskId,
+        localParentTaskId,
+      });
+      return true;
+    }
+    return false;
   }
 
   deleteExternalParentLinkInTransaction(localTaskId: string): boolean {
@@ -276,8 +320,26 @@ export class RemoteRelationsStore {
   }
 
   deleteRemoteRelationsForLocalTaskInTransaction(localTaskId: string): void {
+    const childEdges = this.store.db
+      .prepare(
+        `SELECT remote_task_id, remote_host
+           FROM remote_tasks
+           WHERE local_task_id = ? AND remote_role = 'child'`,
+      )
+      .all(localTaskId) as Array<{
+      remote_task_id: string;
+      remote_host: string;
+    }>;
     this.store.db
       .prepare("DELETE FROM remote_tasks WHERE local_task_id = ?")
       .run(localTaskId);
+    for (const edge of childEdges) {
+      this.pendingEdgeChanges.push({
+        kind: "removed",
+        host: edge.remote_host,
+        remoteTaskId: edge.remote_task_id,
+        localParentTaskId: localTaskId,
+      });
+    }
   }
 }
