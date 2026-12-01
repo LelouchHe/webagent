@@ -22,6 +22,7 @@ type HostFetch = typeof globalThis.fetch;
 import { CapabilityStore, createMcpEndpoint } from "../src/mcp/index.ts";
 import { SseManager } from "../src/sse-manager.ts";
 import { TicketStore } from "../src/sse-ticket.ts";
+import type { StreamClock } from "../src/shared/stream-supervisor.ts";
 import { Store } from "../src/store/index.ts";
 import { TaskManager } from "../src/task/index.ts";
 import { TaskStateManager } from "../src/task-state.ts";
@@ -74,6 +75,7 @@ export interface AddressingNodeOptions {
   skipEnsureRoot?: boolean;
   enableSseRelay?: boolean;
   sseRetryDelay?: (failures: number) => number;
+  sseClock?: Partial<StreamClock>;
 }
 
 export interface NodeCounters {
@@ -100,6 +102,7 @@ export interface AddressingNode {
   hostRegistry: HostRegistry;
   sseManager: SseManager;
   remoteSseRelay: RemoteSseRelay | null;
+  relayConnects: RemoteSseRelayEdge[];
   relayFailures: Array<{
     edge: RemoteSseRelayEdge;
     reason: HostUnreachableReason;
@@ -300,6 +303,7 @@ export async function createAddressingNode(
   let sseManager!: SseManager;
   let ticketStore!: TicketStore;
   let remoteSseRelay: RemoteSseRelay | null = null;
+  const relayConnects: RemoteSseRelayEdge[] = [];
   const relayFailures: Array<{
     edge: RemoteSseRelayEdge;
     reason: HostUnreachableReason;
@@ -444,6 +448,7 @@ export async function createAddressingNode(
         localSseFacts.onRemoteChildEdgesCommitted(observer),
       onConnected: (edge) => {
         sseManager.disconnectSubscribersForParent(edge.localParentTaskId);
+        relayConnects.push(edge);
       },
       onFrame: (edge, rawFrame) => {
         sseManager.relayRawFrame(rawFrame, edge.localParentTaskId);
@@ -452,6 +457,7 @@ export async function createAddressingNode(
         relayFailures.push({ edge, reason });
       },
       retryDelay: options.sseRetryDelay ?? (() => 50),
+      clock: options.sseClock,
     });
   };
 
@@ -626,6 +632,7 @@ export async function createAddressingNode(
     get remoteSseRelay() {
       return remoteSseRelay;
     },
+    relayConnects,
     relayFailures,
     get userToken() {
       return userToken;

@@ -50,6 +50,9 @@ function detailResponse(input: {
   id: string;
   title: string | null;
   parentId: string | null;
+  parentAgentId?: string | null;
+  omitParentAgentId?: boolean;
+  agentId?: string | null;
   cwd?: string;
   archived?: boolean;
   children?: Array<
@@ -62,8 +65,10 @@ function detailResponse(input: {
     cwd: input.cwd ?? "/owner/only-dir",
     cwdDisplay: input.cwd ?? "/owner/only-dir",
     parentId: input.parentId,
-    parentAgentId: null,
-    agentId: "mock",
+    ...(input.omitParentAgentId
+      ? {}
+      : { parentAgentId: input.parentAgentId ?? null }),
+    agentId: input.agentId !== undefined ? input.agentId : "mock",
     title: input.title,
     source: "host",
     model: null,
@@ -83,9 +88,12 @@ describe("PR ③: browser @ navigation on hub & remote tasks and bare create", (
   let commands: any;
   let taskCommand: any;
   let topology: any;
+  let directory: any;
+  let taskNavigation: any;
 
   let hubListEntries: unknown[];
   let archivedListEntries: unknown[];
+  let failArchivedList: boolean;
   let detailsById: Map<string, ReturnType<typeof detailResponse>>;
   let detailReadCounts: Map<string, number>;
   let fileInfoProbes: string[];
@@ -101,6 +109,8 @@ describe("PR ③: browser @ navigation on hub & remote tasks and bare create", (
     commands = await import("../public/js/commands.ts");
     taskCommand = await import("../public/js/task-command.ts");
     topology = await import("../public/js/task-topology.ts");
+    directory = await import("../public/js/agent-directory.ts");
+    taskNavigation = await import("../public/js/task-navigation.ts");
   });
 
   after(() => {
@@ -120,6 +130,7 @@ describe("PR ③: browser @ navigation on hub & remote tasks and bare create", (
       remotePlaceholder("r1-owner", "R1Title", "p-hub", "owner"),
     ];
     archivedListEntries = [];
+    failArchivedList = false;
     detailsById = new Map([
       [
         "p-hub",
@@ -210,7 +221,7 @@ describe("PR ③: browser @ navigation on hub & remote tasks and bare create", (
           cwdDisplay: d?.cwdDisplay ?? "/work",
           model: null,
           mode: "agent",
-          agentId: "mock",
+          agentId: d?.agentId ?? "mock",
           createdAt: "2026-12-01T00:00:00Z",
           lastEventSeq: 0,
         },
@@ -268,6 +279,9 @@ describe("PR ③: browser @ navigation on hub & remote tasks and bare create", (
         return jsonResp(hubListEntries);
       }
       if (url === "/api/v1/tasks?archived=true" && method === "GET") {
+        if (failArchivedList) {
+          return jsonResp({ error: "archived unavailable" }, 403);
+        }
         return jsonResp(archivedListEntries);
       }
       if (url === "/api/v1/tasks" && method === "POST") {
@@ -465,5 +479,223 @@ describe("PR ③: browser @ navigation on hub & remote tasks and bare create", (
     await taskCommand.executeTaskCommand("+withpath /missing-on-hub");
     assert.equal(fileInfoProbes.length, 1, "+ <path> still probes cwd");
     assert.equal(createPosts.length, 2, "failed cwd probe blocks create");
+  });
+
+  it("disambiguates same-name local and remote siblings by id in @ fill, intermediate segments, Tab expand, and Enter", async () => {
+    hubListEntries = [
+      localTask("root-hub", "root", null),
+      localTask("local-worker", "Worker", "root-hub"),
+      localTask("local-sub", "Sub", "local-worker"),
+      remotePlaceholder("remote-worker", "Worker", "root-hub", "owner"),
+    ];
+    detailsById.set(
+      "local-worker",
+      detailResponse({
+        id: "local-worker",
+        title: "Worker",
+        parentId: "root-hub",
+        cwd: "/hub/work",
+        archived: false,
+      }),
+    );
+    detailsById.set(
+      "local-sub",
+      detailResponse({
+        id: "local-sub",
+        title: "Sub",
+        parentId: "local-worker",
+        cwd: "/hub/work",
+        archived: false,
+      }),
+    );
+    detailsById.set(
+      "remote-worker",
+      detailResponse({
+        id: "remote-worker",
+        title: "Worker",
+        parentId: "root-hub",
+        omitParentAgentId: true,
+        cwd: "/owner/work",
+        archived: false,
+      }),
+    );
+
+    state.taskId = "root-hub";
+    topology.setCurrentTask("root-hub", { parentId: null, agentId: null });
+    topology.setViewedTaskArchived("root-hub", false);
+
+    // Open @ under Root: both Worker rows display title but fill by distinct id
+    await openMenuAndWait("@", "Worker");
+    const primaryTexts = menuRows();
+    assert.ok(primaryTexts.includes("Worker/"), "local Worker shows title/");
+    assert.ok(primaryTexts.includes("Worker"), "remote Worker shows title");
+
+    const localIdx = primaryTexts.indexOf("Worker/");
+    const remoteIdx = primaryTexts.indexOf("Worker");
+    assert.notEqual(localIdx, -1);
+    assert.notEqual(remoteIdx, -1);
+
+    // Select local Worker via Tab -> fills @/local-worker/ (disambiguated by id)
+    for (let i = 0; i < localIdx; i++) {
+      commands.handleSlashMenuKey(
+        new window.KeyboardEvent("keydown", { key: "ArrowDown" }),
+      );
+    }
+    commands.handleSlashMenuKey(
+      new window.KeyboardEvent("keydown", { key: "Tab" }),
+    );
+    await tick();
+    assert.equal(
+      dom.input.value,
+      "@/local-worker",
+      "local Worker fills by id without trailing space",
+    );
+
+    // Expanding via / lists Sub, whose fill uses the colliding intermediate segment by id
+    await openMenuAndWait("@/local-worker/", "Sub");
+    const subTexts = menuRows();
+    const subIdx = subTexts.indexOf("Sub");
+    assert.notEqual(subIdx, -1, "Sub listed under expanded local Worker");
+    for (let i = 0; i < subIdx; i++) {
+      commands.handleSlashMenuKey(
+        new window.KeyboardEvent("keydown", { key: "ArrowDown" }),
+      );
+    }
+    commands.handleSlashMenuKey(
+      new window.KeyboardEvent("keydown", { key: "Tab" }),
+    );
+    await tick();
+    assert.equal(
+      dom.input.value,
+      "@/local-worker/Sub",
+      "intermediate colliding segment uses id",
+    );
+
+    // Enter on local Worker's fill navigates to local-worker (not ambiguous!)
+    await taskCommand.executeTaskCommand("@/local-worker");
+    assert.deepEqual(switchedTo, ["local-worker"]);
+
+    // Back on Root, select remote Worker row -> fills @/remote-worker and Enters to remote-worker
+    state.taskId = "root-hub";
+    switchedTo = [];
+    await openMenuAndWait("@", "Worker");
+    const texts2 = menuRows();
+    const remoteIdx2 = texts2.indexOf("Worker");
+    for (let i = 0; i < remoteIdx2; i++) {
+      commands.handleSlashMenuKey(
+        new window.KeyboardEvent("keydown", { key: "ArrowDown" }),
+      );
+    }
+    commands.handleSlashMenuKey(
+      new window.KeyboardEvent("keydown", { key: "Tab" }),
+    );
+    await tick();
+    assert.equal(
+      dom.input.value,
+      "@/remote-worker",
+      "remote Worker fills by its own id",
+    );
+    await taskCommand.executeTaskCommand("@/remote-worker");
+    assert.deepEqual(switchedTo, ["remote-worker"]);
+
+    // Enter on child under colliding local Worker navigates to local-sub
+    state.taskId = "root-hub";
+    switchedTo = [];
+    await taskCommand.executeTaskCommand("@/local-worker/Sub");
+    assert.deepEqual(switchedTo, ["local-sub"]);
+
+    // Trailing-slash expansion expands each colliding id path cleanly to its own id
+    state.taskId = "root-hub";
+    await taskCommand.executeTaskCommand("@local-worker/");
+    assert.equal(dom.input.value, "@/local-worker/");
+    await taskCommand.executeTaskCommand("@remote-worker/");
+    assert.equal(dom.input.value, "@/remote-worker/");
+
+    // Typing ambiguous @Worker lists both rows without collapsing to navigate
+    await openMenuAndWait("@Worker", "Worker");
+    const ambigRows = menuRows();
+    assert.ok(ambigRows.includes("Worker/"));
+    assert.ok(ambigRows.includes("Worker"));
+  });
+
+  it("omitted parentAgentId on external-parent detail triggers parent lookup so matching non-default agent shows no mismatch prefix", async () => {
+    directory.installAgentDirectory(
+      [{ id: "claude" }, { id: "codex" }],
+      "claude",
+    );
+    detailsById.set(
+      "p-codex",
+      detailResponse({
+        id: "p-codex",
+        title: "CodexParent",
+        parentId: "root-hub",
+        parentAgentId: "claude",
+        agentId: "codex",
+        cwd: "/hub/codex",
+        archived: false,
+      }),
+    );
+    detailsById.set(
+      "r1-codex",
+      detailResponse({
+        id: "r1-codex",
+        title: "CodexRemote",
+        parentId: "p-codex",
+        omitParentAgentId: true,
+        agentId: "codex",
+        cwd: "/owner/codex",
+        archived: false,
+      }),
+    );
+
+    const status = await taskNavigation.switchToTask("r1-codex");
+    assert.equal(status, "switched");
+    await tick();
+
+    assert.equal(
+      detailReadCounts.get("p-codex"),
+      1,
+      "browser resolves external parent binding via existing GET /tasks/:parentId",
+    );
+    assert.deepEqual(topology.parentOf("r1-codex"), {
+      parentId: "p-codex",
+      agentId: "codex",
+    });
+
+    const cwdEl = dom.statusBar.querySelector(
+      ".status-cwd",
+    ) as HTMLElement | null;
+    assert.ok(cwdEl, "status bar renders cwd");
+    assert.equal(
+      cwdEl.textContent,
+      "/owner/codex",
+      "no mismatch agent prefix when R1 and external parent P share non-default agent",
+    );
+    assert.equal(
+      cwdEl.querySelector(".status-agent"),
+      null,
+      "no .status-agent mismatch badge rendered",
+    );
+  });
+
+  it("does not block remote detail fallback when archived list fetch fails", async () => {
+    failArchivedList = true;
+    state.taskId = "r1-owner";
+    topology.setCurrentTask("r1-owner", { parentId: "p-hub", agentId: "mock" });
+    topology.setViewedTaskArchived("r1-owner", true);
+
+    await openMenuAndWait("@", "OwnerSub");
+    const texts = menuRows();
+    assert.ok(
+      texts.includes(".."),
+      "candidates still load .. despite archived list failure",
+    );
+    assert.ok(
+      texts.includes("OwnerSub"),
+      "candidates still load detail children",
+    );
+
+    await taskCommand.executeTaskCommand("@OwnerSub");
+    assert.deepEqual(switchedTo, ["r1-sub"]);
   });
 });
