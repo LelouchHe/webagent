@@ -187,11 +187,13 @@ The `systemctl` examples are for systemd; use the platform's equivalent service
 commands. The link queue does not need to drain. Persisted entries continue
 from their original cursors after the same-name credential rotation.
 
-## Two paths for every remote call
+## Three paths for every remote call
 
-A hub talks to an owner in exactly two ways. Anything that changes collaboration
-state and must not be lost travels on the **link**; everything else is a
-**request**.
+A hub talks to an owner in exactly three ways, all opened by the side that
+holds the edge's parent. Anything that changes collaboration state and must not
+be lost travels on the **link**; commands are a **request** (explicit MCP
+calls, or browser REST forwarded raw by task id); live events come up the
+**SSE relay**, one subscription per remote child edge.
 
 ```text
                  hub                                              owner
@@ -206,11 +208,17 @@ state and must not be lost travels on the **link**; everything else is a
  |   create (opId, bounded retry)    ---|-------------->| POST   /api/v1/tasks     |
  |   cancel (hop UUID, fenced retry) ---|-------------->| POST   /tasks/:id/cancel |
  |   delete (hop UUID, fenced retry) ---|-------------->| DELETE /api/v1/tasks/:id |
- |   task_list / REST list status    ---|-------------->| GET    /tasks/:id/status |
+ |   task_list status                ---|-------------->| GET    /tasks/:id/status |
  |   task_query / task_read          ---|-------------->| GET    /tasks/:id/events |
  |   agent_list (one attempt)        ---|-------------->| GET    /api/v1/agents    |
  |   agent_get  (one attempt)        ---|-------------->| GET    /agents/:agentId  |
  |   agent_get probe (no opId)       ---|-------------->| POST   /agents/:id/probe |
+ |   browser REST by task id: same     ---|-------------->| /api/v1/tasks/:id/...    |
+ |   raw request, X-WebAgent-Parents    |               |  (routing layer, local)  |
+ +--------------------------------------+               |                          |
+ | SSE relay (one per child edge P->R)  |               |                          |
+ |   ticket with per-hop bearer      ---|-------------->| POST /api/v1/sse-ticket  |
+ |   scoped stream, raw frames       <--|--- STREAM ----| GET /events/stream (R)   |
  +--------------------------------------+               +--------------------------+
 ```
 
