@@ -1906,7 +1906,7 @@ describe("MCP Task tool host", () => {
       { ...createCall, options },
       {
         cwd: join(dir, "subdir"),
-        inheritFromTaskId: undefined,
+        inheritFromTaskId: "alpha",
         source: "agent",
         options: {
           parentId: "alpha",

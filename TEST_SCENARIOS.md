@@ -48,32 +48,35 @@ spot gaps, and decide what still needs to be added without reading every spec.
     a sibling hits, and gateway error mapping (`502 host_error`,
     `504 host_error`, `502 upstream_unauthorized`) vs. passthrough business `503`
   - loop and chain termination: A/B mutual loop terminates in exact fixed hops
-    with per-hop replaced `X-WebAgent-Parents` (verified by mutation proof
-    removing scope check), three-machine ring (`A → B → C → A`), and chain
-    (`hub → owner → owner2`) read/write addressing
+    with per-hop replaced `X-WebAgent-Parents`, three-machine ring
+    (`A → B → C → A`), and chain (`hub → owner → owner2`) read/write addressing
   - full D3 single-task command parity suite run identically against local and
     remote tasks (detail, snapshot, status, events with query params, title,
-    config, permissions list/respond, prompt with 202 callback count = 1,
-    cancel, bash, bash/cancel, compact with 202 callback count = 1, clear)
+    config, permissions list/respond, prompt with acceptance callback count = 1,
+    cancel, bash, bash/cancel, compact with acceptance callback count = 1, clear)
   - miss vs. terminal classification across sub-resource `404`, business `503`,
     route-level `404`, and explicit `404 task_not_routed`, each paired with a
     failing sibling branch
   - `X-WebAgent-Parents` scope narrowing before local hit and direct-child fast
-    path (verified by mutation proof), strict `400 invalid_parents_scope` on
-    empty/whitespace/comma/duplicate headers, and immediate `404` on missing or
-    tombstoned scope root
+    path, strict `400 invalid_parents_scope` on empty/whitespace/comma/duplicate
+    headers, and immediate `404` on missing or tombstoned scope root
   - deferred remote commands (`DELETE`, `archive`, `unarchive`, `prompt` with
-    attachments) and two-endpoint `POST /tasks/:id/messages` (local→remote,
-    remote→local, remote→remote) return `409 remote_unsupported` with zero
+    schema-valid attachment references) and two-endpoint
+    `POST /tasks/:id/messages` (local→remote, remote→local, remote→remote,
+    deduplicated edge traversal) return `409 remote_unsupported` with zero
     task/edge/ops writes on both sides while local-parent cascade delete stays
     intact
   - ops seam & idempotency: routing before `ops` claim, zero hub `ops` rows on
     forwarded writes, raw body Buffer and raw URL preservation (`409 op_conflict`
-    on JSON whitespace or trailing-slash diffs), and wrong-scope same-key never
-    replaying cached `ops`
+    on JSON whitespace or trailing-slash diffs), pre-routing replay of completed
+    local ops (e.g. post-delete retry with an offline unrelated child branch)
+    without turning non-local misses into `op_conflict`, real single-execution
+    write counters, and wrong-scope same-key never replaying cached `ops`
   - client disconnects: headerless disconnect aborts in-flight branch 1 and
-    skips branch 2; `X-Client-Op-Id` disconnect completes execution on owner
-    and replays identically
+    skips branch 2; disconnect during credential resolution even with
+    `X-Client-Op-Id` makes zero outbound requests and zero writes; disconnect
+    after `X-Client-Op-Id` send completes execution on owner and replays
+    identically
   - create tri-state: omitted `host` parent-routed to owner (no hub edge),
     `host: "owner"` via REST/MCP in unidirectional and mutual topologies,
     round-trip delegation (`B → A → B`) verifying exact outbound headers/bodies
@@ -81,9 +84,13 @@ spot gaps, and decide what still needs to be added without reading every spec.
     recording the child edge, chain and three-machine ring create routing and
     placement, `host: null` with live local/external/tombstone parent,
     `404 task_not_routed` on missing parent with zero writes, same-agent local
-    parent config inheritance vs. defaults for cross-agent/root/external,
-    rejection of retired `inheritFromTaskId`, and fact-based create idempotency
-    across lost `201`
+    parent config inheritance vs. defaults for cross-agent/true-no-parent/external
+    and inbox `consumeMessage` isolation under a non-default Root, rejection of
+    retired `inheritFromTaskId`, and fact-based create idempotency across lost
+    `201`
+  - cold deferred R1 config write while background warm-up is in flight reuses
+    only the empty-slot materialization lease under its fence while still
+    rejecting real execution replacement (`409`)
   - local-only REST `GET /tasks` and `?archived=true` (zero remote calls,
     `RemoteChildTaskSummary` DTO placeholders) alongside MCP `task_list` live
     `/status` and `unreachable` regression guard

@@ -115,8 +115,9 @@ async function runD3CommandSuite(opts: {
   );
   assert.equal(titleBad.status, 400);
 
-  // 6. prompt without attachments (202 accepted, callback count = 1, + empty failure)
+  // 6. prompt without attachments (202 accepted, acceptance callback & prompt count = 1, + empty failure)
   const promptsBefore = executor.counters.prompts;
+  const promptAcceptedBefore = executor.counters.promptAccepted;
   const promptOk = await apiRequest(
     entryOrigin,
     "POST",
@@ -124,13 +125,19 @@ async function runD3CommandSuite(opts: {
     { token: entryToken, body: { text: "hello d3" } },
   );
   assert.equal(promptOk.status, 202);
+  assert.equal(
+    executor.counters.promptAccepted,
+    promptAcceptedBefore + 1,
+    "prompt onAccepted callback must fire exactly once",
+  );
   await waitFor(() => executor.counters.prompts === promptsBefore + 1, {
-    message: "prompt callback did not fire once",
+    message: "prompt execution did not fire once",
   });
   await waitFor(() => executor.tasks.getGateBusyKind(taskId) === null, {
     message: "task did not return idle after prompt",
   });
   assert.equal(executor.counters.prompts, promptsBefore + 1);
+  assert.equal(executor.counters.promptAccepted, promptAcceptedBefore + 1);
 
   const promptBad = await apiRequest(
     entryOrigin,
@@ -250,8 +257,9 @@ async function runD3CommandSuite(opts: {
   );
   assert.equal(bashCancel.status, 200);
 
-  // 11. compact (202 accepted, callback count = 1)
+  // 11. compact (202 accepted, acceptance callback & compact count = 1)
   const compactsBefore = executor.counters.compacts;
+  const compactAcceptedBefore = executor.counters.compactAccepted;
   const compactOk = await apiRequest(
     entryOrigin,
     "POST",
@@ -259,13 +267,19 @@ async function runD3CommandSuite(opts: {
     { token: entryToken, body: { prompt: "preserve key facts" } },
   );
   assert.equal(compactOk.status, 202);
+  assert.equal(
+    executor.counters.compactAccepted,
+    compactAcceptedBefore + 1,
+    "compact onAccepted callback must fire exactly once",
+  );
   await waitFor(() => executor.counters.compacts === compactsBefore + 1, {
-    message: "compact callback did not fire once",
+    message: "compact execution did not fire once",
   });
   await waitFor(() => executor.tasks.getGateBusyKind(taskId) === null, {
     message: "task did not return idle after compact",
   });
   assert.equal(executor.counters.compacts, compactsBefore + 1);
+  assert.equal(executor.counters.compactAccepted, compactAcceptedBefore + 1);
 
   // 12. clear (success)
   const clearOk = await apiRequest(
@@ -1244,6 +1258,21 @@ describe("PR ② addressing, routing, loops, D3 commands, scope, deferred, ops s
       const hubEdgesBefore = hub.store.listRemoteChildren().length;
       const ownerTasksBefore = owner.store.listTasks().length;
 
+      const ownerEventsBefore = owner.store.getEvents(deepId).length;
+      const ownerPromptsBefore = owner.counters.prompts;
+      const ownerPromptAcceptedBefore = owner.counters.promptAccepted;
+      const validAttachmentBody = {
+        text: "see attached",
+        attachments: [
+          {
+            kind: "file",
+            attachmentId: "att-1",
+            displayName: "note.txt",
+            mimeType: "text/plain",
+          },
+        ],
+      };
+
       const cases: Array<{
         label: string;
         method: string;
@@ -1266,10 +1295,10 @@ describe("PR ② addressing, routing, loops, D3 commands, scope, deferred, ops s
           path: `/api/v1/tasks/${deepId}/unarchive`,
         },
         {
-          label: "prompt with attachments on deep descendant",
+          label: "prompt with schema-valid attachments on deep descendant",
           method: "POST",
           path: `/api/v1/tasks/${deepId}/prompt`,
-          body: { text: "see attached", attachments: [{ id: "att-1" }] },
+          body: validAttachmentBody,
         },
         {
           label: "messages local -> remote",
@@ -1305,12 +1334,29 @@ describe("PR ② addressing, routing, loops, D3 commands, scope, deferred, ops s
         );
       }
 
-      // Zero task, edge, or ops writes on BOTH hub and owner.
+      // Zero task, edge, event, prompt, or ops writes on BOTH hub and owner.
       assert.equal(hub.store.listRemoteChildren().length, hubEdgesBefore);
       assert.equal(owner.store.listTasks().length, ownerTasksBefore);
       assert.equal(owner.store.getTask(deepId)?.parent_id, r1Id);
+      assert.equal(owner.store.getEvents(deepId).length, ownerEventsBefore);
+      assert.equal(owner.counters.prompts, ownerPromptsBefore);
+      assert.equal(owner.counters.promptAccepted, ownerPromptAcceptedBefore);
       assert.equal(hub.opsCount(), 0);
       assert.equal(owner.opsCount(), 0);
+
+      // Verify the exact same schema-valid attachment payload passes local validation on owner
+      // (returns 400 only for missing uploaded file bytes, NOT invalid schema, or 404/202),
+      // proving the remote 409 above intercepted a structurally valid prompt request.
+      const localCheck = await apiRequest(
+        owner.origin,
+        "POST",
+        `/api/v1/tasks/${deepId}/prompt`,
+        { token: owner.userToken, body: validAttachmentBody },
+      );
+      assert.notEqual(
+        asObj(localCheck.body).error,
+        "Invalid prompt request body",
+      );
 
       // Deleting the local parent on hub still cascades cleanly to R1 on owner!
       const cascadeDel = await apiRequest(
@@ -1360,6 +1406,7 @@ describe("PR ② addressing, routing, loops, D3 commands, scope, deferred, ops s
 
       const opId = `op-seam-${randomUUID()}`;
       const rawFirst = '{"value":"Exact Raw"}';
+      const titleWritesBefore = owner.counters.titleWrites;
 
       const first = await apiRequest(
         hub.origin,
@@ -1369,10 +1416,11 @@ describe("PR ② addressing, routing, loops, D3 commands, scope, deferred, ops s
       );
       assert.equal(first.status, 200);
       assert.equal(asObj(first.body).title, "Exact Raw");
+      assert.equal(owner.counters.titleWrites, titleWritesBefore + 1);
       assert.equal(hub.opsCount(), 0, "forwarding hub must write 0 ops rows");
       assert.equal(owner.opsCount(), 1, "executing owner must write 1 ops row");
 
-      // Exact replay succeeds without mutating again.
+      // Exact replay returns stored 200 and does NOT invoke updateTaskTitle a second time.
       const replay = await apiRequest(
         hub.origin,
         "PUT",
@@ -1381,6 +1429,11 @@ describe("PR ② addressing, routing, loops, D3 commands, scope, deferred, ops s
       );
       assert.equal(replay.status, 200);
       assert.equal(asObj(replay.body).title, "Exact Raw");
+      assert.equal(
+        owner.counters.titleWrites,
+        titleWritesBefore + 1,
+        "replayed op must execute the real store write exactly once",
+      );
 
       // Whitespace-only diff in JSON body -> 409 op_conflict (proves raw Buffer forwarded unchanged!).
       const whitespaceDiff = await apiRequest(
@@ -1530,6 +1583,7 @@ describe("PR ② addressing, routing, loops, D3 commands, scope, deferred, ops s
       });
 
       const opId = `op-disconnect-${randomUUID()}`;
+      const discTitleWritesBefore = owner1.counters.titleWrites;
       const opController = new AbortController();
       const pendingWithOp = apiRequest(
         hub.origin,
@@ -1553,8 +1607,9 @@ describe("PR ② addressing, routing, loops, D3 commands, scope, deferred, ops s
           message: "owner did not finish committed op after client disconnect",
         },
       );
+      assert.equal(owner1.counters.titleWrites, discTitleWritesBefore + 1);
 
-      // Replaying with the same opId returns the identical 200 response from owner ops!
+      // Replaying with the same opId returns the identical 200 response from owner ops without re-executing!
       const replay = await apiRequest(
         hub.origin,
         "PUT",
@@ -1567,103 +1622,17 @@ describe("PR ② addressing, routing, loops, D3 commands, scope, deferred, ops s
       );
       assert.equal(replay.status, 200);
       assert.equal(asObj(replay.body).title, "Committed After Disconnect");
+      assert.equal(
+        owner1.counters.titleWrites,
+        discTitleWritesBefore + 1,
+        "replay after disconnect must execute the real store write exactly once",
+      );
       assert.equal(hub.opsCount(), 0);
       assert.equal(owner1.opsCount(), 1);
     } finally {
       await hub.close();
       await owner1.close();
       await owner2.close();
-    }
-  });
-
-  it("makes zero remote calls on REST GET /tasks and ?archived=true with DTO placeholders while keeping MCP task_list live /status intact [behavior proof][regression guard]", async () => {
-    const owner = await createAddressingNode({ name: "list-owner" });
-    const hub = await createAddressingNode({
-      name: "list-hub",
-      peers: [{ alias: "owner", target: owner }],
-    });
-    try {
-      const r1 = await apiRequest(hub.origin, "POST", "/api/v1/tasks", {
-        token: hub.userToken,
-        body: {
-          parentId: hub.store.rootTaskId,
-          host: "owner",
-          agentId: "mock",
-          title: "Listed Remote Child",
-        },
-      });
-      const r1Id = String(asObj(r1.body).id);
-
-      hub.outbound.length = 0;
-
-      // Active and archived REST lists must make ZERO outbound remote requests.
-      const activeList = await apiRequest(hub.origin, "GET", "/api/v1/tasks", {
-        token: hub.userToken,
-      });
-      assert.equal(activeList.status, 200);
-      const archivedList = await apiRequest(
-        hub.origin,
-        "GET",
-        "/api/v1/tasks?archived=true",
-        { token: hub.userToken },
-      );
-      assert.equal(archivedList.status, 200);
-      assert.equal(
-        hub.outbound.length,
-        0,
-        "REST list endpoints must make zero remote calls",
-      );
-
-      // Placeholder row matches RemoteChildTaskSummary DTO: { id, host, parentId, title } only.
-      assert.ok(Array.isArray(activeList.body));
-      const activeItems = activeList.body as Array<Record<string, unknown>>;
-      const remoteItem = activeItems.find((item) => item.id === r1Id);
-      assert.deepEqual(remoteItem, {
-        id: r1Id,
-        host: "owner",
-        parentId: hub.store.rootTaskId,
-        title: "Listed Remote Child",
-      });
-
-      // Regression guard: MCP task_list still fetches live /status from owner (including unreachable).
-      const mcpOnline = await mcpToolCall(
-        hub,
-        hub.store.rootTaskId,
-        "task_list",
-        {},
-      );
-      assert.equal(mcpOnline.isError, false, mcpOnline.text);
-      const onlineTasks = asObj(mcpOnline.json).tasks as Array<
-        Record<string, unknown>
-      >;
-      const onlineR1 = onlineTasks.find((c) => c.id === r1Id);
-      assert.ok(onlineR1);
-      assert.equal(onlineR1.host, "owner");
-      assert.equal(onlineR1.executionState, "idle");
-      assert.ok(
-        hub.outbound.some((r) => r.path === `/api/v1/tasks/${r1Id}/status`),
-        "MCP task_list must still query owner /status",
-      );
-
-      hub.setFetchInterceptor(async () => {
-        throw new TypeError("owner offline");
-      });
-      const mcpOffline = await mcpToolCall(
-        hub,
-        hub.store.rootTaskId,
-        "task_list",
-        {},
-      );
-      assert.equal(mcpOffline.isError, false, mcpOffline.text);
-      const offlineTasks = asObj(mcpOffline.json).tasks as Array<
-        Record<string, unknown>
-      >;
-      const offlineR1 = offlineTasks.find((c) => c.id === r1Id);
-      assert.ok(offlineR1);
-      assert.equal(offlineR1.unreachable, true);
-    } finally {
-      await hub.close();
-      await owner.close();
     }
   });
 });

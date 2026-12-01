@@ -571,23 +571,114 @@ describe("PR ② create tri-state host, round-trip delegation, rings/chains, inh
       assert.equal(node.store.getTask(diffId)?.model, "agent-b-default-model");
       assert.equal(node.store.getTask(diffId)?.reasoning_effort, "medium");
 
-      // 3. No parentId (falls back to default Root) -> defaults.
-      const noParentChild = await apiRequest(
+      // 3. Configure Root itself with non-default model & thinking:
+      //    (a) Normal create with omitted parentId (effective parent = Root) inherits from Root.
+      //    (b) Inbox consumeMessage (without inheritFromTaskId) must NOT inherit from non-default Root!
+      await node.tasks.ensureRootLive();
+      assert.equal(
+        (
+          await apiRequest(
+            node.origin,
+            "PUT",
+            `/api/v1/tasks/${node.store.rootTaskId}/config/model`,
+            { token: node.userToken, body: { value: "agent-a-alt-model" } },
+          )
+        ).status,
+        200,
+      );
+      assert.equal(
+        (
+          await apiRequest(
+            node.origin,
+            "PUT",
+            `/api/v1/tasks/${node.store.rootTaskId}/config/reasoning-effort`,
+            { token: node.userToken, body: { value: "high" } },
+          )
+        ).status,
+        200,
+      );
+
+      const underNonDefaultRoot = await apiRequest(
         node.origin,
         "POST",
         "/api/v1/tasks",
         {
           token: node.userToken,
-          body: { agentId: "agent-a", title: "No Parent Child" },
+          body: { agentId: "agent-a", title: "Child Under Non-Default Root" },
         },
       );
-      assert.equal(noParentChild.status, 201);
-      const noParentId = String(asObj(noParentChild.body).id);
-      assert.equal(
-        node.store.getTask(noParentId)?.model,
-        "agent-a-default-model",
+      assert.equal(underNonDefaultRoot.status, 201);
+      const underRootId = String(asObj(underNonDefaultRoot.body).id);
+      assert.equal(node.store.getTask(underRootId)?.model, "agent-a-alt-model");
+      assert.equal(node.store.getTask(underRootId)?.reasoning_effort, "high");
+
+      const inboxMsgId = "inbox-isolation-msg";
+      node.store.createMessage({
+        id: inboxMsgId,
+        from_ref: "cron:ci",
+        from_label: null,
+        to_ref: "user",
+        deliver: "push",
+        dedup_key: null,
+        title: "Inbox isolation check",
+        body: "check inbox isolation",
+        cwd: node.dir,
+        created_at: Date.now(),
+      });
+      const consumed = await apiRequest(
+        node.origin,
+        "POST",
+        `/api/v1/messages/${inboxMsgId}/consume`,
+        { token: node.userToken, body: {} },
       );
-      assert.equal(node.store.getTask(noParentId)?.reasoning_effort, "medium");
+      assert.equal(consumed.status, 200);
+      const consumedTaskId = String(asObj(consumed.body).taskId);
+      assert.equal(
+        node.store.getTask(consumedTaskId)?.model,
+        "agent-a-default-model",
+        "inbox consume without inheritFromTaskId must not inherit from non-default Root",
+      );
+      assert.equal(
+        node.store.getTask(consumedTaskId)?.reasoning_effort,
+        "medium",
+      );
+
+      // 3c. True no-parent create (fresh store where no Root row exists yet) ->
+      //     adapter passes no inheritFromTaskId and the new task uses agent defaults.
+      const noRootNode = await createAddressingNode({
+        name: "inherit-no-root",
+        agentIds: ["agent-a"],
+        defaultAgentId: "agent-a",
+        skipEnsureRoot: true,
+      });
+      try {
+        assert.equal(
+          noRootNode.store.getTaskIncludingDeleted(noRootNode.store.rootTaskId),
+          undefined,
+          "precondition: no Root row exists before create",
+        );
+        const orphanCreate = await apiRequest(
+          noRootNode.origin,
+          "POST",
+          "/api/v1/tasks",
+          {
+            token: noRootNode.userToken,
+            body: { agentId: "agent-a", title: "True No-Parent Task" },
+          },
+        );
+        assert.equal(orphanCreate.status, 201);
+        const orphanId = String(asObj(orphanCreate.body).id);
+        assert.equal(
+          noRootNode.store.getTask(orphanId)?.model,
+          "agent-a-default-model",
+        );
+        assert.equal(
+          noRootNode.store.getTask(orphanId)?.reasoning_effort,
+          "medium",
+        );
+      } finally {
+        await noRootNode.close();
+      }
 
       // 4. External parent (host: null) -> defaults (null stored before activation, no parent inheritance).
       const extChild = await apiRequest(node.origin, "POST", "/api/v1/tasks", {

@@ -64,11 +64,15 @@ export interface AddressingNodeOptions {
     next: () => Promise<void>,
   ) => Promise<void>;
   executionAvailable?: boolean;
+  skipEnsureRoot?: boolean;
 }
 
 export interface NodeCounters {
   prompts: number;
+  promptAccepted: number;
   compacts: number;
+  compactAccepted: number;
+  titleWrites: number;
   cancels: number;
   permissionResponses: number;
   configWrites: Array<{ sessionId: string; id: string; value: string }>;
@@ -100,6 +104,7 @@ export interface AddressingNode {
         ) => Promise<void>)
       | undefined,
   ): void;
+  setNewSessionHook(fn: (() => Promise<void>) | undefined): void;
   setExecutionAvailable(available: boolean): void;
   mintPeerToken(name: string): Promise<string>;
   wirePeers(peers: PeerLinkSpec[]): Promise<void>;
@@ -140,6 +145,7 @@ function buildAgentRegistry(
   counters: NodeCounters,
   pendingPermissions: Map<string, { requestId: string; toolName: string }>,
   isExecutionAvailable: () => boolean,
+  getNewSessionHook: () => (() => Promise<void>) | undefined,
 ): AgentRegistry {
   const agents: Record<string, { cmd: string }> = {};
   for (const id of agentIds) {
@@ -170,6 +176,8 @@ function buildAgentRegistry(
         shutdown: async () => {},
         retireSession: () => {},
         newSession: async () => {
+          const hook = getNewSessionHook();
+          if (hook) await hook();
           counters.sessionsCreated += 1;
           const sessionId = `sess-${agentId}-${randomUUID().slice(0, 8)}`;
           const opts = defaultConfigOptions(agentId).map((o) => ({ ...o }));
@@ -236,7 +244,10 @@ export async function createAddressingNode(
 
   const counters: NodeCounters = {
     prompts: 0,
+    promptAccepted: 0,
     compacts: 0,
+    compactAccepted: 0,
+    titleWrites: 0,
     cancels: 0,
     permissionResponses: 0,
     configWrites: [],
@@ -250,6 +261,7 @@ export async function createAddressingNode(
   const peerTokens = new Map<string, string>();
   let fetchInterceptor = options.fetchInterceptor;
   let requestInterceptor = options.requestInterceptor;
+  let newSessionHook: (() => Promise<void>) | undefined;
   let executionAvailable = options.executionAvailable ?? true;
 
   let store!: Store;
@@ -324,9 +336,45 @@ export async function createAddressingNode(
     };
   };
 
+  const wrapTaskOps = (base: ReturnType<typeof createLocalTaskOps>) => ({
+    ...base,
+    submitPrompt(
+      caller: Parameters<typeof base.submitPrompt>[0],
+      opts: Parameters<typeof base.submitPrompt>[1],
+    ) {
+      return base.submitPrompt(caller, {
+        ...opts,
+        respond: (result) => {
+          if (result.kind === "accepted") {
+            counters.promptAccepted += 1;
+          }
+          opts.respond(result);
+        },
+      });
+    },
+    compact(
+      caller: Parameters<typeof base.compact>[0],
+      taskId: Parameters<typeof base.compact>[1],
+      readInput: Parameters<typeof base.compact>[2],
+      onAccepted: Parameters<typeof base.compact>[3],
+    ) {
+      return base.compact(caller, taskId, readInput, () => {
+        counters.compactAccepted += 1;
+        onAccepted();
+      });
+    },
+  });
+
   const boot = async (peers: PeerLinkSpec[], existingUserToken?: string) => {
     store = new Store(dir);
-    store.ensureRootTask(dir);
+    if (!options.skipEnsureRoot) {
+      store.ensureRootTask(dir);
+    }
+    const origUpdateTitle = store.updateTaskTitle.bind(store);
+    store.updateTaskTitle = (taskId, title) => {
+      counters.titleWrites += 1;
+      origUpdateTitle(taskId, title);
+    };
     authStore = new AuthStore(join(dir, "auth.json"));
     await authStore.load();
     if (existingUserToken) {
@@ -341,6 +389,7 @@ export async function createAddressingNode(
       counters,
       pendingPermissions,
       () => executionAvailable,
+      () => newSessionHook,
     );
     const state = new TaskStateManager();
     const authority = new ExecutionAuthority();
@@ -369,12 +418,14 @@ export async function createAddressingNode(
       hostRegistry.deleteRemote(host, taskId, beforeSend),
     );
 
-    const taskOps = createLocalTaskOps({
-      store,
-      tasks,
-      remote: hostRegistry,
-      agentIds,
-    });
+    const taskOps = wrapTaskOps(
+      createLocalTaskOps({
+        store,
+        tasks,
+        remote: hostRegistry,
+        agentIds,
+      }),
+    );
     const mcpEndpoint = createMcpEndpoint({
       capabilities,
       taskTools: taskOps,
@@ -463,6 +514,9 @@ export async function createAddressingNode(
     setRequestInterceptor(fn) {
       requestInterceptor = fn;
     },
+    setNewSessionHook(fn) {
+      newSessionHook = fn;
+    },
     setExecutionAvailable(available) {
       executionAvailable = available;
     },
@@ -494,12 +548,14 @@ export async function createAddressingNode(
       tasks.setRemoteTaskDeleter((host, taskId, beforeSend) =>
         hostRegistry.deleteRemote(host, taskId, beforeSend),
       );
-      const taskOps = createLocalTaskOps({
-        store,
-        tasks,
-        remote: hostRegistry,
-        agentIds,
-      });
+      const taskOps = wrapTaskOps(
+        createLocalTaskOps({
+          store,
+          tasks,
+          remote: hostRegistry,
+          agentIds,
+        }),
+      );
       const mcpEndpoint = createMcpEndpoint({
         capabilities,
         taskTools: taskOps,
