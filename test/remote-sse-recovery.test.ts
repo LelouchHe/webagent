@@ -231,7 +231,7 @@ describe("PR ③: SSE relay recovery and detail relations", () => {
       }
     });
 
-    it("delivers live output when a new edge is created and its task is opened and prompted immediately", async () => {
+    it("creating a remote child never disconnects any browser", async () => {
       const hub = await createAddressingNode({
         name: "hub",
         enableSseRelay: true,
@@ -241,123 +241,74 @@ describe("PR ③: SSE relay recovery and detail relations", () => {
         name: "owner",
         enableSseRelay: true,
       });
-      let browserBefore: SseStreamHandle | null = null;
-      let browserAfter: SseStreamHandle | null = null;
+      let browser: SseStreamHandle | null = null;
+      let scopedOnRoot: SseStreamHandle | null = null;
       try {
         await hub.wirePeers([{ alias: "owner", target: owner }]);
-        browserBefore = await openSseStream(hub);
-
-        // Hold the new edge's upstream connect so we open and prompt BEFORE the upstream is ready
-        let releaseUpstream!: () => void;
-        let upstreamBlocked = false;
-        hub.setFetchInterceptor(async (input, init, next) => {
-          const url =
-            typeof input === "string"
-              ? input
-              : input instanceof URL
-                ? input.toString()
-                : input.url;
-          if (url.includes("/api/v1/events/stream")) {
-            upstreamBlocked = true;
-            await new Promise<void>((resolve) => {
-              releaseUpstream = resolve;
-            });
-          }
-          return next(input, init);
+        browser = await openSseStream(hub);
+        scopedOnRoot = await openSseStream(hub, {
+          scopeTaskId: hub.store.rootTaskId,
         });
 
+        // Create a brand new remote child edge while browsers/subscribers are open
         const rNew = seedRemoteChildEdge({
           hub,
           owner,
           hostAlias: "owner",
           hubAliasOnOwner: "hub",
           localParentId: hub.store.rootTaskId,
-          remoteTaskId: "r-new-immediate",
-          title: "NewImmediate",
+          remoteTaskId: "r-new-no-kick",
+          title: "NewNoKick",
         });
 
         await waitUntil(
-          () => upstreamBlocked,
-          2_000,
-          "expected new edge upstream connect to reach barrier",
-        );
-        assert.equal(
-          hasScopedClient(owner, rNew.id),
-          false,
-          "upstream is NOT connected yet when task is opened and prompted",
+          () =>
+            hasScopedClient(owner, rNew.id) &&
+            hub.relayConnects.some((e) => e.remoteTaskId === rNew.id),
+          3_000,
+          "expected new edge upstream to complete first connect",
         );
 
-        // Open detail and prompt IMMEDIATELY while upstream is still connecting
-        const detailResp = await httpJson(
-          hub.origin,
-          `/api/v1/tasks/${encodeURIComponent(rNew.id)}`,
-          { token: hub.userToken },
-        );
-        assert.equal(detailResp.status, 200);
-        const promptResp = await httpJson(
-          hub.origin,
-          `/api/v1/tasks/${encodeURIComponent(rNew.id)}/prompt`,
-          {
-            method: "POST",
-            token: hub.userToken,
-            body: { text: "go" },
-          },
-        );
-        assert.equal(promptResp.status, 202);
-
-        // Owner produces output BEFORE upstream connects (browserBefore cannot receive it live)
-        owner.store.saveEvent(
-          rNew.id,
-          "assistant_message",
-          { text: "output-before-upstream-ready" },
-          { from_ref: "agent" },
-        );
-
-        // Release upstream connect -> first connect kicks browserBefore so it reconnects & catches up
-        hub.setFetchInterceptor(undefined);
-        releaseUpstream();
-
-        await waitForEnded(
-          browserBefore,
-          2_000,
-          "expected hub browser to disconnect on new edge first connect",
-        );
-        assert.equal(browserBefore.isEnded(), true);
-        assert.equal(hasScopedClient(owner, rNew.id), true);
-
-        // Browser reconnects, catches up output emitted before upstream was ready, and receives live frames
-        browserAfter = await openSseStream(hub);
-        const catchup = await httpJson(
-          hub.origin,
-          `/api/v1/tasks/${encodeURIComponent(rNew.id)}/events`,
-          { token: hub.userToken },
-        );
-        assert.equal(catchup.status, 200);
-        assert.ok(
-          JSON.stringify(catchup.json).includes("output-before-upstream-ready"),
-          "reconnected browser catches up output from immediate prompt",
-        );
-
+        // First connect must NOT disconnect any browser or ancestor subscriber;
+        // live frames flow immediately over the existing uninterrupted streams.
         owner.sseManager.broadcast({
           type: "message_chunk",
           taskId: rNew.id,
-          text: "live-after-immediate-prompt",
+          text: "live-on-existing-browser",
         });
         await waitUntil(
           () =>
             countFrames(
-              browserAfter!,
+              browser!,
               (f) =>
                 f.json?.type === "message_chunk" &&
                 f.json.taskId === rNew.id &&
-                f.json.text === "live-after-immediate-prompt",
+                f.json.text === "live-on-existing-browser",
+            ) === 1 &&
+            countFrames(
+              scopedOnRoot!,
+              (f) =>
+                f.json?.type === "message_chunk" &&
+                f.json.taskId === rNew.id &&
+                f.json.text === "live-on-existing-browser",
             ) === 1,
           3_000,
-          "expected live output after immediate open and prompt",
+          "expected live output on uninterrupted browser and ancestor stream",
         );
+        assert.equal(
+          browser.isEnded(),
+          false,
+          "creating a remote child never disconnects an open browser",
+        );
+        assert.equal(
+          scopedOnRoot.isEnded(),
+          false,
+          "creating a remote child never disconnects an ancestor scoped stream",
+        );
+        assert.equal(browser.connectedFrames.length, 1);
       } finally {
-        browserBefore?.close();
-        browserAfter?.close();
+        browser?.close();
+        scopedOnRoot?.close();
         await hub.close();
         await owner.close();
       }

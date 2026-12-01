@@ -117,12 +117,11 @@ spot gaps, and decide what still needs to be added without reading every spec.
     fixed sleeps): breaking one of two opposite edges after both relays digest
     their first connect reconnects ancestor subscribers with bounded reconnects
     and real `GET /snapshot`-point post-snapshot ephemeral ordering without
-    disconnecting the unrelated reverse stream; newly created remote edge opened
-    and prompted while upstream connect is still held delivers missed output via
-    first-connect kick + catch-up and live output thereafter; edge removal via
-    delete cascade or `child_left` aborts in-flight fetch / cancels retry timer
-    with zero extra fetches; owner restart (SQLite kept) recovers an open
-    subscriber
+    disconnecting the unrelated reverse stream; creating a remote child never
+    disconnects any browser or ancestor stream and live frames flow over the
+    existing streams; edge removal via delete cascade or `child_left` aborts
+    in-flight fetch / cancels retry timer with zero extra fetches; owner
+    restart (SQLite kept) recovers an open subscriber
   - detail relations (`GET /api/v1/tasks/:id`): identical local/remote shape,
     live local children only (`{ id, title, workflowStatus }`), remote child
     edges (`{ id, title, host }`, no `workflowStatus`, zero downstream

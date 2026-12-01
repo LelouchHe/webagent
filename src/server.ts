@@ -303,7 +303,7 @@ const remoteSseRelay = new RemoteSseRelay({
   listEdges: () => localSseFacts.listRemoteChildEdges(),
   onEdgesChanged: (observer) =>
     localSseFacts.onRemoteChildEdgesCommitted(observer),
-  onConnected: (edge) => {
+  onReconnected: (edge) => {
     sseManager.disconnectSubscribersForParent(edge.localParentTaskId);
   },
   onFrame: (edge, rawFrame) => {

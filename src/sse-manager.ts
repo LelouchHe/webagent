@@ -305,8 +305,8 @@ export class SseManager {
   /**
    * Disconnect subscribers whose stream receives frames from an edge attached
    * to `localParentTaskId` (unscoped subscribers plus scoped subscribers whose
-   * scope contains `localParentTaskId`). Called when an upstream connects or
-   * reconnects so affected clients run their normal snapshot + catch-up path.
+   * scope contains `localParentTaskId`). Called when an upstream reconnects
+   * after a drop so affected clients run their normal snapshot + catch-up path.
    */
   disconnectSubscribersForParent(
     localParentTaskId: string,

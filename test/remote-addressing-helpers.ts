@@ -446,8 +446,10 @@ export async function createAddressingNode(
       listEdges: () => localSseFacts.listRemoteChildEdges(),
       onEdgesChanged: (observer) =>
         localSseFacts.onRemoteChildEdgesCommitted(observer),
-      onConnected: (edge) => {
+      onReconnected: (edge) => {
         sseManager.disconnectSubscribersForParent(edge.localParentTaskId);
+      },
+      onConnected: (edge) => {
         relayConnects.push(edge);
       },
       onFrame: (edge, rawFrame) => {

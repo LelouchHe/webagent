@@ -1248,12 +1248,12 @@ addressing traverses downward.
 
 - **Recovery without hub sync state:** durable feed entries already carry
   `feed`/`pos`/`prev`, so browser `SyncFeedConsumer` ignores overlap and catches
-  up through routed `GET /api/v1/tasks/:id/events?after=`. Whenever an upstream
-  connects (first connect or reconnect), `SseManager` disconnects exactly the
-  subscribers reachable by that edge (unscoped subscribers plus scoped
-  subscribers whose scope contains `localParentTaskId`, using the same ancestry
-  check as push) so they reconnect, snapshot, and catch up without disturbing
-  unrelated streams.
+  up through routed `GET /api/v1/tasks/:id/events?after=`. When an upstream
+  reconnects after a drop (not on its first connect — opening an edge never
+  disturbs browsers), `SseManager` disconnects exactly the subscribers reachable
+  by that edge (unscoped subscribers plus scoped subscribers whose scope
+  contains `localParentTaskId`, using the same ancestry check as push) so they
+  reconnect, snapshot, and catch up without disturbing unrelated streams.
 
 <!-- diagram: upstream edge drop and reconnect disconnecting only reachable ancestor subscribers -->
 

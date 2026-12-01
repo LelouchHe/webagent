@@ -743,7 +743,7 @@ describe("PR ③: SSE relay by child edge, admission, and framing", () => {
             },
           ],
           onEdgesChanged: () => () => {},
-          onConnected: () => {},
+          onReconnected: () => {},
           onFrame: () => {},
           onFailure: (_edge, reason) => {
             failures.push(reason);

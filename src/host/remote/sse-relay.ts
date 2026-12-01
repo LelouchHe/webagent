@@ -40,7 +40,10 @@ export interface RemoteSseRelayOptions {
   onEdgesChanged(
     observer: (changes: readonly RemoteSseRelayEdgeChange[]) => void,
   ): () => void;
-  onConnected(edge: RemoteSseRelayEdge): void;
+  /** Called only when an edge reconnects after a previous connect dropped. */
+  onReconnected(edge: RemoteSseRelayEdge): void;
+  /** Optional hook called on every connect (initial and reconnect). */
+  onConnected?: (edge: RemoteSseRelayEdge) => void;
   onFrame(edge: RemoteSseRelayEdge, rawFrame: string): void;
   onFailure?: (
     edge: RemoteSseRelayEdge,
@@ -302,6 +305,7 @@ export class RemoteSseRelay {
   private openEdge(edge: RemoteSseRelayEdge): void {
     const key = edgeKey(edge);
     if (this.edges.has(key)) return;
+    let hasConnected = false;
     const supervisor = new StreamSupervisor({
       retryDelay: (failures) =>
         this.options.retryDelay
@@ -353,7 +357,12 @@ export class RemoteSseRelay {
           onConnected: () => {
             if (!isLive()) return;
             supervisor.connected(attempt);
-            this.options.onConnected(edge);
+            const isReconnect = hasConnected;
+            hasConnected = true;
+            if (isReconnect) {
+              this.options.onReconnected(edge);
+            }
+            this.options.onConnected?.(edge);
           },
           onActivity: () => {
             if (!isLive()) return;

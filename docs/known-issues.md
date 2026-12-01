@@ -161,6 +161,14 @@ time. An entry without a "closing condition" is a wish, not an issue.
   open on the hub, and Web Push suppression is not coordinated cross-host.
   *Closing:* cross-host attachment proxying and push coordination are deferred
   to contract-12.
+- **Frames produced between a new edge's commit and its upstream's first connect
+  are not replayed live.** During the brief millisecond window after a new
+  remote child edge commits and before its upstream finishes its first connect
+  (for example, an agent creates a remote child and messages it immediately
+  while a hub browser already views that child), live frames are not replayed
+  and browsers are not disconnected; the next persisted frame lets the browser
+  catch up through its normal gap fill. *Closing:* accepted trade-off to avoid
+  disturbing browsers on remote child creation.
 - **Cold-opening a remote task while its owner is offline falls into the
   existing fallback.** Reopen the task after its owner returns. *Closing:*
   accepted offline boundary; no hub-side task snapshot cache planned.
