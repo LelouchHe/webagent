@@ -510,100 +510,120 @@ waiting out the confirmation window.
 `<agent>@<host>:<cwd>`, or `@<host>:<cwd>`. All three are one component:
 `coordinate-input.ts` builds the menu and `coordinate-submit.ts` resolves the
 submission, both through the single parser `parseCoordinate`
-(`create-command.ts`). The entries differ only in what follows a successful
-submit (`/new` creates and switches, `+` creates without switching, `/clear`
-rotates the same task) and in one rule: `/clear` takes no `@host`.
+(`create-command.ts`). The entries differ in three things only: what follows a
+successful submit (`/new` creates and switches, `+` creates without switching,
+`/clear` rotates the same task), their fence (below), and `/clear` taking no
+`@host`.
 
 ```text
   /new        +        /clear          (slash-commands.ts, task-command.ts)
-    \         |          /
-     v        v         v
-  coordinate-input.ts   menu: action row, hosts, paths, hint, warnings
-  coordinate-submit.ts  submit: context + fences, agent check, path probe
+    |         |          |
+    v         v          v
+  coordinate-input.ts    menu rows; Tab and folder rows only fill
+  coordinate-submit.ts   Enter / action row: context, fence, checks, probe
           |
-          | parseCoordinate / resolveCreateCwd   (create-command.ts)
+          | parseCoordinate (both); resolveCreateCwd (submit only)
           v
-  api.ts   GET agents | hosts | recent-paths | files/{info,list}
-           ?at=<current task>[&host=<X>]
+  api.ts  N's directory:   GET agents | hosts          ?at=<current task>
+          target reads:    GET agents | recent-paths | files/{info,list}
+                           ?at=<current task>          (same machine, N)
+                           ?at=<current task>&host=X   (named host, X)
           |
           v
-  server two-stage addressing (multi-host.md)
-           at   -> the machine N that owns the current task
-           host -> X, one hop from N
+  server two-stage addressing (multi-host.md): at -> N, host -> X one hop from N
 ```
 
-- **Every read names its machine.** The current task is the anchor: reads
-  without `@host` go to `at=<current task>` (the machine `N` that executes the
-  entry), reads after `@X` go to `at=<current task>&host=X`. Nothing in the
-  component reads the hub's own agent directory or paths for a task that runs
-  elsewhere. See "Endpoint ownership and two-stage machine addressing" in
+- **Machine reads name their machine.** With an active task, `N` (the machine
+  that owns it) supplies the agent and host directories, and the target
+  supplies agents for the check and the filesystem: `N` itself without
+  `@host`, `X` with `@X`. Without a current task, `at` is omitted and the hub
+  answers. See "Endpoint ownership and two-stage machine addressing" in
   [multi-host.md](./multi-host.md).
-- **The colon is the only marker.** `<agent>` must be one of `N`'s agents and
-  `<host>` one of `N`'s hosts; otherwise the whole string is a path. `./` is the
-  escape for a literal directory that looks like a coordinate. Ids match
-  exactly (lowercase schema, no folding). `N`'s directory is awaited only when
-  the first token has the shape of an agent or host prefix; plain paths never
-  wait for it.
-- **Agents are never inherited by name across hosts.** In `<agent>@<host>` the
-  agent is checked against `X`'s directory; `@<host>:` sends `X`'s
+- **The colon is the only marker.** `<agent>:` requires an agent configured on
+  `N`. `<agent>@<host>:` requires a valid agent id, a host configured on `N`,
+  and that agent on `X` (checked on `X`'s directory). Anything else is a path;
+  `./` escapes a literal directory that looks like a coordinate. Ids match
+  exactly. `N`'s directory is awaited only when the first token has the shape
+  of an agent or host prefix; unambiguous plain paths never wait (a plausible
+  prefix may still turn out to be a path after the lookup).
+- **Agents are never inherited by name across hosts.** `@<host>:` sends `X`'s
   `defaultAgentId` explicitly (a remote create requires an explicit agent).
   Same-named agents on two machines are not assumed to be the same agent.
-- **Path rules (one rule for preview, completion, probe, and wire).**
-  - Same machine: an empty suffix is the current task's directory (`/clear`
-    keeps it); a relative path resolves against the cwd captured at submit;
-    `/`, `~`, `~/` paths are not prefixed. Every path is folded the same way the
-    server folds it, so the probed path is the written path.
-  - Named host: an empty suffix omits `cwd` (`X` uses its default); `/…`, `~`,
-    `~/…` resolve and are probed on `X`; a bare relative path is rejected with
-    a hint, since the current cwd means nothing on `X`. `~user` is rejected.
-- **`/clear` has no host.** It shows no host hint or completion, and an input
-  starting with `@<host>` is rejected before any probe ("use /new agent@host:").
-  Changing a task's machine would be task migration.
+- **Path rules.** Preview, completion, probe, and wire apply the same rules,
+  though not the same bytes: the preview shows the display cwd, completion
+  treats the last segment as a filter, and submit folds paths the way the
+  server does (for example `C:\work` to `C:/work`), so the probed directory is
+  the written one.
+  - Same machine: an empty suffix (`agent:`) is the captured cwd; a relative
+    path resolves against it; absolute and `~`, `~/` paths are not prefixed.
+  - Named host: an empty suffix omits `cwd` and skips the probe (`X` uses its
+    default); absolute (including drive) and `~`, `~/` paths are probed on `X`;
+    a bare relative path and `~user` are rejected, since the current cwd means
+    nothing on `X`.
+  - Bare `/new` and `/clear` (no argument) skip the browser probe: `/new` sends
+    the captured cwd when known and omits it otherwise; `/clear` keeps the
+    current cwd.
+- **`/clear` has no host.** It shows no host hint or completion. On submit, a
+  first token shaped `@<host-id>` is rejected before any probe ("use /new
+  agent@host:"); `@scope/pkg` stays a path. A typed `agent@X:` is recognised
+  through `N`'s host directory and rejected the same way. Changing a task's
+  machine would be task migration.
 - **The suffix has one fidelity boundary.** `parseCoordinate` returns the text
-  after the colon byte for byte (spaces, TABs, backslashes survive); only
-  leading and trailing whitespace is dropped before the request. A
+  after the colon byte for byte (spaces, TABs, backslashes); leading and
+  trailing whitespace is dropped and the path is folded before the request. A
   `rawSlashArgument` helper keeps the raw remainder available.
-- **One submission path.** Enter and the action row both call the entry's
-  submit function; fill gestures (Tab, host rows, `+` folder drill-down) only
-  fill and never write.
+- **One submission path; fills never write.** Enter and the action row call the
+  entry's submit function. Tab, host rows, and live folder rows only fill.
+  Recent-path rows submit for `/new` and `/clear` and only fill for `+`.
 - **The submission context is captured before the first await.** Task id, cwd,
-  and the navigation/connection generations are read once; every later read
-  and write uses them. `/new` and `/clear` drop a continuation once navigation
-  moved on (including after a clear's hydration, before applying its result);
-  `+` stays bound to its captured parent and only drops on a new connection.
+  and the navigation and connection generations are read once and used by every
+  later read and write. `/new` and `/clear` drop a continuation when either
+  generation changes; `/clear` also checks when its response arrives, passes
+  the same check into hydration, and checks again before applying the result.
+  `+` keeps its captured parent and drops only on a new connection.
 - **Failure rescue.** When a configured agent cannot start (503), the client
-  reports the server's reason and appends one copyable line,
-  `/clear <live-agent>:<raw-cwd>`, unless the failed agent is the default.
+  reports the server's reason and may append one copyable line,
+  `/clear <live-agent>:<raw-cwd>`, when a configured fallback agent exists and
+  differs from the one that failed.
 
 #### Coordinate completion
 
 Agents are typed, paths and hosts are completed.
 
 - **Paths.** With no path typed, the menu lists the target machine's recent
-  paths; once a path is typed it switches to that machine's live directory
-  listing. All three entries behave the same.
-- **Hosts.** After `<agent>@` or `@`, the menu lists `N`'s hosts. Each shown
-  host is checked lazily (`agents?at=T&host=X`, once per menu) and labelled
-  with whether it has the typed agent, e.g. `webagent2 (no copilot · has: pi)`,
-  or `unreachable`.
-- **The hint and warnings.** A non-selectable bottom row lists `N`'s agents
-  (and hosts for `/new` and `+`) with the syntax once. After `@<host>:` it is
-  replaced by a warning when `X` lacks the agent, has no default agent, or the
-  path is not `/…` / `~/…`; such a submit is refused.
-- **Target changes re-read.** Caches are keyed by (current task, target host);
-  typing `@X:` inside an open menu releases the old path source and reads
-  `X`'s. Rows are never mixed across machines.
+  paths; once a path is typed it lists that machine's directories. All three
+  entries behave the same.
+- **Hosts.** After `<agent>@` or `@` (`/new`, `+`), the menu lists `N`'s hosts.
+  Each shown host is checked lazily (`agents?at=T&host=X`, once per menu) and
+  labelled with whether it has the typed agent, e.g.
+  `webagent2 (no copilot · has: pi)`, or `unreachable`.
+- **The hint.** A non-selectable bottom row lists `N`'s agents (when at least
+  two are configured) and, for `/new` and `+`, `N`'s hosts, with the syntax
+  once. It is not shown once the field is a settled coordinate or while paths
+  are loading.
+- **Warnings.** After `@<host>:` a warning row reports, even while paths load:
+  `X` unreachable, `X` lacks the named agent, `X` has no default agent (only
+  when no agent was named), or a non-empty path that is not absolute or
+  `~`/`~/`. Submit refuses the same cases.
+- **Caches and target changes.** `N`'s directories are cached per current task
+  and `X`'s agents per (current task, host), both until the menu closes. Recent
+  paths are cached per (current task, host) and repaint from cache while they
+  refresh. Directory listings are one-shot reads tied to the typed input.
+  Typing `@X:` inside an open menu releases the previous path watch and reads
+  `X`'s; rows are never mixed across machines.
 
 ### Parent Reference and Agent Coordinates
 
 Two references decide what an agent label says, and neither needs a task
 collection:
 
-- **Status bar.** A local task states its agent only when it runs on an agent
-  other than the one it should have inherited: its parent's confirmed binding,
-  or the configured default when there is no parent (or the parent has no
-  binding). A task on another host always states it, as `agent@host:cwd`:
-  agents are not compared by name across machines.
+- **Status bar.** Once the parent reference settles (until then only the cwd
+  is shown): when the parent link carries a host relative to the parent, the
+  task always states its agent as `agent@host:cwd` (`@host:cwd` if it has no
+  binding), since agents are not compared by name across machines. Otherwise
+  it states its agent only when it differs from the one it should have
+  inherited: the parent's confirmed binding, or the configured default when
+  there is no parent (or the parent has no binding).
 - **Task rows.** A row states its agent when it differs from the current task's
   binding; the row's own agent comes from the row itself.
 
@@ -631,6 +651,10 @@ activates a task carries the answer with it:
 4. **The shared task list is never consulted for this.** `loadTaskList` exists
    for the pickers, for the list-arrival flag, and for the pickers' display
    cache only, so switching or activating a task produces no list read.
+   Points 1 and 4 concern the local binding comparison. Two exceptions serve
+   the host label: a create with an explicit `host` refreshes the parent
+   reference once the child opens, and the parent-relative host may come from
+   the pickers' display cache when the activation payload lacks it.
 5. **A task switch or a new connection** resets the reference (a new connection
    also clears the list-arrival flag). Until it is resolved, the status bar
    draws no coordinate: "not looked up yet" is not "no parent".

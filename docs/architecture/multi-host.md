@@ -118,8 +118,9 @@ REST routes follow one ownership rule:
   external parent on the second hop or omitted under Root; `host` selects
   placement), and the router reuses `parentId` to locate `N`.
 
-Two-stage addressing for a machine-level read, here a directory listing on
-`X`, a neighbor of the instance `N` that owns task `T` (one hop below the hub):
+Two-stage addressing for a machine-level read, here the success path of a
+directory listing on `X`, a neighbor of the instance `N` that owns task `T`
+(one hop below the hub):
 
 ```text
 Browser          Hub                  N (owns T)            X (in N's [hosts.*])
@@ -136,7 +137,8 @@ Browser          Hub                  N (owns T)            X (in N's [hosts.*])
    |               |                      |  (no Parents header) |
    |               |                      |                      | local handler
    |               |                      |<-- status, body -----|
-   |               |                      |    Cache-Control     |
+   |               |                      |  Content-Type,       |
+   |               |                      |  Cache-Control       |
    |               |<-- unchanged --------|                      |
    |<-- unchanged -|                      |                      |
 ```
@@ -144,18 +146,22 @@ Browser          Hub                  N (owns T)            X (in N's [hosts.*])
 Rules at each receiving instance (`handleMachineRouting` in
 `src/http/task-routing.ts`):
 
-- `at` names a task not live here: forward the unchanged URL along candidate
-  child edges (stage 1, same as task-addressed requests); no match returns
-  `404 task_not_routed`.
-- `at` names a local task, or `at` is absent: this instance is `N`. Strip `at`
-  and `host`, keep every other parameter.
+- A malformed `X-WebAgent-Parents` scope is `400 invalid_parents_scope`.
+- `at` names a task that is not live here within scope: forward the unchanged
+  URL along candidate child edges (stage 1, same as task-addressed requests).
+  No hit returns `404 task_not_routed`, unless a candidate gateway error was
+  retained, which is returned instead (see the stage-2 gateway limit in
+  [known-issues](../known-issues.md)).
+- `at` names a live local task in scope, or `at` is absent: this instance is
+  `N`. Strip `at` and `host`, keep every other parameter.
 - No `host`: rewrite `req.url` and run the local handler unchanged.
 - `host=X` not in `N`'s `[hosts.*]`: `400 host_not_configured`.
-- `host=X` configured: one direct hop to `X` without `X-WebAgent-Parents`, so `X`
-  sees an ordinary local request and cannot forward again; status,
-  `Content-Type`, `Cache-Control`, and body return verbatim. Transport failures
-  map to `502/504 host_error` / `502 upstream_unauthorized` by the same mapper
-  as stage-1 forwarding.
+- `host=X` configured: one direct hop to `X` without `X-WebAgent-Parents`, so
+  `X` sees an ordinary local request and cannot forward again. A terminal
+  reply passes its status and body through, with `Cache-Control` when present
+  and `Content-Type` (JSON when absent). Failures map through the same mapper
+  as stage-1 forwarding: network `502 host_error`, timeout `504 host_error`,
+  upstream `401` to `502 upstream_unauthorized`.
 
 **Miss vs. terminal and the `ops` seam.** Routing runs after authentication and
 before `opsAdapter.handle` (`src/http/task-routing.ts` + `src/host/addressing.ts`).
