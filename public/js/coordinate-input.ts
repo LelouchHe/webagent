@@ -356,6 +356,14 @@ function hostSecondaryLabel(
   return ids.join(", ");
 }
 
+function placeholderRow(primary: string): Candidate {
+  return { spec: { primary }, prefix: "", kind: "placeholder" };
+}
+
+function separatorRow(): Candidate {
+  return { spec: { primary: "" }, prefix: "", kind: "separator" };
+}
+
 function settledHostWarningRow(
   coord: ParsedCoordinate,
   mode: CoordinateMode,
@@ -363,51 +371,29 @@ function settledHostWarningRow(
 ): Candidate | null {
   if (coord.host === null) return null;
   if (mode === "clear") {
-    return {
-      spec: {
-        primary: "/clear does not support @host — use /new agent@host:",
-      },
-      prefix: "",
-      kind: "placeholder",
-    };
+    return placeholderRow(
+      "/clear does not support @host — use /new agent@host:",
+    );
   }
   if (probeState && isLiveError(probeState)) {
-    return {
-      spec: { primary: `host "${coord.host}" is unreachable` },
-      prefix: "",
-      kind: "placeholder",
-    };
+    return placeholderRow(`host "${coord.host}" is unreachable`);
   }
   if (probeState && probeState !== "loading") {
     const ids = Array.isArray(probeState.agents)
       ? probeState.agents.map((a) => a.id)
       : [];
     if (coord.agentId !== null && !ids.includes(coord.agentId)) {
-      return {
-        spec: {
-          primary: `host "${coord.host}" has no agent "${coord.agentId}" (has: ${ids.join(", ") || "none"})`,
-        },
-        prefix: "",
-        kind: "placeholder",
-      };
+      return placeholderRow(
+        `host "${coord.host}" has no agent "${coord.agentId}" (has: ${ids.join(", ") || "none"})`,
+      );
     }
     if (coord.agentId === null && !probeState.defaultAgentId) {
-      return {
-        spec: { primary: `host "${coord.host}" has no default agent` },
-        prefix: "",
-        kind: "placeholder",
-      };
+      return placeholderRow(`host "${coord.host}" has no default agent`);
     }
   }
   const trimmedPath = coord.cwd.trim();
   if (trimmedPath !== "" && !isAbsoluteOrHomePath(trimmedPath)) {
-    return {
-      spec: {
-        primary: `use /… or ~/… on @${coord.host}`,
-      },
-      prefix: "",
-      kind: "placeholder",
-    };
+    return placeholderRow(`use /… or ~/… on @${coord.host}`);
   }
   return null;
 }
@@ -609,24 +595,22 @@ export function buildCoordinateMenuCandidates(
     rowsState: LiveState<Candidate[]>,
     probeState: LiveState<api.AgentDirectoryResponse> | null,
   ): Candidate[] => {
+    if (rowsState === "loading") {
+      if (out.length > 0) out.push(separatorRow());
+      out.push(placeholderRow("(loading...)"));
+      return out;
+    }
     if (Array.isArray(rowsState) && rowsState.length > 0) {
-      if (out.length > 0) {
-        out.push({ spec: { primary: "" }, prefix: "", kind: "separator" });
-      }
+      if (out.length > 0) out.push(separatorRow());
       out.push(...rowsState);
     } else if (
       Array.isArray(rowsState) &&
       rowsState.length === 0 &&
       out.length === 0
     ) {
-      out.push({
-        spec: { primary: "(none)" },
-        prefix: "",
-        kind: "placeholder",
-      });
+      out.push(placeholderRow("(none)"));
       return out;
     }
-
     const warning = settledHostWarningRow(coord, opts.mode, probeState);
     if (warning) {
       out.push(warning);

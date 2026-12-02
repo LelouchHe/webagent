@@ -194,20 +194,20 @@ describe("recent-paths pickers paint from the last list, then revalidate", () =>
 
   it("a selected row without a key falls back to the first selectable row", async () => {
     recentsHandler = () => Promise.resolve(okJson(recents("/tmp/x")));
-    await warmMenu("/clear ");
+    await warmMenu("/new ");
 
     const held = holdRecents();
-    openMenu("/clear /tmp");
+    openMenu("/new ");
     // The freeform action row carries no key; the path row carries its cwd.
-    assert.deepEqual(rows(), ["clear and start at '/tmp'", "/tmp/x"]);
-    assert.equal(selectedPrimary(), "clear and start at '/tmp'");
+    assert.deepEqual(rows(), ["create task", "~/current", "/tmp/x"]);
+    assert.equal(selectedPrimary(), "create task");
 
     held.release(recents("/tmp/x"));
     await tick();
 
     // With no key there is nothing to follow, so the first selectable row
     // stays selected.
-    assert.equal(selectedPrimary(), "clear and start at '/tmp'");
+    assert.equal(selectedPrimary(), "create task");
   });
 
   // --- `/new` --------------------------------------------------------------

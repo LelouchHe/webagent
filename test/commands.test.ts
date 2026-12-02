@@ -947,6 +947,14 @@ describe("commands", () => {
             text: async () => json,
           };
         };
+        if (url.startsWith("/api/v1/files/info?"))
+          return body({
+            path: "/tmp/other",
+            kind: "dir",
+            name: "other",
+            size: 0,
+            mtime: 1,
+          });
         if (
           url.split("?")[0] === "/api/v1/tasks/old-1/clear" &&
           init?.method === "POST"
