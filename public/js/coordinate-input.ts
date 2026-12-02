@@ -15,11 +15,11 @@ import * as api from "./api.ts";
 import { agentHintRow } from "./agent-hint.ts";
 import {
   coordinateLookupNeed,
-  isAbsoluteOrHomePath,
   parseCoordinate,
   parsePartialHostCoordinate,
   previewCreateCwd,
   previewValue,
+  validateCrossHostPath,
   type ParsedCoordinate,
 } from "./create-command.ts";
 import { resolveBrowseTarget, wantsHidden } from "./file-browser.ts";
@@ -35,7 +35,7 @@ import { formatLocalTime } from "./render.ts";
 import type { Candidate } from "./slash-tree.ts";
 import { state } from "./state.ts";
 import {
-  ownerAddress,
+  resolveTargetHostAgent,
   targetAddress,
   type CoordinateMode,
 } from "./coordinate-submit.ts";
@@ -82,62 +82,65 @@ export function resetCoordinateSourcesForTest(): void {
   recentPathsSources.clear();
 }
 
+function memoSource<T>(
+  cache: Map<string, LiveSource<T>>,
+  key: string,
+  create: () => LiveSource<T>,
+): LiveSource<T> {
+  let src = cache.get(key);
+  if (!src) {
+    src = create();
+    cache.set(key, src);
+  }
+  return src;
+}
+
 function getOwnerAgentsSource(
   sourceTaskId: string | null,
 ): LiveSource<api.AgentDirectoryResponse> {
-  const key = sourceTaskId ?? "";
-  let src = ownerAgentsSources.get(key);
-  if (!src) {
-    src = onceSource(() => api.getAgents(ownerAddress(sourceTaskId)));
-    ownerAgentsSources.set(key, src);
-  }
-  return src;
+  return memoSource(ownerAgentsSources, sourceTaskId ?? "", () =>
+    onceSource(() => api.getAgents(targetAddress(sourceTaskId))),
+  );
 }
 
 function getOwnerHostsSource(
   sourceTaskId: string | null,
 ): LiveSource<api.HostStatusEntry[]> {
-  const key = sourceTaskId ?? "";
-  let src = ownerHostsSources.get(key);
-  if (!src) {
-    src = onceSource(() => api.getHosts(ownerAddress(sourceTaskId)));
-    ownerHostsSources.set(key, src);
-  }
-  return src;
+  return memoSource(ownerHostsSources, sourceTaskId ?? "", () =>
+    onceSource(() => api.getHosts(targetAddress(sourceTaskId))),
+  );
 }
 
 function getTargetHostAgentsSource(
   sourceTaskId: string | null,
   host: string,
 ): LiveSource<api.AgentDirectoryResponse> {
-  const key = `${sourceTaskId ?? ""}\0${host}`;
-  let src = targetHostAgentsSources.get(key);
-  if (!src) {
-    src = onceSource(() => api.getAgents(targetAddress(sourceTaskId, host)));
-    targetHostAgentsSources.set(key, src);
-  }
-  return src;
+  return memoSource(
+    targetHostAgentsSources,
+    `${sourceTaskId ?? ""}\0${host}`,
+    () => onceSource(() => api.getAgents(targetAddress(sourceTaskId, host))),
+  );
 }
 
 function getRecentPathsSource(
   sourceTaskId: string | null,
   host: string | null,
 ): LiveSource<PathItem[]> {
-  const key = `${sourceTaskId ?? ""}\0${host ?? ""}`;
-  let src = recentPathsSources.get(key);
-  if (!src) {
-    const addr = targetAddress(sourceTaskId, host);
-    src = refreshingSource(async () => {
-      const data = await api.getRecentPaths(state.recentPathsLimit, addr);
-      return data.map((p) => ({
-        cwd: p.cwd,
-        cwdDisplay: p.cwdDisplay ?? p.cwd,
-        time: formatLocalTime(p.lastUsedAt),
-      }));
-    });
-    recentPathsSources.set(key, src);
-  }
-  return src;
+  return memoSource(
+    recentPathsSources,
+    `${sourceTaskId ?? ""}\0${host ?? ""}`,
+    () => {
+      const addr = targetAddress(sourceTaskId, host);
+      return refreshingSource(async () => {
+        const data = await api.getRecentPaths(state.recentPathsLimit, addr);
+        return data.map((p) => ({
+          cwd: p.cwd,
+          cwdDisplay: p.cwdDisplay ?? p.cwd,
+          time: formatLocalTime(p.lastUsedAt),
+        }));
+      });
+    },
+  );
 }
 
 function readAgentIds(
@@ -178,7 +181,7 @@ async function listTargetDirectories(opts: {
 }): Promise<Candidate[]> {
   const { rawPath, base, address, crossHost, fillPrefix, coordPrefix } = opts;
   const trimmed = rawPath.trim();
-  if (crossHost && !isAbsoluteOrHomePath(trimmed)) {
+  if (crossHost && !validateCrossHostPath(trimmed, crossHost).ok) {
     return [];
   }
 
@@ -250,44 +253,19 @@ function buildActionRow(
   ownerHosts: readonly string[],
 ): Candidate | null {
   const trimmed = opts.rawField.trim();
-  if (opts.mode === "clear") {
-    if (!trimmed) return null;
-    const preview = previewCreateCwd(trimmed, ownerAgents, ownerHosts);
-    return {
-      spec: {
-        primary: `clear and start at ${previewValue(preview)}`,
-        fill: `${opts.fillPrefix}${opts.rawField}`,
-        onSelect: () => opts.onSubmit(opts.rawField),
-      },
-      prefix: "\u21b5",
-      kind: "freeform",
-    };
-  }
-  if (opts.mode === "new") {
-    const preview = trimmed
-      ? previewCreateCwd(trimmed, ownerAgents, ownerHosts)
-      : "";
-    return {
-      spec: {
-        primary: trimmed
-          ? `create task at ${previewValue(preview)}`
-          : "create task",
-        fill: `${opts.fillPrefix}${opts.rawField}`,
-        onSelect: () => opts.onSubmit(opts.rawField),
-      },
-      prefix: "\u21b5",
-      kind: "freeform",
-    };
-  }
-  const title = opts.title ?? "";
-  const preview = trimmed
-    ? previewCreateCwd(trimmed, ownerAgents, ownerHosts)
+  if (opts.mode === "clear" && !trimmed) return null;
+  const atSuffix = trimmed
+    ? ` at ${previewValue(previewCreateCwd(trimmed, ownerAgents, ownerHosts))}`
     : "";
+  const verb =
+    opts.mode === "clear"
+      ? "clear and start"
+      : opts.mode === "new"
+        ? "create task"
+        : `create ${previewValue(opts.title ?? "")}`;
   return {
     spec: {
-      primary: trimmed
-        ? `create ${previewValue(title)} at ${previewValue(preview)}`
-        : `create ${previewValue(title)}`,
+      primary: `${verb}${atSuffix}`,
       fill: `${opts.fillPrefix}${opts.rawField}`,
       onSelect: () => opts.onSubmit(opts.rawField),
     },
@@ -305,13 +283,15 @@ function hostSecondaryLabel(
     return "unreachable";
   }
   if (probeState === "loading") return "checking…";
-  const ids = Array.isArray(probeState.agents)
-    ? probeState.agents.map((a) => a.id)
-    : [];
-  if (requestedAgent !== null && !ids.includes(requestedAgent)) {
-    return `no ${requestedAgent} · has: ${ids.join(", ") || "none"}`;
+  const verdict = resolveTargetHostAgent(
+    hostEntry.name,
+    requestedAgent,
+    probeState,
+  );
+  if (!verdict.ok && verdict.reason === "missing_agent") {
+    return verdict.secondary;
   }
-  return ids.join(", ");
+  return verdict.available.join(", ");
 }
 
 function placeholderRow(primary: string): Candidate {
@@ -331,21 +311,17 @@ function settledHostWarningRow(
     return placeholderRow(`host "${coord.host}" is unreachable`);
   }
   if (probeState && probeState !== "loading") {
-    const ids = Array.isArray(probeState.agents)
-      ? probeState.agents.map((a) => a.id)
-      : [];
-    if (coord.agentId !== null && !ids.includes(coord.agentId)) {
-      return placeholderRow(
-        `host "${coord.host}" has no agent "${coord.agentId}" (has: ${ids.join(", ") || "none"})`,
-      );
-    }
-    if (coord.agentId === null && !probeState.defaultAgentId) {
-      return placeholderRow(`host "${coord.host}" has no default agent`);
-    }
+    const verdict = resolveTargetHostAgent(
+      coord.host,
+      coord.agentId,
+      probeState,
+    );
+    if (!verdict.ok) return placeholderRow(verdict.message);
   }
   const trimmedPath = coord.cwd.trim();
-  if (trimmedPath !== "" && !isAbsoluteOrHomePath(trimmedPath)) {
-    return placeholderRow(`use /… or ~/… on @${coord.host}`);
+  if (trimmedPath !== "") {
+    const pathVerdict = validateCrossHostPath(trimmedPath, coord.host);
+    if (!pathVerdict.ok) return placeholderRow(pathVerdict.hint);
   }
   return null;
 }
@@ -373,21 +349,25 @@ function buildRecentPathRows(opts: {
   const rows: Candidate[] = [];
   const base = !isCrossHost && mode !== "clear" && sourceCwd ? sourceCwd : "";
   const primaryPrefix = mode === "plus" ? "" : coordPrefix;
+  const makePathRow = (
+    cwd: string,
+    display: string,
+    isCurrent: boolean,
+  ): Candidate => ({
+    spec: {
+      primary: `${primaryPrefix}${display}`,
+      key: cwd,
+      current: isCurrent,
+      fill: `${fillPrefix}${coordPrefix}${display}`,
+      ...(mode === "plus"
+        ? { continueOnFill: true }
+        : { onSelect: () => onSubmit(`${coordPrefix}${cwd}`) }),
+    },
+    prefix: isCurrent ? "*" : "",
+    kind: "data",
+  });
   if (base) {
-    const display = sourceCwdDisplay ?? base;
-    rows.push({
-      spec: {
-        primary: `${primaryPrefix}${display}`,
-        key: base,
-        current: true,
-        fill: `${fillPrefix}${coordPrefix}${display}`,
-        ...(mode === "plus"
-          ? { continueOnFill: true }
-          : { onSelect: () => onSubmit(`${coordPrefix}${base}`) }),
-      },
-      prefix: "*",
-      kind: "data",
-    });
+    rows.push(makePathRow(base, sourceCwdDisplay ?? base, true));
   }
   for (const p of recents) {
     if (base !== "" && p.cwd.toLowerCase() === base.toLowerCase()) continue;
@@ -395,19 +375,7 @@ function buildRecentPathRows(opts: {
       !isCrossHost &&
       sourceCwd !== null &&
       p.cwd.toLowerCase() === sourceCwd.toLowerCase();
-    rows.push({
-      spec: {
-        primary: `${primaryPrefix}${p.cwdDisplay}`,
-        key: p.cwd,
-        current: isCurrent,
-        fill: `${fillPrefix}${coordPrefix}${p.cwdDisplay}`,
-        ...(mode === "plus"
-          ? { continueOnFill: true }
-          : { onSelect: () => onSubmit(`${coordPrefix}${p.cwd}`) }),
-      },
-      prefix: isCurrent ? "*" : "",
-      kind: "data",
-    });
+    rows.push(makePathRow(p.cwd, p.cwdDisplay, isCurrent));
   }
   return rows;
 }

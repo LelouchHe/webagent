@@ -1,18 +1,62 @@
 // Unified validation and submission pipeline shared by `/new`, `+`, and `/clear`.
 
 import * as api from "./api.ts";
-import { HTTP_STATUS } from "../../src/http-status.ts";
 import {
   coordinateLookupNeed,
+  isTaskNotRoutedError,
   parseCoordinate,
   resolveCreateCwd,
   startsWithBareHostSyntax,
+  TASK_NOT_ROUTED_MESSAGE,
   type ParsedCoordinate,
 } from "./create-command.ts";
-import { foldCwdPath } from "./file-browser.ts";
 import { state } from "./state.ts";
 
 export type CoordinateMode = "new" | "plus" | "clear";
+
+const CLEAR_HOST_UNSUPPORTED_ERROR =
+  "Changing host is not supported in /clear; use /new agent@host:";
+
+export type TargetHostAgentVerdict =
+  | { ok: true; agentId: string; available: string[] }
+  | { ok: false; reason: "missing_agent"; message: string; secondary: string }
+  | { ok: false; reason: "no_default"; message: string; available: string[] };
+
+/**
+ * Decide whether a target host's agent directory satisfies an explicit agent or
+ * default-agent selection. Shared by host completion, settled warnings, and
+ * cross-host submission.
+ */
+export function resolveTargetHostAgent(
+  host: string,
+  requestedAgentId: string | null,
+  dir: api.AgentDirectoryResponse,
+): TargetHostAgentVerdict {
+  const available = Array.isArray(dir.agents)
+    ? dir.agents.map((a) => a.id)
+    : [];
+  if (requestedAgentId !== null) {
+    if (!available.includes(requestedAgentId)) {
+      const hasList = available.join(", ") || "none";
+      return {
+        ok: false,
+        reason: "missing_agent",
+        message: `host "${host}" has no agent "${requestedAgentId}" (has: ${hasList})`,
+        secondary: `no ${requestedAgentId} · has: ${hasList}`,
+      };
+    }
+    return { ok: true, agentId: requestedAgentId, available };
+  }
+  if (!dir.defaultAgentId) {
+    return {
+      ok: false,
+      reason: "no_default",
+      message: `host "${host}" has no default agent`,
+      available,
+    };
+  }
+  return { ok: true, agentId: dir.defaultAgentId, available };
+}
 
 export interface SubmissionContext {
   readonly sourceTaskId: string | null;
@@ -47,13 +91,9 @@ function isFenceCurrent(ctx: SubmissionContext, mode: CoordinateMode): boolean {
   return mode === "plus" ? isConnCurrent(ctx) : isNavCurrent(ctx);
 }
 
-export function ownerAddress(sourceTaskId: string | null): api.MachineAddress {
-  return sourceTaskId ? { at: sourceTaskId } : {};
-}
-
 export function targetAddress(
   sourceTaskId: string | null,
-  host: string | null,
+  host: string | null = null,
 ): api.MachineAddress {
   return {
     ...(sourceTaskId ? { at: sourceTaskId } : {}),
@@ -74,15 +114,7 @@ export type CoordinateSubmissionOutcome =
     };
 
 function formatApiError(err: unknown): string {
-  if (err instanceof api.ApiError) {
-    if (
-      err.status === HTTP_STATUS.NOT_FOUND &&
-      err.code === "task_not_routed"
-    ) {
-      return "source task is no longer reachable";
-    }
-    return err.message;
-  }
+  if (isTaskNotRoutedError(err)) return TASK_NOT_ROUTED_MESSAGE;
   return err instanceof Error ? err.message : String(err);
 }
 
@@ -92,10 +124,7 @@ async function resolveCrossHostSubmission(
   mode: CoordinateMode,
 ): Promise<CoordinateSubmissionOutcome> {
   if (mode === "clear") {
-    return {
-      kind: "error",
-      error: "Changing host is not supported in /clear; use /new agent@host:",
-    };
+    return { kind: "error", error: CLEAR_HOST_UNSUPPORTED_ERROR };
   }
 
   let targetDir: api.AgentDirectoryResponse;
@@ -109,25 +138,11 @@ async function resolveCrossHostSubmission(
   }
   if (!isFenceCurrent(ctx, mode)) return { kind: "aborted" };
 
-  const targetIds = targetDir.agents.map((a) => a.id);
-  let resolvedAgentId: string;
-  if (coord.agentId !== null) {
-    if (!targetIds.includes(coord.agentId)) {
-      return {
-        kind: "error",
-        error: `host "${coord.host}" has no agent "${coord.agentId}" (has: ${targetIds.join(", ") || "none"})`,
-      };
-    }
-    resolvedAgentId = coord.agentId;
-  } else {
-    if (!targetDir.defaultAgentId) {
-      return {
-        kind: "error",
-        error: `host "${coord.host}" has no default agent`,
-      };
-    }
-    resolvedAgentId = targetDir.defaultAgentId;
+  const verdict = resolveTargetHostAgent(coord.host, coord.agentId, targetDir);
+  if (!verdict.ok) {
+    return { kind: "error", error: verdict.message };
   }
+  const resolvedAgentId = verdict.agentId;
 
   const trimmedCwd = coord.cwd.trim();
   if (trimmedCwd === "") {
@@ -206,10 +221,7 @@ export async function resolveCoordinateSubmission(
 
   // Reject `@name` host syntax on `/clear` before any metadata or path probe.
   if (mode === "clear" && startsWithBareHostSyntax(rawField)) {
-    return {
-      kind: "error",
-      error: "Changing host is not supported in /clear; use /new agent@host:",
-    };
+    return { kind: "error", error: CLEAR_HOST_UNSUPPORTED_ERROR };
   }
 
   // Only wait for N's agents or hosts when a plausible `xxx:` prefix needs disambiguation.
@@ -218,7 +230,7 @@ export async function resolveCoordinateSubmission(
   let ownerHosts: string[] = [];
   if (need === "agents") {
     try {
-      const dir = await api.getAgents(ownerAddress(ctx.sourceTaskId));
+      const dir = await api.getAgents(targetAddress(ctx.sourceTaskId));
       ownerAgents = dir.agents.map((a) => a.id);
     } catch (err) {
       if (!isFenceCurrent(ctx, mode)) return { kind: "aborted" };
@@ -227,7 +239,7 @@ export async function resolveCoordinateSubmission(
     if (!isFenceCurrent(ctx, mode)) return { kind: "aborted" };
   } else if (need === "hosts") {
     try {
-      const hosts = await api.getHosts(ownerAddress(ctx.sourceTaskId));
+      const hosts = await api.getHosts(targetAddress(ctx.sourceTaskId));
       ownerHosts = hosts.map((h) => h.name);
     } catch (err) {
       if (!isFenceCurrent(ctx, mode)) return { kind: "aborted" };
@@ -245,7 +257,7 @@ export async function resolveCoordinateSubmission(
   const rawPath = coord.agentId !== null ? coord.cwd.trim() : trimmed;
   const checked = await resolveCreateCwd(rawPath, {
     base: ctx.sourceCwd,
-    address: ownerAddress(ctx.sourceTaskId),
+    address: targetAddress(ctx.sourceTaskId),
   });
   if (!isFenceCurrent(ctx, mode)) return { kind: "aborted" };
   if ("error" in checked) {
@@ -256,7 +268,7 @@ export async function resolveCoordinateSubmission(
     kind: "ok",
     agentId: coord.agentId,
     host: null,
-    cwd: foldCwdPath(checked.cwd),
+    cwd: checked.cwd,
     explicitPath: rawPath !== "",
   };
 }

@@ -19,7 +19,7 @@ export type ParsedCoordinate =
   | { agentId: string; host: null; cwd: string }
   | { agentId: string | null; host: string; cwd: string };
 
-export function isAbsoluteOrHomePath(raw: string): boolean {
+function isAbsoluteOrHomePath(raw: string): boolean {
   return (
     raw.startsWith("/") ||
     /^[A-Za-z]:[\\/]/.test(raw) ||
@@ -29,12 +29,51 @@ export function isAbsoluteOrHomePath(raw: string): boolean {
   );
 }
 
-export function isUnsupportedTildeUser(raw: string): boolean {
+function isUnsupportedTildeUser(raw: string): boolean {
   return (
     raw.startsWith("~") &&
     raw !== "~" &&
     !raw.startsWith("~/") &&
     !raw.startsWith("~\\")
+  );
+}
+
+export type CrossHostPathVerdict =
+  { ok: true; folded: string } | { ok: false; error: string; hint: string };
+
+/**
+ * Validate and fold a non-empty path addressed to another host. Shared by
+ * directory completion, menu warnings, and submit precheck.
+ */
+export function validateCrossHostPath(
+  rawPath: string,
+  host: string,
+): CrossHostPathVerdict {
+  const trimmed = rawPath.trim();
+  if (isUnsupportedTildeUser(trimmed)) {
+    return {
+      ok: false,
+      error: "Unsupported ~user expansion",
+      hint: "Unsupported ~user expansion",
+    };
+  }
+  if (!isAbsoluteOrHomePath(trimmed)) {
+    return {
+      ok: false,
+      error: `Use an absolute path (/…) or home path (~/…) on @${host}`,
+      hint: `use /… or ~/… on @${host}`,
+    };
+  }
+  return { ok: true, folded: foldCwdPath(trimmed) };
+}
+
+export const TASK_NOT_ROUTED_MESSAGE = "source task is no longer reachable";
+
+export function isTaskNotRoutedError(err: unknown): boolean {
+  return (
+    err instanceof api.ApiError &&
+    err.status === HTTP_STATUS.NOT_FOUND &&
+    err.code === "task_not_routed"
   );
 }
 
@@ -283,13 +322,8 @@ export interface ResolveCreateCwdOptions {
 }
 
 function formatCwdProbeError(rawCwd: string, err: unknown): string {
+  if (isTaskNotRoutedError(err)) return TASK_NOT_ROUTED_MESSAGE;
   if (err instanceof api.ApiError) {
-    if (
-      err.status === HTTP_STATUS.NOT_FOUND &&
-      err.code === "task_not_routed"
-    ) {
-      return "source task is no longer reachable";
-    }
     if (err.status === HTTP_STATUS.NOT_FOUND) {
       return `directory not found: '${rawCwd}'`;
     }
@@ -311,16 +345,9 @@ export async function resolveCreateCwd(
     opts?.base !== undefined ? (opts.base ?? "") : (state.taskCwd ?? "");
   let resolved: string;
   if (opts?.crossHost) {
-    const trimmed = rawCwd.trim();
-    if (isUnsupportedTildeUser(trimmed)) {
-      return { error: "Unsupported ~user expansion" };
-    }
-    if (!isAbsoluteOrHomePath(trimmed)) {
-      return {
-        error: `Use an absolute path (/…) or home path (~/…) on @${opts.crossHost}`,
-      };
-    }
-    resolved = foldCwdPath(trimmed);
+    const verdict = validateCrossHostPath(rawCwd, opts.crossHost);
+    if (!verdict.ok) return { error: verdict.error };
+    resolved = verdict.folded;
   } else {
     try {
       resolved =

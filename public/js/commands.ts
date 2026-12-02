@@ -270,18 +270,9 @@ function rebuildFromInput(pathPrefix: string, previous?: Candidate): void {
   rebuild(tailQuery, pathPrefix, currentNode.field?.(rawRemainder), previous);
 }
 
-function updateCandidateNodeMenu(
-  node: CmdNode,
-  pathPrefix: string,
-  rawRemainder: string,
+function mountCandidateMenu(
+  result: Candidate[] | LiveSource<Candidate[]>,
 ): void {
-  currentPath = pathPrefix;
-  currentFetchKey = `${pathPrefix}\0${rawRemainder}`;
-  beginDataScope();
-  currentNode = node;
-  currentData = undefined;
-
-  const result = node.candidates!(rawRemainder);
   if (isLiveSource<Candidate[]>(result)) {
     const source = result;
     paintTaskCommandMenu(source.read());
@@ -296,27 +287,26 @@ function updateCandidateNodeMenu(
   paintTaskCommandMenu(result);
 }
 
+function updateCandidateNodeMenu(
+  node: CmdNode,
+  pathPrefix: string,
+  rawRemainder: string,
+): void {
+  currentPath = pathPrefix;
+  currentFetchKey = `${pathPrefix}\0${rawRemainder}`;
+  beginDataScope();
+  currentNode = node;
+  currentData = undefined;
+  mountCandidateMenu(node.candidates!(rawRemainder));
+}
+
 function updateTaskCommandMenu(text: string): void {
   currentPath = text;
   currentFetchKey = text;
   beginDataScope();
   currentNode = TASK_COMMAND_ROOT;
   currentData = undefined;
-
-  const result = buildTaskCommandCandidates(text);
-  if (isLiveSource<Candidate[]>(result)) {
-    // Show what the source has now and follow it while this scope lasts.
-    const source = result;
-    paintTaskCommandMenu(source.read());
-    onDataScopeEnd(
-      source.watch(() => {
-        const previous = candidates[selectedIdx];
-        paintTaskCommandMenu(source.read(), previous);
-      }),
-    );
-    return;
-  }
-  paintTaskCommandMenu(result);
+  mountCandidateMenu(buildTaskCommandCandidates(text));
 }
 
 /**
