@@ -150,7 +150,7 @@
         "content": {
           "application/json": {
             "schema": {
-              "oneOf": [
+              "anyOf": [
                 {
                   "$ref": "./schemas/tasks.json#/$defs/TaskNotRoutedError"
                 },

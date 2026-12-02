@@ -100,7 +100,7 @@ describe("contract-15 unified coordinate input component", () => {
     return [...dom.messages.children].map((el: any) => el.textContent ?? "");
   }
 
-  it("drops /new and /clear writes when navigation generation advances during precheck, clear response, or hydration [behavior proof][regression guard]", async () => {
+  it("drops /new and /clear writes when navigation generation advances during precheck or clear response, and does not apply a clear result after hydration once navigation moved on [behavior proof][regression guard]", async () => {
     let releaseProbe!: () => void;
     const probeGate = new Promise<void>((r) => {
       releaseProbe = r;
@@ -723,9 +723,20 @@ describe("contract-15 unified coordinate input component", () => {
     const clearCall = calls.find((c) => c.url.endsWith("/clear"));
     assert.ok(clearCall, "/clear ./@peer must POST /clear");
     assert.equal(JSON.parse(clearCall.init.body).cwd, "/hub/work/@peer");
+
+    // 3. `/clear @scope/pkg` is not host syntax (`/` cannot appear in a host
+    // id) and stays a relative path under the task cwd.
+    calls = [];
+    await slashCommands.submitClearField("@scope/pkg");
+    const scopedCall = calls.find((c) => c.url.endsWith("/clear"));
+    assert.ok(scopedCall, "/clear @scope/pkg must POST /clear");
+    assert.equal(
+      JSON.parse(scopedCall.init.body).cwd,
+      "/hub/work/@peer/@scope/pkg",
+    );
   });
 
-  it("waits for cold metadata before listing files, releases old path watcher on target switch, shows missing-agent warning while loading, narrows xxx: disambiguation, and preserves recentPathsLimit=0 [behavior proof][regression guard]", async () => {
+  it("waits for cold metadata before listing files, shows no stale owner rows after a target switch, shows missing-agent warning while loading, narrows xxx: disambiguation, and preserves recentPathsLimit=0 [behavior proof][regression guard]", async () => {
     let releaseHosts!: () => void;
     let hostsGate = new Promise<void>((r) => {
       releaseHosts = r;

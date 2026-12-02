@@ -138,11 +138,16 @@ test("contract-15: cross-host /new, +, /clear, completion, validation, status ba
       { key: "wa_token", value: E2E_TOKEN },
     );
 
-    // Record `/api/v1/files/list` requests so we assert which host served each read
+    // Record `/api/v1/files/{list,info}` requests so we assert which host
+    // served each read and each preflight.
     const fileListUrls: string[] = [];
+    const fileInfoUrls: string[] = [];
     page.on("request", (req) => {
       if (req.url().includes("/api/v1/files/list")) {
         fileListUrls.push(req.url());
+      }
+      if (req.url().includes("/api/v1/files/info")) {
+        fileInfoUrls.push(req.url());
       }
     });
 
@@ -274,13 +279,25 @@ test("contract-15: cross-host /new, +, /clear, completion, validation, status ba
     );
     expect(await currentTaskId(page)).toBe(r1Id);
 
-    // G. On remote task R1, pure-path `/clear /owner-only` succeeds and keeps same task id
+    // G. On remote task R1, pure-path `/clear /owner-only` succeeds and keeps same task id;
+    // its preflight is addressed to R1's owner, not the hub.
+    fileInfoUrls.length = 0;
     await submitCommand(page, `/clear ${peerAltCwd}`);
     await expect(page.locator("#status-bar .status-cwd")).toContainText(
       "peer-only-dir",
       { timeout: 15_000 },
     );
     expect(await currentTaskId(page)).toBe(r1Id);
+    expect(
+      fileInfoUrls.some((u) => {
+        const sp = new URL(u).searchParams;
+        return (
+          sp.get("path") === peerAltCwd &&
+          sp.get("at") === r1Id &&
+          sp.get("host") === null
+        );
+      }),
+    ).toBe(true);
 
     // H. True two-stage addressing from R1: `leaf` exists on `peer` but NOT on `hub`!
     fileListUrls.length = 0;

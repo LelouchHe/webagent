@@ -96,12 +96,16 @@ export function coordinateLookupNeed(
 }
 
 /**
- * Whether a raw `/clear` argument begins with `@name` host syntax (without
- * requiring a colon). `./@name` is an explicit local path and returns false.
+ * Whether a raw `/clear` argument begins with `@<host>` host syntax, with or
+ * without a following `:`. `<host>` must be a valid host id, so a relative
+ * path such as `@scope/pkg` stays a path; `./@name` is always a local path.
  */
 export function startsWithBareHostSyntax(rawRemainder: string): boolean {
   const token = firstToken(rawRemainder);
-  return token !== null && token.text.startsWith("@") && token.text.length > 1;
+  if (!token?.text.startsWith("@")) return false;
+  const colon = token.text.indexOf(":");
+  const host = token.text.slice(1, colon === -1 ? undefined : colon);
+  return AGENT_ID_PATTERN.test(host);
 }
 
 /**
