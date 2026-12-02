@@ -510,10 +510,10 @@ waiting out the confirmation window.
 `<agent>@<host>:<cwd>`, or `@<host>:<cwd>`. All three are one component:
 `coordinate-input.ts` builds the menu and `coordinate-submit.ts` resolves the
 submission, both through the single parser `parseCoordinate`
-(`create-command.ts`). The entries differ in three things only: what follows a
-successful submit (`/new` creates and switches, `+` creates without switching,
-`/clear` rotates the same task), their fence (below), and `/clear` taking no
-`@host`.
+(`create-command.ts`). The entries differ in what follows a successful submit
+(`/new` creates and switches, `+` creates without switching, `/clear` rotates
+the same task), in their fence and recent-row action (below), and in `/clear`
+taking no `@host`.
 
 ```text
   /new        +        /clear          (slash-commands.ts, task-command.ts)
@@ -537,12 +537,14 @@ successful submit (`/new` creates and switches, `+` creates without switching,
   that owns it) supplies the agent and host directories, and the target
   supplies agents for the check and the filesystem: `N` itself without
   `@host`, `X` with `@X`. Without a current task, `at` is omitted and the hub
-  answers. See "Endpoint ownership and two-stage machine addressing" in
+  is `N`: it answers itself, or forwards to `X` when `host=X` is given. See "Endpoint ownership and two-stage machine addressing" in
   [multi-host.md](./multi-host.md).
-- **The colon is the only marker.** `<agent>:` requires an agent configured on
-  `N`. `<agent>@<host>:` requires a valid agent id, a host configured on `N`,
-  and that agent on `X` (checked on `X`'s directory). Anything else is a path;
-  `./` escapes a literal directory that looks like a coordinate. Ids match
+- **The colon is the only marker.** `<agent>:` is a coordinate when the agent
+  is configured on `N`; `<agent>@<host>:` when the agent id is valid and the
+  host is configured on `N`. Anything else is a path; `./` escapes a literal
+  directory that looks like a coordinate. A host coordinate stays a coordinate
+  even if `X` lacks the agent: that is checked on `X`'s directory and refused,
+  never retried as a path. Ids match
   exactly. `N`'s directory is awaited only when the first token has the shape
   of an agent or host prefix; unambiguous plain paths never wait (a plausible
   prefix may still turn out to be a path after the lookup).
@@ -583,8 +585,8 @@ successful submit (`/new` creates and switches, `+` creates without switching,
   `+` keeps its captured parent and drops only on a new connection.
 - **Failure rescue.** When a configured agent cannot start (503), the client
   reports the server's reason and may append one copyable line,
-  `/clear <live-agent>:<raw-cwd>`, when a configured fallback agent exists and
-  differs from the one that failed.
+  `/clear <default-agent>:<raw-cwd>`, when a configured default agent exists and
+  is not the one that failed.
 
 #### Coordinate completion
 
