@@ -32,7 +32,6 @@ import {
   buildCoordinateMenuCandidates,
   captureSubmissionContext,
   isNavCurrent,
-  resetCoordinateSourcesForTest,
   resolveCoordinateSubmission,
   type SubmissionContext,
 } from "./coordinate-input.ts";
@@ -73,11 +72,7 @@ import {
   viewItemMatches,
   viewItemSpec,
 } from "./view-command.ts";
-import {
-  deriveLive,
-  refreshingSource,
-  type LiveSource,
-} from "./live-source.ts";
+import { deriveLive } from "./live-source.ts";
 
 // --- shared helpers used by onSelect handlers ---
 
@@ -134,34 +129,6 @@ async function unsubscribePush(): Promise<void> {
 }
 
 // --- shared data fetchers (keep call sites identical for /inbox + /inbox dismiss) ---
-
-interface PathItem {
-  cwd: string;
-  cwdDisplay: string;
-  time: string;
-}
-export async function listRecentPaths(): Promise<PathItem[]> {
-  const data = await api.getRecentPaths(state.recentPathsLimit);
-  return data.map((p) => ({
-    cwd: p.cwd,
-    cwdDisplay: p.cwdDisplay ?? p.cwd,
-    time: formatLocalTime(p.lastUsedAt),
-  }));
-}
-
-/**
- * The last recent-paths list a read resolved with, shared by `/clear`, `/new`
- * and `+`: a picker opened again paints it at once and repaints when the fresh
- * read lands instead of waiting a round trip with `(loading...)`.
- */
-export let recentPathsSource: LiveSource<PathItem[]> =
-  refreshingSource(listRecentPaths);
-
-/** Test seam: a cold source between test cases. */
-export function resetRecentPathsSourceForTest(): void {
-  recentPathsSource = refreshingSource(listRecentPaths);
-  resetCoordinateSourcesForTest();
-}
 
 const listInbox = async (): Promise<api.InboxMessage[]> => {
   const { messages } = await api.listMessages();

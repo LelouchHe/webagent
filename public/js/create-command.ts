@@ -66,8 +66,9 @@ export function parsePartialHostCoordinate(
 }
 
 /**
- * Whether a raw coordinate field has a colon prefix that requires N's agents
- * or hosts to disambiguate from a plain path.
+ * Whether a raw coordinate field has a plausible `<agent>:` or `<agent>@<host>:`
+ * prefix that requires N's agents or hosts to disambiguate from a plain path.
+ * Plain paths like `/work/release:old` or `C:/repo` return `"none"`.
  */
 export function coordinateLookupNeed(
   rawRemainder: string,
@@ -77,8 +78,30 @@ export function coordinateLookupNeed(
   const colon = token.text.indexOf(":");
   if (colon === -1) return "none";
   const prefix = token.text.slice(0, colon);
-  if (prefix.includes("@")) return "hosts";
-  return "agents";
+  const atIdx = prefix.indexOf("@");
+  if (atIdx !== -1) {
+    const agentPart = prefix.slice(0, atIdx);
+    const hostPart = prefix.slice(atIdx + 1);
+    if (
+      hostPart.length > 0 &&
+      !hostPart.includes("@") &&
+      !hostPart.includes("/") &&
+      (agentPart === "" || AGENT_ID_PATTERN.test(agentPart))
+    ) {
+      return "hosts";
+    }
+    return "none";
+  }
+  return AGENT_ID_PATTERN.test(prefix) ? "agents" : "none";
+}
+
+/**
+ * Whether a raw `/clear` argument begins with `@name` host syntax (without
+ * requiring a colon). `./@name` is an explicit local path and returns false.
+ */
+export function startsWithBareHostSyntax(rawRemainder: string): boolean {
+  const token = firstToken(rawRemainder);
+  return token !== null && token.text.startsWith("@") && token.text.length > 1;
 }
 
 /**
@@ -148,36 +171,6 @@ export function parseCoordinate(
     host: null,
     cwd,
   };
-}
-
-/** A settled coordinate resolved to the wire shape. Both entries state the
- *  directory, so the server never has to infer it from the request shape. */
-export interface CoordinateTarget {
-  agentId: string;
-  cwd: string;
-}
-
-/**
- * Resolve a settled coordinate's suffix for a request.
- *
- * Fidelity boundary: interior bytes are the path and travel verbatim, while
- * leading/trailing whitespace is only the separator the user typed. The empty
- * suffix test runs on the trimmed value, so `copilot: ` and `copilot:` are the
- * same request. The parser itself still reports the raw text; trimming happens
- * here, after parsing and before the request.
- *
- * An empty suffix is the directory the submitting task runs in, the same thing a
- * create with no path at all does, so the agent is the only thing a bare
- * `copilot:` changes. `resolveCreateCwd("")` also probes that directory, like
- * any other path.
- */
-export async function resolveCoordinateTarget(coordinate: {
-  agentId: string;
-  rawSuffix: string;
-}): Promise<CoordinateTarget | { error: string }> {
-  const resolved = await resolveCreateCwd(coordinate.rawSuffix.trim());
-  if ("error" in resolved) return resolved;
-  return { agentId: coordinate.agentId, cwd: resolved.cwd };
 }
 
 /**

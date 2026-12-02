@@ -34,7 +34,6 @@ describe("recent-paths pickers paint from the last list, then revalidate", () =>
   let state: any;
   let dom: any;
   let commands: any;
-  let slashCommands: any;
   let fetchCalls: string[];
   let recentsHandler: () => Promise<unknown>;
 
@@ -44,7 +43,6 @@ describe("recent-paths pickers paint from the last list, then revalidate", () =>
     state = stateMod.state;
     dom = stateMod.dom;
     await import("../public/js/render.ts");
-    slashCommands = await import("../public/js/slash-commands.ts");
     commands = await import("../public/js/commands.ts");
   });
 
@@ -55,7 +53,7 @@ describe("recent-paths pickers paint from the last list, then revalidate", () =>
   beforeEach(() => {
     resetState(state, dom);
     commands.__resetCommandsForTest();
-    slashCommands.resetRecentPathsSourceForTest();
+    // resetCommandsForTest already resets coordinate sources for a cold cache.
     fetchCalls = [];
     recentsHandler = () => Promise.resolve(okJson(recents("/work/one")));
     globalThis.fetch = ((url: string) => {

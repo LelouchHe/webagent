@@ -12,7 +12,6 @@
 // submit; post-submit actions remain in each caller.
 
 import * as api from "./api.ts";
-import { HTTP_STATUS } from "../../src/http-status.ts";
 import { agentHintRow } from "./agent-hint.ts";
 import {
   coordinateLookupNeed,
@@ -21,14 +20,9 @@ import {
   parsePartialHostCoordinate,
   previewCreateCwd,
   previewValue,
-  resolveCreateCwd,
   type ParsedCoordinate,
 } from "./create-command.ts";
-import {
-  foldCwdPath,
-  resolveBrowseTarget,
-  wantsHidden,
-} from "./file-browser.ts";
+import { resolveBrowseTarget, wantsHidden } from "./file-browser.ts";
 import {
   errorsAsEmpty,
   isLiveError,
@@ -40,48 +34,26 @@ import {
 import { formatLocalTime } from "./render.ts";
 import type { Candidate } from "./slash-tree.ts";
 import { state } from "./state.ts";
+import {
+  ownerAddress,
+  targetAddress,
+  type CoordinateMode,
+} from "./coordinate-submit.ts";
 
-export type CoordinateMode = "new" | "plus" | "clear";
+export {
+  captureSubmissionContext,
+  isConnCurrent,
+  isNavCurrent,
+  resolveCoordinateSubmission,
+  type CoordinateMode,
+  type CoordinateSubmissionOutcome,
+  type SubmissionContext,
+} from "./coordinate-submit.ts";
 
 export interface PathItem {
   cwd: string;
   cwdDisplay: string;
   time: string;
-}
-
-export interface SubmissionContext {
-  readonly sourceTaskId: string | null;
-  readonly sourceCwd: string | null;
-  readonly sourceCwdDisplay: string | null;
-  readonly sourceAgentId: string | null;
-  readonly taskSwitchGen: number;
-  readonly connectionEpoch: number;
-}
-
-export function captureSubmissionContext(): SubmissionContext {
-  return {
-    sourceTaskId: state.taskId,
-    sourceCwd: state.taskCwd,
-    sourceCwdDisplay: state.taskCwdDisplay,
-    sourceAgentId: state.taskAgentId,
-    taskSwitchGen: state.taskSwitchGen,
-    connectionEpoch: state.connectionEpoch,
-  };
-}
-
-export function isNavCurrent(ctx: SubmissionContext): boolean {
-  return (
-    state.taskSwitchGen === ctx.taskSwitchGen &&
-    state.connectionEpoch === ctx.connectionEpoch
-  );
-}
-
-export function isConnCurrent(ctx: SubmissionContext): boolean {
-  return state.connectionEpoch === ctx.connectionEpoch;
-}
-
-function isFenceCurrent(ctx: SubmissionContext, mode: CoordinateMode): boolean {
-  return mode === "plus" ? isConnCurrent(ctx) : isNavCurrent(ctx);
 }
 
 // --- Per-menu-scope target caches ---
@@ -108,20 +80,6 @@ export function resetCoordinateMenuScope(): void {
 export function resetCoordinateSourcesForTest(): void {
   resetCoordinateMenuScope();
   recentPathsSources.clear();
-}
-
-function ownerAddress(sourceTaskId: string | null): api.MachineAddress {
-  return sourceTaskId ? { at: sourceTaskId } : {};
-}
-
-function targetAddress(
-  sourceTaskId: string | null,
-  host: string | null,
-): api.MachineAddress {
-  return {
-    ...(sourceTaskId ? { at: sourceTaskId } : {}),
-    ...(host ? { host } : {}),
-  };
 }
 
 function getOwnerAgentsSource(
@@ -170,7 +128,7 @@ function getRecentPathsSource(
   if (!src) {
     const addr = targetAddress(sourceTaskId, host);
     src = refreshingSource(async () => {
-      const data = await api.getRecentPaths(state.recentPathsLimit || 10, addr);
+      const data = await api.getRecentPaths(state.recentPathsLimit, addr);
       return data.map((p) => ({
         cwd: p.cwd,
         cwdDisplay: p.cwdDisplay ?? p.cwd,
@@ -366,15 +324,9 @@ function separatorRow(): Candidate {
 
 function settledHostWarningRow(
   coord: ParsedCoordinate,
-  mode: CoordinateMode,
   probeState: LiveState<api.AgentDirectoryResponse> | null,
 ): Candidate | null {
   if (coord.host === null) return null;
-  if (mode === "clear") {
-    return placeholderRow(
-      "/clear does not support @host — use /new agent@host:",
-    );
-  }
   if (probeState && isLiveError(probeState)) {
     return placeholderRow(`host "${coord.host}" is unreachable`);
   }
@@ -480,10 +432,11 @@ export function buildCoordinateMenuCandidates(
   const hostsSrc = allowHost ? getOwnerHostsSource(sourceTaskId) : null;
 
   // Dynamic inner sources keyed by current resolved target, torn down cleanly.
-  let dynamicUnsubs: Array<() => void> = [];
+  let probeUnsubs: Array<() => void> = [];
   let pathSourceKey: string | null = null;
   let pathSource: LiveSource<Candidate[]> | null = null;
   let watchedPathSource: LiveSource<Candidate[]> | null = null;
+  let pathUnsub: (() => void) | null = null;
   const watchedProbes = new Set<string>();
   const listeners = new Set<() => void>();
 
@@ -497,9 +450,17 @@ export function buildCoordinateMenuCandidates(
     const src = getTargetHostAgentsSource(sourceTaskId, host);
     if (listeners.size > 0 && !watchedProbes.has(host)) {
       watchedProbes.add(host);
-      dynamicUnsubs.push(src.watch(notify));
+      probeUnsubs.push(src.watch(notify));
     }
     return src;
+  };
+
+  const releasePathWatch = (): void => {
+    if (pathUnsub) {
+      pathUnsub();
+      pathUnsub = null;
+    }
+    watchedPathSource = null;
   };
 
   const ensurePathSource = (
@@ -509,6 +470,7 @@ export function buildCoordinateMenuCandidates(
   ): LiveSource<Candidate[]> => {
     const key = `${sourceTaskId ?? ""}\0${coord.host ?? ""}\0${coordPrefix}\0${pathInput}`;
     if (!pathSource || pathSourceKey !== key) {
+      releasePathWatch();
       pathSourceKey = key;
       if (pathInput === "") {
         const recentsSrc = errorsAsEmpty(
@@ -545,8 +507,9 @@ export function buildCoordinateMenuCandidates(
       }
     }
     if (listeners.size > 0 && watchedPathSource !== pathSource) {
+      releasePathWatch();
       watchedPathSource = pathSource;
-      dynamicUnsubs.push(pathSource.watch(notify));
+      pathUnsub = pathSource.watch(notify);
     }
     return pathSource;
   };
@@ -595,9 +558,11 @@ export function buildCoordinateMenuCandidates(
     rowsState: LiveState<Candidate[]>,
     probeState: LiveState<api.AgentDirectoryResponse> | null,
   ): Candidate[] => {
+    const warning = settledHostWarningRow(coord, probeState);
     if (rowsState === "loading") {
       if (out.length > 0) out.push(separatorRow());
       out.push(placeholderRow("(loading...)"));
+      if (warning) out.push(warning);
       return out;
     }
     if (Array.isArray(rowsState) && rowsState.length > 0) {
@@ -609,9 +574,9 @@ export function buildCoordinateMenuCandidates(
       out.length === 0
     ) {
       out.push(placeholderRow("(none)"));
+      if (warning) out.push(warning);
       return out;
     }
-    const warning = settledHostWarningRow(coord, opts.mode, probeState);
     if (warning) {
       out.push(warning);
     } else {
@@ -627,8 +592,10 @@ export function buildCoordinateMenuCandidates(
   };
 
   const read = (): LiveState<Candidate[]> => {
-    const ownerAgents = readAgentIds(agentsSrc.read());
-    const hostEntries = hostsSrc ? readHostEntries(hostsSrc.read()) : [];
+    const agentsState = agentsSrc.read();
+    const hostsState = hostsSrc ? hostsSrc.read() : null;
+    const ownerAgents = readAgentIds(agentsState);
+    const hostEntries = hostsState ? readHostEntries(hostsState) : [];
     const ownerHosts = hostEntries.map((h) => h.name);
 
     const out: Candidate[] = [];
@@ -638,8 +605,40 @@ export function buildCoordinateMenuCandidates(
     const partialHost = allowHost
       ? parsePartialHostCoordinate(opts.rawField)
       : null;
-    if (partialHost && hostEntries.length > 0) {
-      return buildHostRows(hostEntries, partialHost, out);
+    if (partialHost) {
+      if (hostsState === "loading") {
+        releasePathWatch();
+        return appendPathAndHint(
+          out,
+          { agentId: null, host: null, cwd: opts.rawField },
+          ownerAgents,
+          ownerHosts,
+          "loading",
+          null,
+        );
+      }
+      if (hostEntries.length > 0) {
+        releasePathWatch();
+        return buildHostRows(hostEntries, partialHost, out);
+      }
+    }
+
+    // Wait for disambiguating metadata before choosing the path source so a
+    // pasted `@peer:/repo/` or `agent:/repo/` never lists files on the owner.
+    const need = coordinateLookupNeed(opts.rawField);
+    if (
+      (need === "hosts" && hostsState === "loading") ||
+      (need === "agents" && agentsState === "loading")
+    ) {
+      releasePathWatch();
+      return appendPathAndHint(
+        out,
+        { agentId: null, host: null, cwd: opts.rawField },
+        ownerAgents,
+        ownerHosts,
+        "loading",
+        null,
+      );
     }
 
     const coord = parseCoordinate(opts.rawField, ownerAgents, ownerHosts);
@@ -682,207 +681,12 @@ export function buildCoordinateMenuCandidates(
         listeners.delete(onChange);
         for (const u of baseUnsubs) u();
         if (listeners.size === 0) {
-          for (const u of dynamicUnsubs) u();
-          dynamicUnsubs = [];
-          watchedPathSource = null;
+          releasePathWatch();
+          for (const u of probeUnsubs) u();
+          probeUnsubs = [];
           watchedProbes.clear();
         }
       };
     },
-  };
-}
-
-// --- Unified validation & submission pipeline ---
-
-export type CoordinateSubmissionOutcome =
-  | { kind: "aborted" }
-  | { kind: "error"; error: string }
-  | {
-      kind: "ok";
-      agentId: string | null;
-      host: string | null;
-      cwd?: string;
-      /** True when the user explicitly supplied a path (used by `/clear` status message). */
-      explicitPath: boolean;
-    };
-
-function formatApiError(err: unknown): string {
-  if (err instanceof api.ApiError) {
-    if (
-      err.status === HTTP_STATUS.NOT_FOUND &&
-      err.code === "task_not_routed"
-    ) {
-      return "source task is no longer reachable";
-    }
-    return err.message;
-  }
-  return err instanceof Error ? err.message : String(err);
-}
-
-async function resolveCrossHostSubmission(
-  ctx: SubmissionContext,
-  coord: Extract<ParsedCoordinate, { host: string }>,
-  mode: CoordinateMode,
-): Promise<CoordinateSubmissionOutcome> {
-  if (mode === "clear") {
-    return {
-      kind: "error",
-      error: "Changing host is not supported in /clear; use /new agent@host:",
-    };
-  }
-
-  let targetDir: api.AgentDirectoryResponse;
-  try {
-    targetDir = await api.getAgents(
-      targetAddress(ctx.sourceTaskId, coord.host),
-    );
-  } catch (err) {
-    if (!isFenceCurrent(ctx, mode)) return { kind: "aborted" };
-    return { kind: "error", error: formatApiError(err) };
-  }
-  if (!isFenceCurrent(ctx, mode)) return { kind: "aborted" };
-
-  const targetIds = targetDir.agents.map((a) => a.id);
-  let resolvedAgentId: string;
-  if (coord.agentId !== null) {
-    if (!targetIds.includes(coord.agentId)) {
-      return {
-        kind: "error",
-        error: `host "${coord.host}" has no agent "${coord.agentId}" (has: ${targetIds.join(", ") || "none"})`,
-      };
-    }
-    resolvedAgentId = coord.agentId;
-  } else {
-    if (!targetDir.defaultAgentId) {
-      return {
-        kind: "error",
-        error: `host "${coord.host}" has no default agent`,
-      };
-    }
-    resolvedAgentId = targetDir.defaultAgentId;
-  }
-
-  const trimmedCwd = coord.cwd.trim();
-  if (trimmedCwd === "") {
-    return {
-      kind: "ok",
-      agentId: resolvedAgentId,
-      host: coord.host,
-      cwd: undefined,
-      explicitPath: false,
-    };
-  }
-
-  const checked = await resolveCreateCwd(trimmedCwd, {
-    base: null,
-    address: targetAddress(ctx.sourceTaskId, coord.host),
-    crossHost: coord.host,
-  });
-  if (!isFenceCurrent(ctx, mode)) return { kind: "aborted" };
-  if ("error" in checked) {
-    return { kind: "error", error: checked.error };
-  }
-  return {
-    kind: "ok",
-    agentId: resolvedAgentId,
-    host: coord.host,
-    cwd: checked.cwd,
-    explicitPath: true,
-  };
-}
-
-/**
- * Parse, validate, and precheck a coordinate input for `/new`, `+`, or `/clear`.
- *
- * Uses only the captured `SubmissionContext` (never re-reads live `state.taskId`
- * or `state.taskCwd`) and enforces the entry's generation fence around every
- * async step.
- */
-export async function resolveCoordinateSubmission(
-  ctx: SubmissionContext,
-  rawField: string,
-  mode: CoordinateMode,
-): Promise<CoordinateSubmissionOutcome> {
-  const trimmed = rawField.trim();
-
-  // Bare fast paths: no metadata fetch or browser precheck.
-  if (trimmed === "") {
-    if (mode === "clear") {
-      return {
-        kind: "ok",
-        agentId: null,
-        host: null,
-        cwd: undefined,
-        explicitPath: false,
-      };
-    }
-    if (mode === "new") {
-      return {
-        kind: "ok",
-        agentId: null,
-        host: null,
-        cwd: ctx.sourceCwd ?? undefined,
-        explicitPath: false,
-      };
-    }
-    if (!ctx.sourceCwd) {
-      return { kind: "error", error: "No active task cwd" };
-    }
-    return {
-      kind: "ok",
-      agentId: null,
-      host: null,
-      cwd: ctx.sourceCwd,
-      explicitPath: false,
-    };
-  }
-
-  // Only wait for N's agents or hosts when a `xxx:` prefix needs disambiguation.
-  const need = coordinateLookupNeed(rawField);
-  let ownerAgents: string[] = [];
-  let ownerHosts: string[] = [];
-  if (need === "agents") {
-    try {
-      const dir = await api.getAgents(ownerAddress(ctx.sourceTaskId));
-      ownerAgents = dir.agents.map((a) => a.id);
-    } catch (err) {
-      if (!isFenceCurrent(ctx, mode)) return { kind: "aborted" };
-      return { kind: "error", error: formatApiError(err) };
-    }
-    if (!isFenceCurrent(ctx, mode)) return { kind: "aborted" };
-  } else if (need === "hosts") {
-    try {
-      const hosts = await api.getHosts(ownerAddress(ctx.sourceTaskId));
-      ownerHosts = hosts.map((h) => h.name);
-    } catch (err) {
-      if (!isFenceCurrent(ctx, mode)) return { kind: "aborted" };
-      return { kind: "error", error: formatApiError(err) };
-    }
-    if (!isFenceCurrent(ctx, mode)) return { kind: "aborted" };
-  }
-
-  const coord = parseCoordinate(rawField, ownerAgents, ownerHosts);
-  if (coord.host !== null) {
-    return resolveCrossHostSubmission(ctx, coord, mode);
-  }
-
-  // Same-machine path (with optional local agent)
-  const rawPath = coord.agentId !== null ? coord.cwd.trim() : trimmed;
-  const checked = await resolveCreateCwd(rawPath, {
-    base: ctx.sourceCwd,
-    address: ownerAddress(ctx.sourceTaskId),
-  });
-  if (!isFenceCurrent(ctx, mode)) return { kind: "aborted" };
-  if ("error" in checked) {
-    return { kind: "error", error: checked.error };
-  }
-
-  // Ensure folded path matches what resolveCreateCwd checked
-  return {
-    kind: "ok",
-    agentId: coord.agentId,
-    host: null,
-    cwd: foldCwdPath(checked.cwd),
-    explicitPath: rawPath !== "",
   };
 }
