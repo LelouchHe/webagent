@@ -454,6 +454,29 @@ function createClient(
     }),
     restart: async (name: string, whileStopped?: () => Promise<Json>) =>
       restartInstance(requireInstance(instances, name), whileStopped),
+    reconnectSse: async (name: string) =>
+      reconnectInstanceSse(requireInstance(instances, name)),
+    waitForSse: async (
+      name: string,
+      predicate: (event: JsonObject) => boolean,
+      description = "SSE event",
+    ) => {
+      const instance = requireInstance(instances, name);
+      await waitUntil(
+        () =>
+          instance.sse
+            .slice(instance.stepCursor.sse)
+            .some(
+              (event) =>
+                Boolean(event) &&
+                typeof event === "object" &&
+                !Array.isArray(event) &&
+                predicate(event as JsonObject),
+            ),
+        10_000,
+        `${name}: ${description}`,
+      );
+    },
     forwarder: (name: string) => {
       const forwarder = forwarders.get(name);
       if (!forwarder) throw new Error(`Unknown regression forwarder: ${name}`);
@@ -982,6 +1005,13 @@ async function restartInstance(
     restarted: true,
     ...(stopped === null ? {} : { whileStopped: stopped }),
   };
+}
+
+async function reconnectInstanceSse(instance: Instance): Promise<void> {
+  instance.abortSse.abort();
+  instance.abortSse = new AbortController();
+  instance.sseError = null;
+  await connectSse(instance);
 }
 
 async function waitUntil(
