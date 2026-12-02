@@ -98,7 +98,9 @@ All frontend source lives in `public/js/*.ts`. esbuild bundles it into a content
 | **`api.ts`**               | REST client — typed `fetch` wrappers for every server endpoint                                      | `createTask()`, `sendMessage()`, `cancelTask()`, etc.                                     |
 | **`agent-directory.ts`**   | The configured agent directory from `GET /config` / bootstrap: ids in configuration order, default agent (no liveness) | `installAgentDirectory()`, `configuredAgentIds()`, `getDefaultAgentId()`                          |
 | **`task-topology.ts`**     | The current task's parent reference, the list-arrival flag, and the pickers' display cache | `loadTaskList()`, `taskListSource`, `setCurrentTask()`, `noteTaskArchived()`, `parentOf()`, `isParentResolved()`, `entryAgentLabel()` |
-| **`create-command.ts`**    | Shared `+` / `/new` / `/clear` helpers: coordinate parsing, cwd resolution, preview, failure rescue   | `parseCoordinate()`, `resolveCreateCwd()`, `agentRescueCommand()`                                |
+| **`create-command.ts`**    | Coordinate grammar and path rules: `agent@host:cwd` parsing, cwd resolution and probe, cross-host path validation, preview, failure rescue | `parseCoordinate()`, `resolveCreateCwd()`, `validateCrossHostPath()`, `agentRescueCommand()` |
+| **`coordinate-input.ts`**  | The one coordinate menu shared by `+` / `/new` / `/clear`: action row, host rows, recent-path then live-directory rows, hint and warnings, all read from the target machine | `buildCoordinateMenuCandidates()` |
+| **`coordinate-submit.ts`** | The one submit pipeline behind that menu: captured submission context, generation fences, owner/target addressing, target agent check, path precheck | `captureSubmissionContext()`, `resolveCoordinateSubmission()`, `targetAddress()` |
 | **`agent-hint.ts`**        | The menus' one-line agent hint (non-selectable): configured agents and the coordinate syntax once    | `agentHintRow()`                                                                                 |
 
 The remaining modules, by area:
@@ -504,100 +506,104 @@ waiting out the confirmation window.
 
 ### Agent Coordinates
 
-`+`, `/new`, and `/clear` accept one cwd field, and that field may name the
-execution environment: `<agent>:<cwd>`. All three entries call the same parse
-(`parseCoordinate` in `create-command.ts`); none may re-parse or reconstruct the
-split from a display string.
+`+`, `/new`, and `/clear` accept one coordinate field: `<agent>:<cwd>`,
+`<agent>@<host>:<cwd>`, or `@<host>:<cwd>`. All three are one component:
+`coordinate-input.ts` builds the menu and `coordinate-submit.ts` resolves the
+submission, both through the single parser `parseCoordinate`
+(`create-command.ts`). The entries differ only in what follows a successful
+submit (`/new` creates and switches, `+` creates without switching, `/clear`
+rotates the same task) and in one rule: `/clear` takes no `@host`.
 
-- **The colon is the only marker.** With a configured agent id before it, the
-  rest is the cwd; otherwise the whole string is a path. There is no
-  "unconfigured agent" error on this path: an unknown prefix such as
-  `copliot:repo` is a directory named exactly that, so it succeeds when the
-directory exists and fails as a directory error when it does not. `./` is the
-  one-sided escape for a literal directory that looks like a coordinate.
-- **Agent ids match exactly.** The configuration schema is lowercase, so no
-  case folding is applied.
+```text
+  /new        +        /clear          (slash-commands.ts, task-command.ts)
+    \         |          /
+     v        v         v
+  coordinate-input.ts   menu: action row, hosts, paths, hint, warnings
+  coordinate-submit.ts  submit: context + fences, agent check, path probe
+          |
+          | parseCoordinate / resolveCreateCwd   (create-command.ts)
+          v
+  api.ts   GET agents | hosts | recent-paths | files/{info,list}
+           ?at=<current task>[&host=<X>]
+          |
+          v
+  server two-stage addressing (multi-host.md)
+           at   -> the machine N that owns the current task
+           host -> X, one hop from N
+```
+
+- **Every read names its machine.** The current task is the anchor: reads
+  without `@host` go to `at=<current task>` (the machine `N` that executes the
+  entry), reads after `@X` go to `at=<current task>&host=X`. Nothing in the
+  component reads the hub's own agent directory or paths for a task that runs
+  elsewhere. See "Endpoint ownership and two-stage machine addressing" in
+  [multi-host.md](./multi-host.md).
+- **The colon is the only marker.** `<agent>` must be one of `N`'s agents and
+  `<host>` one of `N`'s hosts; otherwise the whole string is a path. `./` is the
+  escape for a literal directory that looks like a coordinate. Ids match
+  exactly (lowercase schema, no folding). `N`'s directory is awaited only when
+  the first token has the shape of an agent or host prefix; plain paths never
+  wait for it.
+- **Agents are never inherited by name across hosts.** In `<agent>@<host>` the
+  agent is checked against `X`'s directory; `@<host>:` sends `X`'s
+  `defaultAgentId` explicitly (a remote create requires an explicit agent).
+  Same-named agents on two machines are not assumed to be the same agent.
+- **Path rules (one rule for preview, completion, probe, and wire).**
+  - Same machine: an empty suffix is the current task's directory (`/clear`
+    keeps it); a relative path resolves against the cwd captured at submit;
+    `/`, `~`, `~/` paths are not prefixed. Every path is folded the same way the
+    server folds it, so the probed path is the written path.
+  - Named host: an empty suffix omits `cwd` (`X` uses its default); `/…`, `~`,
+    `~/…` resolve and are probed on `X`; a bare relative path is rejected with
+    a hint, since the current cwd means nothing on `X`. `~user` is rejected.
+- **`/clear` has no host.** It shows no host hint or completion, and an input
+  starting with `@<host>` is rejected before any probe ("use /new agent@host:").
+  Changing a task's machine would be task migration.
 - **The suffix has one fidelity boundary.** `parseCoordinate` returns the text
-  after the colon byte for byte, and interior bytes are the path: consecutive
-  spaces, TABs, full-width spaces, and backslashes must survive to the wire.
-  Leading and trailing whitespace is only the separator the user typed, so it
-  does not reach the wire — the path resolver trims it, and the empty-suffix
-  test runs on the trimmed value: `copilot:~/a ` equals `copilot:~/a`, and
-  `copilot: ` equals `copilot:`. The boundary is applied after parsing and
-  before the request (in `resolveCoordinateTarget`), so the completion layer can
-  still show the raw text. A `rawSlashArgument` helper keeps the raw remainder
-  available because the normalized `arg` used by the other slash commands
-  cannot represent it.
-- **An empty suffix means the submitting task's own directory.** All three
-  entries state that directory on the wire, so `copilot:` and a bare `/new` act
-  in the same place and only the agent differs. This is one rule, not two: the
-  alternative — omitting the field — means the *server's* default directory on a
-  create and "keep the directory" on a clear, i.e. one input with two meanings,
-  and a create that silently leaves the directory every other unnamed create
-  stays in.
-- **The preview never hides the choice.** A settled coordinate previews as one
-  `previewValue` field, `<agent>:<cwd>` with no whitespace between them, so it
-  cannot be read as a different pair. Input previews echo what was typed; the
-  list-label baseline rule below does not apply to them.
-- **One submission per entry.** `/new` and `/clear` each expose a single
-  submission function (`submitCreateField` / `submitClearField`) that parses,
-  resolves, probes, requests, and reports failures. Enter and the picker's
-  action row both call it, so the preview, the request body, and a late
-  failure's rescue line cannot disagree between click and keyboard.
+  after the colon byte for byte (spaces, TABs, backslashes survive); only
+  leading and trailing whitespace is dropped before the request. A
+  `rawSlashArgument` helper keeps the raw remainder available.
+- **One submission path.** Enter and the action row both call the entry's
+  submit function; fill gestures (Tab, host rows, `+` folder drill-down) only
+  fill and never write.
+- **The submission context is captured before the first await.** Task id, cwd,
+  and the navigation/connection generations are read once; every later read
+  and write uses them. `/new` and `/clear` drop a continuation once navigation
+  moved on (including after a clear's hydration, before applying its result);
+  `+` stays bound to its captured parent and only drops on a new connection.
 - **Failure rescue.** When a configured agent cannot start (503), the client
-  reports the server's reason and appends one plain, copyable line:
-  `/clear <live-agent>:<raw-cwd>`. `<live-agent>` is the configured default
-  unless that is the agent that just failed, in which case no rescue is offered;
-  nothing is ranked by PATH presence. `<raw-cwd>` is the task's raw cwd. An
-  unconfigured agent (400) gets no rescue.
+  reports the server's reason and appends one copyable line,
+  `/clear <live-agent>:<raw-cwd>`, unless the failed agent is the default.
 
 #### Coordinate completion
 
-Agents are typed, paths are completed. Agent ids are a small closed set with
-short, constrained ids (`^[a-z0-9][a-z0-9-]*$`), so a user can name one; paths
-are an open set that must be completed. Therefore no menu offers agent rows:
-`+`, `/new`, and `/clear` end with one non-selectable hint line instead.
+Agents are typed, paths and hosts are completed.
 
-- **One read, one meaning.** `parseCoordinate` is the only entry: a settled
-  coordinate makes its suffix (`cwd`) the completion filter and the request's
-  cwd, and its `<agent>:` is never rewritten or re-completed. `copilot:`,
-  `copilot:~/re`, and `copilot:~/a  b` all keep the suffix byte for byte.
-- **The hint (discovery).** A `placeholder` row at the very bottom, styled by
-  the existing `.slash-placeholder` (italic, dim, unselectable, no hover): the
-  configured agents and the syntax once, e.g.
-  `agents: copilot, pi · type "copilot:"` on a task running on pi. It appears only when at least two
-  agents are configured (a single-agent menu is byte-for-byte unchanged), only
-  while the field is not already a coordinate, and never underneath a `(none)` /
-  `(no match)` / loading / error placeholder — there the list itself already
-  explains the empty result. The task's current agent is listed last
-  and the example is the first agent, so it never names the one the task is
-  running on; the line reads the current binding when it is drawn and is not
-  repainted when the binding changes while the menu is open. The line stays on one line at 390px (a `.slash-primary`
-  neither wraps nor scrolls by design).
-  It carries no availability: whether an agent can start is decided when it is
-  used, with the real reason.
-- **Raw input.** The walker's tail query is normalized (tokens re-joined and
-  trimmed), so a node that owns a field reads `resolvePath(...).rawRemainder`
-  through `CmdNode.field`. That raw text is the field's filter, the freeform
-  action row's input, and the hint's input, so the preview, the request body,
-  and the hint cannot disagree about the same bytes.
-- **Picking a path after a coordinate.** For the two walker entries
-  (`/clear`, `/new`), a settled coordinate decorates the fetched path rows: they
-  filter on the suffix, display `<agent>:<cwd>`, and their selection submits
-  that agent with the directory (`/clear <id>:` and `/new <id>:` both state the
-  directory the task already runs in). `+` builds its own rows instead: its path
-  rows keep the plain directory label, and the settled `<agent>:` lives in the
-  fill value (so completing a path keeps the prefix without relabelling the
-  row).
+- **Paths.** With no path typed, the menu lists the target machine's recent
+  paths; once a path is typed it switches to that machine's live directory
+  listing. All three entries behave the same.
+- **Hosts.** After `<agent>@` or `@`, the menu lists `N`'s hosts. Each shown
+  host is checked lazily (`agents?at=T&host=X`, once per menu) and labelled
+  with whether it has the typed agent, e.g. `webagent2 (no copilot · has: pi)`,
+  or `unreachable`.
+- **The hint and warnings.** A non-selectable bottom row lists `N`'s agents
+  (and hosts for `/new` and `+`) with the syntax once. After `@<host>:` it is
+  replaced by a warning when `X` lacks the agent, has no default agent, or the
+  path is not `/…` / `~/…`; such a submit is refused.
+- **Target changes re-read.** Caches are keyed by (current task, target host);
+  typing `@X:` inside an open menu releases the old path source and reads
+  `X`'s. Rows are never mixed across machines.
 
 ### Parent Reference and Agent Coordinates
 
 Two references decide what an agent label says, and neither needs a task
 collection:
 
-- **Status bar.** A task states its agent only when it runs on an agent other
-  than the one it should have inherited: its parent's confirmed binding, or the
-  configured default when there is no parent (or the parent has no binding).
+- **Status bar.** A local task states its agent only when it runs on an agent
+  other than the one it should have inherited: its parent's confirmed binding,
+  or the configured default when there is no parent (or the parent has no
+  binding). A task on another host always states it, as `agent@host:cwd`:
+  agents are not compared by name across machines.
 - **Task rows.** A row states its agent when it differs from the current task's
   binding; the row's own agent comes from the row itself.
 
