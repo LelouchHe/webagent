@@ -142,12 +142,13 @@ edge. Task rows are never copied between instances.
 | `remote_task_id` | TEXT NOT NULL | Opaque Task id on the other instance |
 | `remote_role` | TEXT NOT NULL | `parent` on the executor (local Task is the child) or `child` on the initiator |
 | `remote_host` | TEXT NOT NULL | Link name: configured host name for `child`, authenticated host token name for `parent` |
+| `title` | TEXT | Latest synced remote child title on hub `child` rows (`NULL` on `parent` rows or pre-PR4 DBs, falling back to the creation record) |
 
 The link identity is `(remote_role, remote_host)`. Names in each direction are
 managed independently and may be equal. Partial unique indexes
 `remote_tasks_one_parent` and `remote_tasks_one_child` permit at most one
 external parent per local Task and one local link per remote child id. The
-table deliberately stores no title, timestamp, or status.
+table stores no timestamp or status.
 
 ### `outbox`
 

@@ -470,9 +470,6 @@ export function createLocalTaskHost(deps: {
           if (requestedAgent === undefined) {
             throw new TaskAgentNotConfiguredError("");
           }
-          if (!taskManager.isAgentConfigured(requestedAgent)) {
-            throw new TaskAgentNotConfiguredError(requestedAgent);
-          }
           relation = {
             kind: "external",
             parentId: input.parentId,
@@ -486,9 +483,6 @@ export function createLocalTaskHost(deps: {
         } else {
           relation = { kind: "local", parentId: input.parentId };
           if (requestedAgent !== undefined) {
-            if (!taskManager.isAgentConfigured(requestedAgent)) {
-              throw new TaskAgentNotConfiguredError(requestedAgent);
-            }
             targetAgentId = requestedAgent;
           } else {
             const parentAgent = store.getBindingAgent(input.parentId);
@@ -520,9 +514,6 @@ export function createLocalTaskHost(deps: {
           : (effectiveParentId ?? null);
         relation = { kind: "local", parentId: expectedLocalParentId };
         if (requestedAgent !== undefined) {
-          if (!taskManager.isAgentConfigured(requestedAgent)) {
-            throw new TaskAgentNotConfiguredError(requestedAgent);
-          }
           targetAgentId = requestedAgent;
         } else if (source && agentCaller) {
           targetAgentId = taskManager.defaultAgentId;
@@ -635,6 +626,13 @@ export function createLocalTaskHost(deps: {
         }
       }
 
+      if (
+        requestedAgent !== undefined &&
+        !taskManager.isAgentConfigured(requestedAgent)
+      ) {
+        throw new TaskAgentNotConfiguredError(requestedAgent);
+      }
+
       const resolveTargetTransport = async (): Promise<{
         bridge: DeliveryBridge;
         agentId: string;
@@ -658,6 +656,30 @@ export function createLocalTaskHost(deps: {
         }
       };
 
+      const buildCreateOpts = () => {
+        const opts: Parameters<TaskManager["createTask"]>[4] = {
+          ...(deterministicId === undefined ? {} : { id: deterministicId }),
+          ...(relation.kind === "external"
+            ? {
+                externalParent: {
+                  parentId: relation.parentId,
+                  remoteHost: relation.remoteHost,
+                },
+              }
+            : { parentId: localParentIdArg }),
+          title: input.title,
+          model: input.model,
+          thinking: input.thinking,
+        };
+        if (input.workflowStatus !== undefined) {
+          opts.workflowStatus = input.workflowStatus;
+        }
+        if (requestedAgent !== undefined) opts.agentId = targetAgentId;
+        if (agentCaller && assertCaller) opts.assertCaller = assertCaller;
+        if (input.opId !== null) opts.clientOpId = input.opId;
+        return opts;
+      };
+
       const executeCreate = async (): Promise<TaskCreateResult> => {
         const resolved = await resolveTargetTransport();
         const targetBridge = resolved.bridge;
@@ -672,30 +694,7 @@ export function createLocalTaskHost(deps: {
             cwd,
             inheritFromTaskId,
             effectiveSource,
-            {
-              ...(deterministicId === undefined ? {} : { id: deterministicId }),
-              ...(relation.kind === "external"
-                ? {
-                    externalParent: {
-                      parentId: relation.parentId,
-                      remoteHost: relation.remoteHost,
-                    },
-                  }
-                : { parentId: localParentIdArg }),
-              title: input.title,
-              model: input.model,
-              thinking: input.thinking,
-              workflowStatus: input.workflowStatus,
-              // Only a caller-chosen target is declared here: inheritance keeps
-              // the parent-binding assertion in `createTask`, which is the guard
-              // that refuses a silently different execution environment.
-              agentId: requestedAgent === undefined ? undefined : targetAgentId,
-              // Third boundary: the task is persisted only while the caller still
-              // owns its execution. `newSession` and the tree lock are awaits, and
-              // a rotation can land inside either of them.
-              assertCaller: agentCaller ? assertCaller : undefined,
-              clientOpId: input.opId ?? undefined,
-            },
+            buildCreateOpts(),
           );
         } catch (error) {
           if (
