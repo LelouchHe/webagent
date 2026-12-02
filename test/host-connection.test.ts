@@ -9,7 +9,6 @@ import {
   HostConnectionFailure,
   HostRequestError,
   REMOTE_CREATE_TIMEOUT_MS,
-  REMOTE_CREDENTIAL_PREP_BUDGET_MS,
   TOKEN_COMMAND_TIMEOUT_MS,
   createTaskRouter,
   decodeOwnerTaskEvents,
@@ -772,14 +771,13 @@ describe("host connection helpers", () => {
   });
 
   it("nested create timeout budgets: slow attempt > 8s and two attempts crossing 30s succeed under virtual clock; exhausting all attempts reports unknown [behavior proof][regression guard]", async () => {
-    // Nested outside-in budget invariant (with credential prep on both hops):
-    // H cred prep (10s) + N cred prep (10s) + N placement attempts (20s * 3 = 60s)
-    // < routing hop create budget (90s) < browser create budget (100s).
+    // Nested outside-in budgets for the normal credential path:
+    // N placement attempts (20s * 3 = 60s) + credential preparation on both
+    // hops < routing hop create budget (90s) < browser create budget (100s).
     const perAttemptMs: number = REMOTE_CREATE_TIMEOUT_MS;
-    const credPrepMs: number = REMOTE_CREDENTIAL_PREP_BUDGET_MS;
+    const credPrepMs: number = TOKEN_COMMAND_TIMEOUT_MS * 2;
     const forwardCreateMs: number = FORWARD_CREATE_TIMEOUT_MS;
     const browserCreateMs: number = SYNC_REQUEST_DEFAULTS.create.timeoutMs;
-    assert.equal(credPrepMs, TOKEN_COMMAND_TIMEOUT_MS * 2);
     assert.ok(perAttemptMs > 8_000);
     assert.ok(credPrepMs + credPrepMs + perAttemptMs * 3 < forwardCreateMs);
     assert.ok(forwardCreateMs < browserCreateMs);

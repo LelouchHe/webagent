@@ -1,20 +1,16 @@
 import { PARENTS_SCOPE_HEADER } from "../../api/index.ts";
 import type { SyncTimer } from "../../shared/sync/index.ts";
 import { errorMessage } from "../../types.ts";
-import { TOKEN_COMMAND_TIMEOUT_MS } from "./credentials.ts";
 
 /** Default timeout for a single forwarded task HTTP hop. */
 export const FORWARD_REQUEST_TIMEOUT_MS = 30_000;
 /**
- * Worst-case credential preparation budget on one hop: queued behind one
- * in-flight token command plus its own token command (`2 * 5s = 10s`).
- */
-export const REMOTE_CREDENTIAL_PREP_BUDGET_MS = 2 * TOKEN_COMMAND_TIMEOUT_MS;
-/**
- * Timeout for a forwarded `POST /api/v1/tasks` hop (including this hop's
- * credential preparation). Exceeds H credential prep (10s) + N placement
- * credential prep (10s) + N placement attempts (`20s * 3 = 60s`) with 10s
- * margin, and stays below the browser create budget (100s).
+ * Timeout for a forwarded `POST /api/v1/tasks` hop, including this hop's
+ * credential preparation. Sized to cover the next hop's placement attempts
+ * (`20s * 3`) plus normal credential preparation with margin, and kept below
+ * the browser create budget (100s). Not a strict bound: credential commands
+ * queued behind other callers can exceed it (see docs/known-issues.md); the
+ * outcome is then unknown and a same-op-id replay can complete the edge.
  */
 export const FORWARD_CREATE_TIMEOUT_MS = 90_000;
 
