@@ -31,7 +31,6 @@ import {
   type LiveSource,
   type LiveState,
 } from "./live-source.ts";
-import { formatLocalTime } from "./render.ts";
 import type { Candidate } from "./slash-tree.ts";
 import { state } from "./state.ts";
 import {
@@ -53,7 +52,6 @@ export {
 export interface PathItem {
   cwd: string;
   cwdDisplay: string;
-  time: string;
 }
 
 // --- Per-menu-scope target caches ---
@@ -136,7 +134,6 @@ function getRecentPathsSource(
         return data.map((p) => ({
           cwd: p.cwd,
           cwdDisplay: p.cwdDisplay ?? p.cwd,
-          time: formatLocalTime(p.lastUsedAt),
         }));
       });
     },

@@ -10,6 +10,7 @@ import {
   TASK_NOT_ROUTED_MESSAGE,
   type ParsedCoordinate,
 } from "./create-command.ts";
+import { foldCwdPath } from "./file-browser.ts";
 import { state } from "./state.ts";
 
 export type CoordinateMode = "new" | "plus" | "clear";
@@ -268,7 +269,8 @@ export async function resolveCoordinateSubmission(
     kind: "ok",
     agentId: coord.agentId,
     host: null,
-    cwd: checked.cwd,
+    // An empty suffix returns the captured cwd unfolded; fold it like any path.
+    cwd: foldCwdPath(checked.cwd),
     explicitPath: rawPath !== "",
   };
 }
