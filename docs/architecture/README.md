@@ -20,6 +20,10 @@ other, so a task may run on another machine and still be addressed the same way.
 - **Mechanism, not policy.** The server guarantees facts and documents effects;
   how and when to use them belongs to clients, skills, prompts, and
   configuration.
+- **REST is the base surface.** Clients and peer instances both use the HTTP
+  API; MCP is an adapter for agents over the same core. One contract
+  (`contracts/`) defines requests, responses, and shared values, and the
+  shared sync model is the basis of the client SDK.
 
 ## The whole system
 
