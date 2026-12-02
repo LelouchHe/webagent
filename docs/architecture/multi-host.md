@@ -89,7 +89,8 @@ that would lead back (`T → X`) starts at an ancestor outside the current scope
 ```
 
 A hit ends the search: the executing service answers through its normal local
-path, and every hop returns that response unchanged.
+path, and every hop returns that response unchanged (including `Content-Type`
+and `Cache-Control`).
 
 ```text
  Browser ──POST /tasks/T/prompt (op K)──▶ hub   T not local; edge P→R1 in scope; no ops claim
@@ -97,6 +98,70 @@ path, and every hop returns that response unchanged.
                                          owner: T in R1's subtree → ops claim K → submitPrompt
  Browser ◀──202── hub ◀──202── owner     (hub wrote no ops row)
 ```
+
+### Endpoint ownership and two-stage machine addressing
+
+REST routes follow one ownership rule:
+
+- **Task-targeted operations** live under `/api/v1/tasks/:id/...`; `:id` is
+  both the operation target and the routing address.
+- **Machine-level reads** (`GET /api/v1/agents`, `/api/v1/hosts`,
+  `/api/v1/recent-paths`, `/api/v1/files/info`, `/api/v1/files/list`) stay at
+  the top level and accept optional routing-layer query parameters
+  `at=<taskId>` (locate the owning instance `N`) and `host=<neighbor>` (forward
+  one hop from `N` to a neighbor configured under `N`'s `[hosts.*]`). `at` is
+  only a location marker, not an operation target; the router strips `at` and
+  `host` before local dispatch or stage-2 forwarding so business handlers stay
+  unchanged.
+- **`POST /api/v1/tasks`** keeps `parentId` and `host` in the request body:
+  both are domain inputs (`parentId` records the parent relation and may be an
+  external parent on the second hop or omitted under Root; `host` selects
+  placement), and the router reuses `parentId` to locate `N`.
+
+Two-stage addressing for a machine-level read, here the success path of a
+directory listing on `X`, a neighbor of the instance `N` that owns task `T`
+(one hop below the hub):
+
+```text
+Browser          Hub                  N (owns T)            X (in N's [hosts.*])
+   |               |                      |                      |
+   |-- GET ------->|                      |                      |
+   |  files/list?path=/x&at=T&host=X      |                      |
+   |               | T not local          |                      |
+   |               |-- same URL --------->|                      |
+   |               |  + X-WebAgent-Parents|                      |
+   |               |                      | T local: this is N   |
+   |               |                      | strip at, host       |
+   |               |                      |-- GET -------------->|
+   |               |                      |  files/list?path=/x  |
+   |               |                      |  (no Parents header) |
+   |               |                      |                      | local handler
+   |               |                      |<-- status, body -----|
+   |               |                      |  Content-Type,       |
+   |               |                      |  Cache-Control       |
+   |               |<-- unchanged --------|                      |
+   |<-- unchanged -|                      |                      |
+```
+
+Rules at each receiving instance (`handleMachineRouting` in
+`src/http/task-routing.ts`):
+
+- A malformed `X-WebAgent-Parents` scope is `400 invalid_parents_scope`.
+- `at` names a task that is not live here within scope: forward the unchanged
+  URL along candidate child edges (stage 1, same as task-addressed requests).
+  No hit returns `404 task_not_routed`, unless a candidate gateway error was
+  retained, which is returned instead (see the stage-2 gateway limit in
+  [known-issues](../known-issues.md)).
+- `at` names a live local task in scope, or `at` is absent: this instance is
+  `N`. Strip `at` and `host`, keep every other parameter.
+- No `host`: rewrite `req.url` and run the local handler unchanged.
+- `host=X` not in `N`'s `[hosts.*]`: `400 host_not_configured`.
+- `host=X` configured: one direct hop to `X` without `X-WebAgent-Parents`, so
+  `X` sees an ordinary local request and cannot forward again. A terminal
+  reply passes its status and body through, with `Cache-Control` when present
+  and `Content-Type` (JSON when absent). Failures map through the same mapper
+  as stage-1 forwarding: network `502 host_error`, timeout `504 host_error`,
+  upstream `401` to `502 upstream_unauthorized`.
 
 **Miss vs. terminal and the `ops` seam.** Routing runs after authentication and
 before `opsAdapter.handle` (`src/http/task-routing.ts` + `src/host/addressing.ts`).
@@ -1366,6 +1431,7 @@ Two rules follow from it:
 | E15 | R1 may share a title with a hub sibling task; callers disambiguate by task id. | Approved |
 | E16 | Resetting or replacing an owner's SQLite database is not covered by history recovery. | Approved |
 | E17 | Unknown task ids fan out sequentially across all in-scope direct child edges before returning `404 task_not_routed` (no routing cache or learning). | Approved |
+| E18 | When signed content URLs are enabled, `GET /api/v1/files/info` returns a relative `contentUrl` signed by the owning instance; when addressed cross-host through a hub (`?at=`/`?host=`), that URL is not usable against the hub origin (deferred to the remote file viewer slice). | Approved |
 
 ## Current status
 

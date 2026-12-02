@@ -343,14 +343,14 @@ test("/new and /clear keep a typed coordinate when a path row is picked", async 
         })
         .toBeGreaterThan(0);
 
-      // `/clear <agent>:` with the suffix's own recents: rows are decorated
+      // `/clear <agent>:` with an empty suffix lists recent paths decorated
       // with the prefix, and picking one sends agent + directory.
-      await openMenu(page, "/clear mock:~/");
+      await openMenu(page, "/clear mock:");
       let decorated: RowView[] = [];
       await expect
         .poll(async () => {
           decorated = (await rows(page)).filter((row) =>
-            row.primary.startsWith("mock:~/"),
+            row.primary.startsWith("mock:"),
           );
           return decorated.length;
         })

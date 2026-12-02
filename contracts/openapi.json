@@ -34,6 +34,24 @@
           "minLength": 1,
           "maxLength": 256
         }
+      },
+      "AtTask": {
+        "name": "at",
+        "in": "query",
+        "required": false,
+        "description": "Routing-layer task id locating the owning instance N on which to execute this machine-level read. Stripped by the router on arrival; not an operation target.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      "HostNeighbor": {
+        "name": "host",
+        "in": "query",
+        "required": false,
+        "description": "Optional neighbor alias configured under [hosts.*] on instance N. When present, N strips at and host and forwards the GET one hop to that neighbor without X-WebAgent-Parents.",
+        "schema": {
+          "type": "string"
+        }
       }
     },
     "responses": {
@@ -116,6 +134,43 @@
             }
           }
         }
+      },
+      "MachineBadRequest": {
+        "description": "Invalid request parameters or routing headers (including code: host_not_configured when host is not in N's [hosts.*], and code: invalid_parents_scope for malformed X-WebAgent-Parents)",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "./schemas/common.json#/$defs/ErrorResponse"
+            }
+          }
+        }
+      },
+      "FileOrRouteNotFound": {
+        "description": "Target path does not exist on the owning instance (ErrorResponse) or addressed task was not found within scope (TaskNotRoutedError with code: task_not_routed)",
+        "content": {
+          "application/json": {
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "./schemas/tasks.json#/$defs/TaskNotRoutedError"
+                },
+                {
+                  "$ref": "./schemas/common.json#/$defs/ErrorResponse"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "FilePermissionDenied": {
+        "description": "Filesystem permission denied on the target path",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "./schemas/common.json#/$defs/ErrorResponse"
+            }
+          }
+        }
       }
     }
   },
@@ -177,8 +232,31 @@
                 }
               }
             }
+          },
+          "400": {
+            "$ref": "#/components/responses/MachineBadRequest"
+          },
+          "404": {
+            "$ref": "#/components/responses/TaskNotRouted"
+          },
+          "502": {
+            "$ref": "#/components/responses/BadGateway"
+          },
+          "504": {
+            "$ref": "#/components/responses/GatewayTimeout"
           }
-        }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/AtTask"
+          },
+          {
+            "$ref": "#/components/parameters/HostNeighbor"
+          },
+          {
+            "$ref": "#/components/parameters/ParentsScope"
+          }
+        ]
       }
     },
     "/api/v1/agents/{agentId}": {
@@ -356,8 +434,31 @@
                 }
               }
             }
+          },
+          "400": {
+            "$ref": "#/components/responses/MachineBadRequest"
+          },
+          "404": {
+            "$ref": "#/components/responses/TaskNotRouted"
+          },
+          "502": {
+            "$ref": "#/components/responses/BadGateway"
+          },
+          "504": {
+            "$ref": "#/components/responses/GatewayTimeout"
           }
-        }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/AtTask"
+          },
+          {
+            "$ref": "#/components/parameters/HostNeighbor"
+          },
+          {
+            "$ref": "#/components/parameters/ParentsScope"
+          }
+        ]
       }
     },
     "/api/v1/config": {
@@ -391,6 +492,15 @@
               "type": "integer",
               "minimum": 0
             }
+          },
+          {
+            "$ref": "#/components/parameters/AtTask"
+          },
+          {
+            "$ref": "#/components/parameters/HostNeighbor"
+          },
+          {
+            "$ref": "#/components/parameters/ParentsScope"
           }
         ],
         "responses": {
@@ -403,6 +513,18 @@
                 }
               }
             }
+          },
+          "400": {
+            "$ref": "#/components/responses/MachineBadRequest"
+          },
+          "404": {
+            "$ref": "#/components/responses/TaskNotRouted"
+          },
+          "502": {
+            "$ref": "#/components/responses/BadGateway"
+          },
+          "504": {
+            "$ref": "#/components/responses/GatewayTimeout"
           }
         }
       }
@@ -2201,6 +2323,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "$ref": "#/components/parameters/AtTask"
+          },
+          {
+            "$ref": "#/components/parameters/HostNeighbor"
+          },
+          {
+            "$ref": "#/components/parameters/ParentsScope"
           }
         ],
         "responses": {
@@ -2213,6 +2344,21 @@
                 }
               }
             }
+          },
+          "400": {
+            "$ref": "#/components/responses/MachineBadRequest"
+          },
+          "403": {
+            "$ref": "#/components/responses/FilePermissionDenied"
+          },
+          "404": {
+            "$ref": "#/components/responses/FileOrRouteNotFound"
+          },
+          "502": {
+            "$ref": "#/components/responses/BadGateway"
+          },
+          "504": {
+            "$ref": "#/components/responses/GatewayTimeout"
           }
         }
       }
@@ -2237,6 +2383,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "$ref": "#/components/parameters/AtTask"
+          },
+          {
+            "$ref": "#/components/parameters/HostNeighbor"
+          },
+          {
+            "$ref": "#/components/parameters/ParentsScope"
           }
         ],
         "responses": {
@@ -2249,6 +2404,21 @@
                 }
               }
             }
+          },
+          "400": {
+            "$ref": "#/components/responses/MachineBadRequest"
+          },
+          "403": {
+            "$ref": "#/components/responses/FilePermissionDenied"
+          },
+          "404": {
+            "$ref": "#/components/responses/FileOrRouteNotFound"
+          },
+          "502": {
+            "$ref": "#/components/responses/BadGateway"
+          },
+          "504": {
+            "$ref": "#/components/responses/GatewayTimeout"
           }
         }
       }

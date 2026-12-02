@@ -37,63 +37,94 @@ describe("coordinate parsing", () => {
     mod.parseCoordinate(raw, agents);
 
   it("reads a configured prefix as a coordinate and keeps the suffix", () => {
-    assert.deepEqual(parse("copilot:"), { agentId: "copilot", cwd: "" });
+    assert.deepEqual(parse("copilot:"), {
+      agentId: "copilot",
+      host: null,
+      cwd: "",
+    });
     assert.deepEqual(parse("copilot:~/repo"), {
       agentId: "copilot",
+      host: null,
       cwd: "~/repo",
     });
     // Interior whitespace is the user's path, not formatting.
     assert.deepEqual(parse("copilot:~/a  b"), {
       agentId: "copilot",
+      host: null,
       cwd: "~/a  b",
     });
     assert.deepEqual(parse("copilot:~/a\tb"), {
       agentId: "copilot",
+      host: null,
       cwd: "~/a\tb",
     });
     assert.deepEqual(parse("copilot:~/a\u3000b"), {
       agentId: "copilot",
+      host: null,
       cwd: "~/a\u3000b",
     });
     assert.deepEqual(parse("copilot:~/a "), {
       agentId: "copilot",
+      host: null,
       cwd: "~/a ",
     });
     assert.deepEqual(parse("copilot:C:\\repo\\a"), {
       agentId: "copilot",
+      host: null,
       cwd: "C:\\repo\\a",
     });
   });
 
   it("leaves anything without a configured prefix as one path", () => {
-    assert.deepEqual(parse("~/repo"), { agentId: null, cwd: "~/repo" });
-    assert.deepEqual(parse("/tmp/a:b"), { agentId: null, cwd: "/tmp/a:b" });
-    assert.deepEqual(parse(":~/repo"), { agentId: null, cwd: ":~/repo" });
+    assert.deepEqual(parse("~/repo"), {
+      agentId: null,
+      host: null,
+      cwd: "~/repo",
+    });
+    assert.deepEqual(parse("/tmp/a:b"), {
+      agentId: null,
+      host: null,
+      cwd: "/tmp/a:b",
+    });
+    assert.deepEqual(parse(":~/repo"), {
+      agentId: null,
+      host: null,
+      cwd: ":~/repo",
+    });
     assert.deepEqual(parse("./copilot:repo"), {
       agentId: null,
+      host: null,
       cwd: "./copilot:repo",
     });
     // An unknown prefix is a path, not a "not configured agent" error.
     assert.deepEqual(parse("notes:2026", ["pi", "copilot"]), {
       agentId: null,
+      host: null,
       cwd: "notes:2026",
     });
     assert.deepEqual(parse("copliot:repo"), {
       agentId: null,
+      host: null,
       cwd: "copliot:repo",
     });
     // Agent ids are matched exactly: no case folding.
     assert.deepEqual(parse("Copilot:~/repo"), {
       agentId: null,
+      host: null,
       cwd: "Copilot:~/repo",
     });
   });
 
   it("reads a configured `notes` prefix as a coordinate", () => {
-    assert.deepEqual(parse("notes:2026"), { agentId: "notes", cwd: "2026" });
+    assert.deepEqual(parse("notes:2026"), {
+      agentId: "notes",
+      host: null,
+      cwd: "2026",
+    });
     // ...which is exactly why `./` exists as the one-sided escape.
     assert.deepEqual(parse("./notes:2026"), {
       agentId: null,
+      host: null,
       cwd: "./notes:2026",
     });
   });

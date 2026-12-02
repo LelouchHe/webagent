@@ -2001,6 +2001,16 @@ spot gaps, and decide what still needs to be added without reading every spec.
   - chain `hub → owner → owner2` live output renders in a hub browser and `@..`
     from `R2` navigates to `R1`
 
+- `remote-create-ui.spec.ts`
+  - `/new pi@<peer>:`, `/new @<peer>:` (peer default agent), and `+ title pi@<peer>:` (creates without switching)
+  - missing-agent warning when typing `copilot@<peer>` and submit rejection on `copilot@<peer>:`
+  - remote task `/new` live directory completion from owner, `/clear` with owner-only agent and pure owner-only path preserving task id, `/clear @host` rejection
+  - true two-stage neighbor addressing (`?at=R1&host=leaf`) from a remote parent to a neighbor unknown on the hub, and remote status bar agent display
+
+- Unit/integration coverage for contract-15 (`test/remote-addressing-machine.test.ts`, `test/remote-create-coordinate.test.ts`)
+  - two-stage `?at=&host=` routing across local, 1-hop `R1`, 2-hop `R2`, host-only, and `R1 -> hub` round-trip; query param passthrough; `Cache-Control` forwarding; auth-before-routing; file `404`/`403` vs `task_not_routed`, `host_not_configured`, `invalid_parents_scope`, and injected 1-hop timeout/401 gateway errors
+  - unified coordinate-input component generation fences (`/new`, `/clear`, `+`), fill-gestures-never-write, bare/relative/absolute `/clear` with `..` folding and `~user` rejection, cross-host bare relative path rejection, `@X:` missing-default rejection, and live target-host switching without leaking hub recents
+
 ### Screenshots (separate script, not in E2E suite)
 
 - `scripts/screenshots.spec.ts` — run via `npm run screenshots`

@@ -34,7 +34,6 @@ describe("recent-paths pickers paint from the last list, then revalidate", () =>
   let state: any;
   let dom: any;
   let commands: any;
-  let slashCommands: any;
   let fetchCalls: string[];
   let recentsHandler: () => Promise<unknown>;
 
@@ -44,7 +43,6 @@ describe("recent-paths pickers paint from the last list, then revalidate", () =>
     state = stateMod.state;
     dom = stateMod.dom;
     await import("../public/js/render.ts");
-    slashCommands = await import("../public/js/slash-commands.ts");
     commands = await import("../public/js/commands.ts");
   });
 
@@ -55,7 +53,7 @@ describe("recent-paths pickers paint from the last list, then revalidate", () =>
   beforeEach(() => {
     resetState(state, dom);
     commands.__resetCommandsForTest();
-    slashCommands.resetRecentPathsSourceForTest();
+    // resetCommandsForTest already resets coordinate sources for a cold cache.
     fetchCalls = [];
     recentsHandler = () => Promise.resolve(okJson(recents("/work/one")));
     globalThis.fetch = ((url: string) => {
@@ -194,20 +192,20 @@ describe("recent-paths pickers paint from the last list, then revalidate", () =>
 
   it("a selected row without a key falls back to the first selectable row", async () => {
     recentsHandler = () => Promise.resolve(okJson(recents("/tmp/x")));
-    await warmMenu("/clear ");
+    await warmMenu("/new ");
 
     const held = holdRecents();
-    openMenu("/clear /tmp");
+    openMenu("/new ");
     // The freeform action row carries no key; the path row carries its cwd.
-    assert.deepEqual(rows(), ["clear and start at '/tmp'", "/tmp/x"]);
-    assert.equal(selectedPrimary(), "clear and start at '/tmp'");
+    assert.deepEqual(rows(), ["create task", "~/current", "/tmp/x"]);
+    assert.equal(selectedPrimary(), "create task");
 
     held.release(recents("/tmp/x"));
     await tick();
 
     // With no key there is nothing to follow, so the first selectable row
     // stays selected.
-    assert.equal(selectedPrimary(), "clear and start at '/tmp'");
+    assert.equal(selectedPrimary(), "create task");
   });
 
   // --- `/new` --------------------------------------------------------------

@@ -59,22 +59,40 @@ export interface ForwardTaskRequestInput {
   readonly signal?: AbortSignal;
 }
 
+export interface ForwardTerminalResponse {
+  readonly kind: "terminal";
+  readonly status: number;
+  readonly contentType: string;
+  readonly cacheControl?: string;
+  readonly body: Buffer;
+}
+
+export interface ForwardGatewayError {
+  readonly kind: "gateway_error";
+  readonly status: 502 | 504;
+  readonly code: "host_error" | "upstream_unauthorized";
+  readonly error: string;
+  readonly host: string;
+}
+
 export type ForwardTaskResponse =
-  | {
-      readonly kind: "terminal";
-      readonly status: number;
-      readonly contentType: string;
-      readonly body: Buffer;
-    }
+  | ForwardTerminalResponse
   | { readonly kind: "miss" }
   | { readonly kind: "aborted" }
-  | {
-      readonly kind: "gateway_error";
-      readonly status: 502 | 504;
-      readonly code: "host_error" | "upstream_unauthorized";
-      readonly error: string;
-      readonly host: string;
-    };
+  | ForwardGatewayError;
+
+export interface ForwardHostRequestInput {
+  readonly host: string;
+  readonly method: string;
+  readonly url: string;
+  readonly signal?: AbortSignal;
+}
+
+export type ForwardHostResponse =
+  | ForwardTerminalResponse
+  | { readonly kind: "host_not_configured"; readonly host: string }
+  | { readonly kind: "aborted" }
+  | ForwardGatewayError;
 
 export interface TaskRoutePlanOptions {
   /**
@@ -93,6 +111,7 @@ export interface TaskRoutingPort {
   hasCandidateEdges(scope: TaskRoutingScope): boolean;
   rootTaskId(): string;
   forwardRequest(input: ForwardTaskRequestInput): Promise<ForwardTaskResponse>;
+  forwardToHost(input: ForwardHostRequestInput): Promise<ForwardHostResponse>;
 }
 
 // --- Attachment metadata port ---

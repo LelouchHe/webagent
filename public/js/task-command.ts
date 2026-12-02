@@ -12,17 +12,13 @@ import {
   TaskPathParseError,
   type TaskPath,
 } from "../../src/task-path.ts";
-import { resolveBrowseTarget, wantsHidden } from "./file-browser.ts";
+import { previewValue, taskAgentFailureLines } from "./create-command.ts";
 import {
-  parseCoordinate,
-  previewCreateCwd,
-  previewValue,
-  resolveCoordinateTarget,
-  resolveCreateCwd,
-  taskAgentFailureLines,
-} from "./create-command.ts";
-import { configuredAgentIds } from "./agent-directory.ts";
-import { agentHintRow } from "./agent-hint.ts";
+  buildCoordinateMenuCandidates,
+  captureSubmissionContext,
+  isConnCurrent,
+  resolveCoordinateSubmission,
+} from "./coordinate-input.ts";
 import {
   compareTaskNodes,
   createNeighborhoodSource,
@@ -37,14 +33,8 @@ import {
   type TaskNeighborhood,
   type TaskNode,
 } from "./task-neighborhood.ts";
-import {
-  deriveLive,
-  errorsAsEmpty,
-  onceSource,
-  type LiveSource,
-} from "./live-source.ts";
+import { deriveLive, type LiveSource } from "./live-source.ts";
 import { setInputValue, state } from "./state.ts";
-import { recentPathsSource } from "./slash-commands.ts";
 import { switchToTask } from "./task-navigation.ts";
 import { isTaskCommand } from "./input-command.ts";
 import { addSystem } from "./render.ts";
@@ -210,117 +200,6 @@ function bareCreateCandidates(): Candidate[] {
   ];
 }
 
-/**
- * cwd rows for `+`: the current cwd plus recents when no cwd is typed yet, or
- * the real directory layer to drill into once a prefix is present. The recents
- * are a live source, so a picker paints the last list and follows the refresh;
- * a directory listing stays a one-shot read.
- */
-function buildCreateCwdCandidates(
-  title: string,
-  rawCwd: string,
-  /** `<agent>:` to keep glued to every fill, so completing a path after a
-   *  settled coordinate never drops the chosen agent. */
-  coordinatePrefix = "",
-): LiveSource<Candidate[]> {
-  const titleWord = quoteShellWord(title);
-  const base = state.taskCwd ?? "";
-
-  if (rawCwd === "") {
-    const display = state.taskCwdDisplay ?? base;
-    return deriveLive(errorsAsEmpty(recentPathsSource), (recents) => {
-      const rows: Candidate[] = [];
-      if (base) {
-        rows.push({
-          spec: {
-            primary: display,
-            key: base,
-            current: true,
-            fill: `+${titleWord} ${coordinatePrefix}${display}`,
-            continueOnFill: true,
-          },
-          prefix: "*",
-          kind: "data",
-        });
-      }
-      for (const p of recents) {
-        if (p.cwd.toLowerCase() === base.toLowerCase()) continue;
-        rows.push({
-          spec: {
-            primary: p.cwdDisplay,
-            key: p.cwd,
-            fill: `+${titleWord} ${coordinatePrefix}${p.cwdDisplay}`,
-            continueOnFill: true,
-          },
-          prefix: "",
-          kind: "data",
-        });
-      }
-      return rows;
-    });
-  }
-
-  // A directory listing is one-shot: each input builds a fresh source, so a
-  // late answer cannot reach a newer prefix.
-  return onceSource(() =>
-    listCreateDirectories(titleWord, rawCwd, base, coordinatePrefix),
-  );
-}
-
-/** The directory layer for a typed cwd prefix; never cached. */
-async function listCreateDirectories(
-  titleWord: string,
-  rawCwd: string,
-  base: string,
-  coordinatePrefix: string,
-): Promise<Candidate[]> {
-  let directory: string;
-  let filter: string;
-  try {
-    ({ directory, filter } = resolveBrowseTarget(rawCwd, base || null));
-  } catch {
-    return [];
-  }
-
-  let entries: api.FileListEntry[];
-  try {
-    // Same dot rule as `/view`: a leading `.` in the segment being typed is
-    // how a hidden directory (`~/.config`) becomes reachable.
-    entries = (
-      await api.listFiles(directory, { includeHidden: wantsHidden(filter) })
-    ).entries;
-  } catch {
-    // The prefix may not resolve to a readable directory yet.
-    return [];
-  }
-
-  const lastSep = rawCwd.lastIndexOf("/");
-  const completedPrefix = lastSep >= 0 ? rawCwd.slice(0, lastSep + 1) : "";
-
-  return entries
-    .filter(
-      (e) =>
-        e.kind === "dir" &&
-        (filter === "" ||
-          e.name.toLowerCase().startsWith(filter.toLowerCase())),
-    )
-    .map((entry) => {
-      const rowPath = `${completedPrefix}${entry.name}/`;
-      return {
-        spec: {
-          primary: entry.name,
-          key: rowPath,
-          // The cwd is verbatim, so the completed path is appended raw: a
-          // space in a directory name never needs quoting after the title.
-          fill: `+${titleWord} ${coordinatePrefix}${rowPath}`,
-          continueOnFill: true,
-        },
-        prefix: "",
-        kind: "data",
-      };
-    });
-}
-
 function buildCreateCandidates(parsed: {
   marker: string;
   target: string;
@@ -350,57 +229,29 @@ function buildCreateCandidates(parsed: {
     ];
   }
 
-  // The raw cwd field: only the separator after the title is removed, so a
-  // coordinate's suffix keeps its bytes. A field with no path creates where
-  // this task runs, and so does an empty coordinate suffix.
-  const rawCwd = parsed.remainder.replace(/^\s+/u, "");
-  // One read of the same grammar submission uses: a settled coordinate points
-  // path completion at its suffix and keeps `<agent>:` on every fill.
-  const coordinate = parseCoordinate(rawCwd, configuredAgentIds());
-  const coordinatePrefix =
-    coordinate.agentId === null ? "" : `${coordinate.agentId}:`;
-  const candidates: Candidate[] = [
-    {
-      spec: {
-        primary:
-          rawCwd === ""
-            ? `create ${previewValue(title)}`
-            : `create ${previewValue(title)} at ${previewValue(previewCreateCwd(rawCwd, configuredAgentIds()))}`,
-        fill: `+${quoteShellWord(title)}${parsed.remainder}`,
-        onSelect: () => executeCreateTask(title, parsed.remainder),
-      },
-      prefix: "\u21b5",
-      kind: "freeform",
-    },
-  ];
-
   // The cwd field only exists once the separating space has been typed.
-  if (parsed.remainder === "") return candidates;
+  if (parsed.remainder === "") {
+    return [
+      {
+        spec: {
+          primary: `create ${previewValue(title)}`,
+          fill: `+${quoteShellWord(title)}`,
+          onSelect: () => executeCreateTask(title, ""),
+        },
+        prefix: "\u21b5",
+        kind: "freeform",
+      },
+    ];
+  }
 
-  // Once a coordinate is settled, path completion applies to its suffix and
-  // every fill re-states `<agent>:` instead of dropping it.
-  const pathInput =
-    coordinate.agentId === null ? rawCwd.trim() : coordinate.cwd;
-  const cwdCandidates = buildCreateCwdCandidates(
+  const rawCwd = parsed.remainder.replace(/^\s+/u, "");
+  return buildCoordinateMenuCandidates({
+    mode: "plus",
+    fillPrefix: `+${quoteShellWord(title)} `,
+    rawField: rawCwd,
     title,
-    pathInput,
-    coordinatePrefix,
-  );
-  const withCwdRows = (rows: Candidate[]): Candidate[] => {
-    const built = [...candidates];
-    if (rows.length > 0) {
-      built.push({ spec: { primary: "" }, prefix: "", kind: "separator" });
-      built.push(...rows);
-    }
-    // The menu ends with the one-line hint: agents are typed, paths are
-    // completed, and no agent row is ever offered.
-    const hint = agentHintRow(rawCwd, configuredAgentIds(), state.taskAgentId);
-    if (hint !== null) built.push(hint);
-    return built;
-  };
-  // The hint names an agent the task is not running on, so a binding change is
-  // another input to this list; the watch follows both.
-  return deriveLive(cwdCandidates, withCwdRows);
+    onSubmit: (field) => executeCreateTask(title, ` ${field}`),
+  });
 }
 
 /** Resolve one submitted @ target using the full Task path semantics. */
@@ -661,8 +512,8 @@ async function executeCreateTask(
   title: string,
   remainder: string,
 ): Promise<void> {
-  const currentTaskId = state.taskId;
-  if (!currentTaskId) {
+  const ctx = captureSubmissionContext();
+  if (!ctx.sourceTaskId) {
     addSystem("err: No active task");
     return;
   }
@@ -680,50 +531,21 @@ async function executeCreateTask(
   }
 
   const rawCwd = remainder.replace(/^\s+/u, "");
-  const coordinate = parseCoordinate(rawCwd, configuredAgentIds());
-  // Submission-time facts for a late failure. The view can move to another
-  // task while the probe/POST is pending, and the rescue must name the agent
-  // and directory that actually failed.
-  const failedAgentId = coordinate.agentId ?? state.taskAgentId;
-  const failedCwd = state.taskCwd;
-  let agentId: string | undefined;
-  let cwd: string;
-  if (coordinate.agentId !== null) {
-    const resolved = await resolveCoordinateTarget({
-      agentId: coordinate.agentId,
-      rawSuffix: coordinate.cwd,
-    });
-    if ("error" in resolved) {
-      addSystem(`err: create failed — ${resolved.error}`);
-      return;
-    }
-    agentId = resolved.agentId;
-    cwd = resolved.cwd;
-  } else {
-    const trimmedCwd = rawCwd.trim();
-    if (trimmedCwd === "") {
-      if (!state.taskCwd) {
-        addSystem("err: create failed — No active task cwd");
-        return;
-      }
-      cwd = state.taskCwd;
-    } else {
-      const resolved = await resolveCreateCwd(trimmedCwd);
-      if ("error" in resolved) {
-        addSystem(`err: create failed — ${resolved.error}`);
-        return;
-      }
-      cwd = resolved.cwd;
-    }
+  const resolved = await resolveCoordinateSubmission(ctx, rawCwd, "plus");
+  if (resolved.kind === "aborted") return;
+  if (resolved.kind === "error") {
+    addSystem(`err: create failed — ${resolved.error}`);
+    return;
   }
+  if (!isConnCurrent(ctx)) return;
 
-  // Title first, cwd verbatim: creation is idle and does not switch. The
-  // first instruction follows as a separate `@<title> <body>` send.
+  const failedAgentId = resolved.agentId ?? ctx.sourceAgentId;
   const body = {
-    parentId: currentTaskId,
-    cwd,
+    parentId: ctx.sourceTaskId,
     title,
-    ...(agentId !== undefined ? { agentId } : {}),
+    ...(resolved.cwd !== undefined ? { cwd: resolved.cwd } : {}),
+    ...(resolved.agentId !== null ? { agentId: resolved.agentId } : {}),
+    ...(resolved.host !== null ? { host: resolved.host } : {}),
   };
 
   try {
@@ -733,11 +555,12 @@ async function executeCreateTask(
     // would duplicate that fact and disappear on reload.
     await api.createTask(body);
   } catch (err) {
+    if (!isConnCurrent(ctx)) return;
     for (const line of taskAgentFailureLines(
       "create",
       err,
       failedAgentId,
-      failedCwd,
+      ctx.sourceCwd,
     )) {
       addSystem(line);
     }

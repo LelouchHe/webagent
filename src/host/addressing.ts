@@ -1,9 +1,12 @@
 import type {
+  ForwardGatewayError,
+  ForwardHostRequestInput,
+  ForwardHostResponse,
   ForwardTaskRequestInput,
   ForwardTaskResponse,
+  ForwardTerminalResponse,
   TaskRoutePlan,
   TaskRoutePlanOptions,
-  TaskRoutingEdge,
   TaskRoutingPort,
   TaskRoutingScope,
 } from "../api/index.ts";
@@ -15,6 +18,7 @@ import type {
 } from "./remote/forward.ts";
 
 export interface RemoteForwardTransport {
+  hasHost?: (host: string) => boolean;
   forwardHttpRequest?: (
     host: string,
     input: ForwardHttpAttemptInput,
@@ -34,33 +38,59 @@ function tryParseJsonObject(body: Buffer): Record<string, unknown> | undefined {
   }
 }
 
-type GatewayFailure = Extract<ForwardTaskResponse, { kind: "gateway_error" }>;
-
-function classifyForwardResponse(
-  edge: TaskRoutingEdge,
-  status: number,
-  contentType: string,
-  body: Buffer,
-):
-  | { kind: "miss" }
-  | { kind: "failure"; failure: GatewayFailure }
-  | {
-      kind: "terminal";
-      response: Extract<ForwardTaskResponse, { kind: "terminal" }>;
-    } {
-  if (status === HTTP_STATUS.UNAUTHORIZED) {
+function mapForwardAttempt(
+  host: string,
+  attempt: ForwardHttpAttemptResult,
+): { kind: "aborted" } | ForwardGatewayError | ForwardTerminalResponse {
+  if (attempt.kind === "aborted") {
+    return { kind: "aborted" };
+  }
+  if (attempt.kind === "timeout") {
     return {
-      kind: "failure",
-      failure: {
-        kind: "gateway_error",
-        status: HTTP_STATUS.BAD_GATEWAY,
-        code: "upstream_unauthorized",
-        error: `Upstream host ${edge.host} rejected credentials`,
-        host: edge.host,
-      },
+      kind: "gateway_error",
+      status: HTTP_STATUS.GATEWAY_TIMEOUT,
+      code: "host_error",
+      error: `Upstream host ${host} timed out: ${attempt.reason}`,
+      host,
     };
   }
+  if (attempt.kind === "network") {
+    return {
+      kind: "gateway_error",
+      status: HTTP_STATUS.BAD_GATEWAY,
+      code: "host_error",
+      error: `Upstream host ${host} is unreachable: ${attempt.reason}`,
+      host,
+    };
+  }
+  if (attempt.status === HTTP_STATUS.UNAUTHORIZED) {
+    return {
+      kind: "gateway_error",
+      status: HTTP_STATUS.BAD_GATEWAY,
+      code: "upstream_unauthorized",
+      error: `Upstream host ${host} rejected credentials`,
+      host,
+    };
+  }
+  return {
+    kind: "terminal",
+    status: attempt.status,
+    contentType: attempt.contentType,
+    ...(attempt.cacheControl !== undefined
+      ? { cacheControl: attempt.cacheControl }
+      : {}),
+    body: attempt.body,
+  };
+}
 
+function classifyCandidateTerminal(
+  host: string,
+  response: ForwardTerminalResponse,
+):
+  | { kind: "miss" }
+  | { kind: "failure"; failure: ForwardGatewayError }
+  | { kind: "terminal"; response: ForwardTerminalResponse } {
+  const { status, body } = response;
   const parsed = tryParseJsonObject(body);
   if (status === HTTP_STATUS.NOT_FOUND && parsed?.code === "task_not_routed") {
     return { kind: "miss" };
@@ -83,16 +113,13 @@ function classifyForwardResponse(
         error:
           typeof parsed.error === "string"
             ? parsed.error
-            : `Upstream host ${edge.host} returned HTTP ${status}`,
-        host: typeof parsed.host === "string" ? parsed.host : edge.host,
+            : `Upstream host ${host} returned HTTP ${status}`,
+        host: typeof parsed.host === "string" ? parsed.host : host,
       },
     };
   }
 
-  return {
-    kind: "terminal",
-    response: { kind: "terminal", status, contentType, body },
-  };
+  return { kind: "terminal", response };
 }
 
 export function createTaskRouter(deps: {
@@ -132,7 +159,7 @@ export function createTaskRouter(deps: {
     async forwardRequest(
       input: ForwardTaskRequestInput,
     ): Promise<ForwardTaskResponse> {
-      let firstFailure: GatewayFailure | null = null;
+      let firstFailure: ForwardGatewayError | null = null;
 
       for (const edge of input.edges) {
         if (input.signal?.aborted) {
@@ -159,36 +186,14 @@ export function createTaskRouter(deps: {
           signal: input.signal,
         });
 
-        if (attempt.kind === "aborted") {
-          return { kind: "aborted" };
-        }
-        if (attempt.kind === "timeout") {
-          firstFailure ??= {
-            kind: "gateway_error",
-            status: HTTP_STATUS.GATEWAY_TIMEOUT,
-            code: "host_error",
-            error: `Upstream host ${edge.host} timed out: ${attempt.reason}`,
-            host: edge.host,
-          };
-          continue;
-        }
-        if (attempt.kind === "network") {
-          firstFailure ??= {
-            kind: "gateway_error",
-            status: HTTP_STATUS.BAD_GATEWAY,
-            code: "host_error",
-            error: `Upstream host ${edge.host} is unreachable: ${attempt.reason}`,
-            host: edge.host,
-          };
+        const mapped = mapForwardAttempt(edge.host, attempt);
+        if (mapped.kind === "aborted") return mapped;
+        if (mapped.kind === "gateway_error") {
+          firstFailure ??= mapped;
           continue;
         }
 
-        const classified = classifyForwardResponse(
-          edge,
-          attempt.status,
-          attempt.contentType,
-          attempt.body,
-        );
+        const classified = classifyCandidateTerminal(edge.host, mapped);
         if (classified.kind === "miss") continue;
         if (classified.kind === "failure") {
           firstFailure ??= classified.failure;
@@ -201,6 +206,25 @@ export function createTaskRouter(deps: {
         return firstFailure;
       }
       return { kind: "miss" };
+    },
+
+    async forwardToHost(
+      input: ForwardHostRequestInput,
+    ): Promise<ForwardHostResponse> {
+      if (input.signal?.aborted) {
+        return { kind: "aborted" };
+      }
+      if (!remote?.forwardHttpRequest || !remote.hasHost?.(input.host)) {
+        return { kind: "host_not_configured", host: input.host };
+      }
+
+      const attempt = await remote.forwardHttpRequest(input.host, {
+        method: input.method,
+        path: input.url,
+        clientOpId: null,
+        signal: input.signal,
+      });
+      return mapForwardAttempt(input.host, attempt);
     },
   };
 }

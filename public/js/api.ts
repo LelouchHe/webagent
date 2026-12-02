@@ -19,6 +19,8 @@ import type {
   FileInfoResponse,
   FileListEntry,
   FileListResponse,
+  HostStatusEntry,
+  HostStatusListResponse,
   InboxConsumeResponse,
   InboxListResponse,
   InboxMessage,
@@ -371,11 +373,34 @@ export async function listTasks(archived = false): Promise<TaskSummary[]> {
   return (await listTaskTree(archived)).tasks;
 }
 
-export type AgentDirectoryItem = AgentDirectoryEntry;
-export type { AgentDirectoryResponse };
+export interface MachineAddress {
+  at?: string | null;
+  host?: string | null;
+}
 
-export function getAgents(): Promise<AgentDirectoryResponse> {
-  return request("/api/v1/agents");
+function withMachineAddress(url: string, address?: MachineAddress): string {
+  if (!address) return url;
+  const parts: string[] = [];
+  if (address.at) parts.push(`at=${encodeURIComponent(address.at)}`);
+  if (address.host) parts.push(`host=${encodeURIComponent(address.host)}`);
+  if (parts.length === 0) return url;
+  const sep = url.includes("?") ? "&" : "?";
+  return `${url}${sep}${parts.join("&")}`;
+}
+
+export type AgentDirectoryItem = AgentDirectoryEntry;
+export type { AgentDirectoryResponse, HostStatusEntry, HostStatusListResponse };
+
+export function getAgents(
+  address?: MachineAddress,
+): Promise<AgentDirectoryResponse> {
+  return request(withMachineAddress("/api/v1/agents", address));
+}
+
+export function getHosts(
+  address?: MachineAddress,
+): Promise<HostStatusListResponse> {
+  return request(withMachineAddress("/api/v1/hosts", address));
 }
 
 export function getConfig(): Promise<SystemConfigResponse> {
@@ -394,17 +419,28 @@ export function getTask(
 export type FileInfo = FileInfoResponse;
 export type { FileListEntry, FileListResponse };
 
-export function getFileInfo(path: string): Promise<FileInfo> {
-  return request(`/api/v1/files/info?path=${encodeURIComponent(path)}`);
+export function getFileInfo(
+  path: string,
+  address?: MachineAddress,
+): Promise<FileInfo> {
+  return request(
+    withMachineAddress(
+      `/api/v1/files/info?path=${encodeURIComponent(path)}`,
+      address,
+    ),
+  );
 }
 
 export function listFiles(
   path: string,
-  opts?: { includeHidden?: boolean },
+  opts?: { includeHidden?: boolean } & MachineAddress,
 ): Promise<FileListResponse> {
   const hidden = opts?.includeHidden ? "&hidden=1" : "";
   return request(
-    `/api/v1/files/list?path=${encodeURIComponent(path)}${hidden}`,
+    withMachineAddress(
+      `/api/v1/files/list?path=${encodeURIComponent(path)}${hidden}`,
+      opts,
+    ),
   );
 }
 
@@ -586,12 +622,15 @@ export function getVersion(): Promise<SystemVersionResponse> {
   return request("/api/v1/version");
 }
 
-export function getRecentPaths(limit?: number): Promise<RecentPathEntry[]> {
-  const url =
+export function getRecentPaths(
+  limit?: number,
+  address?: MachineAddress,
+): Promise<RecentPathEntry[]> {
+  const base =
     limit && limit > 0
       ? `/api/v1/recent-paths?limit=${limit}`
       : "/api/v1/recent-paths";
-  return request(url);
+  return request(withMachineAddress(base, address));
 }
 
 // --- Agents ---

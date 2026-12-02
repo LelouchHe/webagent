@@ -10,7 +10,7 @@ export interface ForwardHttpAttemptInput {
   readonly path: string;
   readonly body?: Buffer;
   readonly contentType?: string;
-  readonly parentsScope: string;
+  readonly parentsScope?: string;
   readonly clientOpId: string | null;
   readonly signal?: AbortSignal;
   readonly timeoutMs?: number;
@@ -21,6 +21,7 @@ export type ForwardHttpAttemptResult =
       readonly kind: "response";
       readonly status: number;
       readonly contentType: string;
+      readonly cacheControl?: string;
       readonly body: Buffer;
     }
   | { readonly kind: "aborted" }
@@ -98,7 +99,9 @@ function buildForwardHeaders(
 ): Headers {
   const headers = new Headers();
   headers.set("Authorization", `Bearer ${token}`);
-  headers.set(PARENTS_SCOPE_HEADER, input.parentsScope);
+  if (input.parentsScope !== undefined) {
+    headers.set(PARENTS_SCOPE_HEADER, input.parentsScope);
+  }
   if (input.clientOpId !== null) {
     headers.set("X-Client-Op-Id", input.clientOpId);
   }
@@ -165,10 +168,12 @@ export async function executeForwardHttpAttempt(
       const responseBytes = Buffer.from(await response.arrayBuffer());
       const contentType =
         response.headers.get("content-type") ?? "application/json";
+      const cacheControl = response.headers.get("cache-control") ?? undefined;
       return {
         kind: "response",
         status: response.status,
         contentType,
+        ...(cacheControl !== undefined ? { cacheControl } : {}),
         body: responseBytes,
       };
     } catch (error) {

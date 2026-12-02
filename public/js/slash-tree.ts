@@ -42,6 +42,9 @@ export interface CmdNode {
    *  normalized: it re-joins tokens and trims, so a coordinate's suffix would
    *  lose its interior spacing before path completion could use it. */
   field?: (rawRemainder: string) => FieldView;
+  /** Full reactive candidate builder owning this node's menu (used by `/new`
+   *  and `/clear` to share the unified coordinate-input component with `+`). */
+  candidates?: (rawRemainder: string) => Candidate[] | LiveSource<Candidate[]>;
   /** Leaf action — node selected directly executes (e.g. /notify on). */
   onSelect?: () => void | Promise<void>;
 }
@@ -188,8 +191,11 @@ export function buildCandidates(
     for (const child of children) {
       if (q && !child.name.toLowerCase().includes(q)) continue;
       const hasChildren = (child.children?.length ?? 0) > 0;
-      // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing -- checking truthy presence
-      const hasMore = hasChildren || child.fetch || child.freeform;
+      const hasMore =
+        hasChildren ||
+        Boolean(child.fetch) ||
+        Boolean(child.freeform) ||
+        Boolean(child.candidates);
       subcommands.push({
         spec: { primary: child.name, secondary: child.desc },
         prefix: hasMore ? "›" : "",

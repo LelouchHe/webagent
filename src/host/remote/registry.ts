@@ -238,6 +238,10 @@ export class HostRegistry implements RemoteTaskCreateTransport {
     return this.connections.size > 0;
   }
 
+  hasHost(host: string): boolean {
+    return this.connections.has(host);
+  }
+
   hasRemoteChild(localParentTaskId: string): boolean {
     if (this.connections.size === 0) return false;
     return this.linksForParent(localParentTaskId).length > 0;

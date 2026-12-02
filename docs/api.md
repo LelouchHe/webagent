@@ -144,6 +144,11 @@ All paths, query parameters, request/response schemas, and status codes are auth
 
 ### Agents, Config and System
 
+Machine-level read endpoints (`GET /api/v1/agents`, `GET /api/v1/hosts`, `GET /api/v1/recent-paths`, `GET /api/v1/files/info`, `GET /api/v1/files/list`) accept optional routing-layer query parameters:
+
+- `at=<taskId>` — locate the instance `N` owning `<taskId>` (using downward `X-WebAgent-Parents` routing when not local). `at` is only a location marker, not an operation target; it is stripped on arrival. Returns `404 task_not_routed` if `<taskId>` is not reachable within scope.
+- `host=<neighbor>` — optional neighbor alias configured under `[hosts.*]` on `N`. After stripping `at` and `host`, `N` forwards the `GET` one hop to that neighbor without `X-WebAgent-Parents` and returns status, `Content-Type`, `Cache-Control`, and raw body verbatim (including filesystem `404`/`403`). Returns `400 host_not_configured` if `<neighbor>` is not configured on `N`, or `502`/`504` (`host_error`, `upstream_unauthorized`) on gateway failure.
+
 - `GET /api/v1` — discovery index of primary endpoint prefixes
 - `GET /api/v1/openapi.json` — public self-contained bundled OpenAPI 3.1 specification (no Bearer auth; all `$ref`s resolved into `components.schemas`)
 - `GET /api/v1/agents` — cold-safe configured agent directory (`defaultAgentId`, `agents[{ id, info }]`; read-only, never starts a process; allowed for `api`, `admin`)

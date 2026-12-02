@@ -184,33 +184,63 @@ export async function compactCurrentTask(prompt?: string): Promise<void> {
   }
 }
 
-export async function replaceCurrentTask({
-  cwd,
-  showCwd = false,
-  agentId = null,
-}: {
-  /** Omitted means "the directory this client currently believes in". */
-  cwd?: string;
-  showCwd?: boolean;
-  agentId?: string | null;
-} = {}): Promise<void> {
-  if (!state.taskId) {
+function makeClearCurrentCheck(isStillCurrent?: () => boolean): () => boolean {
+  if (isStillCurrent) return isStillCurrent;
+  const capturedGen = state.taskSwitchGen;
+  const capturedEpoch = state.connectionEpoch;
+  return () =>
+    state.taskSwitchGen === capturedGen &&
+    state.connectionEpoch === capturedEpoch;
+}
+
+function reportClearFailure(
+  err: unknown,
+  failedAgentId: string | null,
+  sourceCwd: string | null,
+): void {
+  for (const line of taskAgentFailureLines(
+    "clear",
+    err,
+    failedAgentId,
+    sourceCwd,
+  )) {
+    addSystem(line);
+  }
+}
+
+export async function replaceCurrentTask(
+  opts: {
+    /** Omitted means "the directory this client currently believes in". */
+    cwd?: string;
+    showCwd?: boolean;
+    agentId?: string | null;
+    sourceTaskId?: string | null;
+    sourceCwd?: string | null;
+    sourceAgentId?: string | null;
+    isStillCurrent?: () => boolean;
+  } = {},
+): Promise<void> {
+  const checkCurrent = makeClearCurrentCheck(opts.isStillCurrent);
+  const oldId =
+    opts.sourceTaskId !== undefined ? opts.sourceTaskId : state.taskId;
+  if (!oldId) {
     addSystem("warn: No active task");
     return;
   }
-  const oldId = state.taskId;
-  const nextCwd = cwd ?? state.taskCwd ?? undefined;
-  // Submission-time facts for a late failure: the view can move elsewhere
-  // while the rotation is pending, and the rescue must not borrow the new
-  // task's agent or directory.
-  const failedAgentId = agentId ?? state.taskAgentId;
-  const failedCwd = state.taskCwd;
+  const sourceCwd =
+    opts.sourceCwd !== undefined ? opts.sourceCwd : state.taskCwd;
+  const sourceAgentId =
+    opts.sourceAgentId !== undefined ? opts.sourceAgentId : state.taskAgentId;
+  const agentId = opts.agentId ?? null;
+  const nextCwd = opts.cwd ?? sourceCwd ?? undefined;
+  const failedAgentId = agentId ?? sourceAgentId;
+  if (!checkCurrent()) return;
   if (state.busy) {
     addSystem("err: Cancel active work before clearing the task");
     return;
   }
   addSystem(
-    showCwd && nextCwd
+    opts.showCwd && nextCwd
       ? `Clearing task and starting at ${nextCwd}…`
       : "Clearing task…",
   );
@@ -219,20 +249,14 @@ export async function replaceCurrentTask({
       ...(nextCwd === undefined ? {} : { cwd: nextCwd }),
       agentId,
     })) as unknown as ClearTaskResult;
+    if (!checkCurrent()) return;
     resetClearedExecution();
-    // Snapshot refresh is idempotent with the task_created broadcast, so
-    // the client settles deterministically regardless of which arrives first.
-    await hydrateTaskRuntime(oldId);
+    await hydrateTaskRuntime(oldId, checkCurrent);
+    if (!checkCurrent()) return;
     applyClearResult(oldId, result);
   } catch (err: unknown) {
-    for (const line of taskAgentFailureLines(
-      "clear",
-      err,
-      failedAgentId,
-      failedCwd,
-    )) {
-      addSystem(line);
-    }
+    if (!checkCurrent()) return;
+    reportClearFailure(err, failedAgentId, sourceCwd);
   }
 }
 

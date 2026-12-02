@@ -73,10 +73,20 @@ describe("coordinate entries", () => {
   }
 
   function defaultHandler(url: string, init?: any): Response | undefined {
+    if (url.split("?")[0] === "/api/v1/agents") {
+      return json({
+        defaultAgentId: directory.getDefaultAgentId(),
+        agents: directory
+          .configuredAgentIds()
+          .map((id: string) => ({ id, info: null })),
+      });
+    }
+    if (url.split("?")[0] === "/api/v1/hosts") {
+      return json([]);
+    }
     if (url.startsWith("/api/v1/files/info?")) {
-      const path = decodeURIComponent(
-        url.slice("/api/v1/files/info?path=".length),
-      );
+      const path =
+        new URL(url, "http://localhost").searchParams.get("path") ?? "";
       return json({
         path,
         name: "x",
