@@ -1,4 +1,6 @@
 import type {
+  ForwardHostRequestInput,
+  ForwardHostResponse,
   ForwardTaskRequestInput,
   ForwardTaskResponse,
   TaskRoutePlan,
@@ -15,6 +17,7 @@ import type {
 } from "./remote/forward.ts";
 
 export interface RemoteForwardTransport {
+  hasHost?: (host: string) => boolean;
   forwardHttpRequest?: (
     host: string,
     input: ForwardHttpAttemptInput,
@@ -40,6 +43,7 @@ function classifyForwardResponse(
   edge: TaskRoutingEdge,
   status: number,
   contentType: string,
+  cacheControl: string | undefined,
   body: Buffer,
 ):
   | { kind: "miss" }
@@ -91,7 +95,13 @@ function classifyForwardResponse(
 
   return {
     kind: "terminal",
-    response: { kind: "terminal", status, contentType, body },
+    response: {
+      kind: "terminal",
+      status,
+      contentType,
+      ...(cacheControl !== undefined ? { cacheControl } : {}),
+      body,
+    },
   };
 }
 
@@ -187,6 +197,7 @@ export function createTaskRouter(deps: {
           edge,
           attempt.status,
           attempt.contentType,
+          attempt.cacheControl,
           attempt.body,
         );
         if (classified.kind === "miss") continue;
@@ -201,6 +212,64 @@ export function createTaskRouter(deps: {
         return firstFailure;
       }
       return { kind: "miss" };
+    },
+
+    async forwardToHost(
+      input: ForwardHostRequestInput,
+    ): Promise<ForwardHostResponse> {
+      if (input.signal?.aborted) {
+        return { kind: "aborted" };
+      }
+      if (!remote?.forwardHttpRequest || !remote.hasHost?.(input.host)) {
+        return { kind: "host_not_configured", host: input.host };
+      }
+
+      const attempt = await remote.forwardHttpRequest(input.host, {
+        method: input.method,
+        path: input.url,
+        clientOpId: null,
+        signal: input.signal,
+      });
+
+      if (attempt.kind === "aborted") {
+        return { kind: "aborted" };
+      }
+      if (attempt.kind === "timeout") {
+        return {
+          kind: "gateway_error",
+          status: HTTP_STATUS.GATEWAY_TIMEOUT,
+          code: "host_error",
+          error: `Upstream host ${input.host} timed out: ${attempt.reason}`,
+          host: input.host,
+        };
+      }
+      if (attempt.kind === "network") {
+        return {
+          kind: "gateway_error",
+          status: HTTP_STATUS.BAD_GATEWAY,
+          code: "host_error",
+          error: `Upstream host ${input.host} is unreachable: ${attempt.reason}`,
+          host: input.host,
+        };
+      }
+      if (attempt.status === HTTP_STATUS.UNAUTHORIZED) {
+        return {
+          kind: "gateway_error",
+          status: HTTP_STATUS.BAD_GATEWAY,
+          code: "upstream_unauthorized",
+          error: `Upstream host ${input.host} rejected credentials`,
+          host: input.host,
+        };
+      }
+      return {
+        kind: "terminal",
+        status: attempt.status,
+        contentType: attempt.contentType,
+        ...(attempt.cacheControl !== undefined
+          ? { cacheControl: attempt.cacheControl }
+          : {}),
+        body: attempt.body,
+      };
     },
   };
 }

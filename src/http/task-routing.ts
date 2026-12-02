@@ -19,6 +19,7 @@ import {
 import { parseCreateTaskBody } from "./tasks.ts";
 
 export const TASK_NOT_ROUTED_CODE = "task_not_routed";
+export const HOST_NOT_CONFIGURED_CODE = "host_not_configured";
 export const REMOTE_UNSUPPORTED_CODE = "remote_unsupported";
 export const REMOTE_UNSUPPORTED_ERROR =
   "This operation is not supported for remote tasks; run it on the instance that owns the task";
@@ -79,9 +80,34 @@ type MatchedTaskRoute =
     }
   | { kind: "collaboration"; sourceTaskId: string }
   | { kind: "create" }
+  | { kind: "machine"; at: string | null; host: string | null }
   | { kind: "invalid_uri" };
 
 const TASKS_PREFIX = "/api/v1/tasks/";
+/**
+ * Machine-level GET endpoints that accept two-stage addressing (`?at=<taskId>`
+ * to locate the owning instance N, plus optional `&host=<neighbor>` to forward
+ * one hop from N). Parameters are stripped before local dispatch or stage-2
+ * forwarding so handlers stay unchanged.
+ */
+const MACHINE_ADDRESSED_PATHS = new Set([
+  "/api/v1/agents",
+  "/api/v1/hosts",
+  "/api/v1/recent-paths",
+  "/api/v1/files/info",
+  "/api/v1/files/list",
+]);
+
+function stripAddressingParams(url: string): string {
+  const queryStart = url.indexOf("?");
+  if (queryStart === -1) return url;
+  const path = url.slice(0, queryStart);
+  const params = new URLSearchParams(url.slice(queryStart + 1));
+  params.delete("at");
+  params.delete("host");
+  const rest = params.toString();
+  return rest ? `${path}?${rest}` : path;
+}
 /**
  * Subpaths under `/api/v1/tasks/{id}/` that live outside `TaskHost` and stay
  * local to the receiving instance without task-id addressing.
@@ -96,6 +122,23 @@ function decodeTaskId(raw: string): string | null {
   }
 }
 
+function matchMachineRoute(
+  method: string,
+  url: string,
+  path: string,
+): Extract<MatchedTaskRoute, { kind: "machine" }> | null {
+  if (method !== "GET" || !MACHINE_ADDRESSED_PATHS.has(path)) return null;
+  const queryStart = url.indexOf("?");
+  if (queryStart === -1) return null;
+  const params = new URLSearchParams(url.slice(queryStart + 1));
+  if (!params.has("at") && !params.has("host")) return null;
+  return {
+    kind: "machine",
+    at: params.get("at"),
+    host: params.get("host"),
+  };
+}
+
 function matchAddressedTaskRoute(
   method: string,
   url: string,
@@ -104,6 +147,8 @@ function matchAddressedTaskRoute(
   if (method === "POST" && url === "/api/v1/tasks") {
     return { kind: "create" };
   }
+  const machine = matchMachineRoute(method, url, path);
+  if (machine) return machine;
   if (!path.startsWith(TASKS_PREFIX)) return null;
   const rest = path.slice(TASKS_PREFIX.length);
   const slashIdx = rest.indexOf("/");
@@ -172,7 +217,13 @@ function writeForwardTerminalOrGateway(
     return;
   }
   if (isResponseClosed(res)) return;
-  res.writeHead(result.status, { "Content-Type": result.contentType });
+  const headers: Record<string, string> = {
+    "Content-Type": result.contentType,
+  };
+  if (result.cacheControl !== undefined) {
+    headers["Cache-Control"] = result.cacheControl;
+  }
+  res.writeHead(result.status, headers);
   res.end(result.body);
 }
 
@@ -483,6 +534,52 @@ async function handleCollaborationRouting(
   return finishDeferredMiss(ctx);
 }
 
+async function handleMachineRouting(
+  ctx: RoutingContext,
+  route: Extract<MatchedTaskRoute, { kind: "machine" }>,
+): Promise<"handled" | "local"> {
+  // Stage 1: locate owning instance N via `at=<taskId>` (omitted => local).
+  if (route.at !== null) {
+    const plan = ctx.taskRouter.planRoute(route.at, ctx.scope);
+    if (plan.kind === "miss") {
+      writeTaskNotRouted(ctx.res);
+      return "handled";
+    }
+    if (plan.kind === "forward") {
+      const forwarded = await forwardEdges(ctx, plan.edges);
+      if (forwarded.kind === "miss") {
+        writeTaskNotRouted(ctx.res);
+        return "handled";
+      }
+      writeForwardTerminalOrGateway(ctx.res, forwarded);
+      return "handled";
+    }
+  }
+
+  // Stage 2: on N, strip `at` and `host` before local dispatch or neighbor hop.
+  const strippedUrl = stripAddressingParams(ctx.url);
+  if (route.host === null) {
+    ctx.req.url = strippedUrl;
+    return "local";
+  }
+
+  const forwarded = await ctx.taskRouter.forwardToHost({
+    host: route.host,
+    method: ctx.method,
+    url: strippedUrl,
+    signal: ctx.abortController.signal,
+  });
+  if (forwarded.kind === "host_not_configured") {
+    writeJson(ctx.res, HTTP_STATUS.BAD_REQUEST, {
+      error: `Host "${forwarded.host}" is not configured`,
+      code: HOST_NOT_CONFIGURED_CODE,
+    });
+    return "handled";
+  }
+  writeForwardTerminalOrGateway(ctx.res, forwarded);
+  return "handled";
+}
+
 export async function routeTaskRequest(
   req: IncomingMessage,
   res: ServerResponse,
@@ -558,6 +655,9 @@ export async function routeTaskRequest(
     };
     if (matched.kind === "create") {
       return await handleCreateTaskRouting(ctx);
+    }
+    if (matched.kind === "machine") {
+      return await handleMachineRouting(ctx, matched);
     }
     if (matched.kind === "collaboration") {
       return await handleCollaborationRouting(ctx, matched.sourceTaskId);

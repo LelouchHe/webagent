@@ -34,6 +34,24 @@
           "minLength": 1,
           "maxLength": 256
         }
+      },
+      "AtTask": {
+        "name": "at",
+        "in": "query",
+        "required": false,
+        "description": "Routing-layer task id locating the owning instance N on which to execute this machine-level read. Stripped by the router on arrival; not an operation target.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      "HostNeighbor": {
+        "name": "host",
+        "in": "query",
+        "required": false,
+        "description": "Optional neighbor alias configured under [hosts.*] on instance N. When present, N strips at and host and forwards the GET one hop to that neighbor without X-WebAgent-Parents.",
+        "schema": {
+          "type": "string"
+        }
       }
     },
     "responses": {
@@ -177,8 +195,31 @@
                 }
               }
             }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "404": {
+            "$ref": "#/components/responses/TaskNotRouted"
+          },
+          "502": {
+            "$ref": "#/components/responses/BadGateway"
+          },
+          "504": {
+            "$ref": "#/components/responses/GatewayTimeout"
           }
-        }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/AtTask"
+          },
+          {
+            "$ref": "#/components/parameters/HostNeighbor"
+          },
+          {
+            "$ref": "#/components/parameters/ParentsScope"
+          }
+        ]
       }
     },
     "/api/v1/agents/{agentId}": {
@@ -356,8 +397,31 @@
                 }
               }
             }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "404": {
+            "$ref": "#/components/responses/TaskNotRouted"
+          },
+          "502": {
+            "$ref": "#/components/responses/BadGateway"
+          },
+          "504": {
+            "$ref": "#/components/responses/GatewayTimeout"
           }
-        }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/AtTask"
+          },
+          {
+            "$ref": "#/components/parameters/HostNeighbor"
+          },
+          {
+            "$ref": "#/components/parameters/ParentsScope"
+          }
+        ]
       }
     },
     "/api/v1/config": {
@@ -391,6 +455,15 @@
               "type": "integer",
               "minimum": 0
             }
+          },
+          {
+            "$ref": "#/components/parameters/AtTask"
+          },
+          {
+            "$ref": "#/components/parameters/HostNeighbor"
+          },
+          {
+            "$ref": "#/components/parameters/ParentsScope"
           }
         ],
         "responses": {
@@ -403,6 +476,18 @@
                 }
               }
             }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "404": {
+            "$ref": "#/components/responses/TaskNotRouted"
+          },
+          "502": {
+            "$ref": "#/components/responses/BadGateway"
+          },
+          "504": {
+            "$ref": "#/components/responses/GatewayTimeout"
           }
         }
       }
@@ -2201,6 +2286,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "$ref": "#/components/parameters/AtTask"
+          },
+          {
+            "$ref": "#/components/parameters/HostNeighbor"
+          },
+          {
+            "$ref": "#/components/parameters/ParentsScope"
           }
         ],
         "responses": {
@@ -2213,6 +2307,18 @@
                 }
               }
             }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "404": {
+            "$ref": "#/components/responses/TaskNotRouted"
+          },
+          "502": {
+            "$ref": "#/components/responses/BadGateway"
+          },
+          "504": {
+            "$ref": "#/components/responses/GatewayTimeout"
           }
         }
       }
@@ -2237,6 +2343,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "$ref": "#/components/parameters/AtTask"
+          },
+          {
+            "$ref": "#/components/parameters/HostNeighbor"
+          },
+          {
+            "$ref": "#/components/parameters/ParentsScope"
           }
         ],
         "responses": {
@@ -2249,6 +2364,18 @@
                 }
               }
             }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "404": {
+            "$ref": "#/components/responses/TaskNotRouted"
+          },
+          "502": {
+            "$ref": "#/components/responses/BadGateway"
+          },
+          "504": {
+            "$ref": "#/components/responses/GatewayTimeout"
           }
         }
       }
