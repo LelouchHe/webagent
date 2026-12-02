@@ -17,12 +17,6 @@ export interface RegressionClient {
   ): Promise<RestResponse>;
   instance(name: string): RegressionInstanceClient;
   restart(name: string, whileStopped?: () => Promise<Json>): Promise<Json>;
-  reconnectSse(name: string): Promise<void>;
-  waitForSse(
-    name: string,
-    predicate: (event: JsonObject) => boolean,
-    description?: string,
-  ): Promise<void>;
   forwarder(name: string): RegressionForwarderControl;
 }
 

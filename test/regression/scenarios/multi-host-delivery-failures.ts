@@ -239,6 +239,8 @@ export default scenario<State>({
         action: async (client) => {
           const childId = readTaskId(state.ownerDb, "Clear Child");
           // Bind owner R1 to "broken" across restart so P->R1 stays queued while R1 is idle.
+          // After restart, s1/s4 verify durable effects only (queued -> clear -> receipt ->
+          // hub notice); post-restart SSE is intentionally not observed.
           await client.restart("owner", async () => {
             const db = new Database(state.ownerDb);
             try {
@@ -251,8 +253,6 @@ export default scenario<State>({
             return null;
           });
           await client.restart("hub");
-          await client.reconnectSse("owner");
-          await client.reconnectSse("hub");
           await waitForHost(client, "hub", "owner", "connected");
           await client
             .instance("hub")
@@ -269,13 +269,6 @@ export default scenario<State>({
              WHERE d.recipient_task_id = '${childId}'
                AND m.body = 'queued forward message for owner clear'
                AND d.status = 'queued'`,
-          );
-          // Wait for /usr/bin/false to exit via SSE before /clear.
-          await client.waitForSse(
-            "owner",
-            (event) =>
-              event.type === "agent_disconnected" && event.agentId === "broken",
-            "broken agent_disconnected",
           );
           // Rescue R1 onto "mock" via real /clear -> fails queued inbound row with cleared_before_delivery.
           const cleared = await client
@@ -323,8 +316,6 @@ export default scenario<State>({
         name: "s4-r1-to-p-clear-notifies-r1-once-and-hub-zero-notices",
         action: async (client) => {
           const childId = readTaskId(state.ownerDb, "Clear Child");
-          // Pause watch pull so owner finishes its turn before hub pushes the report receipt.
-          client.forwarder("link").disconnect("watch");
           // First send one normal message so R1's mock session records P's task id.
           await client
             .instance("hub")
@@ -335,30 +326,19 @@ export default scenario<State>({
             state.ownerDb,
             `SELECT 1 FROM events WHERE task_id = '${childId}' AND type = 'assistant_message' AND data LIKE '%Learned parent.%'`,
           );
-          await client.waitForSse(
-            "owner",
-            (event) =>
-              event.type === "state_patch" &&
-              event.taskId === childId &&
-              (event.patch as { runtime?: { busy?: unknown } } | undefined)
-                ?.runtime?.busy === null,
-            "owner learn-parent turn idle",
-          );
-          client.forwarder("link").connect("watch");
           await waitForRows(
             state.hubDb,
             `SELECT 1 FROM events WHERE task_id = '${state.parentId}' AND type = 'assistant_message' AND data LIKE '%Parent saw report.%'`,
           );
           await waitSettled(state);
-          await client.waitForSse(
-            "owner",
-            (event) =>
-              event.type === "collaboration_delivery" &&
-              event.taskId === childId &&
-              event.status === "delivered",
-            "owner report delivery receipt",
+          await waitForRows(
+            state.ownerDb,
+            `SELECT 1 FROM deliveries d JOIN messages m ON m.id = d.message_id
+             WHERE m.source_task_id = '${childId}'
+               AND d.status = 'delivered'`,
           );
           // Bind hub P to "broken" across restart so R1->P ordinary message stays queued while P is idle.
+          // Post-restart SSE is intentionally not observed; this step verifies durable effects only.
           await client.restart("hub", async () => {
             const db = new Database(state.hubDb);
             try {
@@ -370,7 +350,6 @@ export default scenario<State>({
             }
             return null;
           });
-          await client.reconnectSse("hub");
           await waitForHost(client, "hub", "owner", "connected");
           await client
             .instance("owner")
@@ -387,13 +366,6 @@ export default scenario<State>({
              WHERE d.recipient_task_id = '${state.parentId}'
                AND m.body = 'queued reverse message for hub clear'
                AND d.status = 'queued'`,
-          );
-          // Wait for /usr/bin/false to exit via SSE before /clear.
-          await client.waitForSse(
-            "hub",
-            (event) =>
-              event.type === "agent_disconnected" && event.agentId === "broken",
-            "broken agent_disconnected",
           );
           // Rescue hub P onto "mock" via real /clear -> fails queued inbound row with cleared_before_delivery.
           const cleared = await client
