@@ -761,12 +761,16 @@ describe("PR ③: browser @ navigation on hub & remote tasks and bare create", (
       "/hub/work",
     );
 
-    // 2. Direct remote child R1 (parent p-hub has child { id: r1-owner, host: owner }) -> @owner
+    // 2. Direct remote child R1 (parent p-hub has child { id: r1-owner, host: owner }) -> mock@owner (always shows agent)
     await taskNavigation.switchToTask("r1-owner");
     await tick();
     assert.equal(
       dom.statusBar.querySelector(".status-cwd")?.textContent,
-      "@owner:/owner/only-dir",
+      "mock@owner:/owner/only-dir",
+    );
+    assert.equal(
+      dom.statusBar.querySelector(".status-cwd")?.getAttribute("title"),
+      "This task runs on mock@owner",
     );
 
     // 3. R1's owner-local descendant r1-sub (parent r1-owner has local child r1-sub without host) -> no @host
@@ -777,12 +781,16 @@ describe("PR ③: browser @ navigation on hub & remote tasks and bare create", (
       "/owner/only-dir",
     );
 
-    // 4. Chain R2 on owner2 (parent r1-owner has child { id: r2-owner2, host: owner2 }) -> @owner2
+    // 4. Chain R2 on owner2 (parent r1-owner has child { id: r2-owner2, host: owner2 }) -> mock@owner2
     await taskNavigation.switchToTask("r2-owner2");
     await tick();
     assert.equal(
       dom.statusBar.querySelector(".status-cwd")?.textContent,
-      "@owner2:/owner2/only-dir",
+      "mock@owner2:/owner2/only-dir",
+    );
+    assert.equal(
+      dom.statusBar.querySelector(".status-cwd")?.getAttribute("title"),
+      "This task runs on mock@owner2",
     );
   });
 
@@ -994,7 +1002,8 @@ describe("PR ③: browser @ navigation on hub & remote tasks and bare create", (
     try {
       await stateMod.createNewTaskRequest({
         cwd: "/owner/placed-dir",
-        agentId: "mock@owner",
+        agentId: "mock",
+        host: "owner",
         parentId: "p-hub",
       });
       await tick();
@@ -1002,8 +1011,12 @@ describe("PR ③: browser @ navigation on hub & remote tasks and bare create", (
       assert.equal(state.taskId, placedId);
       assert.equal(
         dom.statusBar.querySelector(".status-cwd")?.textContent,
-        "@owner:/owner/placed-dir",
-        "status bar must resolve @host via parent detail refresh after placement 201",
+        "mock@owner:/owner/placed-dir",
+        "status bar must resolve agent@host via parent detail refresh after placement 201",
+      );
+      assert.equal(
+        dom.statusBar.querySelector(".status-cwd")?.getAttribute("title"),
+        "This task runs on mock@owner",
       );
     } finally {
       globalThis.fetch = prevFetch;

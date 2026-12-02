@@ -420,24 +420,27 @@ function statusCwdField(cwd: string): { text: string; title: string } {
   const parent = parentOf(state.taskId);
   const host = parent?.host ?? null;
   const agent = state.taskAgentId;
+  if (host !== null) {
+    // Remote tasks always display their own agent id when bound; agent names
+    // are per-machine config keys and are never compared against the parent's.
+    const hasAgent = agent !== null && agent !== "";
+    const coord = hasAgent ? `${agent}@${host}` : `@${host}`;
+    return {
+      text: `${coord}:${cwd}`,
+      title: `This task runs on ${coord}`,
+    };
+  }
   const reference = parent?.agentId ?? getDefaultAgentId();
   const showAgent =
     agent !== null && agent !== "" && reference !== null && reference !== agent;
-  if (!showAgent && host === null) {
+  if (!showAgent) {
     return { text: cwd, title: cwd };
   }
-  const hostPart = host !== null ? `@${host}` : "";
-  const coord = showAgent ? `${agent}${hostPart}` : hostPart;
-  let title: string;
-  if (showAgent) {
-    title =
-      parent?.agentId != null
-        ? `This task runs on ${coord}; its parent runs on ${parent.agentId}`
-        : `This task runs on ${coord}; the default agent is ${reference}`;
-  } else {
-    title = `This task runs on @${host}`;
-  }
-  return { text: `${coord}:${cwd}`, title };
+  const title =
+    parent?.agentId != null
+      ? `This task runs on ${agent}; its parent runs on ${parent.agentId}`
+      : `This task runs on ${agent}; the default agent is ${reference}`;
+  return { text: `${agent}:${cwd}`, title };
 }
 
 export function updateStatusBar() {
@@ -739,17 +742,20 @@ export function requestNewTask({
   cwd,
   parentId = state.taskId,
   agentId,
+  host,
   onError,
 }: {
   cwd?: string;
   parentId?: string | null;
   agentId?: string | null;
+  host?: string | null;
   onError?: (err: unknown) => void;
 } = {}) {
   void createNewTaskRequest({
     cwd,
     parentId,
     agentId,
+    host,
     onError,
   });
 }
@@ -762,12 +768,14 @@ export async function createNewTaskRequest({
   cwd,
   parentId = state.taskId,
   agentId,
+  host,
   bootstrap = false,
   onError,
 }: {
   cwd?: string;
   parentId?: string | null;
   agentId?: string | null;
+  host?: string | null;
   bootstrap?: boolean;
   onError?: (err: unknown) => void;
 } = {}): Promise<boolean> {
@@ -790,7 +798,7 @@ export async function createNewTaskRequest({
   try {
     const task = bootstrap
       ? await api.bootstrapTask(clientOpId)
-      : await api.createTask({ cwd, parentId, agentId }, clientOpId);
+      : await api.createTask({ cwd, parentId, agentId, host }, clientOpId);
     state.newTaskRequestInFlight = false;
     if (!isCurrentRequest()) {
       // A superseded create (or a new connection) owns the metadata now; its
@@ -810,7 +818,7 @@ export async function createNewTaskRequest({
     confirmedNewTaskOps.delete(clientOpId);
     finishNewTaskRequest();
     createdTaskActivator(task);
-    if (agentId?.includes("@")) {
+    if (host) {
       refreshCurrentTaskParent(task.id);
     }
     return true;

@@ -16,6 +16,7 @@ export class ApiError extends Error {
   name = "ApiError";
   status: number;
   agentId: string | null;
+  code: string | null;
   readonly outcome: "rejected" | "unknown";
   constructor(
     status: number,
@@ -24,10 +25,12 @@ export class ApiError extends Error {
     outcome: "rejected" | "unknown" = status >= 400 && status < 500
       ? "rejected"
       : "unknown",
+    code: string | null = null,
   ) {
     super(message);
     this.status = status;
     this.agentId = agentId;
+    this.code = code;
     this.outcome = outcome;
   }
 }
@@ -139,10 +142,11 @@ const browserTransport: SyncRequestTransport<BrowserSyncRequest, unknown> = {
 export function extractErrorInfo(
   body: unknown,
   fallbackStatus?: number,
-): { message: string; agentId: string | null } {
+): { message: string; agentId: string | null; code: string | null } {
   let message =
     fallbackStatus !== undefined ? `HTTP ${fallbackStatus}` : "Network error";
   let agentId: string | null = null;
+  let code: string | null = null;
   if (body && typeof body === "object") {
     const rec = body as Record<string, unknown>;
     if (rec.error !== undefined) {
@@ -150,10 +154,11 @@ export function extractErrorInfo(
         typeof rec.error === "string" ? rec.error : JSON.stringify(rec.error);
     }
     if (typeof rec.agentId === "string") agentId = rec.agentId;
+    if (typeof rec.code === "string") code = rec.code;
   } else if (typeof body === "string" && body.trim()) {
     message = body.trim();
   }
-  return { message, agentId };
+  return { message, agentId, code };
 }
 
 export function throwFromSyncResult<T>(result: SyncRequestResult<unknown>): T {
@@ -161,15 +166,21 @@ export function throwFromSyncResult<T>(result: SyncRequestResult<unknown>): T {
     return result.body as T;
   }
   if (result.kind === "rejected") {
-    const { message, agentId } = extractErrorInfo(result.body, result.status);
-    throw new ApiError(result.status, message, agentId, "rejected");
+    const { message, agentId, code } = extractErrorInfo(
+      result.body,
+      result.status,
+    );
+    throw new ApiError(result.status, message, agentId, "rejected", code);
   }
   if (result.kind === "skipped") {
     throw new ApiError(0, "Request skipped", null, "unknown");
   }
   if (result.status !== undefined) {
-    const { message, agentId } = extractErrorInfo(result.body, result.status);
-    throw new ApiError(result.status, message, agentId, "unknown");
+    const { message, agentId, code } = extractErrorInfo(
+      result.body,
+      result.status,
+    );
+    throw new ApiError(result.status, message, agentId, "unknown", code);
   }
   throw result.error instanceof Error
     ? result.error
