@@ -788,12 +788,12 @@ describe("PR ③: browser @ navigation on hub & remote tasks and bare create", (
     await taskNavigation.switchToTask("p-hub");
     await tick();
     await openMenuAndWait("/switch ", "R1Title");
-    const itemsFromHub = Array.from(
+    const itemsFromHub = Array.from<HTMLElement>(
       dom.slashMenu.querySelectorAll(".slash-item"),
     );
     const r1FromHub = itemsFromHub.find(
       (el) =>
-        el.querySelector(".slash-primary")?.textContent?.trim() === "R1Title",
+        el.querySelector(".slash-primary")?.textContent.trim() === "R1Title",
     );
     assert.ok(r1FromHub, "/switch must list R1 placeholder");
     assert.equal(
@@ -812,12 +812,12 @@ describe("PR ③: browser @ navigation on hub & remote tasks and bare create", (
     await taskNavigation.switchToTask("r1-owner");
     await tick();
     await openMenuAndWait("/switch ", "R1Title");
-    const itemsFromR1 = Array.from(
+    const itemsFromR1 = Array.from<HTMLElement>(
       dom.slashMenu.querySelectorAll(".slash-item"),
     );
     const r1FromR1 = itemsFromR1.find(
       (el) =>
-        el.querySelector(".slash-primary")?.textContent?.trim() === "R1Title",
+        el.querySelector(".slash-primary")?.textContent.trim() === "R1Title",
     );
     assert.ok(r1FromR1);
     assert.equal(
@@ -827,7 +827,7 @@ describe("PR ③: browser @ navigation on hub & remote tasks and bare create", (
     );
     const hubRowFromR1 = itemsFromR1.find(
       (el) =>
-        el.querySelector(".slash-primary")?.textContent?.trim() === "HubParent",
+        el.querySelector(".slash-primary")?.textContent.trim() === "HubParent",
     );
     assert.ok(hubRowFromR1);
     assert.ok(
@@ -843,10 +843,12 @@ describe("PR ③: browser @ navigation on hub & remote tasks and bare create", (
     await tick();
     await openMenuAndWait("@", "R1Title");
 
-    const items = Array.from(dom.slashMenu.querySelectorAll(".slash-item"));
+    const items = Array.from<HTMLElement>(
+      dom.slashMenu.querySelectorAll(".slash-item"),
+    );
     const r1Item = items.find(
       (el) =>
-        el.querySelector(".slash-primary")?.textContent?.trim() === "R1Title",
+        el.querySelector(".slash-primary")?.textContent.trim() === "R1Title",
     );
     assert.ok(r1Item);
     assert.equal(
@@ -855,7 +857,7 @@ describe("PR ③: browser @ navigation on hub & remote tasks and bare create", (
       "placeholder row in @ must not borrow status column for host",
     );
     assert.ok(
-      !(r1Item.textContent ?? "").includes("owner"),
+      !r1Item.textContent.includes("owner"),
       "@ candidate must not show host",
     );
 

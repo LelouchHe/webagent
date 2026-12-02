@@ -768,7 +768,7 @@ export function activationForCreatedTask(
   return task;
 }
 
-async function createNewTaskRequest({
+export async function createNewTaskRequest({
   cwd,
   parentId = state.taskId,
   agentId,
