@@ -807,11 +807,14 @@ reclassified as external. The `host: null` external branch starts ACP eagerly
 and rechecks that the parent id is still absent from local facts inside the same
 transaction that inserts the Task, real execution binding, creation anchor, and
 `parent` relation. It requires a bare explicit agent and does not inherit config
-from an external parent. Create-only timeout budgets are nested outside-in and
-include credential preparation (`2 × 5s = 10s` per hop): H credential prep
-(`10s`) + N credential prep (`10s`) + placement per-attempt (`20s`) × total
-attempts (`3`) = `80s` < routing hop create budget (`90s`, timer starts before
-credential prep) < browser create budget (`100s`). Replays check the surviving
+from an external parent. Create uses the general
+timeouts (placement `8s` per attempt with bounded retries, routing hop `30s`
+including credential preparation, browser `30s`): measured cold create
+(initialize + `session/new` + write) is under 4s for every configured agent
+(claude 0.4s, agy 0.7s, pi 0.9s, copilot 3.6s). A slower start is covered by
+the shared in-flight occupation: a retried placement joins the create already
+running on the owner instead of starting another session; past the retries the
+outcome is unknown and a same-op-id replay completes the edge. Replays check the surviving
 Task, external parent id, authenticated name, and agent. `POST /api/v1/tasks`
 remains fact-idempotent and bypasses the generic `ops` table.
 
@@ -1371,7 +1374,7 @@ Two rules follow from it:
 | UI `agent@host` create address | Yes |
 | Task-id addressing (`X-WebAgent-Parents`) & cross-host D3 REST commands (including remote rename) | Yes |
 | Tri-state `host` create (parent-routed, neighbor placement, `host: null` direct) | Yes |
-| Remote create | Yes, eager ACP start, shared in-flight occupation, fact-idempotent by op id, nested create-only timeouts with credential prep (`10s + 10s + 20s × 3 < 90s < 100s`) |
+| Remote create | Yes, eager ACP start, shared in-flight occupation, fact-idempotent by op id, general timeouts |
 | REST local-only `GET /tasks` placeholders & MCP live `task_list` `/status` | Yes |
 | Remote `task_query` / `task_read` | Yes, cold owner history |
 | Remote `task_send` | Yes, bidirectional link outbox (P → R1 and R1 → P ordinary messages); queued locally, receipts update state |

@@ -44,8 +44,6 @@ import {
 } from "../../task-history.ts";
 
 const REQUEST_TIMEOUT_MS = 8_000;
-/** Per-attempt budget for remote task create (includes cold ACP initialize + session/new). */
-export const REMOTE_CREATE_TIMEOUT_MS = 20_000;
 const LIFECYCLE_REQUEST_RETRIES = 2;
 export const REMOTE_STATUS_TIMEOUT_MS = 2_000;
 /** Must exceed owner's DEFAULT_AGENT_PROBE_TIMEOUT_MS (30_000ms). */
@@ -182,7 +180,6 @@ export interface HostConnectionOptions {
   requestTransport?: SyncRequestTransport<HostHttpRequest, unknown>;
   timer?: SyncTimer;
   createRetries?: number;
-  createTimeoutMs?: number;
   probeTimeoutMs?: number;
 }
 
@@ -246,7 +243,6 @@ export class HostConnection {
   >;
   private readonly timer: SyncTimer;
   private readonly createRetries: number;
-  private readonly createTimeoutMs: number;
   private readonly probeTimeoutMs: number;
   private tokenCommand: Promise<string> | null = null;
 
@@ -255,7 +251,6 @@ export class HostConnection {
     this.fetchImpl = options.fetch ?? globalThis.fetch;
     this.timer = options.timer ?? DEFAULT_TIMER;
     this.createRetries = Math.max(0, options.createRetries ?? 2);
-    this.createTimeoutMs = options.createTimeoutMs ?? REMOTE_CREATE_TIMEOUT_MS;
     this.probeTimeoutMs = options.probeTimeoutMs ?? REMOTE_PROBE_TIMEOUT_MS;
     this.requestTransport = options.requestTransport ?? {
       send: async (opId, request, signal) => {
@@ -302,7 +297,7 @@ export class HostConnection {
         token,
         redirect: "error",
       },
-      timeoutMs: this.createTimeoutMs,
+      timeoutMs: REQUEST_TIMEOUT_MS,
       transport: this.requestTransport,
       timer: this.timer,
       retries: this.createRetries,

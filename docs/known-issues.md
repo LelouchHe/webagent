@@ -146,16 +146,6 @@ time. An entry without a "closing condition" is a wish, not an issue.
   terminates the process, and otherwise it leaves the pump idle until a
   subsequent wake. *Closing:* the adapter catches
   head-read errors and schedules a pump retry.
-- **Remote create budgets are not strict under credential contention.** A
-  forwarded create hop allows 90s (browser 100s) to cover the next hop's
-  placement attempts (`20s * 3`) plus normal credential preparation. Credential
-  commands wait in line behind other callers on the same neighbor (link, SSE
-  relay, directory), and the next hop's placement prepares its credential
-  before its first attempt, so a congested path can exceed the outer budget.
-  The outcome is then unknown; a same-op-id replay with the same parent and
-  target completes the hub edge. Forwarded hops of every command now count
-  their own credential preparation inside their timeout. *Closing:* add a
-  bounded, cancellable credential wait if contention shows up in practice.
 - **Round-trip delegation duplicates ephemeral SSE frames on revisiting machines.**
   If a machine appears `N` times on a task's ancestor path (round-trip
   delegation), it receives that task's ephemeral SSE frames `N` times; durable

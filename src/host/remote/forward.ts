@@ -4,15 +4,6 @@ import { errorMessage } from "../../types.ts";
 
 /** Default timeout for a single forwarded task HTTP hop. */
 export const FORWARD_REQUEST_TIMEOUT_MS = 30_000;
-/**
- * Timeout for a forwarded `POST /api/v1/tasks` hop, including this hop's
- * credential preparation. Sized to cover the next hop's placement attempts
- * (`20s * 3`) plus normal credential preparation with margin, and kept below
- * the browser create budget (100s). Not a strict bound: credential commands
- * queued behind other callers can exceed it (see docs/known-issues.md); the
- * outcome is then unknown and a same-op-id replay can complete the edge.
- */
-export const FORWARD_CREATE_TIMEOUT_MS = 90_000;
 
 export interface ForwardHttpAttemptInput {
   readonly method: string;
