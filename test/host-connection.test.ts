@@ -3,15 +3,19 @@ import assert from "node:assert/strict";
 import { resolveHostToken, TokenCommandError } from "../src/host/index.ts";
 import { retryDelay } from "../src/host/index.ts";
 import {
+  FORWARD_CREATE_TIMEOUT_MS,
   HostConnection,
   HostConnectionFailure,
   HostRequestError,
+  REMOTE_CREATE_TIMEOUT_MS,
   decodeOwnerTaskEvents,
 } from "../src/host/index.ts";
 import { HostRegistry } from "../src/host/index.ts";
 import {
+  SYNC_REQUEST_DEFAULTS,
   SyncFeedConsumer,
   type SyncFeedEntry,
+  type SyncTimer,
 } from "../src/shared/sync/index.ts";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
@@ -760,5 +764,140 @@ describe("host connection helpers", () => {
       [0, 1, 2, 3, 20].map((attempt) => retryDelay(attempt)),
       [500, 1_000, 2_000, 4_000, 30_000],
     );
+  });
+
+  it("nested create timeout budgets: slow attempt > 8s and two attempts crossing 30s succeed under virtual clock; exhausting all attempts reports unknown [behavior proof][regression guard]", async () => {
+    // Nested outside-in budget invariant:
+    // placement per-attempt * total attempts (3) < routing hop create budget < browser create budget.
+    const perAttemptMs: number = REMOTE_CREATE_TIMEOUT_MS;
+    const forwardCreateMs: number = FORWARD_CREATE_TIMEOUT_MS;
+    const browserCreateMs: number = SYNC_REQUEST_DEFAULTS.create.timeoutMs;
+    assert.ok(perAttemptMs > 8_000);
+    assert.ok(perAttemptMs * 3 < forwardCreateMs);
+    assert.ok(forwardCreateMs < browserCreateMs);
+
+    // Virtual clock driver for deterministic timeout testing without wall-clock sleeps.
+    const createVirtualClock = () => {
+      let now = 0;
+      let nextId = 1;
+      const timers = new Map<number, { at: number; cb: () => void }>();
+      const timer: SyncTimer = {
+        setTimeout: (cb, ms) => {
+          const id = nextId++;
+          timers.set(id, { at: now + ms, cb });
+          return id;
+        },
+        clearTimeout: (handle) => {
+          timers.delete(handle as number);
+        },
+      };
+      const flushMicrotasks = () =>
+        new Promise<void>((resolve) => setImmediate(resolve));
+      const advance = async (ms: number) => {
+        await flushMicrotasks();
+        const target = now + ms;
+        for (;;) {
+          let nextEntry: [number, { at: number; cb: () => void }] | undefined;
+          for (const entry of timers.entries()) {
+            if (
+              entry[1].at <= target &&
+              (!nextEntry || entry[1].at < nextEntry[1].at)
+            ) {
+              nextEntry = entry;
+            }
+          }
+          if (!nextEntry) break;
+          timers.delete(nextEntry[0]);
+          now = nextEntry[1].at;
+          nextEntry[1].cb();
+          await flushMicrotasks();
+        }
+        now = target;
+      };
+      return { timer, advance, now: () => now };
+    };
+
+    const okBody = {
+      id: "slow-task-1",
+      cwd: "/tmp",
+      cwdDisplay: "/tmp",
+      parentId: null,
+      parentAgentId: null,
+      agentId: "copilot",
+      title: "Slow Create",
+      model: "gpt-5",
+      thinking: "medium",
+      workflowStatus: "idle",
+      source: "host",
+      configOptions: [],
+      agentCommands: { epoch: "e1", revision: 0, commands: [] },
+    };
+
+    // Case 1: attempt 0 times out at REMOTE_CREATE_TIMEOUT_MS (20s), attempt 1 succeeds at 15s
+    // (total 35s > old 30s outer threshold, each attempt > old 8s threshold).
+    const clock1 = createVirtualClock();
+    let attempts1 = 0;
+    const conn1 = new HostConnection(
+      { url: "http://owner.example", token: "wat_host" },
+      {
+        timer: clock1.timer,
+        requestTransport: {
+          send: (_opId, _req, signal) => {
+            const idx = attempts1++;
+            return new Promise((resolve, reject) => {
+              signal.addEventListener("abort", () => {
+                reject(new Error("aborted"));
+              });
+              if (idx === 1) {
+                clock1.timer.setTimeout(() => {
+                  if (!signal.aborted) resolve({ status: 201, body: okBody });
+                }, 15_000);
+              }
+            });
+          },
+        },
+      },
+    );
+    const p1 = conn1.createTask({
+      opId: "op-slow-success",
+      agentId: "copilot",
+      parentId: "p1",
+      source: "auto",
+    });
+    await clock1.advance(REMOTE_CREATE_TIMEOUT_MS + 15_000);
+    const r1 = await p1;
+    assert.equal(r1.kind, "success");
+    assert.equal(attempts1, 2);
+    assert.ok(clock1.now() > 30_000);
+
+    // Case 2: exhausting all attempts (1 initial + 2 retries = 3) reports unknown.
+    const clock2 = createVirtualClock();
+    let attempts2 = 0;
+    const conn2 = new HostConnection(
+      { url: "http://owner.example", token: "wat_host" },
+      {
+        timer: clock2.timer,
+        requestTransport: {
+          send: (_opId, _req, signal) => {
+            attempts2++;
+            return new Promise((_resolve, reject) => {
+              signal.addEventListener("abort", () => {
+                reject(new Error("aborted"));
+              });
+            });
+          },
+        },
+      },
+    );
+    const p2 = conn2.createTask({
+      opId: "op-slow-exhaust",
+      agentId: "copilot",
+      parentId: "p1",
+      source: "auto",
+    });
+    await clock2.advance(REMOTE_CREATE_TIMEOUT_MS * 3 + 100);
+    const r2 = await p2;
+    assert.equal(r2.kind, "unknown");
+    assert.equal(attempts2, 3);
   });
 });

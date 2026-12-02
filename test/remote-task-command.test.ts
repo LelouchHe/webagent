@@ -99,6 +99,9 @@ describe("PR ③: browser @ navigation on hub & remote tasks and bare create", (
   let fileInfoProbes: string[];
   let createPosts: Array<Record<string, unknown>>;
   let switchedTo: string[];
+  let deleteHandler: ((id: string) => Promise<Response> | Response) | null;
+  let taskActions: typeof import("../public/js/task-actions.ts");
+  let eventsMod: typeof import("../public/js/events.ts");
 
   before(async () => {
     setupDOM();
@@ -111,6 +114,8 @@ describe("PR ③: browser @ navigation on hub & remote tasks and bare create", (
     topology = await import("../public/js/task-topology.ts");
     directory = await import("../public/js/agent-directory.ts");
     taskNavigation = await import("../public/js/task-navigation.ts");
+    taskActions = await import("../public/js/task-actions.ts");
+    eventsMod = await import("../public/js/events.ts");
   });
 
   after(() => {
@@ -131,6 +136,7 @@ describe("PR ③: browser @ navigation on hub & remote tasks and bare create", (
     ];
     archivedListEntries = [];
     failArchivedList = false;
+    deleteHandler = null;
     detailsById = new Map([
       [
         "p-hub",
@@ -295,6 +301,12 @@ describe("PR ③: browser @ navigation on hub & remote tasks and bare create", (
       if (url.startsWith("/api/v1/files/info")) {
         fileInfoProbes.push(url);
         return jsonResp({ error: "Not found" }, 404);
+      }
+      if (method === "DELETE") {
+        const del = /^\/api\/v1\/tasks\/([^/?]+)$/.exec(url);
+        if (del && deleteHandler) {
+          return deleteHandler(decodeURIComponent(del[1]));
+        }
       }
       if (method === "GET") {
         const handled = handleTaskGet(url);
@@ -698,5 +710,204 @@ describe("PR ③: browser @ navigation on hub & remote tasks and bare create", (
 
     await taskCommand.executeTaskCommand("@OwnerSub");
     assert.deepEqual(switchedTo, ["r1-sub"]);
+  });
+
+  it("status bar shows @host on R1 and chain R2, nothing on R1 owner-local descendants or hub-local tasks [behavior proof]", async () => {
+    directory.installAgentDirectory([{ id: "mock", name: "Mock" }], "mock");
+    // External-parent details omit parentAgentId (real server contract from #99).
+    detailsById.set(
+      "r1-owner",
+      detailResponse({
+        id: "r1-owner",
+        title: "R1Title",
+        parentId: "p-hub",
+        omitParentAgentId: true,
+        cwd: "/owner/only-dir",
+        archived: true,
+        children: [
+          { id: "r1-sub", title: "OwnerSub", workflowStatus: "idle" },
+          { id: "r2-owner2", title: "R2Chain", host: "owner2" },
+        ],
+      }),
+    );
+    detailsById.set(
+      "r2-owner2",
+      detailResponse({
+        id: "r2-owner2",
+        title: "R2Chain",
+        parentId: "r1-owner",
+        omitParentAgentId: true,
+        cwd: "/owner2/only-dir",
+        archived: true,
+        children: [
+          { id: "r2-leaf", title: "ChainLeaf", workflowStatus: "idle" },
+        ],
+      }),
+    );
+
+    // 1. Hub-local task -> no @host prefix
+    await taskNavigation.switchToTask("p-hub");
+    await tick();
+    assert.equal(
+      dom.statusBar.querySelector(".status-cwd")?.textContent,
+      "/hub/work",
+    );
+
+    // 2. Direct remote child R1 (parent p-hub has child { id: r1-owner, host: owner }) -> @owner
+    await taskNavigation.switchToTask("r1-owner");
+    await tick();
+    assert.equal(
+      dom.statusBar.querySelector(".status-cwd")?.textContent,
+      "@owner:/owner/only-dir",
+    );
+
+    // 3. R1's owner-local descendant r1-sub (parent r1-owner has local child r1-sub without host) -> no @host
+    await taskNavigation.switchToTask("r1-sub");
+    await tick();
+    assert.equal(
+      dom.statusBar.querySelector(".status-cwd")?.textContent,
+      "/owner/only-dir",
+    );
+
+    // 4. Chain R2 on owner2 (parent r1-owner has child { id: r2-owner2, host: owner2 }) -> @owner2
+    await taskNavigation.switchToTask("r2-owner2");
+    await tick();
+    assert.equal(
+      dom.statusBar.querySelector(".status-cwd")?.textContent,
+      "@owner2:/owner2/only-dir",
+    );
+  });
+
+  it("/switch lists R1 placeholders with @host from hub-local task and labels nothing for same-host rows when viewing R1 [behavior proof]", async () => {
+    directory.installAgentDirectory([{ id: "mock", name: "Mock" }], "mock");
+
+    // Load baseline so listLoaded = true
+    await topology.loadTaskTree();
+
+    // 1. From hub-local task p-hub, /switch lists R1Title with path "@owner" and empty secondary
+    await taskNavigation.switchToTask("p-hub");
+    await tick();
+    await openMenuAndWait("/switch ", "R1Title");
+    const itemsFromHub = Array.from(
+      dom.slashMenu.querySelectorAll(".slash-item"),
+    );
+    const r1FromHub = itemsFromHub.find(
+      (el) =>
+        el.querySelector(".slash-primary")?.textContent?.trim() === "R1Title",
+    );
+    assert.ok(r1FromHub, "/switch must list R1 placeholder");
+    assert.equal(
+      r1FromHub.querySelector(".slash-path")?.textContent,
+      "@owner",
+      "/switch from hub-local task must label R1 placeholder @owner",
+    );
+    assert.equal(
+      r1FromHub.querySelector(".slash-secondary")?.textContent ?? "",
+      "",
+      "remote placeholder lacks last activity",
+    );
+
+    // 2. When viewing R1 on owner, /switch labels nothing for same-host row R1Title
+    //    and hub-local rows (no host) state no host.
+    await taskNavigation.switchToTask("r1-owner");
+    await tick();
+    await openMenuAndWait("/switch ", "R1Title");
+    const itemsFromR1 = Array.from(
+      dom.slashMenu.querySelectorAll(".slash-item"),
+    );
+    const r1FromR1 = itemsFromR1.find(
+      (el) =>
+        el.querySelector(".slash-primary")?.textContent?.trim() === "R1Title",
+    );
+    assert.ok(r1FromR1);
+    assert.equal(
+      r1FromR1.querySelector(".slash-path")?.textContent ?? "",
+      "",
+      "same-host row in /switch must label no host",
+    );
+    const hubRowFromR1 = itemsFromR1.find(
+      (el) =>
+        el.querySelector(".slash-primary")?.textContent?.trim() === "HubParent",
+    );
+    assert.ok(hubRowFromR1);
+    assert.ok(
+      !(hubRowFromR1.querySelector(".slash-path")?.textContent ?? "").includes(
+        "@",
+      ),
+      "rows without a host must state none",
+    );
+  });
+
+  it("@ candidates show no host, placeholder rows leave status column empty, and next @ re-read shows updated title [behavior proof][regression guard]", async () => {
+    await taskNavigation.switchToTask("p-hub");
+    await tick();
+    await openMenuAndWait("@", "R1Title");
+
+    const items = Array.from(dom.slashMenu.querySelectorAll(".slash-item"));
+    const r1Item = items.find(
+      (el) =>
+        el.querySelector(".slash-primary")?.textContent?.trim() === "R1Title",
+    );
+    assert.ok(r1Item);
+    assert.equal(
+      r1Item.querySelector(".slash-secondary")?.textContent ?? "",
+      "",
+      "placeholder row in @ must not borrow status column for host",
+    );
+    assert.ok(
+      !(r1Item.textContent ?? "").includes("owner"),
+      "@ candidate must not show host",
+    );
+
+    // Simulate owner-side rename synced to hub list placeholder -> next @ re-read shows new title.
+    hubListEntries = [
+      localTask("root-hub", "root", null),
+      localTask("p-hub", "HubParent", "root-hub"),
+      localTask("hub-sib", "HubSibling", "p-hub"),
+      remotePlaceholder("r1-owner", "RenamedR1", "p-hub", "owner"),
+    ];
+    dom.input.value = "";
+    commands.updateSlashMenu();
+    await openMenuAndWait("@", "RenamedR1");
+    assert.ok(menuRows().includes("RenamedR1"));
+  });
+
+  it("/exit on R1 returns browser to logical parent P (normal response, SSE task_deleted first, and lost 200 confirmed via 404 read) [behavior proof]", async () => {
+    // 1. Normal DELETE response with parentId: null -> browser uses recorded logical parent p-hub
+    await taskNavigation.switchToTask("r1-owner");
+    await tick();
+    switchedTo.length = 0;
+    deleteHandler = (id) =>
+      jsonResp({ taskId: id, parentId: null, clientOpId: "op-del-1" }, 200);
+    await taskActions.exitCurrentTask();
+    await tick();
+    assert.equal(state.taskId, "p-hub");
+
+    // 2. SSE task_deleted arrives with parentId: null before HTTP response -> browser navigates to p-hub
+    await taskNavigation.switchToTask("r1-owner");
+    await tick();
+    eventsMod.handleEvent({
+      type: "task_deleted",
+      taskId: "r1-owner",
+      parentId: null,
+      clientOpId: "op-sse-first",
+    });
+    await tick();
+    await tick();
+    assert.equal(state.taskId, "p-hub");
+
+    // 3. Lost 200 (routed retry gets 404 / unknown) -> browser confirms task is gone via GET 404 and leaves to p-hub
+    await taskNavigation.switchToTask("r1-owner");
+    await tick();
+    deleteHandler = (id) => {
+      detailsById.delete(id);
+      return jsonResp(
+        { error: "Task not found", code: "task_not_routed" },
+        404,
+      );
+    };
+    await taskActions.exitCurrentTask();
+    await tick();
+    assert.equal(state.taskId, "p-hub");
   });
 });

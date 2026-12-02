@@ -856,6 +856,192 @@ describe("link outbox", () => {
         .run(sqlDeliveryId);
     }, /FOREIGN KEY constraint failed/);
   });
+
+  it("syncs owner-side remote child renames over link relation fact (child_title): double offline rename delivers latest title, wrong peer / removed edge ignored, never deletes edge, null column falls back to creation title [behavior proof][regression guard]", () => {
+    const ownerDir = mkdtempSync(join(tmpdir(), "webagent-title-owner-"));
+    const hubDir = mkdtempSync(join(tmpdir(), "webagent-title-hub-"));
+    const ownerStore = new Store(ownerDir);
+    const hubStore = new Store(hubDir);
+    try {
+      ownerStore.ensureRootTask(ownerDir);
+      const hubRoot = hubStore.ensureRootTask(hubDir);
+      const parentId = hubRoot.id;
+      const childId = "remote-child-title-1";
+
+      ownerStore.createExternalParentTask({
+        id: childId,
+        cwd: ownerDir,
+        source: "host",
+        agentId: "mock",
+        externalParentId: parentId,
+        remoteHost: "hub",
+        title: "Initial Title",
+        creationAnchor: {
+          kind: "task_created",
+          taskId: childId,
+          taskTitle: "Initial Title",
+          agentId: "mock",
+          cwd: ownerDir,
+          model: null,
+          thinking: null,
+        },
+      });
+      hubStore.recordRemoteChild(
+        parentId,
+        childId,
+        "owner",
+        {
+          data: {
+            kind: "task_created",
+            taskId: childId,
+            taskTitle: "Initial Title",
+            agentId: "mock",
+            host: "owner",
+            cwd: ownerDir,
+            model: null,
+            thinking: null,
+          },
+          fromRef: "user",
+        },
+        "Initial Title",
+      );
+      assert.equal(
+        hubStore.getRemoteChildTitle(parentId, childId),
+        "Initial Title",
+      );
+
+      // Same-machine rename on owner adds nothing to outbox.
+      ownerStore.createTask(
+        "owner-local-1",
+        ownerDir,
+        "auto",
+        "mock",
+        "s-owner-local-1",
+        ownerStore.rootTaskId,
+        { title: "Local Original" },
+      );
+      ownerStore.updateTaskTitle("owner-local-1", "Local Renamed");
+      assert.equal(ownerStore.listOutbox("parent", "hub", 0).length, 0);
+
+      // Rename R1 twice while hub link is down -> two ordered child_title relation facts queued.
+      ownerStore.updateTaskTitle(childId, "First Rename");
+      ownerStore.updateTaskTitle(childId, "Second Rename");
+      const outbox = ownerStore.listOutbox("parent", "hub", 0);
+      assert.equal(outbox.length, 2);
+      assert.equal(outbox[0]?.category, "relation");
+      assert.deepEqual(JSON.parse(outbox[0].data_json), {
+        kind: "child_title",
+        parentTaskId: parentId,
+        childTaskId: childId,
+        title: "First Rename",
+      });
+      assert.deepEqual(JSON.parse(outbox[1].data_json), {
+        kind: "child_title",
+        parentTaskId: parentId,
+        childTaskId: childId,
+        title: "Second Rename",
+      });
+
+      // Wrong peer applying child_title does not update title or remove edge.
+      hubStore.applyLinkFeedOperation({
+        remoteRole: "child",
+        remoteHost: "other-peer",
+        expectedApplied: 0,
+        nextApplied: 1,
+        envelope: {
+          id: randomUUID(),
+          category: "relation",
+          data: {
+            kind: "child_title",
+            parentTaskId: parentId,
+            childTaskId: childId,
+            title: "Spoofed Title",
+          },
+        },
+      });
+      assert.equal(
+        hubStore.getRemoteChildTitle(parentId, childId),
+        "Initial Title",
+      );
+
+      // Reconnect: apply both ordered facts on hub -> hub shows latest title, edge intact!
+      for (const row of outbox) {
+        hubStore.applyLinkFeedOperation({
+          remoteRole: "child",
+          remoteHost: "owner",
+          expectedApplied: row.pos - 1,
+          nextApplied: row.pos,
+          envelope: {
+            id: row.entry_id,
+            category: "relation",
+            data: JSON.parse(row.data_json),
+          },
+        });
+      }
+      assert.equal(
+        hubStore.getRemoteChildTitle(parentId, childId),
+        "Second Rename",
+      );
+      assert.equal(
+        hubStore.listRemoteChildren().length,
+        1,
+        "child_title must never remove the remote child edge",
+      );
+
+      // Existing DB with null remote_tasks.title falls back to creation record's taskTitle.
+      hubStore["db"]
+        .prepare(
+          "UPDATE remote_tasks SET title = NULL WHERE remote_task_id = ?",
+        )
+        .run(childId);
+      assert.equal(
+        hubStore.getRemoteChildTitle(parentId, childId),
+        "Initial Title",
+        "null remote_tasks.title must fall back to creation record",
+      );
+
+      // Removed edge -> child_title is ignored cleanly.
+      hubStore.applyLinkFeedOperation({
+        remoteRole: "child",
+        remoteHost: "owner",
+        expectedApplied: 2,
+        nextApplied: 3,
+        envelope: {
+          id: randomUUID(),
+          category: "relation",
+          data: {
+            kind: "child_left",
+            parentTaskId: parentId,
+            childTaskId: childId,
+            accountOpen: false,
+          },
+        },
+      });
+      assert.equal(hubStore.listRemoteChildren().length, 0);
+      hubStore.applyLinkFeedOperation({
+        remoteRole: "child",
+        remoteHost: "owner",
+        expectedApplied: 3,
+        nextApplied: 4,
+        envelope: {
+          id: randomUUID(),
+          category: "relation",
+          data: {
+            kind: "child_title",
+            parentTaskId: parentId,
+            childTaskId: childId,
+            title: "After Edge Removed",
+          },
+        },
+      });
+      assert.equal(hubStore.listRemoteChildren().length, 0);
+    } finally {
+      hubStore.close();
+      ownerStore.close();
+      rmSync(ownerDir, { recursive: true, force: true });
+      rmSync(hubDir, { recursive: true, force: true });
+    }
+  });
 });
 
 function createOutgoingDelivery(

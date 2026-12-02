@@ -1479,4 +1479,124 @@ describe("PR ② addressing, routing, loops, D3 commands, scope, deferred, ops s
       await owner2.close();
     }
   });
+
+  it("deletes R1 descendant and R1 itself from hub; with link stopped hub keeps placeholder until link resumes, while local parent delete still cascades [behavior proof]", async () => {
+    const owner = await createAddressingNode({
+      name: "del-owner",
+      agentIds: ["owner-agent"],
+    });
+    const hub = await createAddressingNode({
+      name: "del-hub",
+      agentIds: ["hub-agent"],
+      peers: [{ alias: "owner", target: owner }],
+    });
+    try {
+      // Create local parent P on hub, remote child R1 on owner, and owner-local descendant D under R1.
+      const pRes = await apiRequest(hub.origin, "POST", "/api/v1/tasks", {
+        token: hub.userToken,
+        body: { agentId: "hub-agent", title: "Parent P" },
+      });
+      assert.equal(pRes.status, 201);
+      const pId = String(asObj(pRes.body).id);
+
+      const r1Res = await apiRequest(hub.origin, "POST", "/api/v1/tasks", {
+        token: hub.userToken,
+        body: {
+          parentId: pId,
+          host: "owner",
+          agentId: "owner-agent",
+          title: "Remote R1",
+        },
+      });
+      assert.equal(r1Res.status, 201);
+      const r1Id = String(asObj(r1Res.body).id);
+
+      const dRes = await apiRequest(hub.origin, "POST", "/api/v1/tasks", {
+        token: hub.userToken,
+        body: {
+          parentId: r1Id,
+          agentId: "owner-agent",
+          title: "Descendant D",
+        },
+      });
+      assert.equal(dRes.status, 201);
+      const dId = String(asObj(dRes.body).id);
+
+      // 1. Delete descendant D from hub -> forwarded raw, owner deletes D, R1 intact.
+      const delD = await apiRequest(
+        hub.origin,
+        "DELETE",
+        `/api/v1/tasks/${dId}`,
+        { token: hub.userToken },
+      );
+      assert.equal(delD.status, 200);
+      assert.equal(asObj(delD.body).taskId, dId);
+      assert.equal(asObj(delD.body).parentId, r1Id);
+      assert.equal(owner.store.getTask(dId), undefined);
+      assert.ok(owner.store.getTask(r1Id));
+
+      // 2. Delete R1 itself from hub while link is stopped -> owner deletes R1 and enqueues child_left;
+      //    hub edge stays as a placeholder until link applies child_left.
+      const delR1 = await apiRequest(
+        hub.origin,
+        "DELETE",
+        `/api/v1/tasks/${r1Id}`,
+        { token: hub.userToken },
+      );
+      assert.equal(delR1.status, 200);
+      assert.equal(asObj(delR1.body).taskId, r1Id);
+      assert.equal(owner.store.getTask(r1Id), undefined);
+      assert.equal(
+        hub.store.listRemoteChildren().some((c) => c.remote_task_id === r1Id),
+        true,
+        "hub edge remains as placeholder while link is down",
+      );
+
+      // Apply owner's durable child_left outbox entry on hub (simulating link resume).
+      const outbox = owner.store.listOutbox("parent", hub.name, 0);
+      const childLeft = outbox.find((row) => row.category === "relation");
+      assert.ok(childLeft, "owner delete must durably emit child_left");
+      hub.store.applyLinkFeedOperation({
+        remoteRole: "child",
+        remoteHost: "owner",
+        expectedApplied: childLeft.pos - 1,
+        nextApplied: childLeft.pos,
+        envelope: {
+          id: childLeft.entry_id,
+          category: "relation",
+          data: JSON.parse(childLeft.data_json),
+        },
+      });
+      assert.equal(
+        hub.store.listRemoteChildren().some((c) => c.remote_task_id === r1Id),
+        false,
+        "hub edge must be removed once link applies child_left",
+      );
+
+      // 3. Deleting a local parent still cascades to its remote child.
+      const r2Res = await apiRequest(hub.origin, "POST", "/api/v1/tasks", {
+        token: hub.userToken,
+        body: {
+          parentId: pId,
+          host: "owner",
+          agentId: "owner-agent",
+          title: "Cascade R2",
+        },
+      });
+      assert.equal(r2Res.status, 201);
+      const r2Id = String(asObj(r2Res.body).id);
+      const delP = await apiRequest(
+        hub.origin,
+        "DELETE",
+        `/api/v1/tasks/${pId}`,
+        { token: hub.userToken },
+      );
+      assert.equal(delP.status, 200);
+      assert.equal(hub.store.getTask(pId), undefined);
+      assert.equal(owner.store.getTask(r2Id), undefined);
+    } finally {
+      await hub.close();
+      await owner.close();
+    }
+  });
 });
