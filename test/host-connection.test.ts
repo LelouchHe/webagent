@@ -4,11 +4,16 @@ import { resolveHostToken, TokenCommandError } from "../src/host/index.ts";
 import { retryDelay } from "../src/host/index.ts";
 import {
   FORWARD_CREATE_TIMEOUT_MS,
+  FORWARD_REQUEST_TIMEOUT_MS,
   HostConnection,
   HostConnectionFailure,
   HostRequestError,
   REMOTE_CREATE_TIMEOUT_MS,
+  REMOTE_CREDENTIAL_PREP_BUDGET_MS,
+  TOKEN_COMMAND_TIMEOUT_MS,
+  createTaskRouter,
   decodeOwnerTaskEvents,
+  executeForwardHttpAttempt,
 } from "../src/host/index.ts";
 import { HostRegistry } from "../src/host/index.ts";
 import {
@@ -767,13 +772,16 @@ describe("host connection helpers", () => {
   });
 
   it("nested create timeout budgets: slow attempt > 8s and two attempts crossing 30s succeed under virtual clock; exhausting all attempts reports unknown [behavior proof][regression guard]", async () => {
-    // Nested outside-in budget invariant:
-    // placement per-attempt * total attempts (3) < routing hop create budget < browser create budget.
+    // Nested outside-in budget invariant (with credential prep on both hops):
+    // H cred prep (10s) + N cred prep (10s) + N placement attempts (20s * 3 = 60s)
+    // < routing hop create budget (90s) < browser create budget (100s).
     const perAttemptMs: number = REMOTE_CREATE_TIMEOUT_MS;
+    const credPrepMs: number = REMOTE_CREDENTIAL_PREP_BUDGET_MS;
     const forwardCreateMs: number = FORWARD_CREATE_TIMEOUT_MS;
     const browserCreateMs: number = SYNC_REQUEST_DEFAULTS.create.timeoutMs;
+    assert.equal(credPrepMs, TOKEN_COMMAND_TIMEOUT_MS * 2);
     assert.ok(perAttemptMs > 8_000);
-    assert.ok(perAttemptMs * 3 < forwardCreateMs);
+    assert.ok(credPrepMs + credPrepMs + perAttemptMs * 3 < forwardCreateMs);
     assert.ok(forwardCreateMs < browserCreateMs);
 
     // Virtual clock driver for deterministic timeout testing without wall-clock sleeps.
@@ -899,5 +907,148 @@ describe("host connection helpers", () => {
     const r2 = await p2;
     assert.equal(r2.kind, "unknown");
     assert.equal(attempts2, 3);
+
+    // Case 3: Real H -> N -> X gated-transport test through createTaskRouter +
+    // executeForwardHttpAttempt + HostConnection.createTask on a shared virtual clock.
+    // Proves H's routing hop uses FORWARD_CREATE_TIMEOUT_MS (covering H cred prep +
+    // N cred prep + N retries) and that forward.ts bounds credential prep under the timer.
+    const clock3 = createVirtualClock();
+    const delayOnClock = (ms: number, signal?: AbortSignal) =>
+      new Promise<void>((resolve, reject) => {
+        if (signal?.aborted) {
+          reject(new Error("aborted"));
+          return;
+        }
+        const onAbort = () => {
+          clock3.timer.clearTimeout(handle);
+          reject(new Error("aborted"));
+        };
+        signal?.addEventListener("abort", onAbort, { once: true });
+        const handle = clock3.timer.setTimeout(() => {
+          signal?.removeEventListener("abort", onAbort);
+          resolve();
+        }, ms);
+      });
+
+    let xAttempts = 0;
+    const nToX = new HostConnection(
+      { url: "http://x.example", token: "wat_x" },
+      {
+        timer: clock3.timer,
+        requestTransport: {
+          send: (_opId, _req, signal) => {
+            const idx = xAttempts++;
+            return new Promise((resolve, reject) => {
+              signal.addEventListener("abort", () => {
+                reject(new Error("aborted"));
+              });
+              if (idx === 1) {
+                clock3.timer.setTimeout(() => {
+                  if (!signal.aborted) resolve({ status: 201, body: okBody });
+                }, 15_000);
+              }
+            });
+          },
+        },
+      },
+    );
+
+    const hRouter = createTaskRouter({
+      local: {
+        resolveTarget: () => ({ kind: "miss" }),
+        hasCandidateEdges: () => true,
+        rootTaskId: () => "root-hub",
+      },
+      remote: {
+        forwardHttpRequest: (_host, input) =>
+          executeForwardHttpAttempt(
+            {
+              baseUrl: "http://n.example",
+              defaultTimeoutMs: FORWARD_REQUEST_TIMEOUT_MS,
+              timer: clock3.timer,
+              resolveToken: async (signal) => {
+                // H's credential prep takes 8s (queued behind another token command).
+                await delayOnClock(8_000, signal);
+                return "wat_n";
+              },
+              fetchImpl: async (_url, init) => {
+                const signal = init?.signal ?? undefined;
+                // N's credential prep takes 8s, then N places on X (attempt 0 times out at 20s, attempt 1 succeeds at 15s).
+                await delayOnClock(8_000, signal);
+                const placed = await nToX.createTask({
+                  opId: "op-hnx-1",
+                  agentId: "copilot",
+                  parentId: "r-on-n",
+                  source: "auto",
+                });
+                if (signal?.aborted) throw new Error("aborted");
+                if (placed.kind !== "success") {
+                  return new Response(JSON.stringify({ error: "failed" }), {
+                    status: 504,
+                    headers: { "content-type": "application/json" },
+                  });
+                }
+                return new Response(JSON.stringify(placed.result), {
+                  status: 201,
+                  headers: { "content-type": "application/json" },
+                });
+              },
+            },
+            input,
+          ),
+      },
+    });
+
+    const hnxPromise = hRouter.forwardRequest({
+      method: "POST",
+      url: "/api/v1/tasks",
+      edges: [
+        { localParentTaskId: "p-hub", host: "n", remoteTaskId: "r-on-n" },
+      ],
+      body: Buffer.from(
+        JSON.stringify({ parentId: "r-on-n", host: "x", agentId: "copilot" }),
+      ),
+      contentType: "application/json",
+      clientOpId: "op-hnx-1",
+    });
+
+    // Total virtual time: 8s (H cred) + 8s (N cred) + 20s (N->X attempt 0) + 15s (N->X attempt 1) = 51s
+    // (> 30s FORWARD_REQUEST_TIMEOUT_MS, < 90s FORWARD_CREATE_TIMEOUT_MS).
+    await clock3.advance(8_000 + 8_000 + REMOTE_CREATE_TIMEOUT_MS + 15_000);
+    const hnxResult = await hnxPromise;
+    assert.equal(hnxResult.kind, "terminal");
+    assert.equal(hnxResult.status, 201);
+    assert.equal(xAttempts, 2);
+    assert.ok(clock3.now() > FORWARD_REQUEST_TIMEOUT_MS);
+
+    // Case 4: Credential prep stalling past timeoutMs inside executeForwardHttpAttempt
+    // must time out (proves timer starts before resolveToken).
+    const clock4 = createVirtualClock();
+    const stalledCredPromise = executeForwardHttpAttempt(
+      {
+        baseUrl: "http://n.example",
+        defaultTimeoutMs: FORWARD_REQUEST_TIMEOUT_MS,
+        timer: clock4.timer,
+        resolveToken: (signal) =>
+          new Promise((_resolve, reject) => {
+            signal?.addEventListener("abort", () => {
+              reject(new Error("aborted"));
+            });
+          }),
+        fetchImpl: async () => {
+          throw new Error("fetch must not run after credential timeout");
+        },
+      },
+      {
+        method: "POST",
+        path: "/api/v1/tasks",
+        parentsScope: "r-on-n",
+        clientOpId: "op-cred-timeout",
+        timeoutMs: FORWARD_CREATE_TIMEOUT_MS,
+      },
+    );
+    await clock4.advance(FORWARD_CREATE_TIMEOUT_MS + 10);
+    const stalledCredResult = await stalledCredPromise;
+    assert.equal(stalledCredResult.kind, "timeout");
   });
 });
