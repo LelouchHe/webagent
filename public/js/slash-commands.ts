@@ -386,9 +386,14 @@ export async function submitCreateField(raw: string): Promise<void> {
     return;
   }
   if (!isNavCurrent(ctx)) return;
-  if (raw.trim() !== "") {
-    // A source Task deleted while validation/probe was pending must not trigger
-    // the destructive reset: keep the current view and report why.
+  if (
+    raw.trim() !== "" &&
+    resolved.agentId === null &&
+    resolved.host === null
+  ) {
+    // A source Task deleted while a plain-path probe was pending must not
+    // trigger the destructive reset: keep the current view and report why.
+    // Coordinates keep the pre-existing request budget (no liveness read).
     if (await isSourceTaskMissing(ctx.sourceTaskId)) {
       if (!isNavCurrent(ctx)) return;
       addSystem("err: create failed — the launching task no longer exists");
