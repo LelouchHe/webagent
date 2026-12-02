@@ -295,6 +295,7 @@ describe("core neutrality baseline: caller-separated list, read, and send semant
     store.createExternalParentTask({
       id: "ext-child-1",
       agentId: "test-agent",
+      agentSessionId: "s-ext-child-1",
       cwd: dir,
       source: "host",
       externalParentId,
@@ -535,6 +536,7 @@ describe("core neutrality baseline: no-manager (store-only) fallback and pre-bod
       cwd: dir,
       source: "host",
       agentId: "mock",
+      agentSessionId: `s-${externalChildId}`,
       externalParentId: "remote-p-1",
       remoteHost: "hub-host",
       title: "Ext Child",

@@ -271,15 +271,17 @@ export function parentOf(taskId: string | null): ParentBinding | null {
   };
 }
 
-/**
- * The viewed task's host relative to its parent (or the hub remote placeholder
- * list when viewed directly), or null for hub-local / same-host tasks.
- */
-export function currentTaskHost(taskId: string | null): string | null {
-  const fromParent = parentOf(taskId)?.host ?? null;
-  if (fromParent !== null) return fromParent;
-  if (taskId === null) return null;
-  return displayRemote.find((r) => r.id === taskId)?.host ?? null;
+/** Re-resolve the viewed task's parent via the existing detail lookup. */
+export function refreshCurrentTaskParent(taskId: string): void {
+  if (viewedTaskId !== taskId) return;
+  const knownParentId = currentParentId(taskId);
+  if (knownParentId !== null) {
+    beginParentLookup(taskId, knownParentId);
+    return;
+  }
+  parentRef = { taskId, status: "unknown" };
+  notifyChange();
+  void resolveParentFromTaskDetail(generation, taskId);
 }
 
 /**
@@ -340,17 +342,29 @@ export function entryAgentLabel(
 }
 
 /**
- * Entry-level host baseline for a task row: `@<host>` when the row carries a
- * host that differs from the current task's host, or null otherwise. Rows
- * without a host state none.
+ * Row coordinate for `/switch` rows (`agent@host:cwd`, matching create
+ * coordinate syntax):
+ * - agent: `entryAgentLabel` (baseline = current task's agent).
+ * - host: hub-relative — remote placeholder rows always show `@host`; local
+ *   rows never do.
+ * - cwd: always shown when present.
  */
-export function entryHostLabel(
-  entryHost: string | null | undefined,
-  currentHost: string | null,
-): string | null {
-  if (!entryHost) return null;
-  if (!listLoaded) return null;
-  return entryHost === currentHost ? null : `@${entryHost}`;
+export function switchRowCoordinate(input: {
+  agentId: string | null;
+  host?: string | null;
+  cwd: string;
+  currentTaskId: string | null;
+  currentAgentId: string | null;
+}): string {
+  const agentLabel = entryAgentLabel(
+    input.agentId,
+    input.currentTaskId,
+    input.currentAgentId,
+  );
+  const hostPart = input.host ? `@${input.host}` : "";
+  const prefix = `${agentLabel ?? ""}${hostPart}`;
+  if (!prefix) return input.cwd;
+  return input.cwd ? `${prefix}:${input.cwd}` : prefix;
 }
 
 /** A hint can complete an unresolved reference on a re-announced task. */

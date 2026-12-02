@@ -222,6 +222,7 @@ describe("Remote lifecycle idempotency: HostConnection single-hop retries, befor
         cwd: owner.dir,
         source: "agent",
         agentId: "mock",
+        agentSessionId: `s-${rid}`,
         externalParentId: "p1",
         remoteHost: "hub-a",
         title: `Remote ${rid}`,

@@ -42,8 +42,16 @@ function remotePlaceholder(
   title: string | null,
   parentId: string,
   host: string,
+  extra: { agentId?: string | null; cwd?: string | null } = {},
 ) {
-  return { id, host, parentId, title };
+  return {
+    id,
+    host,
+    parentId,
+    title,
+    agentId: extra.agentId !== undefined ? extra.agentId : "mock",
+    cwd: extra.cwd !== undefined ? extra.cwd : "/owner/only-dir",
+  };
 }
 
 function detailResponse(input: {
@@ -778,13 +786,21 @@ describe("PR ③: browser @ navigation on hub & remote tasks and bare create", (
     );
   });
 
-  it("/switch lists R1 placeholders with @host from hub-local task and labels nothing for same-host rows when viewing R1 [behavior proof]", async () => {
-    directory.installAgentDirectory([{ id: "mock", name: "Mock" }], "mock");
+  it("/switch uses hub-relative agent@host:cwd for remote placeholders and local rows (including viewing R1's owner-local child and duplicate neighbor aliases) [behavior proof]", async () => {
+    directory.installAgentDirectory(
+      [
+        { id: "mock", name: "Mock" },
+        { id: "other", name: "Other" },
+      ],
+      "mock",
+    );
 
     // Load baseline so listLoaded = true
     await topology.loadTaskTree();
 
-    // 1. From hub-local task p-hub, /switch lists R1Title with path "@owner" and empty secondary
+    // 1. From hub-local task p-hub (agent "mock"), /switch shows:
+    //    - R1Title (same agent "mock", host "owner", cwd "/owner/only-dir") -> "@owner:/owner/only-dir", empty time cell
+    //    - HubSibling (local, same agent "mock", cwd "/work") -> "/work" (no @host)
     await taskNavigation.switchToTask("p-hub");
     await tick();
     await openMenuAndWait("/switch ", "R1Title");
@@ -798,44 +814,200 @@ describe("PR ③: browser @ navigation on hub & remote tasks and bare create", (
     assert.ok(r1FromHub, "/switch must list R1 placeholder");
     assert.equal(
       r1FromHub.querySelector(".slash-path")?.textContent,
-      "@owner",
-      "/switch from hub-local task must label R1 placeholder @owner",
+      "@owner:/owner/only-dir",
+      "/switch from hub-local task must label R1 placeholder @owner:/owner/only-dir",
     );
     assert.equal(
       r1FromHub.querySelector(".slash-secondary")?.textContent ?? "",
       "",
-      "remote placeholder lacks last activity",
+      "remote placeholder leaves time cell empty",
+    );
+    const hubSibFromHub = itemsFromHub.find(
+      (el) =>
+        el.querySelector(".slash-primary")?.textContent.trim() === "HubSibling",
+    );
+    assert.ok(hubSibFromHub);
+    assert.equal(
+      hubSibFromHub.querySelector(".slash-path")?.textContent,
+      "/hub/work",
+      "local rows never show @host",
     );
 
-    // 2. When viewing R1 on owner, /switch labels nothing for same-host row R1Title
-    //    and hub-local rows (no host) state no host.
-    await taskNavigation.switchToTask("r1-owner");
+    // 2. Viewing D (r1-sub, owner-local child of R1) leaves R1 row as agent@owner:cwd
+    //    (not a same-host omission) and hub-local rows have no @host.
+    hubListEntries = [
+      localTask("root-hub", "root", null),
+      localTask("p-hub", "HubParent", "root-hub"),
+      localTask("hub-sib", "HubSibling", "p-hub"),
+      remotePlaceholder("r1-owner", "R1Title", "p-hub", "owner", {
+        agentId: "other",
+        cwd: "/owner/only-dir",
+      }),
+    ];
+    dom.input.value = "";
+    commands.updateSlashMenu();
+    await taskNavigation.switchToTask("r1-sub");
+    await topology.loadTaskTree();
     await tick();
     await openMenuAndWait("/switch ", "R1Title");
-    const itemsFromR1 = Array.from<HTMLElement>(
+    const itemsFromSub = Array.from<HTMLElement>(
       dom.slashMenu.querySelectorAll(".slash-item"),
     );
-    const r1FromR1 = itemsFromR1.find(
+    const r1FromSub = itemsFromSub.find(
       (el) =>
         el.querySelector(".slash-primary")?.textContent.trim() === "R1Title",
     );
-    assert.ok(r1FromR1);
+    assert.ok(r1FromSub);
     assert.equal(
-      r1FromR1.querySelector(".slash-path")?.textContent ?? "",
-      "",
-      "same-host row in /switch must label no host",
+      r1FromSub.querySelector(".slash-path")?.textContent,
+      "other@owner:/owner/only-dir",
+      "viewing owner-local child D must still show hub-relative agent@host:cwd for R1",
     );
-    const hubRowFromR1 = itemsFromR1.find(
+    assert.equal(
+      r1FromSub.querySelector(".slash-secondary")?.textContent ?? "",
+      "",
+      "remote placeholder leaves time cell empty",
+    );
+    const hubRowFromSub = itemsFromSub.find(
       (el) =>
         el.querySelector(".slash-primary")?.textContent.trim() === "HubParent",
     );
-    assert.ok(hubRowFromR1);
-    assert.ok(
-      !(hubRowFromR1.querySelector(".slash-path")?.textContent ?? "").includes(
-        "@",
-      ),
-      "rows without a host must state none",
+    assert.ok(hubRowFromSub);
+    assert.equal(
+      hubRowFromSub.querySelector(".slash-path")?.textContent,
+      "/hub/work",
+      "local rows never show @host even when viewing a remote descendant",
     );
+
+    // 3. Chain with a duplicate neighbor alias (owner -> owner2 also aliased "owner" on owner):
+    //    viewing r2-dup must not suppress or mislabel hub's R1 placeholder "@owner".
+    detailsById.set(
+      "r1-owner",
+      detailResponse({
+        id: "r1-owner",
+        title: "R1Title",
+        parentId: null,
+        cwd: "/owner/only-dir",
+        archived: true,
+        children: [{ id: "r2-dup", title: "DupChain", host: "owner" }],
+      }),
+    );
+    detailsById.set(
+      "r2-dup",
+      detailResponse({
+        id: "r2-dup",
+        title: "DupChain",
+        parentId: null,
+        cwd: "/owner2/dup-dir",
+        archived: true,
+      }),
+    );
+    await taskNavigation.switchToTask("r1-owner");
+    await tick();
+    await taskNavigation.switchToTask("r2-dup");
+    await topology.loadTaskTree();
+    await tick();
+    dom.input.value = "";
+    commands.updateSlashMenu();
+    await openMenuAndWait("/switch ", "R1Title");
+    const itemsFromDup = Array.from<HTMLElement>(
+      dom.slashMenu.querySelectorAll(".slash-item"),
+    );
+    const r1FromDup = itemsFromDup.find(
+      (el) =>
+        el.querySelector(".slash-primary")?.textContent.trim() === "R1Title",
+    );
+    assert.ok(r1FromDup);
+    assert.equal(
+      r1FromDup.querySelector(".slash-path")?.textContent,
+      "other@owner:/owner/only-dir",
+      "duplicate neighbor alias on a downstream hop must not suppress hub-relative @host",
+    );
+  });
+
+  it("placement 201 with non-null parentId refreshes parent detail so status bar shows @host [behavior proof]", async () => {
+    directory.installAgentDirectory([{ id: "mock", name: "Mock" }], "mock");
+    const stateMod = await import("../public/js/state.ts");
+    await taskNavigation.switchToTask("p-hub");
+    await tick();
+
+    // Update p-hub detail to include the newly placed remote child.
+    const placedId = "r-placed-new";
+    detailsById.set(
+      "p-hub",
+      detailResponse({
+        id: "p-hub",
+        title: "HubParent",
+        parentId: "root-hub",
+        cwd: "/hub/work",
+        archived: false,
+        children: [
+          { id: "hub-sib", title: "HubSibling", workflowStatus: "idle" },
+          { id: "r1-owner", title: "R1Title", host: "owner" },
+          { id: placedId, title: "PlacedChild", host: "owner" },
+        ],
+      }),
+    );
+    detailsById.set(
+      placedId,
+      detailResponse({
+        id: placedId,
+        title: "PlacedChild",
+        parentId: "p-hub",
+        parentAgentId: "mock",
+        cwd: "/owner/placed-dir",
+        archived: false,
+      }),
+    );
+
+    const prevFetch = globalThis.fetch;
+    globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url =
+        typeof input === "string"
+          ? input
+          : input instanceof URL
+            ? input.toString()
+            : input.url;
+      if (url === "/api/v1/tasks" && init?.method === "POST") {
+        return jsonResp(
+          {
+            id: placedId,
+            cwd: "/owner/placed-dir",
+            cwdDisplay: "/owner/placed-dir",
+            parentId: "p-hub",
+            parentAgentId: "mock",
+            agentId: "mock",
+            title: "PlacedChild",
+            model: null,
+            thinking: null,
+            workflowStatus: "idle",
+            source: "manual",
+            configOptions: [],
+            agentCommands: { epoch: "ep-1", revision: 0, commands: [] },
+          },
+          201,
+        );
+      }
+      return prevFetch(input, init);
+    };
+
+    try {
+      await stateMod.createNewTaskRequest({
+        cwd: "/owner/placed-dir",
+        agentId: "mock@owner",
+        parentId: "p-hub",
+      });
+      await tick();
+      await tick();
+      assert.equal(state.taskId, placedId);
+      assert.equal(
+        dom.statusBar.querySelector(".status-cwd")?.textContent,
+        "@owner:/owner/placed-dir",
+        "status bar must resolve @host via parent detail refresh after placement 201",
+      );
+    } finally {
+      globalThis.fetch = prevFetch;
+    }
   });
 
   it("@ candidates show no host, placeholder rows leave status column empty, and next @ re-read shows updated title [behavior proof][regression guard]", async () => {
@@ -898,7 +1070,7 @@ describe("PR ③: browser @ navigation on hub & remote tasks and bare create", (
     await tick();
     assert.equal(state.taskId, "p-hub");
 
-    // 3. Lost 200 (routed retry gets 404 / unknown) -> browser confirms task is gone via GET 404 and leaves to p-hub
+    // 3. Lost 200 (routed retry gets 404) -> browser confirms task is gone via GET 404 and leaves to p-hub
     await taskNavigation.switchToTask("r1-owner");
     await tick();
     deleteHandler = (id) => {
@@ -911,5 +1083,41 @@ describe("PR ③: browser @ navigation on hub & remote tasks and bare create", (
     await taskActions.exitCurrentTask();
     await tick();
     assert.equal(state.taskId, "p-hub");
+
+    // 4. Forwarded 502 (ApiError outcome 'unknown') followed by GET 200 -> task still exists, stay on r1-owner
+    detailsById.set(
+      "r1-owner",
+      detailResponse({
+        id: "r1-owner",
+        title: "R1Title",
+        parentId: "p-hub",
+        cwd: "/owner/only-dir",
+        archived: true,
+      }),
+    );
+    await taskNavigation.switchToTask("r1-owner");
+    await tick();
+    deleteHandler = () =>
+      jsonResp({ error: "Bad Gateway", code: "host_unreachable" }, 502);
+    await taskActions.exitCurrentTask();
+    await tick();
+    assert.equal(
+      state.taskId,
+      "r1-owner",
+      "502 unknown followed by GET 200 must stay on current task",
+    );
+
+    // 5. Forwarded 502 (ApiError outcome 'unknown') followed by GET 404 -> confirmed gone, leave to p-hub
+    deleteHandler = (id) => {
+      detailsById.delete(id);
+      return jsonResp({ error: "Bad Gateway", code: "host_unreachable" }, 502);
+    };
+    await taskActions.exitCurrentTask();
+    await tick();
+    assert.equal(
+      state.taskId,
+      "p-hub",
+      "502 unknown followed by GET 404 must leave to logical parent p-hub",
+    );
   });
 });

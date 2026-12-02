@@ -144,15 +144,23 @@ export function createLocalTaskReads(deps: LocalTaskReadsDeps) {
       const remoteTasks: RemoteChildTaskSummary[] = store
         .listRemoteChildren()
         .filter((link) => parentIds.has(link.local_task_id))
-        .map((link) => ({
-          id: link.remote_task_id,
-          host: link.remote_host,
-          parentId: link.local_task_id,
-          title: store.getRemoteChildTitle(
+        .map((link) => {
+          const creation = store.getRemoteChildCreationInfo(
             link.local_task_id,
             link.remote_task_id,
-          ),
-        }));
+          );
+          return {
+            id: link.remote_task_id,
+            host: link.remote_host,
+            parentId: link.local_task_id,
+            title: store.getRemoteChildTitle(
+              link.local_task_id,
+              link.remote_task_id,
+            ),
+            agentId: creation.agentId,
+            cwd: creation.cwd,
+          };
+        });
       const externalParents: ExternalParentTaskSummary[] = [
         ...new Set(
           listedTasks

@@ -141,6 +141,7 @@ describe("task list egress with remote children", () => {
       cwd: root,
       source: "host",
       agentId: "mock",
+      agentSessionId: "s-remote-owned",
       externalParentId: "external-parent",
       remoteHost: "owner-hub",
       title: "Remote owned",
@@ -193,6 +194,8 @@ describe("task list egress with remote children", () => {
         host: "owner",
         parentId: store.rootTaskId,
         title: "Remote child",
+        agentId: null,
+        cwd: null,
       },
     );
 

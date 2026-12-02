@@ -104,6 +104,7 @@ function seedExternalChild(
     cwd: dir,
     source: "agent",
     agentId: "pi",
+    agentSessionId: `s-${childId}`,
     externalParentId: parentId,
     remoteHost,
     title: opts.title ?? "Remote Worker",

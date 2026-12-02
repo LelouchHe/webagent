@@ -93,7 +93,7 @@ export class RemoteRelationsStore {
     cwd: string;
     source: string;
     agentId: string;
-    agentSessionId?: string;
+    agentSessionId: string;
     externalParentId: string;
     remoteHost: string;
     title?: string;
@@ -134,7 +134,7 @@ export class RemoteRelationsStore {
       this.store.insertBindingRow(
         input.id,
         input.agentId,
-        input.agentSessionId ?? input.id,
+        input.agentSessionId,
       );
       this.store.collectBindingChange(input.id, null);
       this.store.db
@@ -297,6 +297,35 @@ export class RemoteRelationsStore {
     return typeof row?.title === "string" && row.title.trim().length > 0
       ? row.title
       : null;
+  }
+
+  getRemoteChildCreationInfo(
+    localParentTaskId: string,
+    remoteTaskId: string,
+  ): { agentId: string | null; cwd: string | null } {
+    const row = this.store.db
+      .prepare(
+        `SELECT json_extract(data, '$.agentId') AS agent_id,
+                json_extract(data, '$.cwd') AS cwd
+         FROM events
+         WHERE task_id = ? AND type = 'system_message'
+           AND json_extract(data, '$.kind') = 'task_created'
+           AND json_extract(data, '$.taskId') = ?
+         ORDER BY seq DESC
+         LIMIT 1`,
+      )
+      .get(localParentTaskId, remoteTaskId) as
+      { agent_id: unknown; cwd: unknown } | undefined;
+    return {
+      agentId:
+        typeof row?.agent_id === "string" && row.agent_id.trim().length > 0
+          ? row.agent_id
+          : null,
+      cwd:
+        typeof row?.cwd === "string" && row.cwd.trim().length > 0
+          ? row.cwd
+          : null,
+    };
   }
 
   recordRemoteChild(

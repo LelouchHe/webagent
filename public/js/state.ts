@@ -31,6 +31,7 @@ import {
 import {
   isParentResolved,
   parentOf,
+  refreshCurrentTaskParent,
   subscribeTaskTopology,
 } from "./task-topology.ts";
 
@@ -757,17 +758,6 @@ export function requestBootstrapTask(): void {
   void createNewTaskRequest({ bootstrap: true });
 }
 
-export function activationForCreatedTask(
-  task: Record<string, unknown>,
-  parentId: string | null | undefined,
-  agentId: string | null | undefined,
-): Record<string, unknown> {
-  if (task.parentId === null && parentId && agentId?.includes("@")) {
-    return { ...task, parentId, parentAgentId: undefined };
-  }
-  return task;
-}
-
 export async function createNewTaskRequest({
   cwd,
   parentId = state.taskId,
@@ -819,7 +809,10 @@ export async function createNewTaskRequest({
     }
     confirmedNewTaskOps.delete(clientOpId);
     finishNewTaskRequest();
-    createdTaskActivator(activationForCreatedTask(task, parentId, agentId));
+    createdTaskActivator(task);
+    if (agentId?.includes("@")) {
+      refreshCurrentTaskParent(task.id);
+    }
     return true;
   } catch (err) {
     if (confirmedNewTaskOps.delete(clientOpId)) return true;

@@ -65,7 +65,8 @@ export async function exitCurrentTask(): Promise<void> {
     if (state.taskId !== exitId) return;
     if (
       !(err instanceof api.ApiError) ||
-      err.status === HTTP_STATUS.NOT_FOUND
+      err.status === HTTP_STATUS.NOT_FOUND ||
+      err.outcome === "unknown"
     ) {
       try {
         await api.getTask(exitId);

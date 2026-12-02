@@ -330,6 +330,7 @@ describe("local vs linked delivery parity (Scenario 9)", () => {
       cwd: ownerDir,
       source: "host",
       agentId: "test-agent",
+      agentSessionId: "s-c-owner",
       externalParentId: "p-hub",
       remoteHost: "hub",
       title: "Worker",

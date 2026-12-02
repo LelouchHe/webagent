@@ -189,17 +189,21 @@ describe("dormant link sync handlers", () => {
     assert.equal(failedCalls, 1);
   });
 
-  it("pushes idempotently and records target deletion as a replayable 202", () => {
+  const createOwnedChild = (remoteHost: string, agentSessionId: string) =>
     store.createExternalParentTask({
       id: "owned-child",
       cwd: dir,
       source: "host",
       agentId: "mock",
+      agentSessionId,
       externalParentId: "parent-task",
-      remoteHost: "hub",
+      remoteHost,
       title: "Owned child",
       creationAnchor: {},
     });
+
+  it("pushes idempotently and records target deletion as a replayable 202", () => {
+    createOwnedChild("hub", "s-owned-child");
     const drained: string[] = [];
     const owner = new LinkSyncOwner(store, {
       drainTask: (taskId) => drained.push(taskId),
@@ -281,16 +285,7 @@ describe("dormant link sync handlers", () => {
   });
 
   it("records a push whose task relationship belongs to another link as definite failure with replayable 202", () => {
-    store.createExternalParentTask({
-      id: "owned-child",
-      cwd: dir,
-      source: "host",
-      agentId: "mock",
-      externalParentId: "parent-task",
-      remoteHost: "hub-b",
-      title: "Owned child",
-      creationAnchor: {},
-    });
+    createOwnedChild("hub-b", "s-owned-child-b");
     const entryId = randomUUID();
     const owner = new LinkSyncOwner(store);
     const result = owner.push("hub-a", {
@@ -1922,6 +1917,7 @@ describe("dormant link sync handlers", () => {
         cwd: ownerDir,
         source: "host",
         agentId: "mock",
+        agentSessionId: "s-remote",
         externalParentId: "parent",
         remoteHost: "hub",
         title: "Remote",

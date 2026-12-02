@@ -102,6 +102,7 @@ export function seedRemoteChildEdge(input: {
     cwd: input.owner.dir,
     source: "host",
     agentId: "mock",
+    agentSessionId: `s-${input.remoteTaskId}`,
     externalParentId: input.localParentId,
     remoteHost: input.hubAliasOnOwner,
     title: input.title,

@@ -98,6 +98,12 @@
         "title": {
           "type": ["string", "null"]
         },
+        "agentId": {
+          "type": ["string", "null"]
+        },
+        "cwd": {
+          "type": ["string", "null"]
+        },
         "workflowStatus": {
           "$ref": "./common.json#/$defs/WorkflowStatus"
         },

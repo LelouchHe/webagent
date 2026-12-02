@@ -895,7 +895,7 @@ describe("PR ② review edge cases: pre-send disconnect, completed-op replay, tw
         "REST list endpoints must make zero remote calls",
       );
 
-      // Placeholder row matches RemoteChildTaskSummary DTO: { id, host, parentId, title } only.
+      // Placeholder row matches RemoteChildTaskSummary DTO: { id, host, parentId, title, agentId, cwd }.
       assert.ok(Array.isArray(activeList.body));
       const activeItems = activeList.body as Array<Record<string, unknown>>;
       const remoteItem = activeItems.find((item) => item.id === r1Id);
@@ -904,6 +904,8 @@ describe("PR ② review edge cases: pre-send disconnect, completed-op replay, tw
         host: "owner",
         parentId: hub.store.rootTaskId,
         title: "Listed Remote Child",
+        agentId: "mock",
+        cwd: owner.dir,
       });
 
       // Regression guard: MCP task_list still fetches live /status from owner (including unreachable).

@@ -38,9 +38,8 @@ import { agentHintRow } from "./agent-hint.ts";
 import type { TaskSummary } from "../../src/types.ts";
 import { HTTP_STATUS } from "../../src/http-status.ts";
 import {
-  currentTaskHost,
   entryAgentLabel,
-  entryHostLabel,
+  switchRowCoordinate,
   taskTreeSource,
 } from "./task-topology.ts";
 import { taskDisplayPath } from "./path-display.ts";
@@ -965,26 +964,26 @@ export const ROOT: CmdNode = {
       },
       toSpec: (item: unknown) => {
         const s = item as TaskSummary | api.RemoteTaskSummary;
-        const label = s.title ?? s.id;
         const isRemote = "host" in s;
-        const secondary = isRemote ? "" : formatLocalTime(s.lastActiveAt);
-        let path: string;
-        if (isRemote) {
-          path = entryHostLabel(s.host, currentTaskHost(state.taskId)) ?? "";
-        } else {
-          const agentLabel = entryAgentLabel(
-            s.agentId ?? null,
-            state.taskId,
-            state.taskAgentId,
-          );
-          const displayPath = taskDisplayPath(s);
-          path =
-            agentLabel === null ? displayPath : `${agentLabel}:${displayPath}`;
-        }
+        const path = switchRowCoordinate({
+          agentId: isRemote
+            ? "agentId" in s
+              ? (s.agentId ?? null)
+              : null
+            : (s.agentId ?? null),
+          host: isRemote ? s.host : null,
+          cwd: isRemote
+            ? "cwd" in s
+              ? (s.cwd ?? "")
+              : ""
+            : taskDisplayPath(s),
+          currentTaskId: state.taskId,
+          currentAgentId: state.taskAgentId,
+        });
         return {
-          primary: label,
+          primary: s.title ?? s.id,
           key: s.id,
-          secondary,
+          secondary: isRemote ? "" : formatLocalTime(s.lastActiveAt),
           path,
           current: s.id === state.taskId,
           onSelect: async () => {
