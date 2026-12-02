@@ -89,13 +89,49 @@ that would lead back (`T → X`) starts at an ancestor outside the current scope
 ```
 
 A hit ends the search: the executing service answers through its normal local
-path, and every hop returns that response unchanged.
+path, and every hop returns that response unchanged (including `Content-Type`
+and `Cache-Control`).
 
 ```text
  Browser ──POST /tasks/T/prompt (op K)──▶ hub   T not local; edge P→R1 in scope; no ops claim
  hub ──same path + body bytes, op K, Parents: R1, hub bearer──▶ owner
                                          owner: T in R1's subtree → ops claim K → submitPrompt
  Browser ◀──202── hub ◀──202── owner     (hub wrote no ops row)
+```
+
+### Endpoint ownership and two-stage machine addressing
+
+REST routes follow one ownership rule:
+
+- **Task-targeted operations** live under `/api/v1/tasks/:id/...`; `:id` is
+  both the operation target and the routing address.
+- **Machine-level reads** (`GET /api/v1/agents`, `/api/v1/hosts`,
+  `/api/v1/recent-paths`, `/api/v1/files/info`, `/api/v1/files/list`) stay at
+  the top level and accept optional routing-layer query parameters
+  `at=<taskId>` (locate the owning instance `N`) and `host=<neighbor>` (forward
+  one hop from `N` to a neighbor configured under `N`'s `[hosts.*]`). `at` is
+  only a location marker, not an operation target; the router strips `at` and
+  `host` before local dispatch or stage-2 forwarding so business handlers stay
+  unchanged.
+- **`POST /api/v1/tasks`** keeps `parentId` and `host` in the request body:
+  both are domain inputs (`parentId` records the parent relation and may be an
+  external parent on the second hop or omitted under Root; `host` selects
+  placement), and the router reuses `parentId` to locate `N`.
+
+```text
+ Browser ──GET /api/v1/files/list?path=/x&at=T&host=X──▶ Hub
+   │
+   ├─ Stage 1: locate N via `at=T`
+   │    T not local ─▶ forward unchanged URL with X-WebAgent-Parents
+   │    T local (this instance is N), or no `at` ─▶ Stage 2
+   │
+   └─ Stage 2: on N
+        strip `at` and `host` from URL (keep remaining params)
+        no `host`    ─▶ local handler
+        `host=X`:
+          X not in N's [hosts.*] ─▶ 400 host_not_configured
+          otherwise ─▶ forward GET <stripped URL> to X (no X-WebAgent-Parents)
+                       return status, Content-Type, Cache-Control, raw body verbatim
 ```
 
 **Miss vs. terminal and the `ops` seam.** Routing runs after authentication and
@@ -1366,6 +1402,7 @@ Two rules follow from it:
 | E15 | R1 may share a title with a hub sibling task; callers disambiguate by task id. | Approved |
 | E16 | Resetting or replacing an owner's SQLite database is not covered by history recovery. | Approved |
 | E17 | Unknown task ids fan out sequentially across all in-scope direct child edges before returning `404 task_not_routed` (no routing cache or learning). | Approved |
+| E18 | When signed content URLs are enabled, `GET /api/v1/files/info` returns a relative `contentUrl` signed by the owning instance; when addressed cross-host through a hub (`?at=`/`?host=`), that URL is not usable against the hub origin (deferred to the remote file viewer slice). | Approved |
 
 ## Current status
 

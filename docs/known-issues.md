@@ -301,6 +301,16 @@ time. An entry without a "closing condition" is a wish, not an issue.
   the original `200`; the browser confirms the task is gone via `GET /tasks/:id`
   (`404`) and leaves the page to its recorded logical parent. *Closing:*
   accepted boundary (no scoped-ops widening or hub tombstone).
+- **Stage-2 gateway failure classified as a stage-1 candidate failure.** On
+  two-stage machine-addressed reads (`?at=T&host=X`), `src/host/addressing.ts`
+  treats `502`/`504` responses carrying `host_error` or `upstream_unauthorized`
+  as candidate-edge failures, continues probing remaining branches, and returns
+  the first recorded failure. When reverse links are configured alongside a
+  branched remote task tree, a stage-2 gateway error after locating `T` can
+  keep probing sibling branches or surface an earlier unrelated branch's
+  gateway error. *Closing:* a real topology combining reverse links with a
+  branched task tree; distinguish a located-target result internally without
+  changing public status codes or error codes.
 
 ## Permission and turn lifecycle
 
