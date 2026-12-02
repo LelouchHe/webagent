@@ -46,7 +46,7 @@ a Task do not make it the most recent user Task.
 ## `+` — create a named child Task
 
 ```text
-+<title> [<cwd>]
++<title> [<coordinate-or-cwd>]
 ```
 
 Examples:
@@ -59,18 +59,18 @@ Examples:
 
 Both input forms share one shape: a shell-style word addressing the object,
 followed by a verbatim remainder. For `+` the address is the new Task title and
-the remainder is its working directory; for `@` the address is a Task path and
-the remainder is the message body.
+the remainder chooses where the child runs; for `@` the address is a Task path
+and the remainder is the message body.
 
 - the first shell-style word is the child's title, with the same quoting and
   backslash escaping as `@`;
 - the title must not contain `/` or be `.`/`..`, which would make the Task
   unreachable through the `@` path grammar;
-- everything after the title is the child working directory, taken verbatim —
-  quotes are ordinary characters there;
-- a relative cwd resolves against the current Task cwd, `~` expands to HOME, and
-  the directory must already exist;
-- omitting the cwd creates the child in the current Task cwd;
+- everything after the title is a working directory or a
+  [coordinate](#choose-an-agent-or-host); quotes are ordinary characters in a
+  directory path;
+- with no coordinate or directory, the child uses the current Task's agent
+  and working directory;
 - the new Task is a direct child of the current Task;
 - creation does not switch to the new Task; the system message reports the
   created title so the next step can address it;
@@ -152,17 +152,31 @@ directories.
 A bare `+` has no title to create with. It shows the hint
 `create task · type a title`, and Enter reports `err: Task title is required after +`.
 
-`/new [cwd]` is the unnamed form of the same creation: it creates a direct
-child of the current Task without a title (the task id stands in), optionally
-in another cwd, and switches to it. A relative `cwd` resolves against the
-current Task cwd, `~` expands on the server, and the directory must already
-exist; both the picker action row and Enter send that resolved path, so the
-preview names the directory that is actually created. An `<agent-id>:` prefix
-(`/new copilot:`) switches the agent without moving the Task: the same
-directory the bare form uses is sent explicitly. Use `+` when the child
-needs a name that other Tasks can address. Its picker mirrors `+`: the action
-row `create task` (extended to `create task at '<cwd>'` once a path is typed)
-leads, and the current cwd is listed first with `*`, ahead of the recent paths.
+`/new [coordinate-or-cwd]` creates an unnamed child and switches to it.
+Use `+` to name the child and stay in the parent.
+
+## Choose an agent or host
+
+Both `+` and `/new` accept these forms:
+
+| Input | Where the child runs |
+| --- | --- |
+| `/new copilot:~/repo` | On the current Task's host, using its `copilot` agent. |
+| `+review claude@workstation:~/repo` | On `workstation`, using its `claude` agent. |
+| `/new @workstation:~/repo` | On `workstation`, using its default agent. |
+
+A host name is an alias configured on the instance that owns the current
+Task. Named agents must exist on the destination. Type `@` or `agent@` to see
+available hosts, then add `:` to complete directories on the destination.
+
+On the current host, a relative path resolves against the current Task's
+working directory; `agent:` with no path keeps that directory. On a named
+host, give an existing absolute path, `~`, or a path starting with `~/`, or leave the
+path empty to use that host's default working directory. `/clear` can change
+the current Task's agent, but not its host.
+
+See [Multi-host setup](configuration.md#multi-host-connection) to connect
+another instance.
 
 ## `@` — target, navigate, and send
 

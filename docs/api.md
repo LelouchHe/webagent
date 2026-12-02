@@ -2,6 +2,10 @@
 
 WebAgent exposes a **REST + SSE** API for managing durable agent tasks, sending prompts, handling permissions, running shell commands, syncing peer hosts, and streaming real-time events.
 
+The browser uses this same API. A script or custom client can create and
+address Tasks by ID, send work over REST, and follow the event feed over SSE.
+For agent-to-agent collaboration tools, see the [Task MCP reference](task-mcp.md).
+
 > **Single source of truth for wire schemas:** Every HTTP endpoint, request/response schema, header parameter, and public SSE frame is defined language-neutrally in [`contracts/openapi.json`](../contracts/openapi.json) (OpenAPI 3.1) and [`contracts/schemas/*.json`](../contracts/schemas/) (JSON Schema 2020-12).
 >
 > - Run `npm run codegen` to regenerate the Zod 4 schemas and TypeScript types under `src/contracts/generated/` (imported exclusively through `src/contracts/index.ts`).

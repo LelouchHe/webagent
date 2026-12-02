@@ -11,6 +11,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 - **Back up and reset storage before upgrading.** This release changes the SQLite schema. Stop WebAgent, back up the configured `data_dir`, and move the old database out of the way before starting the new version. Startup neither detects nor migrates old schemas and can modify an old database before failing. See the [pre-1.0 reset policy](docs/schema.md#pre-10-reset-policy).
 - **Replace `host`-scope peer tokens and remove `read`-scope tokens.** The supported token scopes are `admin` and `api`; unknown stored scopes are rejected during startup. Upgrade connected instances together and follow the [peer credential cutover](docs/architecture/multi-host.md#credential-cutover).
 
+### Added
+
+- **Multi-host Task collaboration.** Connect WebAgent instances and run child Tasks on other machines from the same workspace. Use `/new` or `+` with `agent@host:cwd` or `@host:cwd`, follow the remote Task's output, and receive handoffs from dispatched work. Each instance owns its own execution and storage. See [Multi-host setup](docs/configuration.md#multi-host-connection) and [Task UX](docs/task-ux.md#choose-an-agent-or-host).
+
 ### Changed
 
 - **REST task reads no longer infer warm or flush side effects.** `GET /api/v1/tasks/:id` and `/snapshot` warm only with `warm=1`; `GET /api/v1/tasks/:id/events` flushes only with `flush=1`. Update external integrations that relied on implicit warming, buffer persistence, event-sequence advances, or detail-read model canonicalization. The browser sends the flags itself where they are consumed, so its visible behavior is unchanged.

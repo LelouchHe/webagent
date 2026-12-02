@@ -147,20 +147,30 @@ cmd = "claude-agent-acp"
 
 ### Multi-host connection
 
-Only the hub declares owner connections:
+Run WebAgent on both machines. The destination instance must be reachable from
+the caller, either on a trusted network or through a private proxy or tunnel.
+The default listen address (`127.0.0.1`) is local only.
+
+On the destination, issue a named `api` token
+([token API](security.md#token-storage)). On the calling instance, add that
+destination under `[hosts.<name>]`. The name is the alias used in Task creation:
 
 ```toml
 [hosts.workstation]
-url = "http://127.0.0.1:6800"
+url = "https://workstation.example.net"
 token = "!security find-generic-password -a webagent-workstation -w"
 ```
 
-The command form resolves a fresh value on every connection attempt. A failed
-or empty command, rejected token, network failure, or incompatible protocol
-makes only that host unreachable; it does not prevent WebAgent from starting.
-The resolved token and its hash stay in memory. See
-[Multi-host addresses and relation facts](architecture/multi-host.md#addresses-and-relation-facts) and the
-[`/api/v1/hosts`](api.md#hosts) status endpoint.
+This example reads the token from macOS Keychain. `token` can also be the
+literal token; keep it private. The `!` command form resolves a fresh value on
+every connection attempt. A failed or empty command, rejected token, network
+failure, or incompatible protocol makes only that host unreachable; it does
+not prevent startup.
+
+After restarting the caller with the new configuration, check
+[`GET /api/v1/hosts`](api.md#hosts) or try
+[`/new @workstation:`](task-ux.md#choose-an-agent-or-host). The destination does
+not need a reverse `[hosts.*]` entry for this connection.
 
 ## Pre-1.0 storage reset
 
