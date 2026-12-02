@@ -23,18 +23,19 @@ import {
   resetLogLevelOverride,
   setStoredLogLevel,
 } from "./log.ts";
-import type { CmdNode, FieldView } from "./slash-tree.ts";
+import type { CmdNode } from "./slash-tree.ts";
 import {
   isSourceTaskMissing,
-  parseCoordinate,
-  previewCreateCwd,
-  previewValue,
-  resolveCoordinateTarget,
-  resolveCreateCwd,
   taskAgentFailureLines,
 } from "./create-command.ts";
-import { configuredAgentIds } from "./agent-directory.ts";
-import { agentHintRow } from "./agent-hint.ts";
+import {
+  buildCoordinateMenuCandidates,
+  captureSubmissionContext,
+  isNavCurrent,
+  resetCoordinateSourcesForTest,
+  resolveCoordinateSubmission,
+  type SubmissionContext,
+} from "./coordinate-input.ts";
 import type { TaskSummary } from "../../src/types.ts";
 import { HTTP_STATUS } from "../../src/http-status.ts";
 import {
@@ -74,7 +75,6 @@ import {
 } from "./view-command.ts";
 import {
   deriveLive,
-  errorsAsEmpty,
   refreshingSource,
   type LiveSource,
 } from "./live-source.ts";
@@ -160,6 +160,7 @@ export let recentPathsSource: LiveSource<PathItem[]> =
 /** Test seam: a cold source between test cases. */
 export function resetRecentPathsSourceForTest(): void {
   recentPathsSource = refreshingSource(listRecentPaths);
+  resetCoordinateSourcesForTest();
 }
 
 const listInbox = async (): Promise<api.InboxMessage[]> => {
@@ -337,26 +338,6 @@ function shareRowSpec(s: ShareListRow, kind: "open" | "revoke") {
 
 // --- ROOT tree ---
 
-interface SubmissionSource {
-  taskId: string | null;
-  agentId: string | null;
-  cwd: string | null;
-}
-
-/**
- * Snapshot the task a submission belongs to. Everything a late failure needs
- * (the parent, the agent that would fail, the directory the rescue should
- * name) is read here, synchronously, before any probe or request can outlive a
- * navigation.
- */
-function submissionSource(): SubmissionSource {
-  return {
-    taskId: state.taskId,
-    agentId: state.taskAgentId,
-    cwd: state.taskCwd,
-  };
-}
-
 /**
  * Start a child task. Shared by every `/new` submission shape (action row,
  * recents row, Enter) so click and Enter reset and request identically.
@@ -364,7 +345,8 @@ function submissionSource(): SubmissionSource {
 function startChildTask(
   cwd: string | undefined,
   agentId: string | null,
-  source: SubmissionSource,
+  host: string | null,
+  ctx: SubmissionContext,
 ): void {
   resetTaskUI();
   state.taskId = null;
@@ -372,13 +354,14 @@ function startChildTask(
   requestNewTask({
     cwd,
     agentId,
-    parentId: source.taskId,
+    host,
+    parentId: ctx.sourceTaskId,
     onError: (err) => {
       for (const line of taskAgentFailureLines(
         "create",
         err,
-        agentId ?? source.agentId,
-        source.cwd,
+        agentId ?? ctx.sourceAgentId,
+        ctx.sourceCwd,
       )) {
         addSystem(line);
       }
@@ -387,138 +370,61 @@ function startChildTask(
 }
 
 /**
- * Turn a raw `/new` cwd field into the create request. Enter and the picker's
- * action row both call this — one parse, one wire meaning, one failure report.
- *
- * The field is read byte for byte: a coordinate's suffix keeps its interior
- * bytes, its outer whitespace is only the separator (an empty suffix is the
- * directory this task runs in, the same as an unnamed create), and a plain path
- * resolves against the task directory as before.
+ * Turn a raw `/new` coordinate/path field into the create request. Enter, the
+ * action row, and recent-path clicks all go through this unified pipeline.
  */
 export async function submitCreateField(raw: string): Promise<void> {
-  const source = submissionSource();
-  if (source.taskId === null) {
+  const ctx = captureSubmissionContext();
+  if (ctx.sourceTaskId === null) {
     addSystem("err: No active task");
     return;
   }
-  const coordinate = parseCoordinate(raw, configuredAgentIds());
-  let agentId: string | null = null;
-  let cwd: string | undefined;
-  if (coordinate.agentId !== null) {
-    const target = await resolveCoordinateTarget({
-      agentId: coordinate.agentId,
-      rawSuffix: coordinate.cwd,
-    });
-    if ("error" in target) {
-      addSystem(`err: create failed — ${target.error}`);
-      return;
-    }
-    agentId = target.agentId;
-    cwd = target.cwd;
-  } else {
-    const path = raw.trim();
-    if (path === "") {
-      cwd = source.cwd ?? undefined;
-    } else {
-      const resolved = await resolveCreateCwd(path);
-      if ("error" in resolved) {
-        addSystem(`err: create failed — ${resolved.error}`);
-        return;
-      }
-      // A source Task deleted while the probe was pending must not trigger the
-      // destructive reset: keep the current view and report why.
-      if (await isSourceTaskMissing(source.taskId)) {
-        addSystem("err: create failed — the launching task no longer exists");
-        return;
-      }
-      cwd = resolved.cwd;
-    }
-  }
-  startChildTask(cwd, agentId, source);
-}
-
-/**
- * Turn a raw `/clear` cwd field into the rotation request. Enter and the
- * picker's action row both call this.
- *
- * A coordinate resolves exactly like it does on create: an empty suffix is the
- * directory this task runs in. A plain path keeps the historical pass-through
- * (the server expands `~` and validates it).
- */
-export async function submitClearField(raw: string): Promise<void> {
-  const coordinate = parseCoordinate(raw, configuredAgentIds());
-  if (coordinate.agentId !== null) {
-    const target = await resolveCoordinateTarget({
-      agentId: coordinate.agentId,
-      rawSuffix: coordinate.cwd,
-    });
-    if ("error" in target) {
-      addSystem(`err: Failed to clear task — ${target.error}`);
-      return;
-    }
-    await replaceCurrentTask({
-      cwd: target.cwd,
-      agentId: target.agentId,
-    });
+  const resolved = await resolveCoordinateSubmission(ctx, raw, "new");
+  if (resolved.kind === "aborted") return;
+  if (resolved.kind === "error") {
+    addSystem(`err: create failed — ${resolved.error}`);
     return;
   }
-  const path = raw.trim();
-  await replaceCurrentTask({
-    cwd: path || undefined,
-    showCwd: Boolean(path),
-  });
-}
-
-/** Preview one cwd field the way both create entries render it. */
-function fieldPreview(raw: string): string {
-  return previewValue(previewCreateCwd(raw.trim(), configuredAgentIds()));
-}
-
-/** Act on one recent path from `/clear`; a settled coordinate's agent travels
- *  with the directory so picking a row cannot drop what was typed. */
-function clearToPath(item: PathItem, agentId: string | null): void {
-  void replaceCurrentTask({ cwd: item.cwd, showCwd: true, agentId });
-}
-
-/** Act on one recent path from `/new`, keeping a settled coordinate's agent. */
-function createAtPath(item: PathItem, agentId: string | null): void {
-  startChildTask(item.cwd, agentId, submissionSource());
+  if (!isNavCurrent(ctx)) return;
+  if (raw.trim() !== "") {
+    // A source Task deleted while validation/probe was pending must not trigger
+    // the destructive reset: keep the current view and report why.
+    if (await isSourceTaskMissing(ctx.sourceTaskId)) {
+      if (!isNavCurrent(ctx)) return;
+      addSystem("err: create failed — the launching task no longer exists");
+      return;
+    }
+    if (!isNavCurrent(ctx)) return;
+  }
+  startChildTask(resolved.cwd, resolved.agentId, resolved.host, ctx);
 }
 
 /**
- * The `<agent>:<cwd>` argument field of `/clear` and `/new`.
- *
- * The field is read once with `parseCoordinate` (the same entry submission
- * uses): a settled coordinate makes its suffix the filter, keeps `:<suffix>`
- * byte for byte, and makes a picked path row submit that agent. The menu ends
- * with the shared hint line; no agent rows are ever offered.
+ * Turn a raw `/clear` coordinate/path field into the rotation request. Enter,
+ * the action row, and recent-path clicks all go through this unified pipeline.
  */
-function pathFieldView(
-  rawRemainder: string,
-  pick: (item: PathItem, agentId: string | null) => void,
-): FieldView {
-  const coordinate = parseCoordinate(rawRemainder, configuredAgentIds());
-  const agentId = coordinate.agentId;
-  const hint = agentHintRow(
-    rawRemainder,
-    configuredAgentIds(),
-    state.taskAgentId,
-  );
-  return {
-    raw: rawRemainder,
-    filter: coordinate.cwd,
-    trail: hint === null ? [] : [hint],
-    decorate:
-      agentId === null
-        ? undefined
-        : (spec, item) => ({
-            ...spec,
-            primary: `${agentId}:${spec.primary}`,
-            onSelect: () => {
-              pick(item as PathItem, agentId);
-            },
-          }),
-  };
+export async function submitClearField(raw: string): Promise<void> {
+  const ctx = captureSubmissionContext();
+  if (ctx.sourceTaskId === null) {
+    addSystem("warn: No active task");
+    return;
+  }
+  const resolved = await resolveCoordinateSubmission(ctx, raw, "clear");
+  if (resolved.kind === "aborted") return;
+  if (resolved.kind === "error") {
+    addSystem(`err: Failed to clear task — ${resolved.error}`);
+    return;
+  }
+  if (!isNavCurrent(ctx)) return;
+  await replaceCurrentTask({
+    cwd: resolved.cwd,
+    showCwd: resolved.explicitPath,
+    agentId: resolved.agentId,
+    sourceTaskId: ctx.sourceTaskId,
+    sourceCwd: ctx.sourceCwd,
+    sourceAgentId: ctx.sourceAgentId,
+    isStillCurrent: () => isNavCurrent(ctx),
+  });
 }
 
 export const ROOT: CmdNode = {
@@ -602,35 +508,13 @@ export const ROOT: CmdNode = {
       name: "/clear",
       desc: "Clear context",
       help: "Clear context; history stays.",
-      fetch: () => recentPathsSource,
-      field: (rawRemainder) => pathFieldView(rawRemainder, clearToPath),
-      toSpec: (item: unknown) => {
-        const p = item as PathItem;
-        const isCurrent =
-          p.cwd.toLowerCase() === (state.taskCwd ?? "").toLowerCase();
-        return {
-          primary: p.cwdDisplay,
-          key: p.cwd,
-          current: isCurrent,
-          onSelect: () => {
-            clearToPath(p, null);
-          },
-        };
-      },
-      freeform: (q) => {
-        const trimmed = q.trim();
-        if (!trimmed) return null;
-        const coordinate =
-          parseCoordinate(trimmed, configuredAgentIds()).agentId !== null;
-        return {
-          // A coordinate previews as one `<agent>:<cwd>` field, exactly what
-          // the same text submits as; a plain path keeps its raw wording.
-          primary: coordinate
-            ? `clear and start at ${fieldPreview(trimmed)}`
-            : `clear and start at '${trimmed}'`,
-          onSelect: () => submitClearField(trimmed),
-        };
-      },
+      candidates: (rawRemainder) =>
+        buildCoordinateMenuCandidates({
+          mode: "clear",
+          fillPrefix: "/clear ",
+          rawField: rawRemainder,
+          onSubmit: submitClearField,
+        }),
     },
     {
       name: "/compact",
@@ -786,53 +670,13 @@ export const ROOT: CmdNode = {
     {
       name: "/new",
       desc: "Create a child task",
-      field: (rawRemainder) => pathFieldView(rawRemainder, createAtPath),
-      fetch: () =>
-        deriveLive(errorsAsEmpty(recentPathsSource), (recents) => {
-          const base = state.taskCwd ?? "";
-          const items: PathItem[] = [];
-          if (base) {
-            items.push({
-              cwd: base,
-              cwdDisplay: state.taskCwdDisplay ?? base,
-              time: "",
-            });
-          }
-          for (const p of recents) {
-            if (base !== "" && p.cwd.toLowerCase() === base.toLowerCase())
-              continue;
-            items.push(p);
-          }
-          return items;
+      candidates: (rawRemainder) =>
+        buildCoordinateMenuCandidates({
+          mode: "new",
+          fillPrefix: "/new ",
+          rawField: rawRemainder,
+          onSubmit: submitCreateField,
         }),
-      toSpec: (item: unknown) => {
-        const p = item as PathItem;
-        const currentCwd = state.taskCwd;
-        const isCurrent =
-          currentCwd !== null &&
-          p.cwd.toLowerCase() === currentCwd.toLowerCase();
-        return {
-          primary: p.cwdDisplay,
-          key: p.cwd,
-          current: isCurrent,
-          onSelect: () => {
-            createAtPath(p, null);
-          },
-        };
-      },
-      freeform: (q) => {
-        // The action row mirrors `+`: the default cwd is implicit, and `at`
-        // appears only once a path or coordinate is typed. Its preview and
-        // selection both run the same field resolution Enter uses.
-        const trimmed = q.trim();
-        return {
-          primary: trimmed
-            ? `create task at ${fieldPreview(trimmed)}`
-            : "create task",
-          // Same submission path as Enter: parse, resolve, probe, request.
-          onSelect: () => submitCreateField(trimmed),
-        };
-      },
     },
     {
       name: "/notify",

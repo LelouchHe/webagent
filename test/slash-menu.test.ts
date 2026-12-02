@@ -404,7 +404,7 @@ describe("slash menu — Tab vs Click behavior", () => {
     await new Promise((r) => setTimeout(r, 10));
 
     assert.ok(
-      fetchCalls.some((c) => c.url === "/api/v1/recent-paths?limit=10"),
+      fetchCalls.some((c) => c.url.startsWith("/api/v1/recent-paths?limit=10")),
       "should fetch recent paths",
     );
     assert.ok(dom.slashMenu.textContent.includes("/current"));
@@ -426,6 +426,19 @@ describe("slash menu — Tab vs Click behavior", () => {
     state.taskCwd = "/current";
     globalThis.fetch = ((url: string, init?: any) => {
       fetchCalls.push({ url, init });
+      if (url.startsWith("/api/v1/files/info?")) {
+        return Promise.resolve({
+          ok: true,
+          json: () =>
+            Promise.resolve({
+              path: "/tmp/other",
+              kind: "dir",
+              name: "other",
+              size: 0,
+              mtime: 1,
+            }),
+        });
+      }
       if (url.startsWith("/api/v1/recent-paths")) {
         return Promise.resolve({
           ok: true,
@@ -653,7 +666,7 @@ describe("slash menu — Tab vs Click behavior", () => {
     );
   });
 
-  it("/new action row keeps the launching task when the probe outlives a switch", async () => {
+  it("/new action row drops the create when navigation generation advances during the probe", async () => {
     let releaseInfo!: () => void;
     const infoGate = new Promise<void>((resolve) => {
       releaseInfo = resolve;
@@ -697,7 +710,8 @@ describe("slash menu — Tab vs Click behavior", () => {
       new (globalThis.window as any).MouseEvent("mousedown", { bubbles: true }),
     );
     await new Promise((r) => setTimeout(r, 0)); // the probe is in flight
-    // The user navigates to B while the probe is unresolved.
+    // Real navigation generation change while the probe is unresolved.
+    state.taskSwitchGen++;
     state.taskId = "B";
     state.taskCwd = "/b";
     releaseInfo();
@@ -707,15 +721,16 @@ describe("slash menu — Tab vs Click behavior", () => {
       (c) =>
         c.url.split("?")[0] === "/api/v1/tasks" && c.init?.method === "POST",
     );
-    assert.ok(createCall, "the action row must create on click");
-    const body = JSON.parse(createCall.init.body);
     assert.equal(
-      body.parentId,
-      "A",
-      "the probe must not reparent the child to the switched task",
+      createCall,
+      undefined,
+      "navigating away during the probe must drop the create and send no POST",
     );
-    assert.equal(body.inheritFromTaskId, undefined);
-    assert.equal(body.cwd, "/a/rel");
+    assert.equal(
+      state.taskId,
+      "B",
+      "navigating away during the probe must not reset the newly active task",
+    );
   });
 
   it("/new action row keeps the current view when the launching task is deleted", async () => {

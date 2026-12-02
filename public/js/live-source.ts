@@ -141,7 +141,7 @@ export function refreshingSource<T>(load: () => Promise<T>): LiveSource<T> {
   };
 }
 
-function isLiveError(state: unknown): state is { error: string } {
+export function isLiveError(state: unknown): state is { error: string } {
   return (
     typeof state === "object" &&
     state !== null &&

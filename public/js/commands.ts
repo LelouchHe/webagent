@@ -19,6 +19,10 @@ import { ROOT } from "./slash-commands.ts";
 import { handleSlashCommand } from "./slash-exec.ts";
 import { buildTaskCommandCandidates, isTaskCommand } from "./task-command.ts";
 import {
+  resetCoordinateMenuScope,
+  resetCoordinateSourcesForTest,
+} from "./coordinate-input.ts";
+import {
   isLiveSource,
   type LiveSource,
   type LiveState,
@@ -93,6 +97,7 @@ export function __resetCommandsForTest(): void {
   currentPath = null;
   currentFetchKey = null;
   beginDataScope();
+  resetCoordinateSourcesForTest();
   currentNode = ROOT;
   currentData = undefined;
   candidates = [];
@@ -166,6 +171,12 @@ export function updateSlashMenu(): void {
 
   const root = rootForInput(text);
   const { node, pathPrefix, tailQuery, rawRemainder } = resolvePath(text, root);
+
+  if (node.candidates) {
+    updateCandidateNodeMenu(node, pathPrefix, rawRemainder);
+    return;
+  }
+
   // The node's own field reading (raw, unlike tailQuery) is computed once per
   // render and travels with every rebuild of this menu.
   const field = node.field?.(rawRemainder);
@@ -257,6 +268,32 @@ function rebuildFromInput(pathPrefix: string, previous?: Candidate): void {
   const input = currentMenuInput();
   const { tailQuery, rawRemainder } = resolvePath(input, rootForInput(input));
   rebuild(tailQuery, pathPrefix, currentNode.field?.(rawRemainder), previous);
+}
+
+function updateCandidateNodeMenu(
+  node: CmdNode,
+  pathPrefix: string,
+  rawRemainder: string,
+): void {
+  currentPath = pathPrefix;
+  currentFetchKey = `${pathPrefix}\0${rawRemainder}`;
+  beginDataScope();
+  currentNode = node;
+  currentData = undefined;
+
+  const result = node.candidates!(rawRemainder);
+  if (isLiveSource<Candidate[]>(result)) {
+    const source = result;
+    paintTaskCommandMenu(source.read());
+    onDataScopeEnd(
+      source.watch(() => {
+        const previous = candidates[selectedIdx];
+        paintTaskCommandMenu(source.read(), previous);
+      }),
+    );
+    return;
+  }
+  paintTaskCommandMenu(result);
 }
 
 function updateTaskCommandMenu(text: string): void {
@@ -420,6 +457,7 @@ export function hideSlashMenu(): void {
   currentPath = null;
   currentFetchKey = null;
   beginDataScope();
+  resetCoordinateMenuScope();
   currentNode = ROOT;
   currentData = undefined;
   dismissedFor = dismissedInput;
@@ -473,7 +511,8 @@ function tabComplete(): void {
     const hasMore =
       nodeChildren.length > 0 ||
       Boolean(c.node.fetch) ||
-      Boolean(c.node.freeform);
+      Boolean(c.node.freeform) ||
+      Boolean(c.node.candidates);
     const sep = pathPrefix ? " " : "";
     const nextPath = `${pathPrefix}${sep}${c.node.name}${hasMore ? " " : ""}`;
     if (preserveInput) {
@@ -524,7 +563,8 @@ async function clickItem(idx: number): Promise<void> {
     const hasMore =
       childNodes.length > 0 ||
       Boolean(c.node.fetch) ||
-      Boolean(c.node.freeform);
+      Boolean(c.node.freeform) ||
+      Boolean(c.node.candidates);
     if (hasMore) {
       const sep = pathPrefix ? " " : "";
       const nextPath = `${pathPrefix}${sep}${c.node.name} `;

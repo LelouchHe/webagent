@@ -64,9 +64,8 @@ describe("+ title-first create", () => {
             status: infoFailure.status,
           });
         }
-        const path = decodeURIComponent(
-          url.slice("/api/v1/files/info?path=".length),
-        );
+        const path =
+          new URL(url, "http://localhost").searchParams.get("path") ?? "";
         if (!existingDirs.has(path)) {
           return new Response(JSON.stringify({ error: "not found" }), {
             status: 404,
@@ -503,7 +502,7 @@ describe("+ title-first create", () => {
       fetchCalls.some(
         (c) =>
           c.url.startsWith("/api/v1/files/list?") &&
-          c.url.endsWith("&hidden=1"),
+          new URL(c.url, "http://localhost").searchParams.get("hidden") === "1",
       ),
       `expected a hidden listing, got: ${JSON.stringify(fetchCalls.map((c) => c.url))}`,
     );

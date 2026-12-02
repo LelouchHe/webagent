@@ -19,21 +19,29 @@ export function agentHintRow(
   rawRemainder: string,
   ids: readonly string[],
   baselineAgentId: string | null,
+  hosts: readonly string[] = [],
 ): Candidate | null {
-  if (ids.length < 2) return null;
-  if (parseCoordinate(rawRemainder, ids).agentId !== null) return null;
+  const coord = parseCoordinate(rawRemainder, ids, hosts);
+  if (coord.host !== null || coord.agentId !== null) return null;
 
-  // The current agent goes last, so the first one, the example, is always an
-  // agent the task is not running on: naming the current one would
-  // demonstrate nothing. With no known binding the configured order stands.
+  const hasAgents = ids.length >= 2;
+  const hasHosts = hosts.length > 0;
+  if (!hasAgents && !hasHosts) return null;
+
   const ordered = [
     ...ids.filter((id) => id !== baselineAgentId),
     ...ids.filter((id) => id === baselineAgentId),
   ];
+  let primary: string;
+  if (hasAgents && hasHosts) {
+    primary = `agents: ${ordered.join(", ")} · hosts: ${hosts.join(", ")} · type "${ordered[0]}:" or "@${hosts[0]}:"`;
+  } else if (hasAgents) {
+    primary = `agents: ${ordered.join(", ")} · type "${ordered[0]}:"`;
+  } else {
+    primary = `hosts: ${hosts.join(", ")} · type "@${hosts[0]}:"`;
+  }
   return {
-    spec: {
-      primary: `agents: ${ordered.join(", ")} · type "${ordered[0]}:"`,
-    },
+    spec: { primary },
     // A placeholder: not selectable, unchanged on hover, italic and dim.
     prefix: "",
     kind: "placeholder",
