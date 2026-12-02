@@ -832,7 +832,18 @@ cleaning up only what it created.
   updates `remote_tasks.title` in the same `applyLinkFeedOperation` transaction
   as the cursor, and all hub consumers read through `getRemoteChildTitle`
   (falling back to the creation record when the column is null).
-  <!-- diagram: child_title relation fact sync flow from owner rename to hub remote_tasks.title -->
+
+  ```text
+   owner: rename R1 (R1 has external parent P @ hub)
+     one tx: tasks.title = new  +  outbox relation(child_title, P, R1, new)
+   hub ◀──link watch / outbox read── owner      (link down: waits, resumes in order)
+   hub: one tx with the cursor: edge P → R1 from this peer?  yes → remote_tasks.title = new
+        (wrong peer or removed edge → ignored; never treated as child_left)
+   hub readers (send label, list placeholder, detail children, …) → getRemoteChildTitle
+  ```
+
+  The owner is the single writer; the hub's column only changes through link
+  facts, so it converges like the edge itself.
   For remote tasks viewed in the browser, `@` navigation reads
   `GET /api/v1/tasks/:id` `children` and `parentId` directly while `/switch`
   lists hub-local tasks plus remote child placeholders with relative `@host`
