@@ -1120,4 +1120,97 @@ describe("PR ③: browser @ navigation on hub & remote tasks and bare create", (
       "502 unknown followed by GET 404 must leave to logical parent p-hub",
     );
   });
+
+  it("/switch excludes unroutable ExternalParentTaskSummary placeholders (host: null) [regression guard]", async () => {
+    hubListEntries = [
+      localTask("root-hub", "root", null),
+      localTask("p-hub", "HubParent", "root-hub"),
+      remotePlaceholder("r1-owner", "R1Title", "p-hub", "owner", {
+        agentId: "mock",
+        cwd: "/owner/only-dir",
+      }),
+      { id: "ext-parent-id", host: null, parentId: null, title: null },
+    ];
+    await taskNavigation.switchToTask("p-hub");
+    await topology.loadTaskTree();
+    await tick();
+    dom.input.value = "";
+    commands.updateSlashMenu();
+    await openMenuAndWait("/switch ", "R1Title");
+    const primaries = Array.from<HTMLElement>(
+      dom.slashMenu.querySelectorAll(".slash-item .slash-primary"),
+    ).map((el) => el.textContent.trim());
+    assert.ok(primaries.includes("R1Title"));
+    assert.ok(
+      !primaries.includes("ext-parent-id"),
+      "/switch must not list external parent placeholders (host: null)",
+    );
+  });
+
+  it("/exit unknown-outcome probe does not navigate or append error if user switched away while GET is in flight [regression guard]", async () => {
+    detailsById.set(
+      "r1-owner",
+      detailResponse({
+        id: "r1-owner",
+        title: "R1Title",
+        parentId: "p-hub",
+        cwd: "/owner/only-dir",
+        archived: true,
+      }),
+    );
+    await taskNavigation.switchToTask("r1-owner");
+    await tick();
+
+    let resolveProbe: ((res: Response) => void) | null = null;
+    let markProbeStarted: (() => void) | null = null;
+    const probeStarted = new Promise<void>((resolve) => {
+      markProbeStarted = resolve;
+    });
+    const prevFetch = globalThis.fetch;
+    globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url =
+        typeof input === "string"
+          ? input
+          : input instanceof URL
+            ? input.toString()
+            : input.url;
+      if (
+        url === "/api/v1/tasks/r1-owner" &&
+        (!init?.method || init.method === "GET") &&
+        resolveProbe === null
+      ) {
+        return new Promise<Response>((resolve) => {
+          resolveProbe = resolve;
+          markProbeStarted?.();
+        });
+      }
+      return prevFetch(input, init);
+    };
+
+    try {
+      deleteHandler = () =>
+        jsonResp({ error: "Task not found", code: "task_not_routed" }, 404);
+      const exitPromise = taskActions.exitCurrentTask();
+      await probeStarted;
+      assert.ok(resolveProbe, "confirming GET must be in flight");
+
+      // User switches to hub-sib before the confirming GET settles with 404.
+      await taskNavigation.switchToTask("hub-sib");
+      await tick();
+      assert.equal(state.taskId, "hub-sib");
+
+      (resolveProbe as (res: Response) => void)(
+        jsonResp({ error: "Task not found", code: "task_not_routed" }, 404),
+      );
+      await exitPromise;
+      await tick();
+      assert.equal(
+        state.taskId,
+        "hub-sib",
+        "stale 404 from /exit probe must not yank user away from hub-sib",
+      );
+    } finally {
+      globalThis.fetch = prevFetch;
+    }
+  });
 });

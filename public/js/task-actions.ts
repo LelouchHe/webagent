@@ -33,6 +33,18 @@ interface ClearTaskResult {
   agentCommands?: AgentCommandSnapshot;
 }
 
+async function confirmTaskGone(taskId: string): Promise<boolean> {
+  try {
+    await api.getTask(taskId);
+    return false;
+  } catch (readErr) {
+    return (
+      readErr instanceof api.ApiError &&
+      readErr.status === HTTP_STATUS.NOT_FOUND
+    );
+  }
+}
+
 export async function exitCurrentTask(): Promise<void> {
   if (!state.taskId) {
     addSystem("warn: No active task");
@@ -63,28 +75,23 @@ export async function exitCurrentTask(): Promise<void> {
     );
   } catch (err) {
     if (state.taskId !== exitId) return;
-    if (
+    const needsConfirm =
       !(err instanceof api.ApiError) ||
       err.status === HTTP_STATUS.NOT_FOUND ||
-      err.outcome === "unknown"
-    ) {
-      try {
-        await api.getTask(exitId);
-      } catch (readErr) {
-        if (
-          readErr instanceof api.ApiError &&
-          readErr.status === HTTP_STATUS.NOT_FOUND
-        ) {
-          await fallbackToNextTask(
-            exitId,
-            state.taskCwd ?? undefined,
-            fallbackParentId,
-            undefined,
-            state.connectionEpoch,
-            false,
-          );
-          return;
-        }
+      err.outcome === "unknown";
+    if (needsConfirm) {
+      const gone = await confirmTaskGone(exitId);
+      if (state.taskId !== exitId) return;
+      if (gone) {
+        await fallbackToNextTask(
+          exitId,
+          state.taskCwd ?? undefined,
+          fallbackParentId,
+          undefined,
+          state.connectionEpoch,
+          false,
+        );
+        return;
       }
     }
     addSystem(`err: Failed to exit task — ${String(err)}`);

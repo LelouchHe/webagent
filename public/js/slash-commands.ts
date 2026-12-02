@@ -953,10 +953,14 @@ export const ROOT: CmdNode = {
       name: "/switch",
       desc: "Switch task",
       // Display only: rows show the active list (plus hub remote child
-      // placeholders) at once and follow newer reads. Archived tasks are
-      // reached via /archive.
+      // placeholders) at once and follow newer reads. External-parent
+      // placeholders (`host: null`) are not routable downward and are excluded.
+      // Archived tasks are reached via /archive.
       fetch: () =>
-        deriveLive(taskTreeSource, (tree) => [...tree.tasks, ...tree.remote]),
+        deriveLive(taskTreeSource, (tree) => [
+          ...tree.tasks,
+          ...tree.remote.filter((r) => r.host !== null),
+        ]),
       matches: (item: unknown, q: string) => {
         const s = item as TaskSummary | api.RemoteTaskSummary;
         const title = (s.title ?? "").toLowerCase();
