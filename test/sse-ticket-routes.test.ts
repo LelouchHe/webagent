@@ -69,7 +69,7 @@ describe("SSE ticket flow", () => {
     token = (await authStore.addToken("ui", "api")).token;
     hostToken = (await authStore.addToken("hub", "api")).token;
     otherHostToken = (await authStore.addToken("other-hub", "api")).token;
-    store.createDeferredRemoteTask({
+    store.createExternalParentTask({
       id: "owned-by-hub",
       cwd: tmpDir,
       source: "host",
@@ -79,7 +79,7 @@ describe("SSE ticket flow", () => {
       title: "Hub child",
       creationAnchor: {},
     });
-    store.createDeferredRemoteTask({
+    store.createExternalParentTask({
       id: "owned-by-other-hub",
       cwd: tmpDir,
       source: "host",
@@ -105,7 +105,7 @@ describe("SSE ticket flow", () => {
           _caller: { kind: string },
           input: { parentId?: string },
         ) {
-          store.createDeferredRemoteTask({
+          store.createExternalParentTask({
             id: "new-subscription-child",
             cwd: tmpDir,
             source: "host",
@@ -379,7 +379,7 @@ describe("SSE ticket flow", () => {
       assert.equal(ended, true);
 
       // Reconnecting with the rotated same-name token reads the same link outbox.
-      localStore.createDeferredRemoteTask({
+      localStore.createExternalParentTask({
         id: "rot-child",
         cwd: dir,
         source: "host",

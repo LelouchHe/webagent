@@ -3,6 +3,12 @@ import { errorMessage } from "../../types.ts";
 
 /** Default timeout for a single forwarded task HTTP hop. */
 export const FORWARD_REQUEST_TIMEOUT_MS = 30_000;
+/**
+ * Timeout for a forwarded `POST /api/v1/tasks` hop. Exceeds remote placement's
+ * total retry budget (`REMOTE_CREATE_TIMEOUT_MS * (1 + createRetries)` = 60s)
+ * with margin, and stays below the browser create budget (80s).
+ */
+export const FORWARD_CREATE_TIMEOUT_MS = 70_000;
 
 export interface ForwardHttpAttemptInput {
   readonly method: string;

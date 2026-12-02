@@ -136,7 +136,7 @@ describe("task list egress with remote children", () => {
       },
       fromRef: "user",
     });
-    store.createDeferredRemoteTask({
+    store.createExternalParentTask({
       id: "remote-owned",
       cwd: root,
       source: "host",

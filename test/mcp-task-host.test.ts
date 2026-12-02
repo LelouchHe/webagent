@@ -458,7 +458,7 @@ describe("MCP Task tool host", () => {
   });
 
   it("settles an external account after owner-local unarchive", () => {
-    store.createDeferredRemoteTask({
+    store.createExternalParentTask({
       id: "attached-remote-child",
       cwd: dir,
       source: "host",
@@ -591,7 +591,7 @@ describe("MCP Task tool host", () => {
 
   it("routes R1->P ordinary send over the parent link with latest inbound sourceLabel and enforces authorization", async () => {
     const extParentId = "external-parent-12345678";
-    store.createDeferredRemoteTask({
+    store.createExternalParentTask({
       id: "r1",
       cwd: dir,
       source: "host",
@@ -602,7 +602,7 @@ describe("MCP Task tool host", () => {
       creationAnchor: { kind: "task_created", title: "Worker R1" },
     });
     store.replaceAgentSession("r1", "test-agent", "session-r1");
-    store.createDeferredRemoteTask({
+    store.createExternalParentTask({
       id: "r2",
       cwd: dir,
       source: "host",
@@ -763,7 +763,7 @@ describe("MCP Task tool host", () => {
     assert.equal(tasks.hasOpenObligation("remote-child", "alpha"), false);
 
     // Owner side: the linked external parent dispatches to its child.
-    store.createDeferredRemoteTask({
+    store.createExternalParentTask({
       id: "owned-remote-child",
       cwd: dir,
       source: "host",

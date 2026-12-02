@@ -53,7 +53,7 @@ export const SYNC_REQUEST_DEFAULTS = {
     backoffMs: [500] as readonly number[],
   },
   create: {
-    timeoutMs: 30_000,
+    timeoutMs: 80_000,
     retries: 0,
   },
   read: {

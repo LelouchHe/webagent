@@ -1,7 +1,6 @@
 import { canonicalCwd } from "../cwd-path.ts";
 import type { WorkflowStatus } from "../shared/workflow-status.ts";
 import {
-  emptyExecutionSlot,
   type LinkRemoteRole,
   type RemoteChildEdgeChange,
   type TaskRow,
@@ -89,11 +88,12 @@ export class RemoteRelationsStore {
     this.hasExternalParents = value;
   }
 
-  createDeferredRemoteTask(input: {
+  createExternalParentTask(input: {
     id: string;
     cwd: string;
     source: string;
     agentId: string;
+    agentSessionId?: string;
     externalParentId: string;
     remoteHost: string;
     title?: string;
@@ -134,7 +134,7 @@ export class RemoteRelationsStore {
       this.store.insertBindingRow(
         input.id,
         input.agentId,
-        emptyExecutionSlot(input.id),
+        input.agentSessionId ?? input.id,
       );
       this.store.collectBindingChange(input.id, null);
       this.store.db

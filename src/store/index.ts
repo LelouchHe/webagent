@@ -285,10 +285,10 @@ export class Store {
     return this.tasks.createTask(...args);
   }
 
-  createDeferredRemoteTask(
-    ...args: Parameters<RemoteRelationsStore["createDeferredRemoteTask"]>
+  createExternalParentTask(
+    ...args: Parameters<RemoteRelationsStore["createExternalParentTask"]>
   ) {
-    return this.remoteRelations.createDeferredRemoteTask(...args);
+    return this.remoteRelations.createExternalParentTask(...args);
   }
 
   listRemoteChildren() {

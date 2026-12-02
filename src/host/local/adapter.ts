@@ -253,6 +253,16 @@ export function createLocalTaskHost(deps: {
     );
   }
 
+  type CreateRelation =
+    | { kind: "local"; parentId: string | null }
+    | { kind: "external"; parentId: string; remoteHost: string };
+  interface InFlightCreate {
+    relation: CreateRelation;
+    agentId: string;
+    promise: Promise<TaskCreateResult>;
+  }
+  const inFlightCreates = new Map<string, InFlightCreate>();
+
   return {
     executionAvailable: Boolean(tasks),
 
@@ -424,7 +434,7 @@ export function createLocalTaskHost(deps: {
       });
     },
 
-    // eslint-disable-next-line complexity -- one command owns both caller-specific target resolution and shared create effects.
+    // eslint-disable-next-line complexity -- one command owns caller-specific intent resolution, in-flight occupation, and shared create effects.
     async create(
       caller: Caller,
       input: TaskCreateInput,
@@ -432,6 +442,16 @@ export function createLocalTaskHost(deps: {
     ): Promise<{ replayed: boolean; result: TaskCreateResult }> {
       const taskManager = requireTasks();
       const agentCaller = caller.kind === "agent" ? caller : null;
+
+      let relation: CreateRelation;
+      const requestedAgent = input.agentId;
+      let targetAgentId: string;
+      let effectiveSource: string;
+      let cwd: string | undefined;
+      let inheritFromTaskId: string | undefined;
+      let localParentIdArg: string | null | undefined;
+      let source: TaskRow | null = null;
+
       if (caller.kind === "user" && input.parentId !== undefined) {
         if (input.parentId.trim() === "") {
           throw new TaskCreateInputError(
@@ -447,131 +467,121 @@ export function createLocalTaskHost(deps: {
           if (input.host !== null || caller.tokenName === undefined) {
             throw new Error("parent_not_found");
           }
-          const remoteHost = caller.tokenName;
-          const requestedAgent = input.agentId;
           if (requestedAgent === undefined) {
             throw new TaskAgentNotConfiguredError("");
           }
           if (!taskManager.isAgentConfigured(requestedAgent)) {
             throw new TaskAgentNotConfiguredError(requestedAgent);
           }
-          const effectiveSource = input.source ?? "host";
-          const buildExternalParentResult = (
-            task: TaskRow,
-          ): TaskCreateResult => ({
-            task: {
-              id: task.id,
-              title: task.title,
-              agentId: requestedAgent,
-              cwd: task.cwd,
-              model: task.model,
-              thinking: task.reasoning_effort,
-              parentId: task.parent_id,
-              workflowStatus: task.workflow_status,
-              source: task.source,
-            },
-            session: {
-              cwdDisplay: abbreviateHomePath(task.cwd),
-              parentAgentId: null,
-              configOptions: [],
-              agentCommands: taskManager.getAgentCommands(task.id),
-            },
-          });
-          const verifyReplay = (existing: TaskRow): TaskCreateResult => {
-            if (existing.deleted_at !== null) {
-              throw new TaskCreateDeletedError();
-            }
-            const link = store.getExternalParentLink(existing.id);
-            const existingAgent = store.getBindingAgent(existing.id);
-            if (
-              link?.remote_host !== remoteHost ||
-              link.remote_task_id !== input.parentId ||
-              existingAgent !== requestedAgent
-            ) {
-              throw new TaskCreateConflictError();
-            }
-            return buildExternalParentResult(existing);
+          relation = {
+            kind: "external",
+            parentId: input.parentId,
+            remoteHost: caller.tokenName,
           };
-          const deterministicId =
-            input.opId !== null
-              ? opIdentity(
-                  TASK_CREATE_NAMESPACE,
-                  `token:${remoteHost}`,
-                  input.opId,
-                )
-              : undefined;
-          if (deterministicId) {
-            const existing = store.getTaskIncludingDeleted(deterministicId);
-            if (existing) {
-              return { replayed: true, result: verifyReplay(existing) };
+          targetAgentId = requestedAgent;
+          effectiveSource = input.source ?? "host";
+          cwd = input.cwd;
+          inheritFromTaskId = undefined;
+          localParentIdArg = undefined;
+        } else {
+          relation = { kind: "local", parentId: input.parentId };
+          const parentAgent = store.getBindingAgent(input.parentId);
+          if (requestedAgent !== undefined) {
+            if (!taskManager.isAgentConfigured(requestedAgent)) {
+              throw new TaskAgentNotConfiguredError(requestedAgent);
             }
+            targetAgentId = requestedAgent;
+          } else {
+            targetAgentId =
+              parentAgent && taskManager.isAgentConfigured(parentAgent)
+                ? parentAgent
+                : taskManager.defaultAgentId;
           }
-          try {
-            const created = await taskManager.createDeferredRemoteTask({
-              id: deterministicId,
-              agentId: requestedAgent,
-              cwd: input.cwd,
-              source: effectiveSource,
-              externalParentId: input.parentId,
-              remoteHost,
-              title: input.title,
-              workflowStatus: input.workflowStatus,
-            });
-            return {
-              replayed: false,
-              result: buildExternalParentResult(requireTask(created.taskId)),
-            };
-          } catch (error) {
-            if (deterministicId) {
-              const raced = store.getTaskIncludingDeleted(deterministicId);
-              if (raced) return { replayed: true, result: verifyReplay(raced) };
-            }
-            if (
-              error instanceof Error &&
-              error.message === "external_parent_is_local"
-            ) {
-              throw new TaskCreateConflictError();
-            }
-            throw error;
+          effectiveSource = input.source ?? "auto";
+          cwd = input.cwd;
+          inheritFromTaskId = input.parentId;
+          localParentIdArg = input.parentId;
+        }
+      } else {
+        source =
+          agentCaller?.taskId !== undefined
+            ? requireTask(agentCaller.taskId)
+            : null;
+        let effectiveParentId: string | undefined;
+        if (!agentCaller) {
+          if (input.parentId !== undefined) {
+            effectiveParentId = input.parentId;
+          } else if (store.getTaskIncludingDeleted(store.rootTaskId)) {
+            effectiveParentId = store.rootTaskId;
           }
         }
-      }
-      const source =
-        agentCaller?.taskId !== undefined
-          ? requireTask(agentCaller.taskId)
-          : null;
-      let effectiveParentId: string | undefined;
-      if (!agentCaller) {
-        if (input.parentId !== undefined) {
-          effectiveParentId = input.parentId;
-        } else if (store.getTaskIncludingDeleted(store.rootTaskId)) {
-          effectiveParentId = store.rootTaskId;
+        const expectedLocalParentId = agentCaller
+          ? (input.parentId ?? agentCaller.taskId)
+          : (effectiveParentId ?? null);
+        relation = { kind: "local", parentId: expectedLocalParentId };
+        if (requestedAgent !== undefined) {
+          if (!taskManager.isAgentConfigured(requestedAgent)) {
+            throw new TaskAgentNotConfiguredError(requestedAgent);
+          }
+          targetAgentId = requestedAgent;
+        } else if (source && agentCaller) {
+          targetAgentId =
+            store.getBindingAgent(source.id) ?? taskManager.defaultAgentId;
+        } else {
+          const parentAgent = effectiveParentId
+            ? store.getBindingAgent(effectiveParentId)
+            : undefined;
+          targetAgentId =
+            parentAgent && taskManager.isAgentConfigured(parentAgent)
+              ? parentAgent
+              : taskManager.defaultAgentId;
         }
+        effectiveSource = input.source ?? (agentCaller ? "agent" : "auto");
+        cwd =
+          source && agentCaller
+            ? (() => {
+                const requestedCwd = input.cwd
+                  ? expandHomePath(input.cwd)
+                  : source.cwd;
+                return isAbsolute(requestedCwd)
+                  ? requestedCwd
+                  : resolve(source.cwd, requestedCwd);
+              })()
+            : input.cwd;
+        inheritFromTaskId = expectedLocalParentId ?? undefined;
+        localParentIdArg = input.parentId;
       }
-      const localCallerScope =
+
+      const callerScope =
         caller.kind === "agent"
           ? `agent:${caller.taskId}`
           : `token:${caller.tokenName ?? "anonymous"}`;
-      const localDeterministicId =
+      const deterministicId =
         input.opId !== null
-          ? opIdentity(TASK_CREATE_NAMESPACE, localCallerScope, input.opId)
+          ? opIdentity(TASK_CREATE_NAMESPACE, callerScope, input.opId)
           : undefined;
-      const expectedLocalParentId = agentCaller
-        ? (input.parentId ?? agentCaller.taskId)
-        : (effectiveParentId ?? null);
-      const effectiveLocalSource =
-        input.source ?? (agentCaller ? "agent" : "auto");
-      const verifyLocalReplay = (
+
+      const verifyCommittedReplay = (
         existing: TaskRow,
       ): { replayed: true; result: TaskCreateResult } => {
         if (existing.deleted_at !== null) {
           throw new TaskCreateDeletedError();
         }
+        const link = store.getExternalParentLink(existing.id);
         const existingAgent =
           store.getBindingAgent(existing.id) ?? taskManager.defaultAgentId;
-        if (
-          existing.parent_id !== expectedLocalParentId ||
-          (input.agentId !== undefined && existingAgent !== input.agentId)
+        if (relation.kind === "external") {
+          if (
+            link?.remote_host !== relation.remoteHost ||
+            link.remote_task_id !== relation.parentId ||
+            store.getBindingAgent(existing.id) !== targetAgentId
+          ) {
+            throw new TaskCreateConflictError();
+          }
+        } else if (
+          link !== undefined ||
+          existing.parent_id !== relation.parentId ||
+          (requestedAgent !== undefined && existingAgent !== requestedAgent)
         ) {
           throw new TaskCreateConflictError();
         }
@@ -602,118 +612,112 @@ export function createLocalTaskHost(deps: {
           },
         };
       };
-      if (localDeterministicId) {
-        const existing = store.getTaskIncludingDeleted(localDeterministicId);
-        if (existing) return verifyLocalReplay(existing);
+
+      if (deterministicId) {
+        const existing = store.getTaskIncludingDeleted(deterministicId);
+        if (existing) return verifyCommittedReplay(existing);
+
+        const inFlight = inFlightCreates.get(deterministicId);
+        if (inFlight) {
+          const sameRelation =
+            inFlight.relation.kind === relation.kind &&
+            inFlight.relation.parentId === relation.parentId &&
+            (relation.kind === "local" ||
+              (inFlight.relation.kind === "external" &&
+                inFlight.relation.remoteHost === relation.remoteHost));
+          const sameAgent =
+            requestedAgent === undefined || inFlight.agentId === requestedAgent;
+          if (!sameRelation || !sameAgent) {
+            throw new TaskCreateConflictError();
+          }
+          const result = await inFlight.promise;
+          return { replayed: true, result };
+        }
       }
-      const requestedAgent = input.agentId;
-      let targetAgentId: string;
-      let targetBridge: DeliveryBridge;
-      if (requestedAgent !== undefined) {
-        if (!taskManager.isAgentConfigured(requestedAgent)) {
-          throw new TaskAgentNotConfiguredError(requestedAgent);
+
+      const resolveTargetTransport = async (): Promise<{
+        bridge: DeliveryBridge;
+        agentId: string;
+      }> => {
+        if (requestedAgent === undefined && source && agentCaller) {
+          const execution = await taskManager.resolveTaskExecution(source.id);
+          return { bridge: execution.bridge, agentId: execution.agentId };
         }
         try {
-          targetBridge =
-            await taskManager.resolveAgentTransport(requestedAgent);
-        } catch (error) {
-          throw new TaskAgentStartError(
-            requestedAgent,
-            errorMessage(error),
-            error instanceof AgentUnavailableError ? true : false,
-            {
-              cause: error,
-            },
-          );
-        }
-        targetAgentId = requestedAgent;
-      } else if (source && agentCaller) {
-        const execution = await taskManager.resolveTaskExecution(source.id);
-        targetBridge = execution.bridge;
-        targetAgentId = execution.agentId;
-      } else {
-        const parentAgent = effectiveParentId
-          ? store.getBindingAgent(effectiveParentId)
-          : undefined;
-        targetAgentId =
-          parentAgent && taskManager.isAgentConfigured(parentAgent)
-            ? parentAgent
-            : taskManager.defaultAgentId;
-        try {
-          targetBridge = await taskManager.resolveAgentTransport(targetAgentId);
+          return {
+            bridge: await taskManager.resolveAgentTransport(targetAgentId),
+            agentId: targetAgentId,
+          };
         } catch (error) {
           throw new TaskAgentStartError(
             targetAgentId,
             errorMessage(error),
-            error instanceof AgentUnavailableError ? true : false,
+            error instanceof AgentUnavailableError,
             { cause: error },
           );
         }
-      }
-      // The resolution above awaited; the caller must still own its execution
-      // before anything is created.
-      if (agentCaller) assertCaller?.();
-      const cwd =
-        source && agentCaller
-          ? (() => {
-              const requestedCwd = input.cwd
-                ? expandHomePath(input.cwd)
-                : source.cwd;
-              return isAbsolute(requestedCwd)
-                ? requestedCwd
-                : resolve(source.cwd, requestedCwd);
-            })()
-          : input.cwd;
-      let created: Awaited<ReturnType<TaskManager["createTask"]>>;
-      try {
-        created = await taskManager.createTask(
-          targetBridge,
-          cwd,
-          expectedLocalParentId ?? undefined,
-          effectiveLocalSource,
-          {
-            ...(localDeterministicId === undefined
-              ? {}
-              : { id: localDeterministicId }),
-            parentId: input.parentId,
-            title: input.title,
-            model: input.model,
-            thinking: input.thinking,
-            ...(input.workflowStatus === undefined
-              ? {}
-              : { workflowStatus: input.workflowStatus }),
-            // Only a caller-chosen target is declared here: inheritance keeps
-            // the parent-binding assertion in `createTask`, which is the guard
-            // that refuses a silently different execution environment.
-            ...(requestedAgent === undefined ? {} : { agentId: targetAgentId }),
-            // Third boundary: the task is persisted only while the caller still
-            // owns its execution. `newSession` and the tree lock are awaits, and
-            // a rotation can land inside either of them.
-            ...(agentCaller && assertCaller ? { assertCaller } : {}),
-            ...(input.opId === null ? {} : { clientOpId: input.opId }),
-          },
-        );
-      } catch (error) {
-        if (localDeterministicId) {
-          const raced = store.getTaskIncludingDeleted(localDeterministicId);
-          if (raced) return verifyLocalReplay(raced);
-        }
-        // The target's own schema refused a requested value. The candidates
-        // must be this session's, so they travel on the error rather than
-        // being looked up in the agent-level cache after the fact.
-        if (error instanceof TaskConfigOverrideError) {
-          throw new TaskCreateConfigError(
-            { ...error, agentId: targetAgentId },
-            { cause: error },
+      };
+
+      const executeCreate = async (): Promise<TaskCreateResult> => {
+        const resolved = await resolveTargetTransport();
+        const targetBridge = resolved.bridge;
+        targetAgentId = resolved.agentId;
+        // The resolution above awaited; the caller must still own its execution
+        // before anything is created.
+        if (agentCaller) assertCaller?.();
+        let created: Awaited<ReturnType<TaskManager["createTask"]>>;
+        try {
+          created = await taskManager.createTask(
+            targetBridge,
+            cwd,
+            inheritFromTaskId,
+            effectiveSource,
+            {
+              ...(deterministicId === undefined ? {} : { id: deterministicId }),
+              ...(relation.kind === "external"
+                ? {
+                    externalParent: {
+                      parentId: relation.parentId,
+                      remoteHost: relation.remoteHost,
+                    },
+                  }
+                : { parentId: localParentIdArg }),
+              title: input.title,
+              model: input.model,
+              thinking: input.thinking,
+              workflowStatus: input.workflowStatus,
+              // Only a caller-chosen target is declared here: inheritance keeps
+              // the parent-binding assertion in `createTask`, which is the guard
+              // that refuses a silently different execution environment.
+              agentId: requestedAgent === undefined ? undefined : targetAgentId,
+              // Third boundary: the task is persisted only while the caller still
+              // owns its execution. `newSession` and the tree lock are awaits, and
+              // a rotation can land inside either of them.
+              assertCaller: agentCaller ? assertCaller : undefined,
+              clientOpId: input.opId ?? undefined,
+            },
           );
+        } catch (error) {
+          if (
+            error instanceof Error &&
+            error.message === "external_parent_is_local"
+          ) {
+            throw new TaskCreateConflictError();
+          }
+          // The target's own schema refused a requested value. The candidates
+          // must be this session's, so they travel on the error rather than
+          // being looked up in the agent-level cache after the fact.
+          if (error instanceof TaskConfigOverrideError) {
+            throw new TaskCreateConfigError(
+              { ...error, agentId: targetAgentId },
+              { cause: error },
+            );
+          }
+          throw error;
         }
-        throw error;
-      }
-      if (agentCaller) assertCaller?.();
-      const taskFacts = created.facts;
-      return {
-        replayed: false,
-        result: {
+        if (agentCaller) assertCaller?.();
+        const taskFacts = created.facts;
+        return {
           task: {
             id: created.taskId,
             title: taskFacts.title,
@@ -738,8 +742,28 @@ export function createLocalTaskHost(deps: {
                 },
               }
             : {}),
-        },
+        };
       };
+
+      const work = executeCreate();
+      if (deterministicId) {
+        inFlightCreates.set(deterministicId, {
+          relation,
+          agentId: targetAgentId,
+          promise: work,
+        });
+      }
+      try {
+        const result = await work;
+        return { replayed: false, result };
+      } finally {
+        if (
+          deterministicId &&
+          inFlightCreates.get(deterministicId)?.promise === work
+        ) {
+          inFlightCreates.delete(deterministicId);
+        }
+      }
     },
 
     async cancel(taskId) {

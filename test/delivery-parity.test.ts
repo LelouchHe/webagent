@@ -325,7 +325,7 @@ describe("local vs linked delivery parity (Scenario 9)", () => {
     ownerStore = new Store(ownerDir);
     ownerTasks = makeObligationTaskManager(ownerStore, ownerDir, ownerTimers);
     ownerStore.ensureRootTask(ownerDir);
-    ownerStore.createDeferredRemoteTask({
+    ownerStore.createExternalParentTask({
       id: "c-owner",
       cwd: ownerDir,
       source: "host",

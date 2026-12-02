@@ -99,7 +99,7 @@ function seedExternalChild(
   const childId = opts.childId ?? randomUUID();
   const parentId = opts.parentId ?? randomUUID();
   const remoteHost = opts.remoteHost ?? "hub-a";
-  store.createDeferredRemoteTask({
+  store.createExternalParentTask({
     id: childId,
     cwd: dir,
     source: "agent",

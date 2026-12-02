@@ -292,13 +292,23 @@ describe("core neutrality baseline: caller-separated list, read, and send semant
     archivedChildId = "child-arch";
 
     externalParentId = "ext-parent-1";
-    await tasks.createDeferredRemoteTask({
+    store.createExternalParentTask({
+      id: "ext-child-1",
       agentId: "test-agent",
       cwd: dir,
       source: "host",
       externalParentId,
       remoteHost: "hub-a",
       title: "External Child",
+      creationAnchor: {
+        kind: "task_created",
+        taskId: "ext-child-1",
+        taskTitle: "External Child",
+        agentId: "test-agent",
+        cwd: dir,
+        model: null,
+        thinking: null,
+      },
     });
 
     store.saveEvent(
@@ -520,7 +530,7 @@ describe("core neutrality baseline: no-manager (store-only) fallback and pre-bod
       title: "Store Child",
     });
     externalChildId = "store-only-ext";
-    store.createDeferredRemoteTask({
+    store.createExternalParentTask({
       id: externalChildId,
       cwd: dir,
       source: "host",

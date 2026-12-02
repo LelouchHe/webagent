@@ -580,12 +580,6 @@ export class TaskManager implements ObligationHost {
     return this.create.createTask(bridge, cwd, inheritFromTaskId, source, opts);
   }
 
-  createDeferredRemoteTask(
-    ...args: Parameters<TaskCreateController["createDeferredRemoteTask"]>
-  ) {
-    return this.create.createDeferredRemoteTask(...args);
-  }
-
   clearTask(...args: Parameters<TaskLifecycleController["clearTask"]>) {
     return this.lifecycle.clearTask(...args);
   }

@@ -352,7 +352,7 @@ describe("link outbox", () => {
   });
 
   it("persists push op replay and conflict from the canonical envelope", () => {
-    store.createDeferredRemoteTask({
+    store.createExternalParentTask({
       id: "target",
       cwd: dir,
       source: "host",

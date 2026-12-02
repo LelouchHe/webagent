@@ -8,6 +8,7 @@ import type {
   TaskRoutingScope,
 } from "../api/index.ts";
 import { HTTP_STATUS } from "../http-status.ts";
+import { FORWARD_CREATE_TIMEOUT_MS } from "./remote/forward.ts";
 import type { LocalTaskRoutingPort } from "./local/routing.ts";
 import type {
   ForwardHttpAttemptInput,
@@ -149,6 +150,8 @@ export function createTaskRouter(deps: {
           continue;
         }
 
+        const isCreate =
+          input.method === "POST" && input.url === "/api/v1/tasks";
         const attempt = await remote.forwardHttpRequest(edge.host, {
           method: input.method,
           path: input.url,
@@ -157,6 +160,7 @@ export function createTaskRouter(deps: {
           parentsScope: edge.remoteTaskId,
           clientOpId: input.clientOpId,
           signal: input.signal,
+          ...(isCreate ? { timeoutMs: FORWARD_CREATE_TIMEOUT_MS } : {}),
         });
 
         if (attempt.kind === "aborted") {

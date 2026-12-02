@@ -190,7 +190,7 @@ describe("dormant link sync handlers", () => {
   });
 
   it("pushes idempotently and records target deletion as a replayable 202", () => {
-    store.createDeferredRemoteTask({
+    store.createExternalParentTask({
       id: "owned-child",
       cwd: dir,
       source: "host",
@@ -281,7 +281,7 @@ describe("dormant link sync handlers", () => {
   });
 
   it("records a push whose task relationship belongs to another link as definite failure with replayable 202", () => {
-    store.createDeferredRemoteTask({
+    store.createExternalParentTask({
       id: "owned-child",
       cwd: dir,
       source: "host",
@@ -1917,7 +1917,7 @@ describe("dormant link sync handlers", () => {
     const ownerStore = new Store(ownerDir);
     try {
       ownerStore.ensureRootTask(ownerDir);
-      ownerStore.createDeferredRemoteTask({
+      ownerStore.createExternalParentTask({
         id: "remote",
         cwd: ownerDir,
         source: "host",
