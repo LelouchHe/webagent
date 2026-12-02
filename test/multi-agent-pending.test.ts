@@ -8,14 +8,17 @@ import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { AgentBridge } from "../src/bridge.ts";
 import { AgentRegistry } from "../src/agent-registry.ts";
-import { CapabilityStore } from "../src/mcp/capability.ts";
-import { createMcpEndpoint } from "../src/mcp/server.ts";
-import { createMcpTaskToolHost } from "../src/mcp/task-host.ts";
-import type { McpTaskToolHost } from "../src/mcp/tools.ts";
+import { CapabilityStore } from "../src/mcp/index.ts";
+import {
+  createMcpEndpoint,
+  createMcpSessionCapabilities,
+} from "../src/mcp/index.ts";
+import { createLocalTaskOps } from "./fixtures.ts";
+import type { TaskOps } from "../src/api/index.ts";
 import { ExecutionAuthority } from "../src/execution-authority.ts";
-import { Store } from "../src/store.ts";
+import { Store } from "../src/store/index.ts";
 import { TaskStateManager } from "../src/task-state.ts";
-import { TaskManager } from "../src/task-manager.ts";
+import { TaskManager } from "../src/task/index.ts";
 
 /**
  * A real ACP agent process connecting to `/mcp` from inside `session/new`.
@@ -56,7 +59,7 @@ describe("pending capability over a real ACP session", () => {
     // eslint-disable-next-line prefer-const
     let tasks: TaskManager;
     // eslint-disable-next-line prefer-const
-    let taskTools: McpTaskToolHost | undefined;
+    let taskTools: TaskOps | undefined;
     const endpoint = createMcpEndpoint({
       capabilities,
       isTaskActive: (taskId) => tasks.isMcpSessionActive(taskId),
@@ -100,13 +103,15 @@ describe("pending capability over a real ACP session", () => {
       store,
       defaultCwd: dir,
       dataDir: dir,
-      capabilities,
-      mcpBaseUrl: `http://127.0.0.1:${port}`,
+      sessionCapabilities: createMcpSessionCapabilities(
+        capabilities,
+        `http://127.0.0.1:${port}`,
+      ),
       state: new TaskStateManager(),
       authority,
       agents: registry,
     });
-    taskTools = createMcpTaskToolHost({ store, tasks });
+    taskTools = createLocalTaskOps({ store, tasks });
 
     try {
       const created = await tasks.createTask(

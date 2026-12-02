@@ -55,7 +55,7 @@ Codex runs normally under WebAgent — task listing, file edits, and permission 
 - Absolute paths and file-edit tools (which take absolute paths anyway) work correctly per-task, including permission boundary checks against `task.cwd`.
 - In practice the agent uses absolute paths most of the time, so this is rarely visible. If you want `pwd` and shell-relative paths to also match the task cwd, launch `webagent` from your project directory (`cd ~/myproject && webagent`).
 
-**This does NOT affect WebAgent's own `!command` shell** — that always honors the current task's cwd (`spawn(..., { cwd: task.cwd })` in `routes.ts`), regardless of which agent is in use. The caveat above is purely about the shell tool that the Codex *agent itself* invokes.
+**This does NOT affect WebAgent's own `!command` shell** — that always honors the current task's cwd (`spawn(..., { cwd: task.cwd })` in `src/task/bash.ts`), regardless of which agent is in use. The caveat above is purely about the shell tool that the Codex *agent itself* invokes.
 
 This is by design in `codex-rs` (Zed's editor spawns one `codex-acp` per project, so process cwd ≡ task cwd by construction). Copilot CLI and Claude Code instead honor ACP `task.cwd` in their own shell tools too.
 
@@ -110,15 +110,18 @@ An agent table and `default_agent` are required, so a config file must define bo
 | `public_dir`                         | `dist`                      | Static assets directory                                                                                                                                                                                                                                                                                              |
 | `default_agent`                      | — (required)                | Id of the agent a task targets when it has no binding to inherit from (first task, Root's first use, an inbox message, `/clear` without `agentId`). Must name one of the `[agents.<id>]` tables.                                                                                                                     |
 | `agents.<id>.cmd`                    | — (required)                | ACP launch command for that agent, split on whitespace. `<id>` must match `[a-z0-9][a-z0-9-]*`. Paths containing spaces are not supported.                                                                                                                                                                          |
+| `hosts.<name>.url`                   | —                           | Owner WebAgent HTTP(S) base URL. `<name>` follows the agent-id pattern `[a-z0-9][a-z0-9-]*`.                                                                                                                                                                                                                        |
+| `hosts.<name>.token`                 | —                           | Owner-issued Bearer token, either a literal or a command prefixed with `!`. Commands run through `/bin/sh -c` on each connection attempt; trimmed stdout is kept only in memory.                                                                                                                                        |
 | `limits.bash_output`                 | `1048576` (1 MB)            | Max bash output stored in DB per command                                                                                                                                                                                                                                                                             |
 | `limits.image_upload`                | `10485760` (10 MB)          | Max image upload size                                                                                                                                                                                                                                                                                                |
 | `limits.file_upload`                 | `52428800` (50 MB)          | Max non-image attachment upload size. Server picks the cap from sniffed MIME (`image/*` → `image_upload`, otherwise → `file_upload`).                                                                                                                                                                                |
 | `limits.silence_timeout`             | `15` (minutes)              | No-activity threshold for the requester's `no_activity` notice while a dispatch account is open: a running turn, or a `waiting` with no visible wake source. See [Task Obligations](task-obligations.md#silence). |
+| `limits.remote_delivery_timeout`     | `10` (minutes; max `1440`)  | Offline handoff timeout for queued hub→owner messages not yet confirmed by `202` or receipt. Only counts while the link has no active watch; receipts and notices do not time out. |
 | `limits.cancel_timeout`              | `10000` (10s)               | Time to wait for an agent cancel acknowledgement before marking it unconfirmed; the task stays busy and cancel remains retryable. `0` disables the timeout marker.                                                                                                                                                |
 | `limits.recent_paths`                | `10`                        | Max recent paths shown in the `/new` / `+` path pickers; 0 = show all                                                                                                                                                                                                                                                  |
 | `limits.recent_paths_ttl`            | `30`                        | Days to keep unused paths before auto-cleanup; 0 = keep forever                                                                                                                                                                                                                                                      |
 | `push.vapid_subject`                 | `mailto:webagent@localhost` | VAPID subject for Web Push (email or URL). **Note:** iOS/APNs rejects `localhost` domains — use a real-looking address (e.g. `mailto:noreply@example.com`) in production.                                                                                                                                            |
-| `push.global_visibility_suppression` | `true`                      | When `true`, a single client viewing task X suppresses push for task X on **all** endpoints/devices. Set to `false` to disable cross-device suppression as an emergency rollback without code change. See [Visibility Sync & Push Suppression](client-architecture.md#visibility-sync--push-suppression).      |
+| `push.global_visibility_suppression` | `true`                      | When `true`, a single client viewing task X suppresses push for task X on **all** endpoints/devices. Set to `false` to disable cross-device suppression as an emergency rollback without code change. See [Visibility Sync & Push Suppression](architecture/client.md#visibility-sync--push-suppression).      |
 | `messages.unprocessed_ttl_days`      | `30`                        | Days before an unprocessed unbound inbox message is auto-cleaned. `0` = keep forever. Bound messages attached to tasks are not affected. See [Messages / Inbox](messages.md).                                                                                                                                     |
 | `debug.level`                        | `"off"`                     | Inline log level — one of `off \| debug \| info \| warn \| error`. When `level != "off"`, frontend `log.*` records above that level emit both to the DevTools console and inline into the conversation flow (as system messages). Override per page via `?debug=<level>` URL param or persist a local browser override via `/log <level>` (`/log reset` follows config again). |
 | `share.enabled`                      | `false`                     | Master kill switch for the share-link feature. When `false`, all `/api/v1/tasks/*/share*` and `/s/*` routes return 410 and `/share` slash commands are hidden. See [Share Links](share.md).                                                                                                                       |
@@ -129,9 +132,9 @@ An agent table and `default_agent` are required, so a config file must define bo
 
 Unknown top-level keys and unknown keys inside the existing nested tables
 (`limits`/`push`/`debug`/`messages`/`share`/`auth`) are ignored, so a config
-shared with another build can carry its own sections. Agent entries are strict:
-a typo such as `cmdd` under `[agents.<id>]` fails startup.
-The legacy `agent_cmd` key is always rejected rather than ignored.
+shared with another build can carry its own sections. Agent and host entries
+are strict: a typo such as `cmdd` under `[agents.<id>]` or `toekn` under
+`[hosts.<name>]` fails startup.
 
 To use a different ACP-compatible agent backend, change `default_agent` and add its table:
 
@@ -142,13 +145,29 @@ default_agent = "claude"
 cmd = "claude-agent-acp"
 ```
 
+### Multi-host connection
+
+Only the hub declares owner connections:
+
+```toml
+[hosts.workstation]
+url = "http://127.0.0.1:6800"
+token = "!security find-generic-password -a webagent-workstation -w"
+```
+
+The command form resolves a fresh value on every connection attempt. A failed
+or empty command, rejected token, network failure, or incompatible protocol
+makes only that host unreachable; it does not prevent WebAgent from starting.
+The resolved token and its hash stay in memory. See
+[Multi-host addresses and relation facts](architecture/multi-host.md#addresses-and-relation-facts) and the
+[`/api/v1/hosts`](api.md#hosts) status endpoint.
+
 ## Pre-1.0 storage reset
 
-Storage changes before 1.0 may be breaking. If a release announces a data
-reset, stop WebAgent, back up the configured `data_dir` if needed, remove it,
-and restart. The new release creates a fresh database, Root task, attachment
-directory, and auth token; restore any configuration or credentials that you
-want to keep.
+Storage changes before 1.0 may be breaking. If a release announces a reset,
+follow the [pre-1.0 reset policy](schema.md#pre-10-reset-policy) before starting
+it. Resetting only the database keeps `auth.json`; resetting the whole data
+directory also removes credentials and attachments.
 
 ## Generating a Config
 
@@ -177,7 +196,9 @@ webagent status                        # show running state
 
 The daemon writes a PID file (`webagent.pid`) into the configured `data_dir`, and a log file (`webagent.log`) in the current directory. The PID file living in `data_dir` lets multiple instances coexist on the same machine — each `--config` points at its own `data_dir` — but `stop`/`status`/`restart` must still see the same `--config` (or run from the same cwd if you rely on defaults) so they resolve to the same PID file. The log file, by contrast, is per-shell.
 
-Upgrading across the timestamp migration (schema rebuild, `VACUUM`, and the rollback rule that requires restoring the pre-deploy database backup) has its own runbook: see [Timestamp normalization → Migration and rollback](schema.md#migration-and-rollback).
+Pre-1.0 schema changes are breaking and are not migrated or detected: when a
+release says so, back up and reset the data directory as described in
+[Pre-1.0 reset policy](schema.md#pre-10-reset-policy).
 
 For auto-start on boot, see [Auto-Start on Boot](autostart.md) (launchd, systemd, crontab, and Windows Task Scheduler examples).
 

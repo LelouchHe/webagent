@@ -53,6 +53,27 @@ describe("task_create with an explicit agent", () => {
     return createParentOnA(harness);
   }
 
+  it("routes REST and MCP through the same create command", async () => {
+    harness = await startHarness({
+      agents: [{ id: A, schema: SCHEMA_A }],
+    });
+    const parent = await parentOnA();
+
+    const rest = await harness.request("POST", "/api/v1/tasks", {
+      cwd: harness.dir,
+      parentId: parent.taskId,
+      title: "REST child",
+    });
+    assert.equal(rest.status, 201);
+
+    const mcp = await callTool(harness, parent.token, "task_create", {
+      title: "MCP child",
+    });
+    assert.equal(toolResult(mcp.json).isError, undefined);
+
+    assert.deepEqual(harness.createCalls, ["user", "agent"]);
+  });
+
   it("creates the child on B, sessions included, and records exactly one row", async () => {
     harness = await startHarness({
       agents: [
@@ -574,7 +595,7 @@ describe("task_create with an explicit agent", () => {
     assert.equal(revoked.status, 401);
   });
 
-  it("narrows the description to the configured agents for this request", async () => {
+  it("points to directory discovery tools without embedding configured agent names", async () => {
     harness = await startHarness({
       agents: [
         { id: A, schema: SCHEMA_A },
@@ -597,8 +618,11 @@ describe("task_create with an explicit agent", () => {
     ).tools;
     const create = tools?.find((tool) => tool.name === "task_create");
     assert.ok(create?.description);
-    assert.match(create.description, /configured: agent-a, agent-c/);
+    assert.match(create.description, /agent_list/);
+    assert.match(create.description, /agent_get/);
+    assert.equal(create.description.includes(A), false);
     assert.equal(create.description.includes(B), false);
+    assert.equal(create.description.includes(C), false);
   });
 });
 
@@ -629,7 +653,7 @@ describe("task_create on the caller's own agent", () => {
     // Override the parent's own execution so inheritance has a value to carry.
     const written = await harness.request(
       "PUT",
-      `/api/v1/tasks/${parent.taskId}/model`,
+      `/api/v1/tasks/${parent.taskId}/config/model`,
       { value: "model-a2" },
     );
     assert.equal(written.status, 200);

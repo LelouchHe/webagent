@@ -1,10 +1,14 @@
 # WebAgent Server API
 
-WebAgent exposes a **REST + SSE** API for managing agent tasks, sending prompts, handling permissions, running shell commands, and receiving real-time events. This document is the authoritative reference for every endpoint and SSE event.
+WebAgent exposes a **REST + SSE** API for managing durable agent tasks, sending prompts, handling permissions, running shell commands, syncing peer hosts, and streaming real-time events.
 
-> **Staleness guard:** Endpoint paths are validated by the `test/doc-coverage.test.ts` test suite. If a route is added to `routes.ts` without updating this document, CI fails.
+> **Single source of truth for wire schemas:** Every HTTP endpoint, request/response schema, header parameter, and public SSE frame is defined language-neutrally in [`contracts/openapi.json`](../contracts/openapi.json) (OpenAPI 3.1) and [`contracts/schemas/*.json`](../contracts/schemas/) (JSON Schema 2020-12).
 >
-> **Type source of truth:** Runtime validation uses Zod schemas in `src/types.ts`. This document references schema/type names so changes are grep-traceable.
+> - Run `npm run codegen` to regenerate the Zod 4 schemas and TypeScript types under `src/contracts/generated/` (imported exclusively through `src/contracts/index.ts`).
+> - `npm run codegen:check` (enforced in CI and pre-push) fails on drift, missing files, or orphaned files.
+> - `test/openapi-coverage.test.ts` enforces bidirectional `(method, path)` coverage and executable dispatcher probes against `contracts/openapi.json`.
+>
+> This document covers **cross-cutting semantics, invariants, and streaming architecture** that OpenAPI does not express on its own.
 
 ---
 
@@ -12,43 +16,27 @@ WebAgent exposes a **REST + SSE** API for managing agent tasks, sending prompts,
 
 - [Overview](#overview)
 - [Conventions](#conventions)
-- [REST Endpoints](#rest-endpoints)
   - [Timestamps](#timestamps)
-  - [Discovery](#discovery)
-  - [Tasks](#tasks)
-  - [Messages](#messages)
-  - [Permissions](#permissions)
-  - [Config](#config)
-  - [Recent Paths](#recent-paths)
-  - [Version](#version)
-  - [Auth](#auth)
-  - [Tokens](#tokens)
-  - [Bash](#bash)
-  - [Bridge](#bridge)
+  - [Idempotency (`X-Client-Op-Id`)](#idempotency-x-client-op-id)
+  - [Task Addressing (`X-WebAgent-Parents`)](#task-addressing-x-webagent-parents)
+  - [Authentication and Scopes](#authentication-and-scopes)
+- [Endpoint Index](#endpoint-index)
+  - [Tasks and Execution](#tasks-and-execution)
+  - [Agents, Config and System](#agents-config-and-system)
+  - [Hosts](#hosts)
   - [Inbox](#inbox)
-  - [Files](#files)
-  - [Attachments](#attachments)
-  - [SSE Streams](#sse-streams)
-  - [Share](#share)
-- [Beta Endpoints (`/api/beta/`)](#beta-endpoints-apibeta)
-  - [One-Shot Prompt](#one-shot-prompt)
-  - [Push Notifications](#push-notifications)
+  - [Attachments, Files and Share](#attachments-files-and-share)
   - [Client Visibility](#client-visibility)
+  - [Push Notifications](#push-notifications)
 - [SSE Event Reference](#sse-event-reference)
-  - [Live Events](#live-events)
-  - [Replay-Only Events](#replay-only-events)
-  - [Event Aggregation](#event-aggregation)
-- [Implementation Details](#implementation-details)
-  - [Task Lifecycle](#task-lifecycle)
-  - [Event Storage and Aggregation](#event-storage-and-aggregation)
+  - [Feed and Ephemeral Framing](#feed-and-ephemeral-framing)
+  - [Event Aggregation and Flushing](#event-aggregation-and-flushing)
   - [SSE Architecture](#sse-architecture)
+- [Operational Semantics](#operational-semantics)
   - [Gzip Compression](#gzip-compression)
   - [Interrupted Turns](#interrupted-turns)
-  - [Autopilot Mode](#autopilot-mode)
-- [Database Schema](#database-schema)
-  - [`tasks`](#tasks-1)
-  - [`events`](#events)
-  - [`push_subscriptions`](#push_subscriptions)
+  - [Autopilot and Delegated Permissions](#autopilot-and-delegated-permissions)
+  - [Database Schema](#database-schema)
 
 ---
 
@@ -56,2159 +44,217 @@ WebAgent exposes a **REST + SSE** API for managing agent tasks, sending prompts,
 
 ```
 ┌─────────────┐   REST (fetch)   ┌──────────────┐   ACP    ┌───────────┐
-│   Browser    │ ───────────────→ │   WebAgent   │ ───────→ │  Agent    │
-│   Client     │ ←─────────────── │   Server     │ ←─────── │  (CLI)    │
-│              │   SSE (stream)   │              │          │           │
+│   Browser   │ ───────────────→ │   WebAgent   │ ───────→ │   Agent   │
+│   Client    │ ←─────────────── │   Server     │ ←─────── │   (CLI)   │
+│             │   SSE (stream)   │              │          │           │
 └─────────────┘                   └──────────────┘          └───────────┘
 ```
 
-- **REST** for all commands (create task, send message, approve permission, etc.)
-- **SSE** for receiving real-time events (streaming text, tool calls, status changes)
-- **SQLite** for persistence (tasks, events, push subscriptions)
-- **ACP** (Agent Client Protocol) connects the server to the agent backend
+- **Stable routes** live under `/api/v1/`.
+- **Beta routes** (currently browser-specific Web Push) live under `/api/beta/`.
+- **Public share viewer assets and HTML** live under `/s/:token` and `/s/_/:file`.
+- Exact request/response DTOs, query parameters, and error responses live in [`contracts/openapi.json`](../contracts/openapi.json) and [`contracts/schemas/`](../contracts/schemas/).
 
-All stable endpoints are under `/api/v1/`. Beta endpoints (subject to change) are under `/api/beta/`. Static files are served from the configured `public_dir`.
+---
 
 ## Conventions
 
-| Convention       | Detail                                                                                    |
-| ---------------- | ----------------------------------------------------------------------------------------- |
-| Content type     | `application/json` for all REST request/response bodies                                   |
-| Error shape      | `{ "error": "Human-readable message" }`                                                   |
-| Task IDs      | Server-assigned UUIDs, the workspace Root included; its id is reported once, by `GET /api/v1/config`, and task lists flag it with `isRoot`. Ordinary creation, deletion, reaping, and GC refuse the Root. Prefix-shaped ids are ordinary tasks. |
-| Client IDs       | Generated by SSE manager: `cl-<12 hex chars>`                                             |
-| Timestamps       | Storage is unix milliseconds; **every JSON egress** renders ISO-8601 UTC with an explicit `Z`. Durations/counters (`ttl_hours`, `share_snapshot_seq`, `upload_seq`, `seq`) stay numeric. See [Timestamps](#timestamps). |
-| Gzip             | Responses > 1 KB are gzip-compressed when `Accept-Encoding: gzip` is present              |
-| Async operations | Message sends and bash commands return `202 Accepted` immediately; results arrive via SSE |
-| Malformed URL encoding | `400` `{ "error": "Invalid URL encoding" }`; any other uncaught handler failure is logged and answered `500`. |
-
----
-
-## REST Endpoints
+| Convention | Detail |
+| --- | --- |
+| Content type | `application/json` for REST JSON bodies; `multipart/form-data` for attachment uploads; `text/event-stream` for SSE |
+| Error shape | `{ "error": "Human-readable message", "code"?: "…", "reason"?: "…" }` (`ErrorResponse` in `contracts/schemas/common.json`) |
+| Task IDs | Server-assigned UUIDs, including the workspace Root (`GET /api/v1/config` reports `rootTaskId`; task lists flag it with `isRoot`) |
+| Client IDs | Generated by `SseManager`: `cl-<12 hex chars>` |
+| Read side effects | All `GET` routes are pure reads by default and never start a cold agent process. Pass `?warm=1` on `GET /api/v1/tasks/:id` or `GET /api/v1/tasks/:id/snapshot` to warm the task's execution asynchronously in the background (`task_runtime_warmed` arrives over SSE when ready). |
+| Async execution | `POST /api/v1/tasks/:id/prompt`, `/bash`, `/compact`, and collaboration `/messages` return `202 Accepted` immediately; results stream via SSE and persist to `events`. |
+| Malformed URLs | `400` `{ "error": "Invalid URL encoding" }`; malformed JSON or schema-invalid write bodies return `400`. |
+| Schema strictness | WebAgent's own DTOs are closed (`additionalProperties: false`). Objects relayed from the agent as ACP data (config options and their choices) are open: they declare the ACP fields WebAgent reads and accept the rest, so a peer validating an owner's response never rejects valid ACP that a local client would accept. |
 
 ### Timestamps
 
-Timestamp storage is unix milliseconds (`INTEGER`). **Every JSON egress renders
-a stored millisecond value as ISO-8601 UTC with an explicit `Z`** (for example
-`2026-04-28T20:55:00.000Z`) via `src/shared/time.ts`; no endpoint returns the
-integer form. Fields that are durations or counters rather than instants
-(`ttl_hours`, `share_snapshot_seq`, `upload_seq`, `seq`, …) keep their numeric
-types, and `runtime.busy.since` was already ISO-8601.
+SQLite stores timestamps as unix milliseconds (`INTEGER`). **Every REST JSON egress renders instants as ISO-8601 UTC with an explicit `Z`** (for example `2026-04-28T20:55:00.000Z`, `IsoTimestamp` in `contracts/schemas/common.json`).
 
-> **Wire change.** Before this release, store-shaped REST fields returned the
-> raw stored value — a bare UTC string without a timezone marker
-> (`GET /api/v1/tasks` `created_at`/`last_active_at`,
-> `GET /api/v1/tasks/:id/events` `created_at`,
-> `GET /api/v1/recent-paths` `last_used_at`; also MCP `at`/`createdAt` and the
-> task snapshot `createdAt`) or integer milliseconds (`GET /api/v1/shares`
-> `created_at`/`shared_at`/`last_accessed_at`, the share lifecycle `shared_at`
-> fields, `GET /api/v1/messages` `created_at`, `GET /api/v1/tokens`
-> `createdAt`/`lastUsedAt`). They all now render ISO-8601 with `Z`: consumers
-> parsing the bare string must accept the `Z` suffix, and consumers reading
-> integers must switch to the string form.
+Two deliberate exceptions stay numeric:
+- **Durations and counters** (`ttlHours`, `shareSnapshotSeq`, `seq`, `pos`, `prev`, `lastEventSeq`).
+- **Public `SharedEvent.createdAt`** inside `GET /api/v1/shared/:token/events` (epoch milliseconds, distinct from the ISO-8601 share metadata timestamps).
 
-### Discovery
+### Idempotency (`X-Client-Op-Id`)
 
-#### `GET /api/v1`
+Write endpoints (`POST`/`PUT`/`PATCH`/`DELETE`) under `/api/**` accept an optional single `X-Client-Op-Id` header (`1..128` characters):
 
-API discovery endpoint. Returns the API version and top-level endpoint paths.
+- **Omitted header:** executes normally with no replay buffering.
+- **Invalid header** (empty, duplicate, or >128 chars): `400` (`code: "invalid_op_id"`).
+- **Rejected routes** (`POST /api/v1/tokens`, `POST /api/v1/sse-ticket`, `POST /api/v1/tasks/:id/attachments`, `POST /api/v1/agents/:agentId/probe`): return `400` (`code: "op_id_not_supported"`) whenever `X-Client-Op-Id` is present.
+- **Fact-based routes** (`POST /api/v1/tasks`, `POST /api/v1/tasks/:id/messages`): derive deterministic primary keys directly from `(callerScope, opId)` and replay or return `409` on payload conflict. Task
+  creation bypasses the generic `ops` adapter. HTTP caller scopes are
+  `token:<authenticated name>` (agent callers use `agent:<task id>`).
+- **Peer link push** (`POST /api/v1/link/entries`): deduplicates by the envelope's own `id`, not `X-Client-Op-Id`.
+- **All other `/api/**` writes:** backed by the 24-hour `ops` table (`src/http/ops-adapter.ts`) — exact response snapshot replay, in-flight coalescing, `409 op_conflict` on fingerprint mismatch, and `409 op_aborted` on crash-orphaned `pending` rows. Static `401`/`403` auth checks and task-id routing always run before `ops` claim, so only the executing instance persists `ops` records.
 
-**Response** `200`:
+### Task Addressing (`X-WebAgent-Parents`)
 
-```json
-{
-  "version": "v1",
-  "endpoints": {
-    "tasks": "/api/v1/tasks",
-    "paths": "/api/v1/recent-paths",
-    "files": "/api/v1/files",
-    "config": "/api/v1/config",
-    "events_stream": "/api/v1/events/stream",
-    "prompt": "/api/beta/prompt",
-    "push": "/api/beta/push",
-    "clients": "/api/beta/clients"
-  }
-}
-```
+REST task commands address tasks solely by task id; each instance knows only its own local tasks and its direct remote child edges (`remote_tasks`).
+
+- **`X-WebAgent-Parents` (service-to-service only):** optional single task-id header added automatically by forwarding services to narrow routing to that task's live local subtree. Clients and browsers do not send it. Invalid, empty, whitespace-containing, comma-joined, or duplicate values return `400` (`code: "invalid_parents_scope"`).
+- **Routing and forwarding:** when a task id is live locally within scope, the request executes locally. Otherwise the service checks direct remote child edges within scope (trying a direct child match first, or fanning out sequentially to candidate child edges in scope), replacing `X-WebAgent-Parents` with each candidate edge's child task id, authenticating with the per-hop peer bearer token, and forwarding the raw URL and raw body bytes unchanged.
+- **Miss vs. terminal responses:** `404` with `code: "task_not_routed"` is the routing-layer miss signal decided before business execution and `ops` claim. Any other response from a downstream hit (including sub-resource `404` or business `503`) is terminal and returned unchanged.
+- **Gateway errors:** unreachable or errored upstream hops map to `502` (`code: "host_error"`), hop timeouts to `504` (`code: "host_error"`), and upstream `401` credential rejections to `502` (`code: "upstream_unauthorized"`).
+- **Deferred operations** (`POST /archive`, `POST /unarchive`, `POST /prompt` with attachment references) never fan out: a local unscoped target executes normally; a scoped local hit or a target that is a direct remote child returns `409` (`code: "remote_unsupported"`) without forwarding; any other non-local target returns `404` (`code: "task_not_routed"`) without forwarding. All with zero writes. `DELETE /api/v1/tasks/:id` forwards raw by id to the owning instance.
+- **Two-endpoint messages:** `POST /api/v1/tasks/:sourceTaskId/messages` never fans out: the routing layer rejects with `409` (`code: "remote_unsupported"`) without forwarding only when scoped-local or when either end is a direct remote child (even if the owner is offline); everything else falls through to the local handler (preserving idempotent replay after target deletion, or returning the local `404`).
+- **Explicit-edge calls** (internal parent-delete cascades, MCP status/events/cancel) keep their existing transports; reads, cancel, and cascade delete carry `X-WebAgent-Parents: <target id>` so the receiver only checks its own task and never fans out.
+
+### Authentication and Scopes
+
+Bearer authentication is enforced on `/api/**` by `src/auth-middleware.ts`.
+Only two token scopes exist: `admin` and `api`. Multi-host peers use owner-issued
+`api` credentials; their Task lifecycle meaning comes from request facts and
+the authenticated token name, not from a credential scope. See
+[Security](security.md) for the exact public whitelist, SSE ticket exchange,
+HMAC-signed attachment/file URLs, and CSP invariants.
 
 ---
 
-### Tasks
-
-#### `GET /api/v1/tasks`
-
-List every live task, ordered by `last_active_at` descending. Visibility is
-global: a task whose current execution belongs to another configured agent —
-or to an agent that is no longer configured — is still listed, because reading
-never depends on an execution being resolvable. An unbound Root is listed
-too; it is a real task whose first use materializes an execution. On hashless
-startup the frontend selects the first task with `hasUserInput: true`, then the
-canonical Root, then the first listed task. SSE reconnects preserve the task
-already active in the browser.
-
-By default the list is the active Root tree. An **archived tree** is a live,
-parentless, non-Root task and its whole subtree; nothing marks it, the
-structure is the fact (see [Task Lifecycle](task-lifecycle.md#archived-trees)).
-Archived trees are excluded by default, so a normal reader — and `/switch` —
-sees only active tasks. A history consumer asks for archived trees explicitly;
-there is no combined read, because the active tree is stable while archives keep
-growing.
-
-| Parameter  | In    | Type   | Description                                                   |
-| ---------- | ----- | ------ | ------------------------------------------------------------- |
-| `source`   | query | string | Optional. Filter by task source (e.g., `"auto"`)              |
-| `agent`    | query | string | Optional. Narrow to tasks whose current binding names this agent |
-| `archived` | query | string | Optional. Omitted or `"false"`: the active tree only. `"true"`: archived trees only. Any other value is `400`. |
-
-**Response** `200`: Array of `TaskSummary` (defined in `src/types.ts`). Each
-entry carries `agentId`: the agent of the task's current execution binding, or
-`null` when the task is unbound; `isRoot`: `true` only for the workspace Root,
-so a client never has to recognise Root by its id; and `archived`: `true` when
-the task belongs to an archived tree. `archived` is an egress fact derived from
-the structure, not a column. The frontend reads the active list for `/switch`
-and startup, and `archived=true` for `/archive`; inside an archived task it uses
-that archived list for `@` path resolution. `created_at` and
-`last_active_at` are rendered ISO-8601 UTC with `Z` (see
-[Timestamps](#timestamps)). The Root id itself is reported only by
-`GET /api/v1/config`.
-
-```json
-[
-  {
-      "id": "abc-123",
-      "cwd": "/home/user/project",
-      "cwdDisplay": "~/project",
-      "title": "Fix login bug",
-      "model": "claude-sonnet-4-20250514",
-      "mode": "agent",
-      "reasoning_effort": null,
-      "source": "auto",
-      "created_at": "2025-01-15T10:30:00.123Z",
-      "last_active_at": "2025-01-15T11:45:22.456Z",
-      "workflow_status": "idle",
-    "hasUserInput": true,
-    "isRoot": false
-  }
-]
-```
-
----
-
-#### `POST /api/v1/tasks`
-
-Create a new task. Optionally inherits model and reasoning_effort from another task.
-
-**Request body:**
-
-| Field                  | Type   | Required | Description                                                                       |
-| ---------------------- | ------ | -------- | --------------------------------------------------------------------------------- |
-| `cwd`                  | string | No       | Working directory. Defaults to server's `default_cwd` config. Must be absolute (or `~`-prefixed) and exist on disk after `.`/`..` are folded as a shell folds them — the folded directory is what must exist, so `<missing>/..` is accepted as its parent while `<missing>` alone is a `400`. |
-| `inheritFromTaskId` | string | No       | Copy model + reasoning_effort from this task                                   |
-| `source`               | string | No       | Tag for the task origin. Default: `"auto"`                                     |
-| `parentId`          | string | No       | Parent WebAgent Task. Defaults to the reserved Root when it exists.              |
-| `title`             | string | No       | Name for a child task. Must be non-empty, not `.` / `..`, and contain no `/`; requires `parentId`. The first instruction is sent separately with `@<title> <message>`. |
-| `agentId`           | string | No       | Configured agent that should execute the new task. Omitted keeps the inherited rule (the parent's binding agent when it is still configured, otherwise `default_agent`) |
-
-Task ids are generated by WebAgent; callers cannot select an id.
-
-**Response** `201`:
-
-```json
-{
-  "id": "new-task-id",
-  "cwd": "/home/user/project",
-  "title": "code review",
-  "workflowStatus": "idle",
-  "source": "auto",
-  "parentId": "root",
-  "configOptions": [...]
-}
-```
-
-`agentId` is a *declared* execution environment for a task that does not exist
-yet, so it is legal even when the parent runs on another agent; the parent's
-binding is never changed. It is checked before anything starts: an
-unconfigured or non-string value is refused with `400`. A configured agent that
-cannot start is a `503` that keeps the real failure reason, and the task is not
-silently created on the parent's agent instead. That `503` body also names the
-agent it actually tried:
-
-```json
-{
-  "error": "Agent copilot is not available: spawn failed: ENOENT",
-  "agentId": "copilot"
-}
-```
-
-The target can be inherited (parent binding, else `default_agent`), so a caller
-cannot always know it; naming it lets a rescue exclude the agent that just
-failed instead of pointing at it again.
-
-Execution config does not cross agents: a new task created for a different agent
-than `inheritFromTaskId`'s does not inherit that task's `model` or
-`reasoning_effort`. A same-agent creation keeps inheriting them.
-
-**Errors:** `400` (directory doesn't exist, `agentId` not configured or not a
-string), `503` (the target agent could not be started; the body carries `error`
-plus `agentId`, the agent really attempted)
-
-**Side effects:**
-
-- Broadcasts `task_created` to all SSE clients. The event is emitted by task
-  creation itself, so the quick prompt and the Agent's `task_create` tool
-  announce the same event; a request's `X-Client-Op-Id` rides it as
-  `clientOpId`, which is how a client whose create response was lost matches
-  the task. An event names a task that now exists, nothing else. A creation
-  the caller did not ask for — the message-consume carrier — is not announced:
-  its own route answers with the id and the client switches there, so an
-  announcement would install it first and make that switch a no-op
-- Broadcasts `config_option_update` if config was inherited
-- Records and broadcasts a `system_message` (`kind: task_created`) on the parent
-  task — the same row the Agent's `task_create` tool writes, with `from_ref`
-  `user` instead of `agent` — so user- and agent-created tasks look identical in
-  the task flow and survive a reload. The row names the agent the task landed on
-  and the `model` / `thinking` values that took effect (an inherited, explicit,
-  or target-reported value; `inherited` only when none can be determined)
-- Cleans up empty tasks older than 60 seconds
-
----
-
-#### `POST /api/v1/tasks/:sourceTaskId/messages`
-
-Create one persisted collaboration Message from a source task to an existing
-local-family target. This is the structured write endpoint used after the
-frontend autocomplete has resolved an `@` target; it does not parse task-path
-text and ignores client-supplied routing metadata.
-
-**Request body:**
-
-| Field | Type | Required | Description |
-|---|---|---|---|
-| `targetTaskId` | string | Yes | Stable target task ID selected by the client |
-| `body` | string | Yes | Non-empty collaboration message body |
-
-The server verifies only that the target task exists, is live, and differs from
-the source; it does not check a relationship, so a cross-branch or
-cross-archived-tree target is allowed. It atomically writes one Message,
-source and target projections, and a queued Delivery. The sender's projection
-is written and shown at send time; the receiver's is written when the pending
-deliveries are handed to its agent.
-
-**Response** `202`:
-
-```json
-{
-  "messageId": "message-id",
-  "deliveryId": "delivery-id",
-  "status": "queued"
-}
-```
-
-**Errors:** `400` (invalid body or the target is the source itself), `404`
-(source or target task absent or deleted).
-
----
-
-#### `POST /api/v1/tasks/bootstrap`
-
-Return the most recent task carried by the default agent, materializing the
-workspace Root as the first task when there is none. The Root's first use is
-also its first execution: an unbound Root attaches one, and a Root left with
-an empty slot (an exit whose wake-up failed) materializes it. The request has no body. Concurrent
-bootstrap requests are coalesced, so multiple clients starting together receive
-the same WebAgent task ID.
-
-**Response** `200`:
-
-```json
-{
-  "id": "task-id",
-  "cwd": "/home/user/project",
-  "title": null,
-  "source": "auto",
-  "configOptions": [],
-  "created": true,
-  "agents": [{ "id": "pi" }],
-  "defaultAgentId": "pi"
-}
-```
-
-`created` is `false` when an existing task is returned. Explicit
-`POST /api/v1/tasks` requests are never deduplicated. Every branch carries the
-same `agents` / `defaultAgentId` directory as `GET /api/v1/config`, so a client
-that boots this way needs no second metadata read.
-
----
-
-#### `POST /api/v1/tasks/:id/compact`
-
-Generate an agent-authored context handoff for a fresh ACP execution while
-preserving the stable WebAgent task, its visible history, attachments, and
-title. The summary is broadcast and rendered as an assistant message, then
-stored as a one-shot pending handoff. It is not sent to the fresh ACP
-execution until the user submits the next real prompt.
-
-The endpoint returns after the compact operation is accepted. The task is
-busy while the summary is generated and the ACP binding is rotated; cancel
-active work first.
-
-**Response** `202`:
-
-```json
-{ "status": "accepted" }
-```
-
-On the next real prompt, WebAgent prepends the pending summary to the ACP
-prompt while storing and displaying only the user's original text. The pending
-summary is cleared once the prompt settles successfully (typically when the
-ACP turn ends); if the prompt is rejected before the agent accepts it, the
-summary is retained so the next real prompt can retry with it. If compact
-fails before rotation, the pending handoff is removed and the original
-execution remains authoritative.
-
-**Immediate errors:** `404` (task not found), `409` (task is busy or
-already has a pending compact summary), `500` (task resume failed), `503`
-(agent not ready or unable to generate a summary). Summary-generation or ACP
-rotation failures after acceptance are broadcast as an `error` SSE event.
-
----
-
-#### `POST /api/v1/tasks/:id/clear`
-
-Replace the task's current ACP execution while preserving the stable
-WebAgent task ID, history, attachments, title, and configuration. An
-optional `cwd` changes the working directory for the replacement execution.
-The request is rejected with `409` while the task has active prompt or bash
-work; cancel it first.
-
-This is also the rescue path for a task whose binding agent is unavailable or
-has been removed from the configuration: `agentId` names the configured agent
-that should take the task over. It defaults to the task's own binding agent
-when that agent is still configured, otherwise to the configured default
-agent. An explicit `agentId` must be configured; the task's binding is never
-changed by any other read or write path while its agent is unavailable.
-
-An omitted `cwd` keeps the task's current directory — the opposite of
-`POST /api/v1/tasks`, where an omitted `cwd` means the server's `default_cwd`.
-A caller that wants "change agent, stay in this directory" on creation has to
-send the directory explicitly.
-
-When the replacement belongs to a **different** agent, the task's stored
-`model`, `mode`, and `reasoning_effort` are cleared: they describe the
-environment that no longer runs the task. When the replacement session reports
-them, its own values become the task's stored config as soon as the rotation
-commits, so the clear response, `GET /api/v1/tasks/:id`, a live resume, and a
-cold restore agree. Nothing is inferred from the order of an option list. The
-same-agent replacement keeps replaying the stored values instead.
-
-A replacement that reports no `configOptions` at all leaves those columns
-unknown, and a read of that task then falls back to the agent's cached schema —
-the values of another task on the same agent. That is a known boundary, not a
-guarantee: the response has nothing to offer, and the task's own reads show
-another session's values until something reports for it.
-
-**Request body (optional):**
-
-```json
-{ "cwd": "/path/to/project", "agentId": "beta" }
-```
-
-**Response** `200`:
-
-```json
-{
-  "id": "abc-123",
-  "agentId": "beta",
-  "cwd": "/path/to/project",
-  "title": null,
-  "source": "auto",
-  "configOptions": []
-}
-```
-
-The old ACP binding is no longer used for incoming events. The existing
-`task_created` SSE shape is broadcast so connected clients refresh the
-task's runtime metadata.
-
-**Errors:** `400` (invalid cwd, an `agentId` that is not configured, or a
-replacement failure), `404` (task not found), `409` (task is busy), `503` (the
-target agent could not be started; the body carries `error` plus `agentId`, the
-agent really attempted — the target is inherited when the request names none)
-
----
-
-#### `GET /api/v1/tasks/:id`
-
-Get task details. A read answers with what is known now; for a UI-authenticated
-read, a task that is not live starts a **background warm** in the ACP agent
-(e.g., after a server restart), reported later through `task_runtime_warmed`.
-The response never waits for the restore and a failed restore does not fail the
-read. Interrupted turns are restored without being continued automatically; the
-user decides whether to continue. A task whose binding agent is configured but
-whose execution slot is unmaterialized is materialized by that background warm,
-which also records the execution config the new session reports for the columns
-the task has no value of its own — so this read can change those columns. It
-never takes a task over from an agent that left the configuration; that remains
-an operation's job (next use or `POST /clear`).
-
-A `read`-scope token never warms: the response is the same metadata read with no
-restore or materialization, so an external consumer walking stored tasks does
-not start one agent process per task.
-
-**Response** `200`:
-
-```json
-{
-  "id": "abc-123",
-  "cwd": "/home/user/project",
-  "title": "Fix login bug",
-  "source": "auto",
-  "model": "claude-sonnet-4-20250514",
-  "mode": "agent",
-  "parentId": "root",
-  "parentAgentId": "pi",
-  "archived": false,
-  "configOptions": [...],
-  "busy": false,
-  "busyKind": null
-}
-```
-
-| Field           | Type                        | Description                                                                   |
-| --------------- | --------------------------- | ----------------------------------------------------------------------------- |
-| `configOptions` | `ConfigOption[]`            | Current config with stored overrides applied (type defined in `src/types.ts`) |
-| `parentId` | `string \| null` | Parent WebAgent Task; `null` for the Root Task, an archived tree top, or a survivor detached by a delete collision or an archive (see DELETE and archiving) |
-| `parentAgentId` | `string \| null` | The parent's confirmed binding; only meaningful with `parentId`. `null` means the parent exists but has no binding. Lets a client compare this task's agent with what it should have inherited without a second read. |
-| `archived` | boolean | True when the task belongs to an archived tree; derived from the structure, same rule as the task-list row. |
-| `busy`          | boolean                     | Whether the task has an active agent prompt or bash process                |
-| `busyKind`      | `"agent" \| "bash" \| null` | What kind of work is in progress (user-visible work only, as in `runtime.busy`; a background restore reports `null`) |
-
-**Errors:** `404` (task not found)
-
----
-
-#### `POST /api/v1/tasks/:id/archive`
-
-Detach a task — and therefore its whole subtree — from its current parent by
-clearing `parent_id`. Nothing is added to the schema: "archived" is derived
-from the structure (a live, parentless, non-Root task is the top of an archived
-tree). The detached task stays live and runnable; it no longer appears in the
-default task list or in `/switch`, and can be re-attached only through
-`POST /api/v1/tasks/:id/unarchive`.
-
-Archiving a task that is already an archived top is a no-op (`status:
-"already_archived"`, no event). Archiving a deeper task inside an archived tree
-splits that subtree out into a new archived tree. Root is refused. The action
-writes exactly one `system_message` (`kind: "task_archive"`) on the detached
-task, naming the original parent's path and id; children stay attached to it
-and get no rows of their own. A pending account owed to the former parent does
-not block archiving: that edge is dropped, the former parent receives one
-`target_removed` notice, and a later `task_update` is recorded but not delivered
-to the parent the task left. Archiving only cancels queued crossings that exist
-at that instant; a human send after the cut is allowed over REST, and a later
-`task_send` from the archived subtree to a former relative is not. Collaboration not yet handed to the agent between the archived subtree and
-anything outside it — a queued message in either direction — is marked
-`failed` with `failure_reason: "archived_edge_cut"`; the message rows are kept,
-and nothing new is delivered across the boundary. Deliveries wholly inside the
-subtree are untouched. Rows already `delivered` or `failed` keep their own
-status and reason. Work already handed to the agent is not recalled. The detach, system message, and delivery
-marks are one transaction.
-
-**Response** `200`:
-
-```json
-{
-  "status": "archived",
-  "taskId": "abc-123",
-  "parentId": "def-456",
-  "parentPath": "@/area",
-  "pendingAccount": false
-}
-```
-
-| Field            | Type      | Description                                                                 |
-| ---------------- | --------- | --------------------------------------------------------------------------- |
-| `status`         | string    | `"archived"`, or `"already_archived"` when the task was already a tree top |
-| `parentId`       | `string \| null` | The parent the task was detached from; `null` for a no-op          |
-| `parentPath`     | `string \| null` | The parent's user-facing path at archive time; `null` for a no-op  |
-| `pendingAccount` | boolean   | True when the task still owed its former parent an account                  |
-
-**Errors:** `400` (Root cannot be archived), `404` (task not found)
-
----
-
-#### `POST /api/v1/tasks/:id/unarchive`
-
-Re-attach an archived tree top under the parent recorded by its latest
-`task_archive` system message. Only a live, parentless, non-Root task is
-accepted; its whole subtree follows it. If the recorded parent is gone
-(deleted, not found, or the old Root after a Root exit), or no archive record
-exists, the task re-attaches under the current Root. A recorded parent that is
-itself inside an archived tree is refused (restore that tree first), as is a
-live title collision under the destination. The update and one
-`system_message` (`kind: "task_unarchive"`, naming the destination parent path
-and id, and the missing original id when it fell back to Root) share one
-transaction. Nothing about the account or delivery edges cut by the archive
-is restored.
-
-**Response** `200`:
-
-```json
-{
-  "status": "unarchived",
-  "taskId": "abc-123",
-  "parentId": "def-456",
-  "parentPath": "@/area"
-}
-```
-
-**Errors:**
-- `400` — Root, or a task that is not an archived tree top
-- `404` — task not found
-- `409` — conflict; the body carries `reason`:
-  - `original_parent_unavailable` — the recorded parent is itself inside an
-    archived tree (restore that tree first); a deleted or missing parent falls
-    back to Root instead
-  - `title_conflict` — a live task with the same title already exists under the
-    destination parent (the recorded parent, or Root on fallback)
-
----
-
-#### `DELETE /api/v1/tasks/:id`
-
-Delete a task and all its events, attachments, and in-memory state. The
-parent/child hierarchy is a hard ownership link, so every descendant task is
-deleted too — immediately, with no confirmation step (a confirmation for child
-deletion is deferred until the tree UI exists), whatever agent owns it. A
-descendant kept alive only for an active public share is tombstoned instead,
-and that survivor is re-parented under the workspace Root. If the Root is
-missing or a live sibling-title collision exists at the destination, it is
-detached (`parentId = null`) instead; its row, events, shares, and attachments
-are preserved and no parent FK dangles. [Task Lifecycle](task-lifecycle.md#transitions)
-is the authority for the whole transition set.
-
-For a non-Root task, the response is `200`:
-
-```json
-{ "taskId": "abc-123", "parentId": "4f0c8a52-3b1e-4d7a-9c2e-8b5d1f6a0e37" }
-```
-
-The `parentId` is the parent of the requested task, not of every cascaded
-descendant. The optional `clientOpId` echoes the request's
-`X-Client-Op-Id` header so the initiating client can correlate the HTTP
-response with its SSE broadcast. The `task_deleted` SSE event for the
-requested task carries the same `parentId`, allowing clients to return to the
-authoritative parent without reconstructing the task tree locally.
-
-**Successor (`replacedBy`).** When a deleted task has a successor (a task that
-takes its place, as opposed to its parent, which is merely where to return),
-both the response and the requested task's `task_deleted` carry it as
-`replacedBy`. A client viewing the deleted task goes to `replacedBy` when it is
-present and to `parentId` otherwise. The field is not Root-specific; today the
-Root exit below is the only operation that produces a successor.
-
-For the Root, the request is an **exit**: the whole tree is deleted exactly as
-above (the Root included, tombstoned instead when it has an active share) and a
-fresh Root replaces it in the same transaction. The new Root keeps the
-workspace's directory, title, saved model, and the agent Root ran on, starts in
-agent mode with no history, and becomes the task `GET /api/v1/config` reports.
-Its execution is created before the response, so a client that opens it next
-finds a live, idle task instead of one that is still being materialized. The
-agent is resolved first: when it cannot start the request fails with `503` and
-nothing is deleted, because a workspace whose Root cannot start is not usable.
-Two cases have no execution to create and answer `200` without one: a Root that
-was never bound (the new Root's first prompt attaches an execution) and a Root
-whose recorded agent is no longer configured (an operation rotates it). A
-session that fails *after* the commit leaves the new Root's empty execution
-slot, which the next use materializes. An exit of a Root that another exit has
-already replaced answers `404`: the exit never retargets to the new Root. The
-response names the replacement:
-
-```json
-{
-  "taskId": "4f0c8a52-3b1e-4d7a-9c2e-8b5d1f6a0e37",
-  "parentId": null,
-  "replacedBy": "9a1d3c6e-2f4b-4e8a-b7c5-0d2e4f6a8b1c"
-}
-```
-
-**Side effects:** Broadcasts `task_deleted` to all SSE clients once per
-hard/soft-deleted task; the one for the old Root also carries `replacedBy` (see
-*Successor* above), so every client viewing it, the initiator included, lands
-on the new Root. Then
-broadcasts `task_created` for the new Root. Each affected task's ACP execution
-is retired explicitly (`task/delete` or `task/close` when the agent advertises
-support).
-
----
-
-#### `PUT /api/v1/tasks/:id/{model,mode,reasoning-effort}`
-
-Update a task's config option (model, mode, or reasoning_effort).
-
-**Request body:**
-
-```json
-{ "value": "claude-sonnet-4-20250514" }
-```
-
-**Response** `200`:
-
-```json
-{ "configOptions": [...] }
-```
-
-**Side effects:**
-
-- Broadcasts `config_option_update` to all SSE clients
-- Broadcasts `config_set` with the specific changed value
-- Persists the value to SQLite
-
-**Errors:** `400` (missing/invalid config key), `503` (agent not ready), `500` (ACP error)
-
----
-
-#### `PUT /api/v1/tasks/:id/title`
-
-Update a task's title.
-
-**Request body:**
-
-```json
-{ "value": "My task title" }
-```
-
-**Response** `200`:
-
-```json
-{ "title": "My task title" }
-```
-
-**Side effects:**
-
-- Broadcasts `task_title_updated` to all SSE clients
-- Persists the title to SQLite
-
-The title follows the same grammar as a collaboration child title: non-empty,
-not `.` / `..`, and containing no `/`. A live sibling task under the same
-parent may not hold the same title.
-
-**Errors:** `400` (missing value, invalid title, or a live sibling already
-holds that title), `404` (unknown task)
-
----
-
-#### `GET /api/v1/tasks/:id/status`
-
-Get the busy state and pending permissions for a task. The pending entries
-carry only what a client can act on: the request's own execution provenance
-(source agent and lease) stays internal.
-
-**Response** `200`:
-
-```json
-{
-  "busy": true,
-  "busyKind": "agent",
-  "pendingPermissions": [
-    {
-      "requestId": "perm-123",
-      "title": "Run command: rm -rf /tmp/cache",
-      "options": [
-        { "optionId": "allow_once", "label": "Allow" },
-        { "optionId": "deny", "label": "Deny" }
-      ]
-    }
-  ]
-}
-```
-
----
-
-#### `GET /api/v1/tasks/:id/snapshot`
-
-**Single source of truth** for a task's current runtime state. The frontend calls this on cold-load / reconnect / after long backgrounding, then applies incremental `state_patch` SSE events. This replaces the old "replay history + reconcile" pattern for runtime fields like `busy`.
-
-The response never depends on the task's execution being available, and it
-never waits for one. When the task is not live, the server starts a warm-up in
-the background and serves the snapshot from what it already knows; the restore
-can take as long as a real session replay takes. When it finishes, the restored
-schema and commands are published to the task's subscribers as
-`task_runtime_warmed` (see [Live Events](#live-events)). A missing, dead, or no
-longer configured agent simply means no such event arrives. A `read`-scope
-token may not call this route: the snapshot path is allowed to start that
-background warm.
-
-A write that needs the execution ready — prompt, config, compact — waits for
-that same restore instead of failing with `409 Task is busy`: the restore is
-shared (`ensureResumed` keeps one resume per task), so the write arrives after
-it, not on top of it. A failed restore answers `500` with `Failed to resume
-task: …`, never a busy conflict. Destructive operations (`POST /clear`, delete,
-Root exit) still answer `409` while the task is restoring, because they would
-replace the execution being loaded.
-
-Use `GET /events` for message history (rendering only) and `GET /snapshot` for runtime state (`busy`, `pendingPermissions`, `streaming`). The two are decoupled — `/events` never mutates runtime state in the frontend.
-
-**Response** `200`:
-
-```json
-{
-  "version": 1,
-  "seq": 42,
-  "task": {
-    "id": "abc-123",
-    "title": "My Task",
-    "cwd": "/Users/me/proj",
-    "model": "gpt-5",
-    "mode": "agent",
-    "createdAt": "2026-04-18T17:00:00.000Z",
-    "lastEventSeq": 1234
-  },
-  "runtime": {
-    "busy": {
-      "kind": "agent",
-      "since": "2026-04-18T18:00:00.000Z",
-      "promptId": "p1"
-    },
-    "pendingPermissions": [],
-    "streaming": { "assistant": false, "thinking": false }
-  }
-}
-```
-
-- `seq` — monotonically increasing per task; paired with SSE `state_patch.seq` for consistency.
-- `runtime.busy` — `null` when idle; otherwise `{ kind: "agent" | "bash", since, promptId }`.
-  It reports only work a client can attribute: a running prompt, bash,
-  compaction, or a reserved submission. A background restore is **not** busy
-  here — opening a task starts one, and painting it would leave the user
-  looking at a busy indicator with no visible cause. A restore is still a
-  blocker for state-changing operations; that gate is internal and never
-  surfaces as `busy`.
-- `runtime.pendingPermissions` / `runtime.streaming` — present in the schema; population via `state_patch` follows in subsequent milestones.
-
-**Consistency rule**: If an incoming `state_patch.seq != lastSeq + 1`, the frontend reloads the snapshot and drops in-flight patches.
-
-**Errors:** `404` (task not found), `503` (task manager not available).
-
----
-
-### Messages
-
-#### `POST /api/v1/tasks/:id/prompt`
-
-Send a user prompt to the agent. Returns immediately; the agent's response streams via SSE.
-
-**Request body:**
-
-| Field         | Type   | Required | Description                                                                          |
-| ------------- | ------ | -------- | ------------------------------------------------------------------------------------ |
-| `text`        | string | Yes      | The user's message                                                                   |
-| `attachments` | array  | No       | `[{ kind: "image"\|"file", attachmentId, displayName, mimeType }]`. Server resolves the on-disk path and image dimensions from `(taskId, attachmentId)`. Clients **must not** send `uri`, `data`, `path`, `width`, or `height` — strict validation rejects them with `400`. |
-
-**Response** `202`:
-
-```json
-{ "status": "accepted" }
-```
-
-**Side effects:**
-
-- Stores `user_message` event in DB
-- Updates `last_active_at`
-- Broadcasts `user_message` to all SSE clients
-- Fires ACP prompt asynchronously
-
-**Errors:** `404` (task not found), `409` (task is busy — returns `{ "error": "...", "busyKind": "agent" }`), `503` (agent not ready)
-
----
-
-#### `GET /api/v1/tasks/:id/events`
-
-Retrieve events for a task (history). This is the primary history endpoint used during page load, and the read contract for external consumers: it never touches execution, so it works for archived, unbound, and never-materialized tasks alike. A `read`-scope token may call it.
-
-A `read` token gets **persisted rows only**: it does not flush in-memory thinking/assistant buffers and does not advance `seq`, so repeated reads are side-effect free and `streaming` is `false`. An ordinary `api`/`admin` read still flushes pending buffers (the UI's existing behavior; tracked in [Known issues](known-issues.md)).
-
-| Parameter  | In    | Type           | Description                                                                                                      |
-| ---------- | ----- | -------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `thinking` | query | `"0"` or `"1"` | Set to `"0"` to exclude thinking events                                                                          |
-| `after`    | query | number         | Return only events with `seq > after` (incremental sync)                                                         |
-| `limit`    | query | number         | Return at most N events (latest N, in ASC order). When omitted, returns all events (backward compat). Max 10000. |
-| `before`   | query | number         | Return only events with `seq < before` (cursor for pagination). Combine with `limit` to paginate backwards.      |
-
-**Response** `200`: Envelope containing events array and streaming status. When `limit` is provided, `total` and `hasMore` are included.
-
-```json
-{
-  "events": [
-    {
-      "id": 1,
-      "task_id": "abc-123",
-      "seq": 1,
-      "type": "user_message",
-      "data": "{\"text\":\"Hello\"}",
-      "created_at": "2025-01-15T10:31:00.000Z"
-    }
-  ],
-  "streaming": {
-    "thinking": false,
-    "assistant": false
-  },
-  "total": 7157,
-  "hasMore": true
-}
-```
-
-| Field       | Present               | Description                                                    |
-| ----------- | --------------------- | -------------------------------------------------------------- |
-| `events`    | always                | Array of stored events, ordered by `seq` ASC                   |
-| `streaming` | always                | Whether thinking/assistant buffers were flushed (see below)    |
-| `total`     | when `limit` provided | Total event count for the task (respects `thinking` filter) |
-| `hasMore`   | when `limit` provided | Whether there are older events before the returned page        |
-
-**Pagination example:**
-
-```
-GET /api/v1/tasks/:id/events?limit=200           → latest 200 events
-GET /api/v1/tasks/:id/events?limit=200&before=50 → 200 events before seq 50
-GET /api/v1/tasks/:id/events?after=7000      → all events after seq 7000 (incremental sync, no limit)
-```
-
-**Collaboration delivery marks.** A stored `system_message` whose `data.kind`
-is `collaboration` and `data.role` is `source` is the sender's own row. At
-egress the endpoint attaches the delivery state derived from the `deliveries`
-row for that `messageId`:
-
-| Field | Values |
-| --- | --- |
-| `deliveryStatus` | `queued`, `delivered`, or `failed` |
-| `deliveredAt` | ISO-8601 UTC time (the shared timestamp format), only when delivered |
-| `deliveryFailureReason` | the stored failure reason, only when failed |
-
-A message is `delivered` when the drain hands it to the recipient's agent, not
-when the recipient's turn ends; it is `failed` only when it could not be handed
-over (for example, the agent rejected the request), never because of what the
-recipient's turn did. These fields are derived
-at read time and are never written back to the event.
-A load therefore always reflects storage truth. The receiver's row (`role:
-"target"`) is written only when its batch is handed to the receiver's agent, so
-it carries no delivery mark.
-
-Live status changes arrive as a lightweight task-scoped SSE event, not a stored
-row:
-
-```json
-{
-  "type": "collaboration_delivery",
-  "taskId": "source-task-id",
-  "messageId": "message-id",
-  "status": "delivered",
-  "deliveredAt": "2025-01-15T10:32:00.000Z"
-}
-```
-
-A failed delivery carries `failureReason` instead of `deliveredAt`. The event is
-best effort; a reload reads the delivery row.
-
-````
-
-The `streaming` flags indicate whether unflushed buffers were present when the request was made. If `true`, the corresponding buffer was flushed into the event list and the frontend should keep the last element open for continued live streaming (to avoid duplicate thinking/assistant blocks on reconnect).
-
-> **Note:** The `data` field is a JSON string that must be parsed by the client. The shape of the parsed object depends on the `type`. See [SSE Event Reference](#sse-event-reference).
-
-**Supports gzip compression** for large responses.
-
----
-
-### Permissions
-
-#### `GET /api/v1/tasks/:id/permissions`
-
-List all pending permission requests for a task.
-
-**Response** `200`: Array of `PendingPermission` (defined in `src/types.ts`)
-
----
-
-#### `POST /api/v1/tasks/:id/permissions/:reqId`
-
-Resolve a pending permission request (approve or deny).
-
-**Request body (approve):**
-
-```json
-{ "optionId": "allow_once" }
-````
-
-**Request body (deny):**
-
-```json
-{ "denied": true }
-```
-
-**Response** `200`:
-
-```json
-{ "ok": true }
-```
-
-**Side effects:**
-
-- Stores `permission_response` event
-- Broadcasts `permission_response` to all SSE clients
-- Removes from pending permissions map
-
-**Errors:** `404` (not found), `400` (missing optionId or denied), `503` (agent not ready)
-
----
-
-### Config
-
-#### `GET /api/v1/config`
-
-Get server configuration and available config options.
-
-**Response** `200`:
-
-```json
-{
-  "rootTaskId": "4f0c8a52-3b1e-4d7a-9c2e-8b5d1f6a0e37",
-  "configOptions": [...],
-  "cancelTimeout": 10000,
-  "recentPathsLimit": 10,
-  "agents": [{ "id": "pi" }, { "id": "copilot" }],
-  "defaultAgentId": "pi"
-}
-```
-
-| Field              | Type             | Description                                                                                 |
-| ------------------ | ---------------- | ------------------------------------------------------------------------------------------- |
-| `rootTaskId`       | string           | The workspace Root's id (a per-database UUID). The only place it is reported; task lists flag Root with `isRoot` instead |
-| `configOptions`    | `ConfigOption[]` | Available config options from the default agent's live execution (empty until it has one)  |
-| `cancelTimeout`    | number           | Cancel timeout in ms (from `limits.cancel_timeout` config). `0` = disabled                  |
-| `recentPathsLimit` | number           | Max recent paths to show in the `/new` / `+` path pickers (from `limits.recent_paths` config). `0` = show all |
-| `agents`           | `{ id }[]` | Every configured agent, in configuration order, and nothing else. The directory carries no liveness: whether an agent can start is decided when one is started (503 with the real reason). Reporting it never resolves or starts an agent |
-| `defaultAgentId` | string         | The configured `default_agent`: the agent a task targets when it has no binding to inherit from. Clients must read it instead of assuming the first `agents` entry |
-
-The directory is a configuration fact, not a runtime one: it is listed on a
-cold workspace (`configOptions: []`), while the default agent is not running.
-It also lists an agent whose launch command is missing from PATH — that is a
-start-time failure, reported with its real reason when the agent is used.
-
----
-
-#### `PUT /api/v1/tasks/:id/{model,mode,reasoning-effort}`
-
-Set one of the built-in string/select ACP task config options. `reasoning-effort` is the WebAgent canonical name; the ACP wire id is selected from the agent-advertised config schema and may be `reasoning_effort` or `thought_level`.
-
-WebAgent stores the thinking value internally as `reasoning_effort` and never probes an unsupported alias during task restore.
-
-**Request body:**
-
-```json
-{ "value": "agent" }
-```
-
-**Response** `200`:
-
-```json
-{ "configOptions": [...] }
-```
-
-**Side effects:**
-
-- Stores string-valued task config for known persisted ids (`model`, `mode`, `reasoning_effort`)
-- Broadcasts `config_option_update` and `config_set` to all SSE clients
-
-**Errors:** `404` (task not found), `400` (invalid JSON or missing value), `503` (agent not ready)
-
----
-
-#### `PUT /api/v1/tasks/:id/config/:configId`
-
-Set an arbitrary ACP task config option. This path is primarily for newer config shapes such as boolean options; hyphens in `:configId` are normalized to underscores before sending to the agent (for example `allow-all` → `allow_all`).
-
-**Request body (select/string):**
-
-```json
-{ "value": "agent" }
-```
-
-**Request body (boolean):**
-
-```json
-{ "value": true }
-```
-
-**Response** `200`:
-
-```json
-{ "configOptions": [...] }
-```
-
-**Side effects:**
-
-- Sends boolean values using ACP's required boolean payload shape
-- Stores only string-valued task config fields; boolean values remain runtime agent config
-- Broadcasts `config_option_update` and `config_set` to all SSE clients
-
-**Errors:** `404` (task not found), `400` (invalid JSON or missing value), `503` (agent not ready)
-
----
-
-### Recent Paths
-
-#### `GET /api/v1/recent-paths`
-
-List recent working directory paths, sorted by last used (most recent first).
-Paths are recorded on each prompt, keeping `last_used_at` up to date; the key is
-the stored cwd form: HOME expanded, `.` and `..` folded the way a shell's `cd`
-folds them (so `a/link/..` is `a`, not the symlink target's parent), and repeated
-and trailing separators removed. One directory therefore holds one row, with two
-exceptions that are about the path's spelling, not its directory: a name that
-differs only in letter case is a separate key on a case-insensitive volume, and a
-task row written by an older build that still carries a `.`/`..` segment keeps its
-bytes (folding it could move a running task across a symlink). Stale paths are
-cleaned up based on the `limits.recent_paths_ttl` config. Task rows and
-recent-path keys written by an older build are otherwise rewritten to that form
-when the store opens.
-
-**Query parameters:**
-
-| Param   | Type   | Default   | Description                           |
-| ------- | ------ | --------- | ------------------------------------- |
-| `limit` | number | `0` (all) | Max paths to return. `0` = return all |
-
-**Response** `200`:
-
-```json
-[
-  { "cwd": "/projects/webagent", "last_used_at": "2025-04-15T10:30:00.000Z" },
-  { "cwd": "/projects/other", "last_used_at": "2025-04-14T08:00:00.000Z" }
-]
-```
-
----
-
-### Version
-
-#### `GET /api/v1/version`
-
-Get server and agent version information.
-
-**Response** `200`:
-
-```json
-{
-  "server": "0.1.10",
-  "agent": { "name": "Copilot CLI", "version": "1.0.5" }
-}
-```
-
-| Field           | Type           | Description                                               |
-| --------------- | -------------- | --------------------------------------------------------- |
-| `server`        | string         | WebAgent server version (from `package.json`)             |
-| `agent`         | object \| null | Default agent's ACP identity; `null` until it has started (reading metadata never starts it) |
-| `agent.name`    | string         | Agent name reported via ACP                               |
-| `agent.version` | string         | Agent version reported via ACP                            |
-
----
-
-### Auth
-
-#### `GET /api/v1/auth/verify`
-
-Validate the caller's Bearer token. Used by the login page after the user pastes a token: a 200 response means the token is valid and the page can store it in `localStorage` and redirect to the app.
-
-This endpoint **always requires** a valid `Authorization: Bearer <token>` header — it has no anonymous mode. An invalid or missing token returns `401`.
-
-**Response** `200`:
-
-```json
-{
-  "ok": true,
-  "name": "laptop",
-  "scope": "admin"
-}
-```
-
-| Field   | Type    | Description                                          |
-| ------- | ------- | ---------------------------------------------------- |
-| `ok`    | boolean | Always `true` on success                             |
-| `name`  | string  | Token's human-readable name (e.g. `"laptop"`)        |
-| `scope` | string  | `"admin"` (full access), `"api"` (everything except `/tokens/**`), or `"read"` (pure reads only: task list, task detail, events, status, permissions, version, auth/verify; events never flushes and no read warms) |
-
-**Response** `401`:
-
-```json
-{ "error": "Unauthorized", "reason": "missing" | "invalid" }
-```
-
-The response includes a `WWW-Authenticate: Bearer` header on 401.
-
----
-
-#### `POST /api/v1/sse-ticket`
-
-Mint a single-use, short-lived ticket so an `EventSource` can authenticate to the SSE stream — `EventSource` cannot send custom headers, so the Bearer token can't ride directly on `/api/v1/events/stream`. The client posts here with its Bearer, gets a ticket, then opens `EventSource(/api/v1/events/stream?ticket=…)`.
-
-Tickets:
-
-- live for **60 seconds**
-- are **single-use** (consumed when the SSE handshake reads them)
-- are kept only in server memory (not persisted)
-
-Requires a valid `Authorization: Bearer <token>` header. Returns `401` otherwise.
-
-**Response** `200`:
-
-```json
-{
-  "ticket": "abc123…",
-  "expiresIn": 60
-}
-```
-
-| Field       | Type   | Description                                    |
-| ----------- | ------ | ---------------------------------------------- |
-| `ticket`    | string | Opaque random token, base64url                 |
-| `expiresIn` | number | Seconds until the ticket expires (always `60`) |
-
-The SSE stream re-checks the bound token on every heartbeat (≤15 s). If the token is revoked mid-stream, the connection is closed within one heartbeat interval; the client must mint a fresh ticket and reconnect.
-
----
-
-### Tokens
-
-Manage Bearer tokens stored in `data/auth.json`. All endpoints require an admin-scope token; api- and read-scope tokens get `403`.
-
-#### `GET /api/v1/tokens`
-
-List all tokens (metadata only — the raw token and its hash are never returned).
-
-**Response** `200`:
-
-```json
-{
-  "tokens": [
-    {
-      "name": "laptop",
-      "scope": "admin",
-      "createdAt": "2025-01-01T00:00:00.000Z",
-      "lastUsedAt": "2025-01-02T12:30:00.000Z"
-    },
-    {
-      "name": "phone",
-      "scope": "api",
-      "createdAt": "2025-01-02T00:00:00.000Z",
-      "lastUsedAt": null
-    }
-  ]
-}
-```
-
-#### `POST /api/v1/tokens`
-
-Create a new token. **The raw token is returned exactly once** — the server only stores its SHA-256 hash, so a forgotten token cannot be recovered.
-
-**Request body:**
-
-```json
-{ "name": "history-reader", "scope": "read" }
-```
-
-| Field   | Type   | Description                                                                 |
-| ------- | ------ | --------------------------------------------------------------------------- |
-| `name`  | string | 1–64 chars, `[A-Za-z0-9_-]`. Must be unique.                                |
-| `scope` | string | Optional. `"api"` (default) or `"read"`. `admin` is not accepted here.      |
-
-New tokens default to `api` scope (no access to `/tokens/**`). `read` mints the
-narrow pure-read credential used by external history consumers; it is denied by
-default on every route outside the documented read allowlist (see
-[Auth Flow](security.md#auth-flow)). `admin` is CLI-only: use
-`webagent --create-token <name>` so an api/read token cannot escalate through
-this route.
-
-**Response** `201`:
-
-```json
-{
-  "token": "wat_…",
-  "name": "history-reader",
-  "scope": "read"
-}
-```
-
-**Errors:**
-
-- `400` — invalid name (missing, too long, illegal chars) or an unsupported scope
-- `409` — name already exists
-
-#### `DELETE /api/v1/tokens/:name`
-
-Revoke a token by name. The next request using that token returns `401`; any open SSE stream tied to it is closed within ≤15 s (heartbeat check).
-
-**Response** `204` on success, `404` if no token with that name exists, `400` if the name is malformed.
-
----
-
-### Bash
-
-#### `POST /api/v1/tasks/:id/bash`
-
-Execute a shell command in the task's working directory. Returns immediately; output streams via SSE events (`bash_output`, `bash_done`).
-
-**Request body:**
-
-```json
-{ "command": "ls -la" }
-```
-
-**Response** `202`:
-
-```json
-{ "status": "accepted" }
-```
-
-**Side effects:**
-
-- Stores `bash_command` event
-- Broadcasts `bash_command`, then `bash_output` (per chunk), then `bash_done`
-- Stores `bash_result` (aggregated) on completion
-
-**Errors:** `404`, `409` (bash already running in this task), `503`
-
----
-
-#### `POST /api/v1/tasks/:id/bash/cancel`
-
-Kill the running bash process in a task.
-
-**Response** `200`:
-
-```json
-{ "ok": true }
-```
-
----
-
-#### `POST /api/v1/tasks/:id/cancel`
-
-Cancel the active agent prompt and/or bash process in a task.
-
-Agent prompts use ACP's asynchronous cancel notification. The task remains
-busy until the agent returns a terminal prompt response. Repeating this request
-while the prompt remains active resends the notification.
-
-For a WebAgent-owned bash process on POSIX, the first request sends `SIGINT`; a
-repeated request while the process is still running escalates to `SIGKILL`.
-Windows uses forced `taskkill` immediately.
-
-**Response** `202` for an agent prompt:
-
-```json
-{ "ok": true, "status": "cancelling" }
-```
-
-**Response** `202` while a WebAgent-owned bash process is terminating:
-
-```json
-{ "ok": true, "status": "cancelling" }
-```
-
-When no work remains, the endpoint is idempotent:
-
-```json
-{ "ok": true, "status": "idle" }
-```
-
-**Errors:** `404`, `503`
-
----
-
-### Bridge
-
-#### `POST /api/v1/bridge/reload`
-
-Restart one agent's subprocess without restarting the server. Cancels that
-agent's active prompts, flushes their buffers, and re-spawns the process. Only
-tasks carried by that agent are affected: another agent's tasks keep their
-streaming, plans, usage, and pending permissions. Its tasks are restored
-lazily on next user interaction.
-
-Use this after upgrading a CLI binary to pick up new features, skills, and MCP
-configurations.
-
-**Request body (optional):**
-
-```json
-{ "taskId": "<task id>" }
-```
-
-When `taskId` is supplied, the server reloads that task's binding agent,
-starting it if necessary. A binding whose agent left the configuration is
-replaced implicitly first, so the reload targets the agent that now carries
-the task. With no body, every agent that already has a running process is
-reloaded — a reload never starts an agent that is not running. A task with no
-binding is refused with `409` (`Task has no agent to reload`).
-
-Broadcasts `agent_reloading` / `agent_reloading_failed` / `agent_disconnected`
-SSE events scoped by `agentId`, then a `connected` event carrying `agentId` on
-success.
-
-**Response** `200`:
-
-```json
-{ "ok": true }
-```
-
-**Response** `409` (already reloading):
-
-```json
-{ "error": "Already reloading" }
-```
-
-**Response** `500` (restart failed after retries):
-
-```json
-{ "error": "<error message>" }
-```
-
----
+## Endpoint Index
+
+All paths, query parameters, request/response schemas, and status codes are authoritatively specified in [`contracts/openapi.json`](../contracts/openapi.json).
+
+### Tasks and Execution
+
+- `GET /api/v1/tasks` — list active or archived (`?archived=true`) tasks from local storage only (zero remote calls), optional `?source=` / `?agent=` filter; direct remote child placeholders (`RemoteChildTaskSummary`) are constructed from local child edges, local known titles, and the hub's `"Created task"` creation record (`agentId`, `cwd`).
+- `POST /api/v1/tasks` — create a task with tri-state `host` and task-id addressing on `parentId`:
+  - `host` omitted: address `parentId` to its owning service `N` and create locally on `N` (omitted/`null` `parentId` targets local Root; missing `parentId` anywhere returns `404 task_not_routed` with zero writes; local tombstone returns `400`).
+  - `host: "<name>"`: address `parentId` to its owning service `N`, then `N` places the child on its neighbor `<name>` by sending `{ …, host: null }` without `X-WebAgent-Parents`; only `N` records the child edge.
+  - `host: null`: suppress addressing and create on the receiving service directly (live local `parentId` becomes a local parent; local tombstone is rejected with `400`; any other non-local `parentId` becomes an external parent owned by the authenticated caller token name).
+  - Execution config (`model`, `thinking`) inherits from the live local parent when the agent matches (otherwise defaults); the legacy `inheritFromTaskId` field is removed and rejected with `400`.
+- `POST /api/v1/tasks/bootstrap` — single-flight workspace Root bootstrap
+- `GET /api/v1/tasks/:id` — task detail (`?warm=1` for background warm-up). Includes `children` (live direct local children `{ id, title, workflowStatus }` plus remote child placeholders `{ id, title, host }` without `workflowStatus`; no archive filter; zero downstream requests). `parentId` returns the external parent id when there is no local parent, and `parentAgentId` is omitted when the parent is external so the client resolves it via `GET /api/v1/tasks/:parentId`.
+- `DELETE /api/v1/tasks/:id` — delete task (or Root exit)
+- `PUT /api/v1/tasks/:id/title` — rename task
+- `PUT /api/v1/tasks/:id/config/:configId` — update a task config option (model, mode, thinking, etc.)
+- `POST /api/v1/tasks/:id/prompt` — submit an interactive prompt (`202`)
+- `POST /api/v1/tasks/:id/cancel` — cancel running agent turn or bash command
+- `POST /api/v1/tasks/:id/clear` — rotate execution session while keeping task history
+- `POST /api/v1/tasks/:id/compact` — summarize context and rotate execution (`202`)
+- `POST /api/v1/tasks/:id/archive` / `POST /api/v1/tasks/:id/unarchive` — detach or re-attach a task subtree
+- `POST /api/v1/tasks/:id/bash` / `POST /api/v1/tasks/:id/bash/cancel` — run or cancel a shell command
+- `GET /api/v1/tasks/:id/permissions` / `POST /api/v1/tasks/:id/permissions/:reqId` — list or resolve pending permissions
+- `POST /api/v1/tasks/:sourceTaskId/messages` — send a collaboration message to another task
+- `GET /api/v1/tasks/:id/status` — lightweight runtime status probe
+- `GET /api/v1/tasks/:id/snapshot` — read-only recovery cut (`lastEventSeq`, `streaming` watermark, `imageReferences`, `configOptions`, `agentCommands`; `?warm=1`)
+- `GET /api/v1/tasks/:id/events` — `FeedEntry<StoredEvent>[]` history and forward catch-up (`after`, `before`, `upTo`, `limit`, `thinking`, `text`)
+
+### Agents, Config and System
+
+Machine-level read endpoints (`GET /api/v1/agents`, `GET /api/v1/hosts`, `GET /api/v1/recent-paths`, `GET /api/v1/files/info`, `GET /api/v1/files/list`) accept optional routing-layer query parameters:
+
+- `at=<taskId>` — locate the instance `N` owning `<taskId>` (using downward `X-WebAgent-Parents` routing when not local). `at` is only a location marker, not an operation target; it is stripped on arrival. Returns `404 task_not_routed` if `<taskId>` is not reachable within scope.
+- `host=<neighbor>` — optional neighbor alias configured under `[hosts.*]` on `N`. After stripping `at` and `host`, `N` forwards the `GET` one hop to that neighbor without `X-WebAgent-Parents` and returns status, `Content-Type`, `Cache-Control`, and raw body verbatim (including filesystem `404`/`403`). Returns `400 host_not_configured` if `<neighbor>` is not configured on `N`, or `502`/`504` (`host_error`, `upstream_unauthorized`) on gateway failure.
+
+- `GET /api/v1` — discovery index of primary endpoint prefixes
+- `GET /api/v1/openapi.json` — public self-contained bundled OpenAPI 3.1 specification (no Bearer auth; all `$ref`s resolved into `components.schemas`)
+- `GET /api/v1/agents` — cold-safe configured agent directory (`defaultAgentId`, `agents[{ id, info }]`; read-only, never starts a process; allowed for `api`, `admin`)
+- `GET /api/v1/agents/:agentId` — cold-safe agent detail (`{ id, info, configOptions }`, `configOptions: AgentConfigOption[] | null` without `currentValue`, `null` when unobserved; `404 agent_not_found` for unconfigured id; read-only, never starts a process; allowed for `api`, `admin`)
+- `POST /api/v1/agents/:agentId/probe` — probe a configured agent's config options via an internal probe session (`{ id, info, configOptions }` with non-null `AgentConfigOption[]`, no `currentValue`; may start the agent process on demand; rejects `X-Client-Op-Id` with `400 op_id_not_supported`, never enters `ops`; `404 agent_not_found`, `503 agent_unavailable`, `502 agent_probe_failed`, `504 agent_probe_timeout`; allowed for `api`, `admin`)
+- `POST /api/v1/agents/reload` — restart an agent subprocess (default agent or bound agent for `taskId`)
+- `GET /api/v1/config` — workspace static config (`rootTaskId`, `defaultAgentId`, `cancelTimeout`, `recentPathsLimit`)
+- `GET /api/v1/version` — public server version probe (`{ server }`)
+- `GET /api/v1/recent-paths` — recently used task directories (`?limit=`)
+- `GET /api/v1/auth/verify` — verify Bearer token and inspect `{ name, scope, hash }`
+- `POST /api/v1/sse-ticket` — mint single-use short-lived ticket for `/api/v1/events/stream`
+- `GET /api/v1/tokens` / `POST /api/v1/tokens` / `DELETE /api/v1/tokens/:name` — token management (`admin` scope for writes)
+
+### Hosts
+
+- `GET /api/v1/hosts` — in-memory outbound peer host connection states (`name`, `url`, `state`, `reason?`, `since`). See [Multi-Host Architecture](architecture/multi-host.md) and [Configuration](configuration.md).
+- `GET /api/v1/link/outbox` / `GET /api/v1/link/watch` / `POST /api/v1/link/entries` — symmetric peer link read, SSE watch, and push transport (`api` scope).
 
 ### Inbox
 
-The inbox is a primitive for receiving cross-task messages (from cron jobs, external integrations, or other agents). Messages live in a separate `messages` table until consumed (turned into a new task) or acked (dismissed).
-
-#### `POST /api/v1/messages`
-
-Create an inbox message. `to: "user"` creates an unbound message (listed in inbox, consumable into a new task). `to: "task:<id>"` appends the message directly as an event on the target task.
-
-**Request body:**
-
-| Field        | Type   | Required | Description                                                                     |
-| ------------ | ------ | -------- | ------------------------------------------------------------------------------- |
-| `from_ref`   | string | Yes      | Source identifier. Must match `^(cron\|external):...`                           |
-| `from_label` | string | No       | Human-readable sender label                                                     |
-| `to`         | string | Yes      | `"user"` (unbound) or `"task:<id>"` (bound)                                  |
-| `deliver`    | string | No       | `"silent"`, `"inapp"`, or `"push"` (default: `"push"`)                          |
-| `dedup_key`  | string | No       | When set, supersedes any earlier unbound message with the same `to`+`dedup_key` |
-| `title`      | string | Yes      | Short title (≤256 chars)                                                        |
-| `body`       | string | Yes      | Message body (≤64KB)                                                            |
-| `cwd`        | string | No       | Optional working directory hint for consumption                                 |
-
-**Response** `200`:
-
-```json
-{ "id": "msg-<16 hex>", "delivered": "pending" }   // unbound
-{ "id": "msg-<16 hex>", "delivered": "task" }   // bound
-```
-
-**Side effects:**
-
-- Unbound: inserts into `messages` table; broadcasts `message_created` SSE.
-- Bound: appends `message` event to target task; broadcasts `message` SSE.
-- Calls `pushService.sendForMessage` (no-op until C11-C13).
-
-**Errors:** `400` (invalid body, `task_not_found` for bound), `500`.
-
----
-
-#### `GET /api/v1/messages`
-
-List all unprocessed inbox messages (ordered by `created_at` DESC).
-
-**Response** `200`:
-
-```json
-{ "messages": [ { "id": "msg-...", "from_ref": "...", "title": "...", ... } ] }
-```
-
----
-
-#### `GET /api/v1/messages/:id`
-
-Get a single unprocessed message by id. Returns `404` if not found.
-
----
-
-#### `POST /api/v1/messages/:id/consume`
-
-Consume a message: creates a new ACP-backed task, appends a `message` event with the message payload, and deletes the row. The task uses the message's `cwd` when provided, otherwise the configured default. Idempotent via a DB-authoritative check; concurrent requests share one in-flight creation, and later calls return `alreadyConsumed: true`.
-
-**Request body** (optional):
-
-```json
-{ "inheritFromTaskId": "<current-task-id>" }
-```
-
-When provided, task creation uses the same inheritance rules as `POST /api/v1/tasks`: model and reasoning effort are copied, while mode starts from the new ACP task's default.
-
-**Response** `200`:
-
-```json
-{ "taskId": "<uuid>", "alreadyConsumed": false }
-```
-
-**Side effects:** broadcasts `message_consumed` SSE; no `task_created` (this carrier task is an internal creation — the answer names it, and the client switches to it, so announcing it first would skip that switch's history load); triggers `pushService.sendClose(id)` to dismiss banners on other devices (stub until C11-C13). Suppressing the announcement does not mute the execution: the created task is an ordinary persisted Task, so its first prompt persists and broadcasts thinking, tool calls, assistant output, and the terminal `prompt_done`.
-
-**Errors:** `400` (message cwd no longer exists), `404` (message not found), `503` (agent/task manager unavailable), `500` (agent or persistence failure). Failures before the local consume transaction completes leave the inbox row pending for retry.
-
----
-
-#### `POST /api/v1/messages/:id/ack` / `DELETE /api/v1/messages/:id`
-
-Ack (dismiss) a message without consuming. Deletes the row.
-
-**Response** `200`: `{ "ok": true }`
-
-**Side effects:** broadcasts `message_acked` SSE; triggers `pushService.sendClose(id)`.
-
-**Errors:** `404` (message not found).
-
----
-
-### Files
-
-Read-only access to ordinary local files for the authenticated operator. These
-endpoints are deliberately taskless: callers send an absolute path or a
-`~`-prefixed path, and the server expands `~` and returns the `realpath`
-canonical form. Bare relative paths and `~user` expansion are rejected. The
-single-operator threat model permits paths anywhere on the host; this is not a
-sandbox or project-root boundary.
-
-`info` and `list` require normal Bearer authentication. File bytes use a
-short-lived HMAC-signed URL issued by `info`, because `<img>` and download links
-cannot attach the Authorization header. A Bearer header alone does not bypass
-the content signature.
-
-#### `GET /api/v1/files/info?path=`
-
-Inspect one file or directory. `path` must be URL-encoded when inserted into the
-query string.
-
-**File response** `200`:
-
-```json
-{
-  "path": "/Users/me/project/README.md",
-  "pathDisplay": "~/project/README.md",
-  "name": "README.md",
-  "kind": "file",
-  "size": 4812,
-  "mtime": 1777098000123,
-  "mime": "text/plain",
-  "maxBytes": 1048576,
-  "contentUrl": "/api/v1/files/content?path=%2FUsers%2Fme%2Fproject%2FREADME.md&exp=1777101600&sig=..."
-}
-```
-
-`path` is the canonical filesystem identity used for reads/signing;
-`pathDisplay` abbreviates the current HOME prefix as `~`, normalizes Windows
-separators to `/`, and is intended for UI display and completion. Directory
-responses omit `mime`, `maxBytes`, and `contentUrl`; unknown binary files omit
-`maxBytes` because they are download-only. `mime` is content-sniffed rather
-than trusted from the filename. The signed content URL
-expires after one hour and is invalidated by a server restart.
-
-**Errors:** `400` (missing, relative, invalid, or non-regular path), `403`
-(permission denied), `404` (not found), `405` (non-GET method).
-
----
-
-#### `GET /api/v1/files/list?path=`
-
-List one directory (no recursive tree expansion). Scans at most 2,001 raw
-entries, returns eligible entries from the first 2,000, and marks `truncated`
-when the sentinel entry exists; this bounds memory/CPU even for enormous
-directories. Returned directories are sorted first, then files, with each group
-sorted lexicographically. Dotfiles are omitted unless `hidden=1` asks for them
-(the browser sends it only while the typed filter starts with `.`), so a plain
-browse is never flooded by them. Symlinks to regular files/directories are
-followed; FIFOs, sockets, and device nodes are omitted.
-
-**Query parameters:**
-
-| Param    | Type | Default | Description                                     |
-| -------- | ---- | ------- | ----------------------------------------------- |
-| `path`   | path | —       | Directory to list (required)                    |
-| `hidden` | `1`  | absent  | Include dot entries; any other value omits them |
-
-**Response** `200`:
-
-```json
-{
-  "path": "/Users/me/project/src",
-  "pathDisplay": "~/project/src",
-  "parent": "/Users/me/project",
-  "parentDisplay": "~/project",
-  "truncated": false,
-  "entries": [
-    { "name": "lib", "kind": "dir", "size": null, "mtime": 1777098000123 },
-    { "name": "server.ts", "kind": "file", "size": 8123, "mtime": 1777097999000 }
-  ]
-}
-```
-
-**Errors:** `400` (not a directory or invalid path), `403` (permission
-denied), `404` (not found), `405` (non-GET method).
-
----
-
-#### `GET /api/v1/files/content?path=&exp=&sig=`
-
-Serve bytes for a regular file. Obtain the signed URL from `info`; callers must
-not construct signatures themselves. One endpoint handles both preview and
-download: text/Markdown/code up to 1 MiB and supported images within their
-image cap use `Content-Disposition: inline`; larger text/images and all unknown
-binary types use `attachment`. Attachment responses stream the complete file
-with backpressure — they are never buffered or truncated.
-
-The handler re-resolves the signed canonical path, rejects target changes, then
-uses one nonblocking/no-follow file descriptor for `fstat`, MIME sniffing, size
-decision, and streaming. Responses are `no-store`, include
-`X-Content-Type-Options: nosniff`, and carry an RFC 5987 filename. FIFOs,
-sockets, and device nodes are never streamed.
-
-**Errors:** `400` (directory, invalid, or non-regular path), `401` (missing,
-expired, tampered, or retargeted signature), `403` (permission denied), `404`
-(not found), `405` (non-GET method), `503` (signing secret unavailable).
-
----
-
-### Attachments
-
-#### `POST /api/v1/tasks/:id/attachments`
-
-Upload a file (image or arbitrary) for use in a subsequent prompt. Streamed via
-multipart/form-data — no base64 round-trip.
-
-**Request:** `multipart/form-data` with a single `file` part.
-
-```
-POST /api/v1/tasks/abc-123/attachments
-Content-Type: multipart/form-data; boundary=...
-
---...
-Content-Disposition: form-data; name="file"; filename="report.pdf"
-Content-Type: application/pdf
-
-<binary bytes>
---...--
-```
-
-**Response** `200`:
-
-```json
-{
-  "attachmentId": "9b0c7e1a-7d35-4a7f-8c11-...",
-  "displayName": "report.pdf",
-  "mimeType": "application/pdf",
-  "kind": "file",
-  "width": null,
-  "height": null,
-  "path": "tasks/abc-123/attachments/9b0c7e1a-...pdf",
-  "url": "/api/v1/tasks/abc-123/attachments/9b0c7e1a-...pdf"
-}
-```
-
-`kind` is server-classified from sniffed MIME: `image` for `image/*`, `file`
-otherwise. The classification drives both the size cap (image cap vs file cap)
-and the per-prompt permission auto-approve gate (only `kind: "image"` and
-the on-disk path matching the per-task attachments directory may be
-auto-approved when the agent later issues a read tool call against this file).
-For image uploads, `width` / `height` are parsed from the stored file when
-possible; for files and unparseable legacy images they are `null`.
-
-The returned `attachmentId` is the **only** handle the client needs. To
-reference the file in the next prompt, send back
-`{ kind, attachmentId, displayName, mimeType }` as one element of the
-`attachments` array on `POST /prompt` — the server resolves the real path
-internally.
-
-**Errors:** `400` (invalid task ID or malformed multipart, including a
-non-`file` field name or extra files), `404` (task not found), `413`
-(upload exceeds `limits.image_upload` for images or `limits.file_upload`
-for non-images).
-
----
-
-#### `GET /api/v1/tasks/:id/attachments/:file`
-
-Retrieve a previously uploaded attachment. Responses are immutably cached
-(`Cache-Control: public, max-age=31536000, immutable`).
-
-**Response** `200`: Binary with appropriate `Content-Type`.
-
-**Errors:** `403` (path traversal), `404` (not found)
-
----
-
-### SSE Streams
-
-#### `GET /api/v1/events/stream`
-
-**Global SSE stream.** Receives all events from all tasks. This is the primary stream used by the WebAgent frontend.
-
-**Response:** `text/event-stream`
-
-On connection, the server sends a `connected` event:
-
-```
-data: {"type":"connected","clientId":"cl-a1b2c3d4e5f6"}
-```
-
-Then all subsequent events are streamed as they occur:
-
-```
-data: {"type":"message_chunk","taskId":"abc-123","text":"Hello"}
-```
-
-**Heartbeat:** A named `event: heartbeat\ndata: {}` frame is sent every 15 seconds (and once immediately on connect) to prevent proxy/QUIC idle timeouts. Frontend also listens to this event to drive per-task visibility refresh — see [Visibility Sync & Push Suppression](client-architecture.md#visibility-sync--push-suppression).
-
----
-
-#### `GET /api/v1/tasks/:id/events/stream`
-
-**Per-task SSE stream.** Only receives events for the specified task. Supports `Last-Event-ID` header for reconnection replay.
-
-**Response:** `text/event-stream`
-
-| Header          | Description                                                                                    |
-| --------------- | ---------------------------------------------------------------------------------------------- |
-| `Last-Event-ID` | If provided, replays all stored events with `seq > Last-Event-ID` before streaming live events |
-
-Events include an `id` field (the seq number) for automatic reconnection:
-
-```
-id: 42
-data: {"type":"message_chunk","taskId":"abc-123","text":"Hello"}
-```
-
----
-
----
-
-### Share
-
-Public read-only task snapshots. Gated by `[share] enabled = true` in
-config (default `false`); when disabled, all endpoints below return `404`.
-Owner endpoints require Bearer auth like the rest of the API. Public
-viewer endpoints (`GET /api/v1/shared/:token/events`) are unauthenticated
-— knowledge of the token is the entire capability.
-
-Tokens are 144-bit `randomBytes(18)` base64url (24 chars). For the
-full sanitizer / CSP / image-proxy design and security model, see
-[`docs/share.md`](share.md). For the `/s/:token` HTML viewer and image
-proxy URLs (not part of the JSON API), also see `docs/share.md`.
-
-#### `POST /api/v1/tasks/:id/share`
-
-Create a **preview** share (token issued, snapshot frozen, but not yet
-publicly listed — preview rows expire after 24h if not published).
-Concurrent calls for the same task dedup to a single in-flight build.
-
-**Request body:**
-
-| Field          | Type    | Required | Description                                                                              |
-| -------------- | ------- | -------- | ---------------------------------------------------------------------------------------- |
-| `ttl_hours`    | number  | No       | Lifetime cap. `0` = never expire; positive values clamped to `[share].ttl_hours` (≤ 168) |
-| `display_name` | string  | No       | Public footer label. Falls back to owner's saved default. Max 256 UTF-8 bytes            |
-| `owner_label`  | string  | No       | Private owner-only label (search/filter). Max 1024 UTF-8 bytes                           |
-
-**Response** `201` (new) / `200` (deduped):
-
-```json
-{
-  "token": "a1b2…24url",
-  "task_id": "abc-123",
-  "snapshot_seq": 42,
-  "ttl_hours": 24,
-  "display_name": "demo run",
-  "owner_label": null,
-  "shared_at": null,
-  "reused": false
-}
-```
-
-**Errors:** `400` (sanitizer rejected — body includes `event_id` + `rule`; or label validation: bidi override / control char / size cap), `404` (task), `503` (share disabled).
-
-#### `GET /api/v1/tasks/:id/share/preview`
-
-Read the active preview row (if any) and re-run the sanitizer to expose
-a `stale: true` flag when underlying events have changed since the
-snapshot was frozen.
-
-**Response** `200`:
-
-```json
-{
-  "token": "…",
-  "snapshot_seq": 42,
-  "current_seq": 47,
-  "stale": true,
-  "ttl_hours": 24,
-  "display_name": "demo",
-  "owner_label": null,
-  "shared_at": null,
-  "created_at": "2026-04-28T20:55:00.000Z"
-}
-```
-
-**Errors:** `404` (no active preview).
-
-#### `POST /api/v1/tasks/:id/share/publish`
-
-Promote the preview to a public share — sets `shared_at`, refreshes
-`snapshot_seq` to current head. After this call the URL `/s/<token>`
-serves the viewer.
-
-**Response** `200`:
-
-```json
-{
-  "token": "…",
-  "snapshot_seq": 47,
-  "shared_at": "2026-04-28T21:00:00.000Z",
-  "ttl_hours": 24
-}
-```
-
-**Errors:** `400` (sanitizer rejected at publish time; preview row is left intact), `404` (no preview to publish).
-
-#### `DELETE /api/v1/tasks/:id/share`
-
-Hard-delete the share row. Idempotent: `200` whether or not the row
-existed (no `revoked_at` audit trail by design — public surface stays
-minimal). Subsequent viewer hits get `410 Gone`.
-
-Authorization is the task row plus the token's own `task_id`, never the
-execution binding: a **soft-deleted** (tombstoned) task keeps its row while
-an active share references it, so its shares stay revocable. Revoking the
-last one reaps the tombstone — task row, events, attachment rows, and
-`<data_dir>/tasks/<id>/` — and a hard-deleted task (no row) still answers
-`404`. See [Share Links](share.md#security-model).
-
-**Response** `200`: `{ "ok": true, "revoked": … }`. A replay after the
-call reaped the tombstone answers `404`, because the task row the gate needs
-is gone.
-
-#### `PATCH /api/v1/tasks/:id/share`
-
-Update `display_name` or `owner_label` on an existing share.
-
-**Request body:**
-
-| Field          | Type            | Required | Description                                |
-| -------------- | --------------- | -------- | ------------------------------------------ |
-| `display_name` | string \| null  | No       | `null` clears (footer falls back to owner default) |
-| `owner_label`  | string \| null  | No       | `null` clears                              |
-
-Both fields go through the same validator as create — bidi override,
-control characters, and size caps reject with `400`.
-
-**Response** `200`: updated row (same shape as `POST` response).
-
-**Errors:** `400` (validation), `404` (no share).
-
-#### `GET /api/v1/shares`
-
-List the caller's active shares (both previews and published).
-
-**Response** `200`:
-
-```json
-{
-  "shares": [
-    {
-      "token": "…",
-      "task_id": "…",
-      "snapshot_seq": 42,
-      "ttl_hours": 24,
-      "display_name": "demo",
-      "owner_label": null,
-      "shared_at": "2026-04-28T21:00:00.000Z",
-      "created_at": "2026-04-28T20:55:00.000Z"
-    }
-  ]
-}
-```
-
-#### `GET /api/v1/share/by`
-
-Read the owner's saved default `display_name` (used as the fallback for
-new shares when no per-share `display_name` is provided).
-
-**Response** `200`: `{ "display_name": "alice" }` or `{ "display_name": null }`.
-
-#### `PUT /api/v1/share/by`
-
-Set or clear the owner's default `display_name`.
-
-**Request body:** `{ "display_name": string | null }` — `null` clears.
-
-**Response** `200`: `{ "display_name": "alice" }` (or `null`).
-
-**Errors:** `400` (validation: bidi / control / size cap).
-
-#### `GET /api/v1/shared/:token/events`
-
-**Public viewer JSON** — no Bearer auth. The sanitizer re-runs on every
-fetch (no projection cache); `task_id` is stripped from the response.
-
-**Response** `200`:
-
-```json
-{
-  "display_name": "demo",
-  "shared_at": "2026-04-28T21:00:00.000Z",
-  "created_at": "2026-04-28T20:55:00.000Z",
-  "events": [
-    { "seq": 1, "type": "user_message", "data": { "text": "…" } }
-  ]
-}
-```
-
-**Errors:** `404` (token unknown), `410` (share revoked or expired).
-
----
-
-## Beta Endpoints (`/api/beta/`)
-
-These endpoints are under `/api/beta/` because their design is not yet stable. Specifically:
-
-- **Web Push** is inherently browser-specific (VAPID, Service Workers, Push API) and doesn't generalize well to non-browser clients. The subscription model, VAPID key management, and endpoint lifecycle are all tied to browser push services (FCM, WNS, APNs).
-- **Client visibility** depends on the browser's Page Visibility API, which has known reliability issues — iOS PWA visibility state can be stale, background tabs may not fire events consistently, and different browsers behave differently during multitasking.
-
-These APIs work and are used in production, but may be redesigned or replaced when we have a better abstraction for cross-client notifications. Breaking changes are possible without a major version bump.
-
-### One-Shot Prompt
-
-#### `POST /api/beta/prompt`
-
-Create a temporary task and send a prompt in one call. Useful for programmatic/API-only use. This endpoint is in beta because the response format and options (e.g. synchronous wait mode) may change.
-
-**Request body:**
-
-| Field  | Type   | Required | Description                       |
-| ------ | ------ | -------- | --------------------------------- |
-| `text` | string | Yes      | The prompt text                   |
-| `cwd`  | string | No       | Working directory for the task |
-
-**Response** `202`:
-
-```json
-{
-  "taskId": "new-task-id",
-  "streamUrl": "/api/v1/tasks/new-task-id/events/stream"
-}
-```
-
-The client should connect to the `streamUrl` SSE endpoint to receive the agent's response.
-
----
-
-### Push Notifications
-
-VAPID-based Web Push for background notifications. See `src/push-service.ts`.
-
-#### `GET /api/beta/push/vapid-key`
-
-Get the server's VAPID public key for push subscription.
-
-**Response** `200`:
-
-```json
-{ "publicKey": "BLbF..." }
-```
-
----
-
-#### `POST /api/beta/push/subscribe`
-
-Register a push subscription.
-
-**Request body:**
-
-```json
-{
-  "endpoint": "https://fcm.googleapis.com/fcm/send/...",
-  "keys": {
-    "auth": "...",
-    "p256dh": "..."
-  }
-}
-```
-
-**Response** `201`: `{ "ok": true }`
-
----
-
-#### `POST /api/beta/push/unsubscribe`
-
-Remove a push subscription.
-
-**Request body:**
-
-```json
-{ "endpoint": "https://fcm.googleapis.com/fcm/send/..." }
-```
-
-**Response** `200`: `{ "ok": true }`
-
-#### `POST /api/beta/push/register-client`
-
-Associate an SSE client with a push subscription endpoint. Used for per-task visibility filtering — only endpoints whose visible clients are not viewing the notification's task receive push. Called automatically on SSE reconnect.
-
-**Request body:**
-
-```json
-{ "clientId": "abc123", "endpoint": "https://fcm.googleapis.com/fcm/send/..." }
-```
-
-**Response** `200`: `{ "ok": true }`
-
----
+External ingress messages for users or tasks. See [Messages / Inbox](messages.md) for design and routing conventions.
+
+- `POST /api/v1/messages` — ingest a message (bound `to: "task:<id>"` or unbound `to: "user"`)
+- `GET /api/v1/messages` / `GET /api/v1/messages/:id` — list or fetch unprocessed inbox messages
+- `POST /api/v1/messages/:id/consume` — materialize an inbox message into a task
+- `DELETE /api/v1/messages/:id` — dismiss an inbox message
+
+### Attachments, Files and Share
+
+- `POST /api/v1/tasks/:id/attachments` / `GET /api/v1/tasks/:id/attachments/:file` — multipart upload and HMAC-signed download (see [Uploads](uploads.md))
+- `GET /api/v1/files/info` / `GET /api/v1/files/list` / `GET /api/v1/files/content` — read-only local file viewer (`content` uses HMAC-signed URLs)
+- `POST /api/v1/tasks/:id/share` / `GET /api/v1/tasks/:id/share/preview` / `POST /api/v1/tasks/:id/share/publish` / `PATCH /api/v1/tasks/:id/share` / `DELETE /api/v1/tasks/:id/share` — owner share lifecycle
+- `GET /api/v1/share/by` / `PUT /api/v1/share/by` / `GET /api/v1/shares` — owner display-name preference and active share list
+- `GET /api/v1/shared/:token/events`, `GET /s/:token`, `GET /s/_/:file`, `GET /s/:token/attachments/:file` — public read-only share viewer (no Bearer auth; returns `410` for unknown, revoked, or expired tokens; outer `share` and `SharedEvent` DTOs never expose `taskId`, `fromRef`, or `ownerLabel`).
 
 ### Client Visibility
 
-#### `POST /api/beta/clients/:clientId/visibility`
+- `POST /api/v1/clients/:clientId/visibility` — declare the complete `taskIds` set visible to an active SSE client with a monotonic positive integer `X-Visibility-Rev` header (60s TTL; stale/repeated revisions within TTL do not retrigger newly-visible cleanup; disconnected `clientId` returns `404`).
 
-Report client visibility state (foreground/background) and which task the client is viewing. Used by the push notification service for **global, task-scoped** suppression — if any client is viewing task X, push for task X is suppressed on **all** endpoints across all devices. See [Visibility Sync & Push Suppression](client-architecture.md#visibility-sync--push-suppression) for the full architecture (60s TTL, named-event heartbeat, edge-triggered banner recall).
+### Push Notifications
 
-**Request body:**
+Browser-specific VAPID Web Push endpoints remain under `/api/beta/push/` while cross-client notification transports are not yet generalized:
 
-```json
-{ "visible": true, "taskId": "optional-task-id" }
-```
-
-| Field       | Type           | Required | Description                                                                                                                                 |
-| ----------- | -------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| `visible`   | boolean        | yes      | Whether the client is in the foreground                                                                                                     |
-| `taskId` | string \| null | no       | Omitted = preserve prior value; explicit `null` = clear; string = replace. A visible client with no task set does not suppress any push. |
-
-**Behavior:**
-
-- Every call stamps `visibleSince`; records older than 60s are ignored by the suppression check (self-heals ghost records).
-- Transitioning to visible+task=X (from invisible OR a different task) triggers `sendClose` for `sess-${X}-done` + pending-permission cleanup on other devices. Heartbeat refreshes of the same state do **not** re-fire sendClose.
-
-**Trust boundary:** accepts `clientId` known to either the SSE manager OR the `clientRegistry` (the registry survives SSE disconnect, so `pagehide` beacons still land after the stream closes).
-
-**Response** `200`: `{ "ok": true }`
-
-**Errors:** `404` (client not found)
+- `GET /api/beta/push/vapid-key` (public)
+- `POST /api/beta/push/subscribe`
+- `POST /api/beta/push/register-client`
+- `POST /api/beta/push/unsubscribe`
 
 ---
 
 ## SSE Event Reference
 
-All events are JSON objects with a `type` field. Events are defined by the `AgentEvent` union type in `src/types.ts`.
+Global SSE (`GET /api/v1/events/stream?ticket=<ticket>`) schemas live in [`contracts/schemas/events.json`](../contracts/schemas/events.json), and peer link watch (`GET /api/v1/link/watch`) schemas live in [`contracts/schemas/link.json`](../contracts/schemas/link.json); both are linked via `x-sse-events` on each stream operation in [`contracts/openapi.json`](../contracts/openapi.json).
 
-### Live Events
+### Feed and Ephemeral Framing
 
-These events are streamed in real-time via SSE as the agent works.
+The global client stream carries two kinds of JSON frames:
 
-| Type                    | Key Fields                                                                               | Description                                                                                                         |
-| ----------------------- | ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `connected`             | `clientId`, `pendingCount`                                                               | SSE connection established, with the authoritative pending inbox count. Not an agent event — generated by the server. |
-| `task_runtime_warmed`   | `taskId`, `agentId`, `configOptions`, `agentCommands`                                                  | A background warm-up for that task finished. Published after the read that started it already answered; a client applies it only when it is viewing that task. Server-originated, never an execution event. |
-| `connected` (agent)     | `agentId`, `agent`, `configOptions`                                                                   | One agent's process connected. Same event name as the handshake, distinguished by `agentId` + `agent`; clients only let it complete a reload of the agent carrying their current task. |
-| `task_created`       | `taskId`, `agentId`, `parentId?`, `parentAgentId?`, `cwd`, `cwdDisplay?`, `title`, `configOptions`, `agentCommands?`, `clientOpId?`, `busyKind?`                                | Task created or resumed. A creation a caller asked for (HTTP create, quick prompt, agent `task_create`) announces itself from the creation itself; an internal carrier creation does not. `clientOpId` is the requesting client's own operation. `parentId`/`parentAgentId` are the activation facts: a client settles the status bar's reference without another read. |
-| `task_deleted`       | `taskId`, `agentId?`, `parentId?`, `replacedBy?`, `clientOpId?`                                | Task was deleted; `agentId` is the agent that carried the removed execution; `replacedBy` is its successor when it has one (today only a Root exit), which a client viewing it follows before `parentId` |
-| `task_title_updated` | `taskId`, `title`                                                                     | Task title set (explicit or id-default)                                                                            |
-| `task_expired`       | `taskId`                                                                              | Task expired in the ACP agent                                                                                    |
-| `config_option_update`  | `taskId`, `configOptions`                                                             | Config options changed (model switch, mode change, etc.)                                                            |
-| `config_set`            | `configId`, `value`                                                                      | Specific config value changed (broadcast for non-owning clients)                                                    |
-| `message_chunk`         | `taskId`, `text`                                                                      | Incremental assistant text (streamed)                                                                               |
-| `agent_image`           | `taskId`, `attachment`                                                                  | An image the agent returned. `attachment` has the same shape as one entry of a `user_message`'s `attachments[]` (`kind`, `attachmentId`, `displayName`, `mimeType`, `path`, `width`, `height`), with an **unsigned** base `path` that egress re-signs. The bytes are an attachment on disk; neither this event nor its stored row carries base64. An image that cannot be stored is sent as `message_chunk` text `[image omitted: …]` instead |
-| `thought_chunk`         | `taskId`, `text`                                                                      | Incremental thinking text (streamed)                                                                                |
-| `tool_call`             | `taskId`, `id`, `title`, `kind`, `rawInput?`                                          | Agent started a tool call                                                                                           |
-| `tool_call_update`      | `taskId`, `id`, `status`, `content?`                                                  | Tool call status changed (`completed`, `failed`)                                                                    |
-| `plan`                  | `taskId`, `entries`                                                                   | Agent plan update. Each entry: `{ status, content }`                                                                |
-| `permission_request`    | `requestId`, `taskId`, `title`, `options`                                             | Agent needs permission to proceed                                                                                   |
-| `permission_response`   | `requestId`, `taskId`, `optionName`, `denied`                                         | Permission was resolved (server-generated)                                                                          |
-| `system_message`        | `taskId`, `kind`, `title`, `body?`, plus `messageId`/`sourceTaskId`/`targetTaskId`/`role` and the raw labels (`sourceLabel`/`targetLabel`, `taskTitle` for `task_created`) | A projected system row: a title and a readable body. `kind` names the fact (`collaboration`, `task_created`, `task_cancel`, `agent_rotation`, `handoff_reminder`, `task_outcome_notice`, …) and is what replay stores, so live and replay render through the same branch. A runtime message keeps its own kind rather than `collaboration`, has no `sourceTaskId`/`sourceLabel` because the runtime is not a Task to reference, and is titled in the runtime's voice with no task reference, so a client that dispatches on `kind` must not go looking for one in that title. **The raw labels travel with the row**: a client anchors the reference it may mark inside `title` by task id, and cannot recover it from the rendered text (titles repeat and may contain quotes or the words between two references). Dropping them costs the live mark only — replay still marks from the stored `data` — so both forms must carry the same fields. Use `buildCollaborationBroadcast` / `buildTaskCreatedBroadcast` rather than writing the envelope by hand |
-| `prompt_done`           | `taskId`, `stopReason`, `promptId?`                                                    | Agent turn completed with a standard ACP stop reason                                                               |
-| `error`                 | `message`, `taskId?`, `promptId?`                                                      | Prompt or agent error; task-scoped errors are persisted for replay                                               |
-| `user_message`          | `taskId`, `text`, `attachments?` (array of `{kind, attachmentId, displayName, mimeType, path?, width?, height?}`) | User message broadcast (for multi-client sync)                                                                      |
-| `bash_command`          | `taskId`, `command`                                                                   | Bash command started                                                                                                |
-| `bash_output`           | `taskId`, `text`, `stream`                                                            | Bash output chunk (`stream`: `"stdout"` or `"stderr"`)                                                              |
-| `bash_done`             | `taskId`, `code`, `signal`, `error?`                                                  | Bash command completed                                                                                              |
-| `message`               | `taskId`, `message_id`, `from_ref`, `from_label?`, `title`, `body`, `cwd?`, `prompt?` | Bound inbox message delivered to a task. See [Messages / Inbox](messages.md)                                     |
-| `message_created`       | `messageId`                                                                              | Unbound inbox message arrived. Metadata-only — no body/title on the wire; pull via `GET /api/v1/messages/:id`       |
-| `message_consumed`      | `messageId`, `taskId`                                                                 | Inbox message was consumed (task materialized). Clients should remove inbox row and close matching notifications |
-| `message_acked`         | `messageId`                                                                              | Inbox message was dismissed without consume                                                                         |
-| `inbox_count_changed`   | `pendingCount`                                                                           | Authoritative pending inbox count after a mutation or TTL cleanup. Delivered globally, including task-scoped SSE clients |
+1. **Durable feed entries (`EventFeedEntry`):** `{ feed, pos, prev, data: StoredEvent }` published automatically after outermost SQLite commit (`src/event-egress.ts`). `GET /api/v1/tasks/:id/events` returns the exact same envelope shape, so live delivery and history catch-up share one consumer path. Egress refreshes display attachment URLs and labels while **never rewriting `permission_request.rawInput`**.
+2. **Ephemeral / control frames:** non-durable live signals (`connected`, `heartbeat`, `message_chunk`, `thought_chunk`, `bash_output`, `tool_call_raw_output`, `state_patch`, `task_created`, `task_deleted`, `task_title_updated`, `task_expired`, `task_runtime_warmed`, `config_option_update`, `config_set`, `available_commands_update`, `message`, `message_created`, `message_consumed`, `message_acked`, `inbox_count_changed`, `error`, and agent-level `connected`).
 
-### Replay-Only Events
+### Event Aggregation and Flushing
 
-These are **aggregated** events stored in the database. They appear in `GET /api/v1/tasks/:id/events` responses but are never sent live over SSE. Live equivalents are the `_chunk` variants.
-
-| Type                | Key Fields                 | Description                                                   |
-| ------------------- | -------------------------- | ------------------------------------------------------------- |
-| `assistant_message` | `text`                     | Complete assistant message (aggregated from `message_chunk`s) |
-| `agent_image`       | `attachment` (same shape as a `user_message` attachment) | An image the agent returned, stored as its own record between the text blocks around it. The bytes live in an attachment file; the record holds the reference |
-| `thinking`          | `text`                     | Complete thinking block (aggregated from `thought_chunk`s)    |
-| `bash_result`       | `output`, `code`, `signal` | Aggregated bash output (replaces live `bash_output` chunks)   |
-
-### Event Aggregation
-
-The server buffers streaming chunks in memory and flushes them to the database as complete events at natural boundaries:
+Streaming chunks are buffered in memory (`src/streaming-buffers.ts`) and flushed to SQLite as durable events at natural boundaries:
 
 ```
-message_chunk + message_chunk + ... → assistant_message  (flushed on tool_call, plan, prompt_done, error)
-agent_image                         → agent_image        (immediately, after flushing the pending text)
-thought_chunk + thought_chunk + ... → thinking            (flushed on message_chunk, tool_call, prompt_done, error)
-bash_output + bash_output + ...     → bash_result         (flushed on bash close)
+message_chunk + ... → assistant_message  (flushed on tool_call, plan, permission_request, prompt_done, error)
+thought_chunk + ... → thinking           (flushed on message_chunk, tool_call, plan, permission_request, prompt_done, error)
+agent_image         → agent_image        (stored immediately after flushing pending text; bytes live as an attachment)
+bash_output + ...   → bash_result        (flushed on bash process close)
 ```
 
-This means:
-
-- **Live SSE clients** see granular `message_chunk` events for streaming display
-- **History load** sees aggregated `assistant_message` events with the complete text
-- No text duplication — the types are different, so clients can handle both paths
-- An agent image is not aggregated: it is stored as soon as it arrives, so the
-  live `agent_image` and the replayed record are the same event. The bytes are
-  an ordinary attachment (file + row), so neither the event row nor a history
-  read carries them — only the reference, which egress re-signs
-
----
-
-## Implementation Details
-
-### Task Lifecycle
-
-```
-                    POST /api/v1/tasks
-                          │
-                          ▼
-              ┌──── createTask() ────┐
-              │  bridge.newTask()    │
-              │  store.createTask()  │
-              │  inherit config         │
-              └─────────────────────────┘
-                          │
-                          ▼
-               task_created broadcast
-                          │
-              ┌───────────┴───────────┐
-              │                       │
-      (active task)        (server restart)
-              │                       │
-              ▼                       ▼
-    POST /api/v1/tasks   GET /api/v1/tasks/:id
-    /:id/prompt
-    SSE live events              │
-                                 ▼
-                        ┌── resumeTask() ──┐
-                        │ bridge.loadTask() │
-                        └──────────────────────┘
-```
-
-**Key implementation details** (see `src/task-manager.ts`):
-
-- `liveTasks` Set tracks which tasks have active ACP connections
-- `restoringTasks` Set suppresses event storage during ACP restore (prevents duplicate events)
-- `pendingPermissions` Map holds in-memory permission state keyed by `requestId`
-- `activePrompts` Set tracks tasks with in-flight agent prompts
-- `runningBashProcs` Map holds child process references for bash commands
-- Config inheritance copies `model` and `reasoning_effort` (not `mode`) from source task
-
-### Event Storage and Aggregation
-
-Events are stored in the `events` table with auto-incrementing `seq` numbers per task (see `src/store.ts` — `Store.saveEvent()`). The `data` column is JSON.
-
-**Buffer flush logic** (see `src/event-handler.ts` — `handleAgentEvent()`):
-
-| Trigger              | Flushes          |
-| -------------------- | ---------------- |
-| `message_chunk`      | thinking buffer  |
-| `thought_chunk`      | assistant buffer |
-| `tool_call`          | both buffers     |
-| `plan`               | both buffers     |
-| `permission_request` | both buffers     |
-| `prompt_done`        | both buffers     |
+`GET /api/v1/tasks/:id/snapshot` exposes in-flight previews as a read-only `streaming` watermark (`epoch`, `lastSegmentId`, `thinking?`, `assistant?`) without flushing buffers.
 
 ### SSE Architecture
 
-The `SseManager` class (`src/sse-manager.ts`) manages all SSE connections:
+`SseManager` (`src/sse-manager.ts`) manages all global SSE clients on `GET /api/v1/events/stream?ticket=<ticket>`:
 
-- **Global clients** (`/api/v1/events/stream`): `taskId` is `undefined`, receives all events
-- **Per-task clients** (`/api/v1/tasks/:id/events/stream`): only receives events for that task
-- **Broadcast logic**: iterates all clients; skips per-task clients whose `taskId` doesn't match
-- **Heartbeat**: Named `event: heartbeat\ndata: {}\n\n` every 15s (plus once immediately on connect). Prevents Cloudflare HTTP/3 (QUIC) and other proxies from closing idle connections. The frontend also listens via `EventSource.addEventListener("heartbeat", ...)` to drive per-task visibility refresh (see [Visibility Sync & Push Suppression](client-architecture.md#visibility-sync--push-suppression)). Timer uses `.unref()` to not block Node.js process exit.
-- **Auto-reconnect with replay**: Per-task streams support `Last-Event-ID` header. On reconnect, the server replays all events after the given seq from the database.
-- **Cleanup**: Clients are removed on `res.close` event (browser disconnect, network drop)
-
-### Gzip Compression
-
-The `json()` helper in `src/routes.ts` compresses responses when:
-
-1. The request has `Accept-Encoding: gzip`
-2. The response body is > 1024 bytes
-
-Applied to large-payload endpoints:
-
-- `GET /api/v1/tasks/:id` (task details with configOptions)
-- `GET /api/v1/tasks/:id/events` (event history)
-
-Uses `gzipSync` from `node:zlib` for simplicity (synchronous, single-threaded server).
-
-### Interrupted Turns
-
-When a task is resumed after a server or agent restart, WebAgent restores the ACP task without sending a continuation prompt. Completion is unknown when a `user_message` has no subsequent terminal event (`prompt_done` or `error`), and automatically continuing could repeat non-idempotent tool actions. The user can inspect the restored state and explicitly ask the agent to continue.
-
-`Store.hasInterruptedTurn()` in `src/store.ts` retains the detection primitive for future UI or explicit retry flows.
-
-### Autopilot Mode
-
-When a task's mode includes `#autopilot`, the server auto-approves permission requests with `allow_once` (never `allow_always`, to avoid persisting across mode switches). This is handled in `handleAgentEvent()` in `src/event-handler.ts`:
-
-1. Permission request arrives from agent
-2. Check task mode in DB
-3. If autopilot, find the `allow_once` option and resolve immediately
-4. Broadcast both `permission_request` and `permission_response` so clients can render the collapsed state
-
-`mode` is a setting a person makes for their own turn, so this branch is the human-turn rule. A request that arrives while the task's live turn is *delegated* (a collaboration delivery with no user-authored message, or a runtime reminder) is answered by the host independently of mode: `allow_once` when offered, else `allow_always`, and `cancelled` when the request offers no allow option at all (no `reject_*` option is ever selected). See the turn-authorization invariant in [Implementation Invariants](implementation-invariants.md#task-semantic-authority).
+- **Admission (ticket-only):** every client — browser and peer service alike — authenticates by minting a single-use short-lived ticket via `POST /api/v1/sse-ticket` (using its Bearer token) and opening `GET /api/v1/events/stream?ticket=<ticket>`. The stream endpoint itself does not accept a Bearer token.
+- **Optional scope (`X-WebAgent-Parents`):** a client may pass a single task id in `X-WebAgent-Parents`. If present, the header must be well-formed (else `400 invalid_parents_scope`) and must name a live local task (else `404 task_not_routed`); it never falls back to unscoped.
+- **Scoped push:**
+  - Unscoped clients (browsers) receive all local task frames, instance frames, and relayed frames from remote child edges.
+  - Scoped clients (scope `S`) receive task frames only (no instance frames, no `connected`/`heartbeat` relay): local task `T` when `S` is `T` or an ancestor of `T`, and relayed frames from a remote child edge `(local parent P → child R)` when `S` is `P` or an ancestor of `P`. Persisted feed entries and their `tool_call_raw_output` companion are scoped together.
+  - Per-task ordering and catch-up happen in the client's `SyncFeedConsumer` (see [Client Architecture](architecture/client.md)).
+- **Raw relay and recovery:** relayed upstream frames are written byte-identical (no `sendEvent` re-projection, label enrichment, or attachment re-signing); upstream `connected` and `heartbeat` frames are never relayed. When an upstream edge stream reconnects after a drop (not on its first connect), the hub disconnects exactly the subscribers reachable by that edge (unscoped clients and scoped clients whose scope contains the edge's local parent) so they recover via their normal reconnect snapshot + catch-up path.
+- **Heartbeat:** named `event: heartbeat\ndata: {}\n\n` every 15s (and once immediately on connect) to keep proxies/HTTP3 connections alive and drive visibility TTL refresh.
+- **Cleanup:** clients are unregistered on socket `close` (disconnect / network drop).
 
 ---
 
-## Database Schema
+## Operational Semantics
 
-SQLite database at `{data_dir}/webagent.db`. WAL mode enabled. See `src/store.ts` for schema initialization and the pre-1.0 reset policy.
+### Gzip Compression
 
-### `tasks`
+`json()` in `src/http/shared.ts` synchronously gzips large JSON responses (> 1 KB) when the caller sends `Accept-Encoding: gzip` (notably `GET /api/v1/tasks/:id` and `GET /api/v1/tasks/:id/events`).
 
-| Column             | Type    | Description                           |
-| ------------------ | ------- | ------------------------------------- |
-| `id`               | TEXT PK | Stable WebAgent task ID             |
-| `cwd`              | TEXT    | Working directory                     |
-| `title`            | TEXT    | Generated title (nullable)            |
-| `model`            | TEXT    | Current model override                |
-| `mode`             | TEXT    | Current mode                          |
-| `reasoning_effort` | TEXT    | Current reasoning effort              |
-| `source`           | TEXT    | Task origin tag. Default: `"auto"` |
-| `created_at`       | INTEGER | Unix milliseconds                     |
-| `last_active_at`   | INTEGER | Unix milliseconds, updated on each prompt |
+### Interrupted Turns
 
-### `events`
+After a server or agent restart, WebAgent restores ACP sessions lazily without auto-sending a continuation prompt: completion is unknown when a `user_message` has no subsequent `prompt_done` or `error`, and auto-retrying could duplicate non-idempotent tool calls.
 
-| Column       | Type       | Description                 |
-| ------------ | ---------- | --------------------------- |
-| `id`         | INTEGER PK | Auto-increment              |
-| `task_id` | TEXT FK    | References tasks.id      |
-| `seq`        | INTEGER    | Per-task sequence number |
-| `type`       | TEXT       | Event type string           |
-| `data`       | TEXT       | JSON payload                |
-| `created_at` | INTEGER    | Unix milliseconds           |
+### Autopilot and Delegated Permissions
 
-Index: `idx_events_task` on `(task_id, seq)`
+- **Interactive turn with `#autopilot` mode:** auto-approves with `allow_once` (never `allow_always`) and emits both `permission_request` and `permission_response`.
+- **Delegated turn** (collaboration delivery or runtime reminder): answered by the host independently of mode (`allow_once` if offered, else `allow_always`, else `cancelled` — never a `reject_*` option). See [Implementation Invariants](implementation-invariants.md#task-semantic-authority).
 
-### `push_subscriptions`
+### Database Schema
 
-| Column       | Type        | Description       |
-| ------------ | ----------- | ----------------- |
-| `id`         | INTEGER PK  | Auto-increment    |
-| `endpoint`   | TEXT UNIQUE | Push endpoint URL |
-| `auth`       | TEXT        | Auth key          |
-| `p256dh`     | TEXT        | P-256 ECDH key    |
-| `created_at` | INTEGER    | Unix milliseconds |
+SQLite database at `{data_dir}/webagent.db` (WAL mode, `foreign_keys = ON`). See [Database Schema](schema.md) for the complete table reference and pre-1.0 reset policy.

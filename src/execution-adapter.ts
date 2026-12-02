@@ -7,6 +7,8 @@ const exlog = log.scope("execution");
 /** The one capability the runtime needs to drop a stale execution. */
 export interface ExecutionRetirer {
   retireExecution?(agentSessionId: string): Promise<void>;
+  /** Probe capability options via an internal, short-lived ACP session. */
+  probeConfigOptions(opts?: { signal?: AbortSignal }): Promise<ConfigOption[]>;
   /** False while this transport has no live agent process. */
   isAvailable?(): boolean;
   /** Release the agent process this transport owns, if any. */
@@ -24,8 +26,11 @@ export interface ExecutionRetirer {
 export class ExecutionAdapter {
   readonly agentId: string;
 
-  /** Config schema reported by this agent's live execution. */
-  cachedConfigOptions: ConfigOption[] = [];
+  /**
+   * Config schema reported by this agent's live execution.
+   * `null` = unobserved in this process; `[]` = observed empty; non-empty = observed options.
+   */
+  cachedConfigOptions: ConfigOption[] | null = null;
   /** Identity reported by this agent at ACP initialize. */
   agentInfo: { name: string; version: string } | null = null;
   /** Available-command snapshots are agent process state, not task state. */
@@ -63,12 +68,30 @@ export class ExecutionAdapter {
 
   /** Drop everything that described a previous agent process. */
   resetProcessState(): void {
-    this.cachedConfigOptions = [];
+    this.cachedConfigOptions = null;
     this.agentInfo = null;
     this.agentCommandSnapshots.clear();
     // A fresh process renumbers commands from 1; advance the epoch so clients
     // never compare the new revisions with the old ones.
     this.commandEpoch = randomUUID();
+  }
+
+  /** Write observed options only while this process's cache is still `null`. */
+  setCachedConfigOptionsIfUnobserved(options: ConfigOption[]): ConfigOption[] {
+    this.cachedConfigOptions ??= options;
+    return this.cachedConfigOptions;
+  }
+
+  /**
+   * Probe this agent's config options via an internal, short-lived ACP session.
+   */
+  async probeConfigOptions(opts?: {
+    signal?: AbortSignal;
+  }): Promise<ConfigOption[]> {
+    if (!this.bridge) {
+      throw new Error(`Agent ${this.agentId} is not connected`);
+    }
+    return this.bridge.probeConfigOptions(opts);
   }
 
   /**

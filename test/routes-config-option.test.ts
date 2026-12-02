@@ -4,9 +4,9 @@ import http from "node:http";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { Store } from "../src/store.ts";
-import { createRequestHandler } from "../src/routes.ts";
-import { createTaskManager } from "../src/task-manager.ts";
+import { Store } from "../src/store/index.ts";
+import { createTestRequestHandler as createRequestHandler } from "./fixtures.ts";
+import { createTaskManager } from "../src/task/index.ts";
 import type { AgentEvent, ConfigOption } from "../src/types.ts";
 
 function putConfig(port: number, taskId: string, value: string) {
@@ -16,7 +16,7 @@ function putConfig(port: number, taskId: string, value: string) {
         {
           hostname: "127.0.0.1",
           port,
-          path: `/api/v1/tasks/${taskId}/model`,
+          path: `/api/v1/tasks/${taskId}/config/model`,
           method: "PUT",
           headers: { "Content-Type": "application/json" },
         },
@@ -61,7 +61,6 @@ describe("config option route authority", () => {
       dir,
       dir,
       undefined,
-      undefined,
       "config-route-test",
     );
     tasks.attachExecutionBridge({
@@ -72,9 +71,11 @@ describe("config option route authority", () => {
       cancel: async () => {},
       resolvePermission: () => {},
       denyPermission: () => {},
+      probeConfigOptions: async () => [],
     });
     const server = http.createServer(
       createRequestHandler({
+        attachmentSecret: Buffer.alloc(32, 7),
         store,
         tasks,
         publicDir,

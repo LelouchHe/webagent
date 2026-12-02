@@ -64,9 +64,8 @@ describe("+ title-first create", () => {
             status: infoFailure.status,
           });
         }
-        const path = decodeURIComponent(
-          url.slice("/api/v1/files/info?path=".length),
-        );
+        const path =
+          new URL(url, "http://localhost").searchParams.get("path") ?? "";
         if (!existingDirs.has(path)) {
           return new Response(JSON.stringify({ error: "not found" }), {
             status: 404,
@@ -154,7 +153,6 @@ describe("+ title-first create", () => {
       parentId: "s1",
       cwd: "/work",
       title: "api-fix",
-      inheritFromTaskId: "s1",
     });
     // The "Created api-fix" row is the server's now (same shape the agent's
     // task_create writes), so the client must not fabricate a local copy — nor a
@@ -504,7 +502,7 @@ describe("+ title-first create", () => {
       fetchCalls.some(
         (c) =>
           c.url.startsWith("/api/v1/files/list?") &&
-          c.url.endsWith("&hidden=1"),
+          new URL(c.url, "http://localhost").searchParams.get("hidden") === "1",
       ),
       `expected a hidden listing, got: ${JSON.stringify(fetchCalls.map((c) => c.url))}`,
     );

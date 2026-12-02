@@ -96,8 +96,8 @@ logo/count button opens the `/inbox` picker.
 The SSE `connected` handshake supplies the initial `pendingCount`, so startup
 does not fetch message bodies. Later create, consume, dismiss, and TTL cleanup
 operations broadcast a global `inbox_count_changed` event with the
-authoritative post-mutation count. Global delivery bypasses per-task SSE
-filtering, keeping every connected client in sync. Inbox lifecycle events no
+authoritative post-mutation count. The single global SSE stream delivers it to
+every connected client. Inbox lifecycle events no
 longer add informational rows to the active conversation.
 
 ### `/inbox` slash menu
@@ -174,9 +174,9 @@ curl -s -X POST http://localhost:6800/api/v1/messages \
   }'
 ```
 
-### 4. Idempotent retries
+### 4. Retries and deduplication
 
-Pass `X-Client-Op-Id: <uuid>`; repeated requests return the same message id (response is cached under the reserved `__ingress__` task key).
+Pass `X-Client-Op-Id: <uuid>` (1..128 chars) for at-most-once HTTP retries within 24 hours: repeated requests with the same caller, op id, and request bytes replay the original response without creating a second message (different request bytes return `409 op_conflict`). Without `X-Client-Op-Id` (or with a new op id), each request creates a new message with a fresh random id; for unbound `to: "user"` messages that should overwrite an earlier pending copy instead of stacking, pass a `dedup_key` (see above) — a new request with the same `(to, dedup_key)` deletes the old pending row and inserts a new one.
 
 ---
 
@@ -194,8 +194,8 @@ Pass `X-Client-Op-Id: <uuid>`; repeated requests return the same message id (res
 | Concern                                                                  | File                                                                                                            |
 | ------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------- |
 | Zod schema, `from_ref` regex                                             | `src/types.ts` (`MessageIngressSchema`)                                                                         |
-| REST routes (`POST`, `GET`, `consume`, `ack`)                            | `src/routes.ts`                                                                                                 |
-| DB operations (`consumeMessageTx`, `findBySupersede`, `deleteOlderThan`) | `src/store.ts`                                                                                                  |
+| REST routes (`POST`, `GET`, `consume`, `ack`)                            | `src/http/inbox.ts`                                                                                                  |
+| DB operations (`consumeMessageTx`, `findBySupersede`, `deleteOlderThan`) | `src/store/` (`index.ts`, `inbox.ts`)                                                                           |
 | Push tag derivation, `task:<id>` routing                              | `src/push-service.ts` (`sendForMessage`, `tagToTopic`)                                                          |
 | Inbox slash tree (`/inbox`, `/inbox dismiss`) + actions              | `public/js/slash-commands.ts` (`listInbox`, `consumeInbox`, `ackInbox`)                                         |
 | Direct `/inbox <q>` and `/inbox dismiss <q>` execution                   | `public/js/slash-exec.ts`                                                                                       |

@@ -1,12 +1,13 @@
 import { afterEach, beforeEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import type Database from "better-sqlite3";
-import { Store } from "../src/store.ts";
-import type { TaskManager } from "../src/task-manager.ts";
-import { createTaskManager } from "../src/task-manager.ts";
+import { Store } from "../src/store/index.ts";
+import type { TaskManager } from "../src/task/index.ts";
+import { createTaskManager } from "../src/task/index.ts";
 import { handleAgentEvent } from "../src/event-handler.ts";
 import {
   makeEventHandlerConfig,
@@ -106,6 +107,65 @@ describe("TaskManager collaboration delivery drain", () => {
         promptCalls[0].text.indexOf("再检查日志"),
     );
     assert.equal(store.getTask("target")?.workflow_status, "running");
+  });
+
+  it("uses the persisted envelope source label when a remote report is drained", async () => {
+    store.enqueueReportDelivery({
+      id: "remote-report",
+      deliveryId: "remote-report-delivery",
+      idempotencyKey: "remote-report:owner:remote-child:1",
+      sourceTaskId: "remote-child",
+      targetTaskId: "target",
+      body: "Task status: done\ncomplete",
+      sourceLabel: 'Child "quoted"',
+    });
+    const prompts: string[] = [];
+    await tasks.drainCollaborationDeliveries("target", {
+      ...mockBridgeStubs(),
+      async prompt(_taskId, text) {
+        prompts.push(text);
+      },
+    });
+    await waitFor(() =>
+      store
+        .getEvents("target")
+        .some((event) => JSON.parse(event.data).messageId === "remote-report"),
+    );
+    assert.match(
+      prompts[0],
+      /From "Child \\"quoted\\"" \(task id remote-child\):/,
+    );
+    const data = JSON.parse(
+      store
+        .getEvents("target")
+        .find((event) => JSON.parse(event.data).messageId === "remote-report")!
+        .data,
+    ) as Record<string, unknown>;
+    assert.equal(data.sourceLabel, 'Child "quoted"');
+  });
+
+  it("drops an external parent's cached label after projection", async () => {
+    store.enqueueTargetCollaboration({
+      id: "external-dispatch",
+      deliveryId: "external-delivery",
+      sourceTaskId: "external-parent",
+      targetTaskId: "target",
+      body: "work",
+    });
+    tasks.rememberCollaborationSourceLabel(
+      "external-dispatch",
+      'External "parent"',
+    );
+    await tasks.drainCollaborationDeliveries("target", {
+      ...mockBridgeStubs(),
+      async prompt() {},
+    });
+    const labels = (
+      tasks as unknown as {
+        collaborationSourceLabels: Map<string, string>;
+      }
+    ).collaborationSourceLabels;
+    assert.equal(labels.has("external-dispatch"), false);
   });
 
   it("writes the receiver's row at drain, not at creation", async () => {
@@ -278,6 +338,7 @@ describe("TaskManager collaboration delivery drain", () => {
       body: "这次投递会失败",
       createdAt: 3,
     });
+    tasks.rememberCollaborationSourceLabel("reject-message", "external-parent");
     const bridge = {
       ...mockBridgeStubs(),
       async prompt() {
@@ -298,9 +359,21 @@ describe("TaskManager collaboration delivery drain", () => {
       "prompt_failed",
     );
     assert.equal(
+      store.getCollaborationDelivery("reject-delivery")?.delivered_at,
+      null,
+    );
+    assert.equal(
       store.getTask("target")?.workflow_status,
       "idle",
       "a failed delivery prompt must not strand the target in running",
+    );
+    assert.equal(
+      (
+        tasks as unknown as {
+          collaborationSourceLabels: Map<string, string>;
+        }
+      ).collaborationSourceLabels.has("reject-message"),
+      false,
     );
   });
 
@@ -947,5 +1020,250 @@ describe("TaskManager collaboration delivery drain", () => {
       false,
     );
     assert.equal(tasks.hasOpenObligation("parent", "child"), true);
+  });
+
+  it("silently closes matching external account on inbound failure without emitting notice or touching local accounts", () => {
+    store.createExternalParentTask({
+      id: "ext-child",
+      cwd: tmpDir,
+      source: "auto",
+      agentId: "test-agent",
+      agentSessionId: "s-ext-child",
+      externalParentId: "ext-parent",
+      remoteHost: "hub-a",
+      title: "Ext Child",
+      creationAnchor: { kind: "task_created", title: "Ext Child" },
+    });
+    const entryId = randomUUID();
+    store.applyLinkPushOperation({
+      remoteRole: "parent",
+      remoteHost: "hub-a",
+      envelope: {
+        id: entryId,
+        category: "message",
+        data: {
+          sourceTaskId: "ext-parent",
+          targetTaskId: "ext-child",
+          sourceLabel: "External Parent",
+          body: "do work",
+        },
+      },
+    });
+    // Open the external account (as drain would on handover), then fail the
+    // inbound delivery via clear/prompt failure.
+    (
+      tasks as unknown as {
+        obligations: {
+          arm: (s: string, t: string, k: "local" | "external") => void;
+        };
+      }
+    ).obligations.arm("ext-parent", "ext-child", "external");
+    assert.equal(tasks.hasOpenObligation("ext-parent", "ext-child"), true);
+    store.failQueuedDeliveries("ext-child", "clear");
+    assert.equal(tasks.hasOpenObligation("ext-parent", "ext-child"), false);
+    assert.equal(
+      store
+        .getEvents("ext-child")
+        .filter((e) => e.type === "task_outcome_notice").length,
+      0,
+    );
+
+    // On hub side: a local parent→child account on P is NOT closed when an
+    // inbound child→parent message from remote child fails on P.
+    seedDispatchFamily();
+    armDeliveredDispatch();
+    store.recordRemoteChild("child", "remote-grandchild", "owner-b");
+    const revId = randomUUID();
+    store.applyLinkFeedOperation({
+      remoteRole: "child",
+      remoteHost: "owner-b",
+      expectedApplied: 0,
+      nextApplied: 1,
+      envelope: {
+        id: revId,
+        category: "message",
+        data: {
+          sourceTaskId: "remote-grandchild",
+          targetTaskId: "child",
+          sourceLabel: "Remote Grandchild",
+          body: "hello",
+        },
+      },
+    });
+    store.failQueuedDeliveries("child", "clear");
+    // Local account parent→child must still be open, and no notice emitted.
+    assert.equal(tasks.hasOpenObligation("parent", "child"), true);
+    assert.equal(
+      store.getEvents("child").filter((e) => e.type === "task_outcome_notice")
+        .length,
+      0,
+    );
+  });
+
+  it("routes emitObligationNotice to local, external parent outbox, or drops unknown source", () => {
+    // 1. Local source -> local audit + delivery
+    seedDispatchFamily();
+    tasks.emitObligationNotice({
+      reason: "no_update",
+      sourceTaskId: "parent",
+      targetTaskId: "child",
+      message: "Local child did not update.",
+    });
+    const localAudit = store
+      .getEvents("parent")
+      .filter((e) => e.type === "task_outcome_notice");
+    assert.equal(localAudit.length, 1);
+
+    // 2. External parent source -> parent outbox notice with real title
+    store.createExternalParentTask({
+      id: "ext-r1",
+      cwd: tmpDir,
+      source: "auto",
+      agentId: "test-agent",
+      agentSessionId: "s-ext-r1",
+      externalParentId: "hub-p1",
+      remoteHost: "hub-a",
+      title: "Real Worker Title",
+      creationAnchor: { kind: "task_created", title: "Real Worker Title" },
+    });
+    tasks.emitObligationNotice({
+      reason: "no_activity",
+      sourceTaskId: "hub-p1",
+      targetTaskId: "ext-r1",
+      message: "Silent worker.",
+    });
+    const outbox = store.listOutbox("parent", "hub-a");
+    assert.equal(outbox.length, 1);
+    assert.equal(outbox[0].category, "notice");
+    assert.equal(outbox[0].delivery_id, null);
+    assert.deepEqual(JSON.parse(outbox[0].data_json), {
+      sourceTaskId: "hub-p1",
+      targetTaskId: "ext-r1",
+      reason: "no_activity",
+      message: "Silent worker.",
+      targetLabel: "Real Worker Title",
+    });
+
+    // 3. Unknown source -> dropped
+    tasks.emitObligationNotice({
+      reason: "no_update",
+      sourceTaskId: "stranger",
+      targetTaskId: "ext-r1",
+      message: "Should drop.",
+    });
+    assert.equal(store.listOutbox("parent", "hub-a").length, 1);
+  });
+
+  it("emits relation(child_left) with atomic accountOpen on hard delete and unarchive, and suppresses duplicate notice when A1 failed a queued inbound message", async () => {
+    const obligations = (
+      tasks as unknown as {
+        obligations: {
+          arm: (s: string, t: string, k: "local" | "external") => void;
+        };
+      }
+    ).obligations;
+
+    // Case A: Hard delete with open external account and no queued inbound message -> child_left(accountOpen: true).
+    store.createExternalParentTask({
+      id: "r-del",
+      cwd: tmpDir,
+      source: "auto",
+      agentId: "test-agent",
+      agentSessionId: "s-r-del",
+      externalParentId: "hub-p",
+      remoteHost: "hub-a",
+      title: "Deleted Worker",
+      creationAnchor: { kind: "task_created", title: "Deleted Worker" },
+    });
+    obligations.arm("hub-p", "r-del", "external");
+    await tasks.deleteTask(undefined, "r-del");
+    const afterDel = store.listOutbox("parent", "hub-a");
+    assert.equal(afterDel.length, 1);
+    assert.equal(afterDel[0].category, "relation");
+    assert.deepEqual(JSON.parse(afterDel[0].data_json), {
+      kind: "child_left",
+      parentTaskId: "hub-p",
+      childTaskId: "r-del",
+      accountOpen: true,
+    });
+
+    // Case 6a: Open external account + queued inbound message on same edge -> delete fails delivery (receipt for A1) and emits child_left(accountOpen: false).
+    store.createExternalParentTask({
+      id: "r-queued",
+      cwd: tmpDir,
+      source: "auto",
+      agentId: "test-agent",
+      agentSessionId: "s-r-queued",
+      externalParentId: "hub-p",
+      remoteHost: "hub-a",
+      title: "Queued Worker",
+      creationAnchor: { kind: "task_created", title: "Queued Worker" },
+    });
+    const inboundId = randomUUID();
+    store.applyLinkPushOperation({
+      remoteRole: "parent",
+      remoteHost: "hub-a",
+      envelope: {
+        id: inboundId,
+        category: "message",
+        data: {
+          sourceTaskId: "hub-p",
+          targetTaskId: "r-queued",
+          sourceLabel: "Hub Parent",
+          body: "queued work",
+        },
+      },
+    });
+    obligations.arm("hub-p", "r-queued", "external");
+    await tasks.deleteTask(undefined, "r-queued");
+    const after6a = store.listOutbox("parent", "hub-a", afterDel[0].pos, 10);
+    assert.equal(after6a.length, 2);
+    assert.equal(after6a[0].category, "receipt");
+    assert.deepEqual(JSON.parse(after6a[0].data_json), {
+      originalEntryId: inboundId,
+      status: "failed",
+      failureReason: "target_deleted",
+    });
+    assert.equal(after6a[1].category, "relation");
+    assert.deepEqual(JSON.parse(after6a[1].data_json), {
+      kind: "child_left",
+      parentTaskId: "hub-p",
+      childTaskId: "r-queued",
+      accountOpen: false,
+    });
+
+    // Case 6c: Unarchiving R1 detaches external parent and emits child_left(accountOpen: true); subsequent Root exit emits nothing extra.
+    store.createExternalParentTask({
+      id: "r-root",
+      cwd: tmpDir,
+      source: "auto",
+      agentId: "test-agent",
+      agentSessionId: "s-r-root",
+      externalParentId: "hub-p",
+      remoteHost: "hub-a",
+      title: "Unarchived Worker",
+      creationAnchor: { kind: "task_created", title: "Unarchived Worker" },
+    });
+    obligations.arm("hub-p", "r-root", "external");
+    tasks.unarchiveTask("r-root");
+    const afterUnarchive = store.listOutbox(
+      "parent",
+      "hub-a",
+      after6a[1].pos,
+      10,
+    );
+    assert.equal(afterUnarchive.length, 1);
+    assert.equal(afterUnarchive[0].category, "relation");
+    assert.deepEqual(JSON.parse(afterUnarchive[0].data_json), {
+      kind: "child_left",
+      parentTaskId: "hub-p",
+      childTaskId: "r-root",
+      accountOpen: true,
+    });
+    await tasks.exitRoot(mockBridgeStubs());
+    assert.equal(
+      store.listOutbox("parent", "hub-a", afterUnarchive[0].pos, 10).length,
+      0,
+    );
   });
 });

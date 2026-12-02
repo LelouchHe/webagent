@@ -1,13 +1,15 @@
 import { describe, it, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
+import { EventEmitter } from "node:events";
 import http from "node:http";
 import { mkdtempSync, rmSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { Store } from "../src/store.ts";
-import type { TaskManager } from "../src/task-manager.ts";
-import { createTaskManager } from "../src/task-manager.ts";
-import { createRequestHandler } from "../src/routes.ts";
+import { Store } from "../src/store/index.ts";
+import type { TaskManager } from "../src/task/index.ts";
+import { createTaskManager } from "../src/task/index.ts";
+import { createTestRequestHandler as createRequestHandler } from "./fixtures.ts";
+import { createLocalTaskOps } from "./fixtures.ts";
 import { getLogLevel, setLogLevel, setLogSink } from "../src/log.ts";
 import type { ConfigOption, AgentEvent } from "../src/types.ts";
 import { mockBridgeStubs } from "./fixtures.ts";
@@ -132,8 +134,10 @@ describe("Prompt REST API", () => {
     broadcastEvents = [];
 
     const handler = createRequestHandler({
+      attachmentSecret: Buffer.alloc(32, 7),
       store,
       tasks,
+      taskOps: createLocalTaskOps({ store, tasks }),
       publicDir,
       dataDir: tmpDir,
       limits: { bash_output: 1024, image_upload: 1024, cancel_timeout: 10000 },
@@ -295,10 +299,10 @@ describe("Prompt REST API", () => {
       assert.ok(stored);
       assert.equal(JSON.parse(stored.data).text, "//COMPACT  unresolved work");
       const broadcast = broadcastEvents.find(
-        (event) => event.type === "user_message",
-      );
+        (event: any) => event.data?.type === "user_message",
+      ) as any;
       assert.equal(
-        broadcast && "text" in broadcast ? broadcast.text : null,
+        broadcast ? JSON.parse(broadcast.data.data).text : null,
         "//COMPACT  unresolved work",
       );
     });
@@ -402,7 +406,7 @@ describe("Prompt REST API", () => {
         JSON.stringify({ text: "hello" }),
       );
       const userMsg = broadcastEvents.find(
-        (e: any) => e.type === "user_message",
+        (e: any) => e.data?.type === "user_message",
       );
       assert.ok(userMsg);
     });
@@ -423,12 +427,11 @@ describe("Prompt REST API", () => {
       assert.ok(stored);
       const storedOpId = JSON.parse(stored.data).clientOpId;
       const broadcast = broadcastEvents.find(
-        (event) => event.type === "user_message",
-      );
-      const broadcastOpId =
-        broadcast && "clientOpId" in broadcast
-          ? broadcast.clientOpId
-          : undefined;
+        (event: any) => event.data?.type === "user_message",
+      ) as any;
+      const broadcastOpId = broadcast
+        ? JSON.parse(broadcast.data.data).clientOpId
+        : undefined;
 
       assert.equal(typeof storedOpId, "string");
       assert.ok(storedOpId.length > 0);
@@ -670,7 +673,6 @@ describe("Prompt REST API", () => {
 
     it("returns 409 when task is busy with bash", async () => {
       const taskId = await createTask();
-      const { EventEmitter } = await import("node:events");
       const fakeProc = new EventEmitter() as any;
       fakeProc.pid = 1;
       fakeProc.kill = () => true;
@@ -721,6 +723,7 @@ describe("Prompt REST API", () => {
 
     it("returns 503 when bridge is not ready", async () => {
       const handler = createRequestHandler({
+        attachmentSecret: Buffer.alloc(32, 7),
         store,
         tasks: createTaskManager(store, tmpDir, tmpDir),
         publicDir,
@@ -899,7 +902,7 @@ describe("Prompt REST API", () => {
       assert.equal(res.status, 400);
     });
 
-    it("is idempotent when X-Client-Op-Id is replayed", async () => {
+    it("replays the first 202 response without starting a second turn when X-Client-Op-Id is resent", async () => {
       const taskId = await createTask();
       let promptCount = 0;
       const origPrompt = mockBridge.prompt;
@@ -934,6 +937,245 @@ describe("Prompt REST API", () => {
       assert.equal(res2.body, res1.body);
       assert.equal(promptCount, 1);
     });
+
+    it("writes prompt 400 response before releasing reservation in finally [ordering proof]", async () => {
+      const taskId = await createTask();
+      const order: string[] = [];
+      const origRelease = tasks.releasePromptSubmission.bind(tasks);
+      tasks.releasePromptSubmission = (...args) => {
+        order.push("release");
+        origRelease(...args);
+      };
+      try {
+        let resolveReadStart!: () => void;
+        const readStarted = new Promise<void>((resolve) => {
+          resolveReadStart = resolve;
+        });
+        const handler = createRequestHandler({
+          attachmentSecret: Buffer.alloc(32, 7),
+          store,
+          tasks,
+          publicDir,
+          dataDir: tmpDir,
+          limits: { bash_output: 1024, image_upload: 1024 },
+          sseManager: { broadcast() {} } as any,
+          onRequestBodyReadStart: () => {
+            resolveReadStart();
+          },
+        });
+        const req = Object.assign(new EventEmitter(), {
+          method: "POST",
+          url: `/api/v1/tasks/${taskId}/prompt`,
+          headers: {},
+          headersDistinct: {},
+        }) as any;
+        let status = 0;
+        const res = Object.assign(new EventEmitter(), {
+          writableEnded: false,
+          setHeader() {},
+          writeHead(s: number) {
+            status = s;
+          },
+          end() {
+            this.writableEnded = true;
+            order.push("res.end");
+          },
+        }) as any;
+
+        const pending = handler(req, res);
+        await readStarted;
+        req.emit("data", Buffer.from("{}"));
+        req.emit("end");
+        await pending;
+
+        assert.equal(status, 400);
+        assert.deepEqual(order.slice(0, 2), ["res.end", "release"]);
+      } finally {
+        tasks.releasePromptSubmission = origRelease;
+      }
+    });
+
+    it("writes compact 202 response before an immediately rejected promptForText persists its error [ordering proof]", async () => {
+      const taskId = await createTask();
+      const order: string[] = [];
+      let resolveErrorSaved!: () => void;
+      const errorSaved = new Promise<void>((resolve) => {
+        resolveErrorSaved = resolve;
+      });
+      const origSaveEvent = store.saveEvent.bind(store);
+      store.saveEvent = (...args) => {
+        if (args[1] === "error") {
+          order.push("saveEvent:error");
+          resolveErrorSaved();
+        }
+        return origSaveEvent(...args);
+      };
+      const origPromptForText = (mockBridge as any).promptForText;
+      (mockBridge as any).promptForText = () =>
+        Promise.reject(new Error("immediate compact boom"));
+      try {
+        let resolveReadStart!: () => void;
+        const readStarted = new Promise<void>((resolve) => {
+          resolveReadStart = resolve;
+        });
+        const handler = createRequestHandler({
+          attachmentSecret: Buffer.alloc(32, 7),
+          store,
+          tasks,
+          publicDir,
+          dataDir: tmpDir,
+          limits: { bash_output: 1024, image_upload: 1024 },
+          sseManager: { broadcast() {} } as any,
+          onRequestBodyReadStart: () => {
+            resolveReadStart();
+          },
+        });
+        const req = Object.assign(new EventEmitter(), {
+          method: "POST",
+          url: `/api/v1/tasks/${taskId}/compact`,
+          headers: {},
+          headersDistinct: {},
+        }) as any;
+        let status = 0;
+        const res = Object.assign(new EventEmitter(), {
+          writableEnded: false,
+          setHeader() {},
+          writeHead(s: number) {
+            status = s;
+          },
+          end() {
+            this.writableEnded = true;
+            order.push("res.end");
+          },
+        }) as any;
+
+        const pending = handler(req, res);
+        await readStarted;
+        req.emit("data", Buffer.from("{}"));
+        req.emit("end");
+        await pending;
+        await errorSaved;
+
+        assert.equal(status, 202);
+        assert.deepEqual(order, ["res.end", "saveEvent:error"]);
+      } finally {
+        store.saveEvent = origSaveEvent;
+        (mockBridge as any).promptForText = origPromptForText;
+      }
+    });
+
+    it("returns 400 with no side effects for null JSON and invalid attachments across write routes (with and without X-Client-Op-Id)", async () => {
+      const taskId = await createTask();
+      const initialEvents = store.getEvents(taskId).length;
+      const initialTitle = store.getTask(taskId)?.title;
+
+      // Prompt: attachments: false / 0 / "" / null, and JSON null / array
+      for (const payload of [
+        JSON.stringify({ text: "hi", attachments: false }),
+        JSON.stringify({ text: "hi", attachments: 0 }),
+        JSON.stringify({ text: "hi", attachments: "" }),
+        JSON.stringify({ text: "hi", attachments: null }),
+        "null",
+        "[]",
+      ]) {
+        const resNoOp = await makeRequest(
+          port,
+          "POST",
+          `/api/v1/tasks/${taskId}/prompt`,
+          payload,
+        );
+        assert.equal(resNoOp.status, 400, `no-op prompt payload=${payload}`);
+
+        const resWithOp = await makeRequest(
+          port,
+          "POST",
+          `/api/v1/tasks/${taskId}/prompt`,
+          payload,
+          { "X-Client-Op-Id": `op-bad-${Math.random().toString(36).slice(2)}` },
+        );
+        assert.equal(
+          resWithOp.status,
+          400,
+          `with-op prompt payload=${payload}`,
+        );
+      }
+
+      // Other write routes with JSON "null" (previously threw TypeError → 500)
+      for (const [method, path] of [
+        ["PUT", `/api/v1/tasks/${taskId}/title`],
+        ["POST", `/api/v1/tasks/${taskId}/bash`],
+        ["PUT", `/api/v1/tasks/${taskId}/config/model`],
+        ["POST", `/api/v1/tasks/${taskId}/clear`],
+        ["POST", `/api/v1/tasks/${taskId}/compact`],
+        ["POST", "/api/v1/agents/reload"],
+      ] as const) {
+        const res = await makeRequest(port, method, path, "null");
+        assert.equal(res.status, 400, `${method} ${path} with "null"`);
+      }
+
+      // Permission response: 503 when unbound before body read; 400 when bound with JSON "null"
+      tasks.pendingPermissions.set("req-unbound-test", {
+        requestId: "req-unbound-test",
+        taskId,
+        title: "Allow?",
+        options: [{ optionId: "allow", label: "Allow" }],
+      });
+      const permUnboundRes = await makeRequest(
+        port,
+        "POST",
+        `/api/v1/tasks/${taskId}/permissions/req-unbound-test`,
+        "null",
+      );
+      assert.equal(permUnboundRes.status, 503);
+      tasks.pendingPermissions.delete("req-unbound-test");
+
+      const lease = tasks.authority.leaseFor(taskId);
+      assert.ok(lease, "expected live task lease");
+      tasks.pendingPermissions.set("req-null-test", {
+        requestId: "req-null-test",
+        taskId,
+        title: "Allow?",
+        options: [{ optionId: "allow", label: "Allow" }],
+        execution: { agentId: tasks.defaultAgentId, lease },
+      });
+      const permRes = await makeRequest(
+        port,
+        "POST",
+        `/api/v1/tasks/${taskId}/permissions/req-null-test`,
+        "null",
+      );
+      assert.equal(permRes.status, 400);
+      assert.ok(
+        tasks.pendingPermissions.has("req-null-test"),
+        "invalid permission body must not consume pending permission",
+      );
+      tasks.pendingPermissions.delete("req-null-test");
+
+      // Zero side effects
+      assert.equal(mockBridge.lastPromptArgs, null);
+      assert.equal(store.getEvents(taskId).length, initialEvents);
+      assert.equal(store.getTask(taskId)?.title, initialTitle);
+
+      // Business error precedence preserved: 404 before body validation
+      const missingRes = await makeRequest(
+        port,
+        "POST",
+        "/api/v1/tasks/nonexistent-task/prompt",
+        "null",
+      );
+      assert.equal(missingRes.status, 404);
+
+      // Business error precedence preserved: 409 busy before body validation
+      tasks.activePrompts.add(taskId);
+      const busyRes = await makeRequest(
+        port,
+        "POST",
+        `/api/v1/tasks/${taskId}/prompt`,
+        "null",
+      );
+      tasks.activePrompts.delete(taskId);
+      assert.equal(busyRes.status, 409);
+    });
   });
 
   describe("GET /api/v1/tasks/:id/events", () => {
@@ -960,8 +1202,8 @@ describe("Prompt REST API", () => {
       assert.equal(res.status, 200);
       const body = JSON.parse(res.body);
       assert.equal(body.events.length, 2);
-      assert.equal(body.events[0].type, "user_message");
-      assert.equal(body.events[1].type, "assistant_message");
+      assert.equal(body.events[0].data.type, "user_message");
+      assert.equal(body.events[1].data.type, "assistant_message");
     });
 
     it("supports thinking filter", async () => {
@@ -992,7 +1234,10 @@ describe("Prompt REST API", () => {
       );
       const body = JSON.parse(res.body);
       assert.equal(body.events.length, 2);
-      assert.ok(!body.events.some((e: any) => e.type === "thinking"));
+      assert.ok(!body.events.some((e: any) => e.data.type === "thinking"));
+      // Filtered projection preserves real DB prev = seq - 1, never fabricates prev.
+      assert.equal(body.events[1].pos, 3);
+      assert.equal(body.events[1].prev, 2);
     });
 
     it("supports after pagination", async () => {
@@ -1020,7 +1265,7 @@ describe("Prompt REST API", () => {
       );
       const body = JSON.parse(res.body);
       assert.equal(body.events.length, 1);
-      assert.equal(JSON.parse(body.events[0].data).text, "second");
+      assert.equal(JSON.parse(body.events[0].data.data).text, "second");
     });
 
     it("returns 404 for unknown task", async () => {

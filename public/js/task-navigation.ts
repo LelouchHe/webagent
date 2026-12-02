@@ -1,6 +1,11 @@
 import { ApiError, consumeMessage, getTask } from "./api.ts";
 import { HTTP_STATUS } from "../../src/http-status.ts";
-import { drainNavigationEvents, handleEvent, loadHistory } from "./events.ts";
+import {
+  announceNavigationRoute,
+  drainNavigationEvents,
+  handleEvent,
+  loadHistory,
+} from "./events.ts";
 import { addSystem, scrollToBottom } from "./render.ts";
 import {
   hydrateTaskRuntime,
@@ -43,9 +48,13 @@ export async function switchToTask(taskId: string): Promise<NavigationResult> {
     connectionEpoch === state.connectionEpoch &&
     state.pendingNavigationTaskId === taskId;
 
+  // Synchronously announce intended route to SyncHub BEFORE warm: true so
+  // task_runtime_warmed is routed to this tab, without starting a consumer early.
+  announceNavigationRoute(taskId);
+
   try {
     const [task, loaded] = await Promise.all([
-      getTask(taskId),
+      getTask(taskId, { warm: true }),
       loadHistory(taskId),
     ]);
     if (!isCurrentNavigation()) return "ignored";
@@ -60,7 +69,7 @@ export async function switchToTask(taskId: string): Promise<NavigationResult> {
       taskId: task.id,
       agentId: task.agentId ?? null,
       parentId: task.parentId,
-      parentAgentId: task.parentAgentId ?? null,
+      parentAgentId: task.parentAgentId,
       cwd: task.cwd,
       cwdDisplay: task.cwdDisplay,
       title: task.title,

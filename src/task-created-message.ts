@@ -1,6 +1,5 @@
 import { formatTaskReference } from "./shared/task-reference.ts";
 import { formatFieldBlock } from "./shared/field-block.ts";
-import type { AgentEvent } from "./types.ts";
 
 export interface TaskCreatedMessageInput {
   /** The task that was created. */
@@ -13,6 +12,7 @@ export interface TaskCreatedMessageInput {
    * have been omitted) ended up.
    */
   agentId: string;
+  host?: string;
   cwd: string;
   /**
    * The **effective** model / thinking value, not the request: an explicit
@@ -43,6 +43,7 @@ export function buildTaskCreatedSystemMessage(
   const body = formatFieldBlock([
     { label: "Task ID", value: input.taskId },
     { label: "agent", value: input.agentId },
+    ...(input.host ? [{ label: "host", value: input.host }] : []),
     { label: "cwd", value: input.cwd },
     { label: "model", value: input.model ?? "", fallback: "inherited" },
     { label: "thinking", value: input.thinking ?? "", fallback: "inherited" },
@@ -55,42 +56,12 @@ export function buildTaskCreatedSystemMessage(
       taskId: input.taskId,
       taskTitle: input.taskTitle,
       agentId: input.agentId,
+      ...(input.host ? { host: input.host } : {}),
       cwd: input.cwd,
       model: input.model ?? null,
       thinking: input.thinking ?? null,
       title,
       body,
     },
-  };
-}
-
-export interface TaskCreatedBroadcastInput {
-  messageId: string;
-  sourceTaskId: string;
-  targetTaskId: string;
-  /** Raw title of the created task, so a live client can rebuild its reference. */
-  taskTitle: string;
-  title: string;
-  body: string;
-}
-
-/**
- * The single wire envelope for the row above. Every producer broadcasts this
- * shape, so a live row and its persisted twin cannot drift apart.
- */
-export function buildTaskCreatedBroadcast(
-  input: TaskCreatedBroadcastInput,
-): Extract<AgentEvent, { type: "system_message" }> {
-  return {
-    type: "system_message",
-    taskId: input.sourceTaskId,
-    kind: "task_created",
-    messageId: input.messageId,
-    sourceTaskId: input.sourceTaskId,
-    targetTaskId: input.targetTaskId,
-    taskTitle: input.taskTitle,
-    role: "source",
-    title: input.title,
-    body: input.body,
   };
 }

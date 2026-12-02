@@ -4,10 +4,11 @@ import http from "node:http";
 import { mkdtempSync, rmSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { Store } from "../src/store.ts";
-import type { TaskManager } from "../src/task-manager.ts";
-import { createTaskManager } from "../src/task-manager.ts";
-import { createRequestHandler } from "../src/routes.ts";
+import { Store } from "../src/store/index.ts";
+import type { TaskManager } from "../src/task/index.ts";
+import { createTaskManager } from "../src/task/index.ts";
+import { createTestRequestHandler as createRequestHandler } from "./fixtures.ts";
+import { createLocalTaskOps } from "./fixtures.ts";
 import type {
   ConfigOption,
   AgentEvent,
@@ -118,8 +119,10 @@ describe("Permissions REST API", () => {
     broadcastEvents = [];
 
     const handler = createRequestHandler({
+      attachmentSecret: Buffer.alloc(32, 7),
       store,
       tasks,
+      taskOps: createLocalTaskOps({ store, tasks }),
       publicDir,
       dataDir: tmpDir,
       limits: { bash_output: 1024, image_upload: 1024 },
@@ -305,7 +308,7 @@ describe("Permissions REST API", () => {
         JSON.stringify({ optionId: "allow_once" }),
       );
       const resolved = broadcastEvents.find(
-        (e: any) => e.type === "permission_response",
+        (e: any) => e.data?.type === "permission_response",
       );
       assert.ok(resolved);
     });
@@ -375,6 +378,7 @@ describe("Permissions REST API", () => {
       // The pending request has no recorded execution provenance here, so the
       // route refuses it before any bridge is consulted.
       const handler = createRequestHandler({
+        attachmentSecret: Buffer.alloc(32, 7),
         store,
         tasks,
         publicDir,

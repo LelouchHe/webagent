@@ -4,12 +4,12 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import type { ConfigOption } from "../src/types.ts";
-import { emptyExecutionSlot, Store } from "../src/store.ts";
+import { emptyExecutionSlot, Store } from "../src/store/index.ts";
 import {
   createTaskManager,
   type DeliveryBridge,
   type TaskManager,
-} from "../src/task-manager.ts";
+} from "../src/task/index.ts";
 
 /**
  * A read answers immediately; the warm-up it starts reports back.
@@ -65,6 +65,7 @@ function makeBridge(
     resolvePermission: () => {},
     denyPermission: () => {},
     isAvailable: () => true,
+    probeConfigOptions: async () => [],
   } as DeliveryBridge & { loads: number };
   return bridge;
 }
@@ -79,7 +80,7 @@ describe("background warm-up", () => {
     dir = mkdtempSync(join(tmpdir(), "webagent-warm-"));
     store = new Store(dir);
     store.ensureRootTask(dir);
-    tasks = createTaskManager(store, dir, dir, undefined, undefined, "agent-a");
+    tasks = createTaskManager(store, dir, dir, undefined, "agent-a");
     warmed = [];
     tasks.setRuntimeWarmBroadcast((event) => warmed.push(event));
   });
@@ -339,6 +340,7 @@ describe("background warm-up", () => {
       resolvePermission: () => {},
       denyPermission: () => {},
       isAvailable: () => true,
+      probeConfigOptions: async () => [],
     } as unknown as DeliveryBridge;
 
     store.attachAgentSession(store.rootTaskId, "agent-a", "root-session");
@@ -397,6 +399,7 @@ describe("background warm-up", () => {
       resolvePermission: () => {},
       denyPermission: () => {},
       isAvailable: () => true,
+      probeConfigOptions: async () => [],
     } as DeliveryBridge;
 
     // The state a read has to cope with after an exit whose rebuild did not

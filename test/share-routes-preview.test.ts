@@ -4,10 +4,10 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { Store } from "../src/store.ts";
+import { Store } from "../src/store/index.ts";
 import { handleShareRoutes, type ShareRouteDeps } from "../src/share/routes.ts";
 import type { Config } from "../src/config.ts";
-import type { TaskManager } from "../src/task-manager.ts";
+import type { TaskManager } from "../src/task/index.ts";
 
 interface MockRes {
   res: ServerResponse;
@@ -161,12 +161,12 @@ describe("share preview routes — POST /api/v1/tasks/:id/share", () => {
     assert.equal(m1.status(), 201);
     const b1 = m1.body() as {
       token: string;
-      snapshot_seq: number;
+      shareSnapshotSeq: number;
       reused: boolean;
     };
     assert.ok(b1.token);
     assert.equal(b1.reused, false);
-    assert.equal(b1.snapshot_seq, 1);
+    assert.equal(b1.shareSnapshotSeq, 1);
 
     const m2 = mockRes();
     await handleShareRoutes(
@@ -196,9 +196,9 @@ describe("share preview routes — POST /api/v1/tasks/:id/share", () => {
       deps,
     );
     assert.equal(m.status(), 400);
-    const b = m.body() as { error: string; event_id: number; rule: string };
+    const b = m.body() as { error: string; eventId: number; rule: string };
     assert.equal(b.rule, "private_key");
-    assert.ok(typeof b.event_id === "number");
+    assert.ok(typeof b.eventId === "number");
     // And no preview row created (partial unique index unscarred).
     assert.equal(store.findActivePreviewByTask(taskId), undefined);
   });
@@ -214,13 +214,13 @@ describe("share preview routes — POST /api/v1/tasks/:id/share", () => {
     );
     assert.equal(m.status(), 201);
     const b = m.body() as {
-      ttl_hours: number;
-      display_name: string;
-      owner_label: string;
+      ttlHours: number;
+      displayName: string;
+      ownerLabel: string;
     };
-    assert.equal(b.ttl_hours, 168, "clamped to MAX_TTL_HOURS");
-    assert.equal(b.display_name, "Alice");
-    assert.equal(b.owner_label, "demo");
+    assert.equal(b.ttlHours, 168, "clamped to MAX_TTL_HOURS");
+    assert.equal(b.displayName, "Alice");
+    assert.equal(b.ownerLabel, "demo");
   });
 
   it("ttl_hours=0 passes through (never expires)", async () => {
@@ -232,8 +232,8 @@ describe("share preview routes — POST /api/v1/tasks/:id/share", () => {
       m.res,
       deps,
     );
-    const b = m.body() as { ttl_hours: number };
-    assert.equal(b.ttl_hours, 0);
+    const b = m.body() as { ttlHours: number };
+    assert.equal(b.ttlHours, 0);
   });
 
   it("concurrent requests serialize — second sees dedup", async () => {
@@ -394,33 +394,34 @@ describe("share preview routes — GET /api/v1/tasks/:id/share/preview", () => {
     );
     assert.equal(m.status(), 200);
     const b = m.body() as {
-      schema_version: string;
-      events: Array<{ data: { text: string } }>;
+      schemaVersion: string;
+      events: Array<{ data: { text: string }; createdAt?: number }>;
       share: {
-        snapshot_seq: number;
-        current_last_seq: number;
-        events_since_snapshot: number;
-        created_at: string;
-        shared_at: string | null;
+        shareSnapshotSeq: number;
+        currentLastSeq: number;
+        eventsSinceSnapshot: number;
+        createdAt: string;
+        sharedAt: string | null;
       };
     };
-    assert.equal(b.schema_version, "1.0");
+    assert.equal(b.schemaVersion, "1.0");
     assert.equal(b.events.length, 1, "stale event after snapshot excluded");
     assert.equal(
       b.events[0].data.text,
       "cd <cwd>/src",
       "sanitized cwd rewrite applied",
     );
-    assert.equal(b.share.snapshot_seq, 1);
-    assert.equal(b.share.current_last_seq, 2);
-    assert.equal(b.share.events_since_snapshot, 1);
-    // Same object, same shape: the bundle's `created_at` is ISO and a preview
-    // has no `shared_at` yet (rendered through the same helper).
+    assert.equal(typeof b.events[0].createdAt, "number");
+    assert.equal(b.share.shareSnapshotSeq, 1);
+    assert.equal(b.share.currentLastSeq, 2);
+    assert.equal(b.share.eventsSinceSnapshot, 1);
+    // Same object, same shape: the bundle's `createdAt` is ISO and a preview
+    // has no `sharedAt` yet (rendered through the same helper).
     assert.match(
-      b.share.created_at,
+      b.share.createdAt,
       /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/,
     );
-    assert.equal(b.share.shared_at, null);
+    assert.equal(b.share.sharedAt, null);
   });
 
   it("409 when share already active", async () => {

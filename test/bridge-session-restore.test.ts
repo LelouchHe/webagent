@@ -6,11 +6,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { AgentBridge } from "../src/bridge.ts";
-import { Store } from "../src/store.ts";
-import type { TaskManager } from "../src/task-manager.ts";
-import { createTaskManager } from "../src/task-manager.ts";
-import { CapabilityStore } from "../src/mcp/capability.ts";
-import { MCP_SERVER_NAME } from "../src/mcp/server.ts";
+import { Store } from "../src/store/index.ts";
+import type { TaskManager } from "../src/task/index.ts";
+import { createTaskManager } from "../src/task/index.ts";
+import { CapabilityStore } from "../src/mcp/index.ts";
+import { createMcpSessionCapabilities } from "../src/mcp/index.ts";
+import { MCP_SERVER_NAME } from "../src/mcp/index.ts";
 import { abbreviateHomePath } from "../src/home-path.ts";
 import type { AgentEvent } from "../src/types.ts";
 import { handleAgentEvent } from "../src/event-handler.ts";
@@ -66,8 +67,7 @@ async function startAgent(t: TestContext, profile: string) {
     store,
     dir,
     dir,
-    capabilities,
-    "http://127.0.0.1:6800",
+    createMcpSessionCapabilities(capabilities, "http://127.0.0.1:6800"),
     "session-fixture",
   );
   resources.tasks = tasks;

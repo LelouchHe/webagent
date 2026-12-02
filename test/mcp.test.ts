@@ -2,13 +2,13 @@ import { after, before, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
-import { CapabilityStore } from "../src/mcp/capability.ts";
+import { CapabilityStore } from "../src/mcp/index.ts";
 import {
   buildMcpServerEntry,
   createMcpEndpoint,
   MCP_SERVER_INSTRUCTIONS,
   MCP_SERVER_NAME,
-} from "../src/mcp/server.ts";
+} from "../src/mcp/index.ts";
 
 // Description text of a registered Task tool, or "" when the tool is absent.
 // Keeps the tools/list description assertions free of optional chaining so the
@@ -222,47 +222,83 @@ describe("createMcpEndpoint", () => {
   const caps = new CapabilityStore();
   const calls: Array<unknown> = [];
   const taskTools = {
-    list: (principal: { taskId: string }) => [
-      {
-        id: principal.taskId,
-        title: "Current",
-        relation: "self" as const,
-        workflowStatus: "idle" as const,
-        executionState: "idle" as const,
-        lastAgentActivityAt: null,
-        lastEventAt: "2026-01-01T00:00:00.000Z",
-      },
-    ],
-    query: (_principal: { taskId: string }, input: unknown) => {
+    list: async (principal: { taskId: string }) => ({
+      kind: "ok" as const,
+      items: [
+        {
+          id: principal.taskId,
+          title: "Current",
+          relation: "self" as const,
+          workflowStatus: "idle" as const,
+          executionState: "idle" as const,
+          lastAgentActivityAt: null,
+          lastEventAt: "2026-01-01T00:00:00.000Z",
+        },
+      ],
+    }),
+    query: async (_principal: { taskId: string }, input: unknown) => {
       calls.push({ kind: "query", input });
       return {
-        task_id: "web-1",
-        max_seq: 0,
-        rows: [],
+        kind: "ok" as const,
+        data: {
+          taskId: "web-1",
+          maxSeq: 0,
+          rows: [],
+        },
       };
     },
-    read: (_principal: { taskId: string }, input: unknown) => {
+    read: async (_principal: { taskId: string }, input: unknown) => {
       calls.push({ kind: "read", input });
-      return { task_id: "web-1", rows: [] };
+      return {
+        kind: "ok" as const,
+        data: { taskId: "web-1", rows: [] },
+      };
     },
     cancel: async (...args: unknown[]) => {
       calls.push({ kind: "cancel", args });
       return {
-        accepted: true as const,
-        taskId: "task-2",
-        status: "idle" as const,
+        kind: "ok" as const,
+        outcome: {
+          accepted: true as const,
+          taskId: "task-2",
+          status: "idle" as const,
+        },
       };
     },
     create: async (...args: unknown[]) => {
       calls.push({ kind: "create", args });
-      return { taskId: "task-3" };
+      return {
+        kind: "ok" as const,
+        result: {
+          task: {
+            id: "task-3",
+            title: "task-3",
+            agentId: "agent-a",
+            cwd: "/tmp",
+            model: null,
+            thinking: null,
+            parentId: "current",
+            workflowStatus: "idle" as const,
+            source: "agent",
+          },
+        },
+      };
     },
     send: async (...args: unknown[]) => {
       calls.push({ kind: "send", args });
+      return {
+        kind: "ok" as const,
+        data: {
+          messageId: "message",
+          targetTaskId: "child",
+          targetLabel: "child",
+          sourceLabel: "current",
+        },
+      };
     },
     update: async (...args: unknown[]) => {
       calls.push({ kind: "update", args });
-      return {};
+      return { kind: "ok" as const };
     },
   };
 
@@ -381,6 +417,7 @@ describe("createMcpEndpoint", () => {
     assert.equal(res.status, 401);
   });
 
+  // eslint-disable-next-line complexity -- one protocol matrix verifies all tool contracts together.
   it("serves the Task control-plane tools", async () => {
     const token = caps.mint("web-1", "agent-a", 1);
     live.add("web-1");
@@ -450,6 +487,9 @@ describe("createMcpEndpoint", () => {
     const tools = listBody.result?.tools ?? [];
     const names = tools.map((tool) => tool.name).sort();
     assert.deepEqual(names, [
+      "agent_get",
+      "agent_list",
+      "host_list",
       "task_cancel",
       "task_create",
       "task_list",
@@ -484,6 +524,7 @@ describe("createMcpEndpoint", () => {
       false,
       "MCP callers cannot choose task ids",
     );
+    assert.equal(toolHasProperty(tools, "task_create", "host"), false);
     assert.match(toolDescription(tools, "task_query"), /flat event index/);
     // Parameter meaning lives in the parameter description, not the tool text.
     assert.match(
@@ -612,6 +653,44 @@ describe("createMcpEndpoint", () => {
     );
     assert.equal(create.status, 200);
 
+    const combined = await mcpPost(
+      "/mcp",
+      {
+        jsonrpc: "2.0",
+        id: 61,
+        method: "tools/call",
+        params: {
+          name: "task_create",
+          arguments: { title: "invalid", agent: "pi@owner" },
+        },
+      },
+      auth(token),
+    );
+    const combinedBody = (await combined.json()) as {
+      result?: { isError?: boolean };
+      error?: unknown;
+    };
+    assert.ok(combinedBody.result?.isError ?? combinedBody.error);
+
+    const noHosts = await mcpPost(
+      "/mcp",
+      {
+        jsonrpc: "2.0",
+        id: 62,
+        method: "tools/call",
+        params: {
+          name: "task_create",
+          arguments: { title: "invalid-host", agent: "pi", host: "owner" },
+        },
+      },
+      auth(token),
+    );
+    const noHostsBody = (await noHosts.json()) as {
+      result?: { isError?: boolean };
+      error?: unknown;
+    };
+    assert.ok(noHostsBody.result?.isError ?? noHostsBody.error);
+
     const cancel = await mcpPost(
       "/mcp",
       {
@@ -656,16 +735,51 @@ describe("createMcpEndpoint", () => {
       auth(token),
     );
     assert.equal(update.status, 200);
-    // Every host call carries the request's caller principal first.
+    // Every host call carries the request's caller principal.
     for (const entry of calls) {
-      const args = (entry as { args?: unknown[] }).args;
-      if (args) assert.equal((args[0] as { taskId: string }).taskId, "web-1");
+      const { kind, args } = entry as { kind: string; args?: unknown[] };
+      if (!args) continue;
+      if (kind === "create") {
+        const caller = args[0] as {
+          kind: string;
+          taskId: string;
+        };
+        assert.equal(caller.kind, "agent");
+        assert.equal(caller.taskId, "web-1");
+        const input = args[1] as { opId?: unknown };
+        assert.equal(typeof input.opId, "string");
+        delete input.opId;
+      } else if (kind === "cancel") {
+        const command = args[0] as {
+          kind: string;
+          principal: { taskId: string };
+        };
+        assert.equal(command.kind, "agent");
+        assert.equal(command.principal.taskId, "web-1");
+      } else {
+        assert.equal((args[0] as { taskId: string }).taskId, "web-1");
+      }
     }
     // The principal is transport-level identity, not part of the operation's
     // own arguments, so the rest of each call is compared without it.
     const withoutPrincipal = calls.map((entry) => {
       const row = entry as { kind: string; args?: unknown[]; input?: unknown };
-      return row.args ? { kind: row.kind, args: row.args.slice(1) } : row;
+      return row.args
+        ? {
+            kind: row.kind,
+            args:
+              row.kind === "cancel"
+                ? [
+                    {
+                      kind: "agent",
+                      targetTaskId: (row.args[0] as { targetTaskId: string })
+                        .targetTaskId,
+                      reason: (row.args[0] as { reason: string }).reason,
+                    },
+                  ]
+                : row.args.slice(1),
+          }
+        : row;
     });
     assert.deepEqual(withoutPrincipal, [
       {
@@ -684,13 +798,24 @@ describe("createMcpEndpoint", () => {
           {
             title: "child",
             cwd: undefined,
-            agent: undefined,
+            agentId: undefined,
             model: "model-x",
             thinking: undefined,
+            parentId: "web-1",
+            source: "agent",
           },
         ],
       },
-      { kind: "cancel", args: ["task-2", "superseded"] },
+      {
+        kind: "cancel",
+        args: [
+          {
+            kind: "agent",
+            targetTaskId: "task-2",
+            reason: "superseded",
+          },
+        ],
+      },
       { kind: "send", args: ["task-2", "hello"] },
       { kind: "update", args: ["done", "finished"] },
     ]);

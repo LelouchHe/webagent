@@ -390,8 +390,8 @@ describe("slash menu — Tab vs Click behavior", () => {
     globalThis.fetch = ((url: string, init?: any) => {
       fetchCalls.push({ url, init });
       const data = [
-        { cwd: "/current", last_used_at: "2026-04-29T09:00:00.000Z" },
-        { cwd: "/tmp/other", last_used_at: "2026-04-29T08:00:00.000Z" },
+        { cwd: "/current", lastUsedAt: "2026-04-29T09:00:00.000Z" },
+        { cwd: "/tmp/other", lastUsedAt: "2026-04-29T08:00:00.000Z" },
       ];
       return Promise.resolve({
         ok: true,
@@ -404,7 +404,7 @@ describe("slash menu — Tab vs Click behavior", () => {
     await new Promise((r) => setTimeout(r, 10));
 
     assert.ok(
-      fetchCalls.some((c) => c.url === "/api/v1/recent-paths?limit=10"),
+      fetchCalls.some((c) => c.url.startsWith("/api/v1/recent-paths?limit=10")),
       "should fetch recent paths",
     );
     assert.ok(dom.slashMenu.textContent.includes("/current"));
@@ -426,13 +426,26 @@ describe("slash menu — Tab vs Click behavior", () => {
     state.taskCwd = "/current";
     globalThis.fetch = ((url: string, init?: any) => {
       fetchCalls.push({ url, init });
+      if (url.startsWith("/api/v1/files/info?")) {
+        return Promise.resolve({
+          ok: true,
+          json: () =>
+            Promise.resolve({
+              path: "/tmp/other",
+              kind: "dir",
+              name: "other",
+              size: 0,
+              mtime: 1,
+            }),
+        });
+      }
       if (url.startsWith("/api/v1/recent-paths")) {
         return Promise.resolve({
           ok: true,
           json: () =>
             Promise.resolve([
-              { cwd: "/current", last_used_at: "2026-04-29T09:00:00.000Z" },
-              { cwd: "/tmp/other", last_used_at: "2026-04-29T08:00:00.000Z" },
+              { cwd: "/current", lastUsedAt: "2026-04-29T09:00:00.000Z" },
+              { cwd: "/tmp/other", lastUsedAt: "2026-04-29T08:00:00.000Z" },
             ]),
         });
       }
@@ -470,7 +483,7 @@ describe("slash menu — Tab vs Click behavior", () => {
       "s1",
       "/new menu must attach the child under the current task",
     );
-    assert.equal(body.inheritFromTaskId, "s1");
+    assert.equal(body.inheritFromTaskId, undefined);
     assert.equal(body.title, undefined, "/new stays unnamed (id title)");
   });
 
@@ -485,8 +498,8 @@ describe("slash menu — Tab vs Click behavior", () => {
           ok: true,
           json: () =>
             Promise.resolve([
-              { cwd: "/current", last_used_at: "2026-04-29T09:00:00.000Z" },
-              { cwd: "/tmp/other", last_used_at: "2026-04-29T08:00:00.000Z" },
+              { cwd: "/current", lastUsedAt: "2026-04-29T09:00:00.000Z" },
+              { cwd: "/tmp/other", lastUsedAt: "2026-04-29T08:00:00.000Z" },
             ]),
         });
       }
@@ -653,7 +666,7 @@ describe("slash menu — Tab vs Click behavior", () => {
     );
   });
 
-  it("/new action row keeps the launching task when the probe outlives a switch", async () => {
+  it("/new action row drops the create when navigation generation advances during the probe", async () => {
     let releaseInfo!: () => void;
     const infoGate = new Promise<void>((resolve) => {
       releaseInfo = resolve;
@@ -697,7 +710,8 @@ describe("slash menu — Tab vs Click behavior", () => {
       new (globalThis.window as any).MouseEvent("mousedown", { bubbles: true }),
     );
     await new Promise((r) => setTimeout(r, 0)); // the probe is in flight
-    // The user navigates to B while the probe is unresolved.
+    // Real navigation generation change while the probe is unresolved.
+    state.taskSwitchGen++;
     state.taskId = "B";
     state.taskCwd = "/b";
     releaseInfo();
@@ -707,15 +721,16 @@ describe("slash menu — Tab vs Click behavior", () => {
       (c) =>
         c.url.split("?")[0] === "/api/v1/tasks" && c.init?.method === "POST",
     );
-    assert.ok(createCall, "the action row must create on click");
-    const body = JSON.parse(createCall.init.body);
     assert.equal(
-      body.parentId,
-      "A",
-      "the probe must not reparent the child to the switched task",
+      createCall,
+      undefined,
+      "navigating away during the probe must drop the create and send no POST",
     );
-    assert.equal(body.inheritFromTaskId, "A");
-    assert.equal(body.cwd, "/a/rel");
+    assert.equal(
+      state.taskId,
+      "B",
+      "navigating away during the probe must not reset the newly active task",
+    );
   });
 
   it("/new action row keeps the current view when the launching task is deleted", async () => {
@@ -728,7 +743,7 @@ describe("slash menu — Tab vs Click behavior", () => {
     state.taskCwdDisplay = "~/a";
     globalThis.fetch = (async (url: string, init?: any) => {
       fetchCalls.push({ url, init });
-      if (url === "/api/v1/tasks/A") {
+      if (url.split("?")[0] === "/api/v1/tasks/A") {
         // The launching task was deleted while the probe was pending.
         return new Response("{}", { status: 404 });
       }
@@ -955,50 +970,50 @@ describe("slash menu — Tab vs Click behavior", () => {
         id: "root",
         cwd: "/work",
         title: "Root",
-        parent_id: null,
-        workflow_status: "idle",
+        parentId: null,
+        workflowStatus: "idle",
       },
       {
         id: "backend",
         cwd: "/work/backend",
         title: "backend",
-        parent_id: "root",
-        workflow_status: "idle",
+        parentId: "root",
+        workflowStatus: "idle",
       },
       {
         id: "api",
         cwd: "/work/backend/api",
         title: "api",
-        parent_id: "backend",
-        workflow_status: "running",
+        parentId: "backend",
+        workflowStatus: "running",
       },
       {
         id: "api-unit",
         cwd: "/work/backend/api/unit",
         title: "unit",
-        parent_id: "api",
-        workflow_status: "idle",
+        parentId: "api",
+        workflowStatus: "idle",
       },
       {
         id: "tests",
         cwd: "/work/backend/tests",
         title: "tests",
-        parent_id: "backend",
-        workflow_status: "blocked",
+        parentId: "backend",
+        workflowStatus: "blocked",
       },
       {
         id: "tests-unit",
         cwd: "/work/backend/tests/unit",
         title: "unit",
-        parent_id: "tests",
-        workflow_status: "idle",
+        parentId: "tests",
+        workflowStatus: "idle",
       },
       {
         id: "frontend",
         cwd: "/work/frontend",
         title: "frontend",
-        parent_id: "root",
-        workflow_status: "done",
+        parentId: "root",
+        workflowStatus: "done",
       },
     ];
     globalThis.fetch = ((url: string, init?: any) => {
@@ -1208,7 +1223,9 @@ describe("slash menu — Tab vs Click behavior", () => {
 
     // Should have sent a config change via REST PUT
     const putCall = fetchCalls.find(
-      (c) => c.url === "/api/v1/tasks/s1/model" && c.init?.method === "PUT",
+      (c) =>
+        c.url.split("?")[0] === "/api/v1/tasks/s1/config/model" &&
+        c.init?.method === "PUT",
     );
     assert.ok(putCall, "click should execute config change via REST");
     const body = JSON.parse(putCall.init.body);
@@ -1226,7 +1243,10 @@ describe("slash menu — Tab vs Click behavior", () => {
     try {
       globalThis.fetch = ((url: string, init?: any) => {
         fetchCalls.push({ url, init });
-        if (url === "/api/v1/tasks/s1" && init?.method === "DELETE") {
+        if (
+          url.split("?")[0] === "/api/v1/tasks/s1" &&
+          init?.method === "DELETE"
+        ) {
           return Promise.reject(new Error("delete failed"));
         }
         const respond = (obj: any) =>
@@ -1269,35 +1289,35 @@ describe("slash menu — Tab vs Click behavior", () => {
     // The activation detail read supplies the server fact; the active list
     // deliberately does not contain the viewed task.
     topology.setViewedTaskArchived("archived-child", true);
-    const active = [{ id: "active-task", title: "Active", parent_id: "root" }];
+    const active = [{ id: "active-task", title: "Active", parentId: "root" }];
     const archived = [
       {
         id: "archived-top",
         title: "Archived top",
         cwd: "/work/a",
-        parent_id: null,
-        workflow_status: "idle",
+        parentId: null,
+        workflowStatus: "idle",
       },
       {
         id: "archived-child",
         title: "Archived child",
         cwd: "/work/a/child",
-        parent_id: "archived-top",
-        workflow_status: "idle",
+        parentId: "archived-top",
+        workflowStatus: "idle",
       },
       {
         id: "archived-sibling",
         title: "Archived sibling",
         cwd: "/work/a/sibling",
-        parent_id: "archived-top",
-        workflow_status: "idle",
+        parentId: "archived-top",
+        workflowStatus: "idle",
       },
       {
         id: "archived-grandchild",
         title: "Archived grandchild",
         cwd: "/work/a/child/grand",
-        parent_id: "archived-child",
-        workflow_status: "idle",
+        parentId: "archived-child",
+        workflowStatus: "idle",
       },
     ];
     globalThis.fetch = ((url: string, init?: any) => {
@@ -1356,7 +1376,7 @@ describe("inbox consume — switches task via switchToTask", () => {
       if (url.includes("/messages/") && url.endsWith("/consume")) {
         return respond({ taskId: "new-task", alreadyConsumed: false });
       }
-      if (url === "/api/v1/tasks/new-task") {
+      if (url.split("?")[0] === "/api/v1/tasks/new-task") {
         return respond({
           id: "new-task",
           cwd: "/x",
@@ -1365,7 +1385,7 @@ describe("inbox consume — switches task via switchToTask", () => {
           busyKind: null,
         });
       }
-      if (url === "/api/v1/tasks/new-task/snapshot") {
+      if (url.split("?")[0] === "/api/v1/tasks/new-task/snapshot") {
         return respond({
           version: 1,
           seq: 0,
@@ -1386,10 +1406,10 @@ describe("inbox consume — switches task via switchToTask", () => {
   it("consumeInbox switches task state to the consumed taskId", async () => {
     await slashCommands.consumeInbox({
       id: "m1",
-      from_ref: "x",
+      fromRef: "x",
       title: "t",
       body: "b",
-      createdAt: 0,
+      createdAt: "2026-01-01T00:00:00.000Z",
     } as any);
     assert.equal(state.taskId, "new-task", "should switch to the new task");
     const consumeCall = fetchCalls.find((c) => c.url.endsWith("/consume"));
@@ -1397,7 +1417,9 @@ describe("inbox consume — switches task via switchToTask", () => {
     assert.deepEqual(JSON.parse(consumeCall.init.body as string), {
       inheritFromTaskId: "old-task",
     });
-    const taskCall = fetchCalls.find((c) => c.url === "/api/v1/tasks/new-task");
+    const taskCall = fetchCalls.find(
+      (c) => c.url.split("?")[0] === "/api/v1/tasks/new-task",
+    );
     assert.ok(
       taskCall,
       "should fetch new task metadata (proves switchToTask ran)",

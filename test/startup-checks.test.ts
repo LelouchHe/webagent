@@ -12,16 +12,13 @@ import {
   writeFileSync,
   existsSync,
   readFileSync,
-  readdirSync,
   chmodSync,
 } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import Database from "better-sqlite3";
 
 import { runStartupChecks } from "../src/startup-checks.ts";
 import { AuthStore } from "../src/auth-store.ts";
-import { LegacyDatabaseError } from "../src/legacy-database.ts";
 
 interface TestConfig {
   port: number;
@@ -104,33 +101,6 @@ describe("startup-checks", () => {
     };
   }
 
-  function makeLegacyDb(dir: string): void {
-    const db = new Database(join(dir, "webagent.db"));
-    try {
-      db.exec(`
-        CREATE TABLE tasks (
-          id TEXT PRIMARY KEY,
-          cwd TEXT NOT NULL,
-          title TEXT,
-          parent_id TEXT,
-          deleted_at INTEGER
-        );
-        CREATE TABLE agent_sessions (
-          agent_key TEXT NOT NULL,
-          agent_session_id TEXT NOT NULL,
-          task_id TEXT,
-          created_at INTEGER NOT NULL DEFAULT 0,
-          PRIMARY KEY (agent_key, agent_session_id)
-        );
-      `);
-      db.prepare(
-        "INSERT INTO tasks (id, cwd, title, parent_id, deleted_at) VALUES (?, ?, ?, NULL, NULL)",
-      ).run("root-0123456789abcdef0123456789abcdef", "/tmp/legacy", "root");
-    } finally {
-      db.close();
-    }
-  }
-
   describe("skip mode (WEBAGENT_STARTUP_CHECKED=1)", () => {
     it("returns immediately and prints nothing", async () => {
       process.env.WEBAGENT_STARTUP_CHECKED = "1";
@@ -163,30 +133,6 @@ describe("startup-checks", () => {
       } finally {
         process.env.PATH = origPath;
       }
-    });
-  });
-
-  describe("legacy database refusal", () => {
-    it("refuses before preflight can create the data dir or auth can mint", async () => {
-      setTTY(true);
-      const cfg = makeConfig();
-      makeLegacyDb(cfg.data_dir);
-      const before = readdirSync(cfg.data_dir).sort();
-
-      await assert.rejects(
-        () => runStartupChecks(cfg),
-        (error: unknown) => {
-          assert.ok(error instanceof LegacyDatabaseError);
-          assert.match(error.message, /older WebAgent/);
-          return true;
-        },
-      );
-
-      assert.equal(exited, null);
-      assert.equal(existsSync(join(cfg.data_dir, "auth.json")), false);
-      assert.doesNotMatch(stdout, /\[check\] data_dir/);
-      assert.doesNotMatch(stdout, /\[check\] auth:/);
-      assert.deepEqual(readdirSync(cfg.data_dir).sort(), before);
     });
   });
 

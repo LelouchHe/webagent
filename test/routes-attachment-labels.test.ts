@@ -5,10 +5,10 @@ import { mkdtempSync, rmSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 
-import { Store } from "../src/store.ts";
-import type { TaskManager } from "../src/task-manager.ts";
-import { createTaskManager } from "../src/task-manager.ts";
-import { createRequestHandler } from "../src/routes.ts";
+import { Store } from "../src/store/index.ts";
+import type { TaskManager } from "../src/task/index.ts";
+import { createTaskManager } from "../src/task/index.ts";
+import { createTestRequestHandler as createRequestHandler } from "./fixtures.ts";
 
 function makeRequest(
   port: number,
@@ -66,6 +66,7 @@ describe("HTTP /events attachment label egress", () => {
     });
 
     const handler = createRequestHandler({
+      attachmentSecret: Buffer.alloc(32, 7),
       store,
       tasks,
       publicDir,
@@ -111,9 +112,9 @@ describe("HTTP /events attachment label egress", () => {
     const res = await makeRequest(port, "/api/v1/tasks/s1/events");
     assert.equal(res.status, 200);
     const body = JSON.parse(res.body) as {
-      events: Array<{ type: string; data: string }>;
+      events: Array<{ data: { type: string; data: string } }>;
     };
-    const tc = body.events.find((e) => e.type === "tool_call")!;
+    const tc = body.events.find((e) => e.data.type === "tool_call")!.data;
     const parsed = JSON.parse(tc.data);
     assert.equal(parsed.title, "Read report.pdf [#abcd]");
     assert.equal(parsed.rawInput.path, "report.pdf [#abcd]");
@@ -141,9 +142,11 @@ describe("HTTP /events attachment label egress", () => {
 
     const res = await makeRequest(port, "/api/v1/tasks/s1/events");
     const body = JSON.parse(res.body) as {
-      events: Array<{ type: string; data: string }>;
+      events: Array<{ data: { type: string; data: string } }>;
     };
-    const pr = body.events.find((e) => e.type === "permission_request")!;
+    const pr = body.events.find(
+      (e) => e.data.type === "permission_request",
+    )!.data;
     const parsed = JSON.parse(pr.data);
     assert.equal(parsed.title, "Allow read report.pdf [#abcd]");
     assert.equal(

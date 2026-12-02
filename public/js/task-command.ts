@@ -12,51 +12,39 @@ import {
   TaskPathParseError,
   type TaskPath,
 } from "../../src/task-path.ts";
-import { resolveBrowseTarget, wantsHidden } from "./file-browser.ts";
+import { previewValue, taskAgentFailureLines } from "./create-command.ts";
 import {
-  parseCoordinate,
-  previewCreateCwd,
-  previewValue,
-  resolveCoordinateTarget,
-  resolveCreateCwd,
-  taskAgentFailureLines,
-} from "./create-command.ts";
-import { configuredAgentIds } from "./agent-directory.ts";
-import { agentHintRow } from "./agent-hint.ts";
+  buildCoordinateMenuCandidates,
+  captureSubmissionContext,
+  isConnCurrent,
+  resolveCoordinateSubmission,
+} from "./coordinate-input.ts";
 import {
-  isViewedTaskArchived,
-  loadCurrentTreeTaskList,
-  taskListSource,
-} from "./task-topology.ts";
-import {
-  deriveLive,
-  errorsAsEmpty,
-  onceSource,
-  refreshingSource,
-  type LiveSource,
-} from "./live-source.ts";
+  compareTaskNodes,
+  createNeighborhoodSource,
+  formatNodeTargetPath,
+  getNeighborhoodChildrenAtPath,
+  getNeighborhoodLocalScope,
+  loadTaskNeighborhood,
+  resetArchivedTaskTreeCacheForTest,
+  resolveNeighborhoodPathNodes,
+  statusLabel,
+  taskNodeName,
+  type TaskNeighborhood,
+  type TaskNode,
+} from "./task-neighborhood.ts";
+import { deriveLive, type LiveSource } from "./live-source.ts";
 import { setInputValue, state } from "./state.ts";
-import { recentPathsSource } from "./slash-commands.ts";
 import { switchToTask } from "./task-navigation.ts";
 import { isTaskCommand } from "./input-command.ts";
 import { addSystem } from "./render.ts";
 
-/**
- * The archived list the `@` picker shows inside an archived tree. One shared
- * source: reopening the picker paints the last read at once and refreshes it
- * on the next watch, matching the active list and recent-paths pickers.
- */
-export let archivedTaskListSource: LiveSource<TaskSummary[]> = refreshingSource(
-  () => api.listTasks(true),
-);
-
-/** Test seam: a cold source between test cases. */
+/** Test seam: a cold archived-tree cache between test cases. */
 export function resetArchivedTaskListSourceForTest(): void {
-  archivedTaskListSource = refreshingSource(() => api.listTasks(true));
+  resetArchivedTaskTreeCacheForTest();
 }
 import * as api from "./api.ts";
 import type { Candidate } from "./slash-tree.ts";
-import type { TaskSummary } from "../../src/types.ts";
 import { quoteShellWord } from "../../src/shared/task-reference.ts";
 
 export function canSubmitTaskCommandWhileBusy(text: string): boolean {
@@ -64,185 +52,6 @@ export function canSubmitTaskCommandWhileBusy(text: string): boolean {
 }
 
 export { isTaskCommand };
-
-// --- path helpers (browser-safe, server paths are `/`-separated) ---
-
-// --- task tree helpers ---
-
-interface TaskNode {
-  id: string;
-  title: string | null;
-  cwd: string;
-  cwdDisplay?: string;
-  workflowStatus?: TaskSummary["workflow_status"];
-  parentId: string | null;
-  children: TaskNode[];
-}
-
-function buildTaskTree(tasks: TaskSummary[]): Map<string, TaskNode> {
-  const map = new Map<string, TaskNode>();
-  for (const t of tasks) {
-    map.set(t.id, {
-      id: t.id,
-      title: t.title,
-      cwd: t.cwd,
-      cwdDisplay: t.cwdDisplay,
-      workflowStatus: t.workflow_status,
-      parentId: t.parent_id,
-      children: [],
-    });
-  }
-  for (const node of map.values()) {
-    if (node.parentId) {
-      const parent = map.get(node.parentId);
-      if (parent) parent.children.push(node);
-    }
-  }
-  return map;
-}
-
-function compareTaskNodes(a: TaskNode, b: TaskNode): number {
-  return (a.title ?? a.id).localeCompare(b.title ?? b.id);
-}
-
-function taskNodeName(node: TaskNode): string {
-  return node.title ?? node.id;
-}
-
-function taskNodePath(node: TaskNode, map: Map<string, TaskNode>): string {
-  const segments: string[] = [];
-  const seen = new Set<string>();
-  let current: TaskNode | undefined = node;
-  while (current && !seen.has(current.id)) {
-    seen.add(current.id);
-    if (current.parentId === null) break;
-    segments.push(taskNodeName(current));
-    current = map.get(current.parentId);
-  }
-  const path = segments.reverse().map(quoteShellWord).join("/");
-  return path ? `/${path}` : "/";
-}
-
-function statusLabel(node: TaskNode): string {
-  return node.workflowStatus ?? "unknown";
-}
-
-function getLocalScope(
-  currentId: string | null,
-  tasks: TaskSummary[],
-): TaskNode[] {
-  if (!currentId) return [];
-  const map = buildTaskTree(tasks);
-  const current = map.get(currentId);
-  if (!current) return [];
-  // Keep the target list stable; the explicit parent-path browse row is
-  // prepended by the candidate builder.
-  const out: TaskNode[] = [...current.children];
-  if (current.parentId) {
-    const parent = map.get(current.parentId);
-    if (parent) out.push(parent);
-  }
-  if (current.parentId) {
-    const parent = map.get(current.parentId);
-    if (parent) {
-      for (const sibling of parent.children) {
-        if (sibling.id !== current.id) out.push(sibling);
-      }
-    }
-  }
-  return out.sort(compareTaskNodes);
-}
-
-function getChildrenAtPath(
-  currentId: string | null,
-  tasks: TaskSummary[],
-  path: TaskPath,
-): {
-  directory: TaskNode;
-  children: TaskNode[];
-} | null {
-  if (!currentId) return null;
-  const resolved = resolveTaskPathNodes(currentId, tasks, path);
-  if (resolved.length !== 1) return null;
-  const directory = resolved[0];
-  return {
-    directory,
-    children: [...directory.children].sort(compareTaskNodes),
-  };
-}
-
-function matchesSegment(node: TaskNode, segment: string): boolean {
-  const q = segment.toLowerCase();
-  if (node.id.toLowerCase().startsWith(q)) return true;
-  if (node.title?.toLowerCase().startsWith(q)) return true;
-  return false;
-}
-
-function matchesSegmentExact(node: TaskNode, segment: string): boolean {
-  if (node.id === segment) return true;
-  if (node.title === segment) return true;
-  return false;
-}
-
-/**
- * Resolve a parsed task path to candidate nodes.
- *
- * - `.` stays at the current node.
- * - `..` moves to the parent.
- * - Other segments match child titles or ids.
- * - The final segment may be a prefix match when it is not exact.
- */
-function resolveTaskPathNodes(
-  currentId: string | null,
-  tasks: TaskSummary[],
-  path: TaskPath,
-  exactFinal = false,
-): TaskNode[] {
-  if (!currentId) return [];
-  const map = buildTaskTree(tasks);
-  const current = map.get(currentId);
-  if (!current) return [];
-
-  // An absolute path starts at *this task's tree top*, not at every parentless
-  // row in the list. For the active tree that is still Root; inside an
-  // archived tree it is that archived top, so `@/child` cannot browse into
-  // another archived tree or back into the active one.
-  let root = current;
-  const climbed = new Set<string>();
-  while (root.parentId) {
-    if (climbed.has(root.id)) break;
-    climbed.add(root.id);
-    const parent = map.get(root.parentId);
-    if (!parent) break;
-    root = parent;
-  }
-  let nodes: TaskNode[] = path.absolute ? [root] : [current];
-
-  for (let i = 0; i < path.segments.length; i++) {
-    const seg = path.segments[i];
-    if (seg === ".") continue;
-    if (seg === "..") {
-      nodes = nodes
-        .map((n) => (n.parentId ? map.get(n.parentId) : undefined))
-        .filter((n): n is TaskNode => Boolean(n));
-      continue;
-    }
-    const exact = exactFinal || i < path.segments.length - 1;
-    const next: TaskNode[] = [];
-    for (const n of nodes) {
-      for (const child of n.children) {
-        if (
-          exact ? matchesSegmentExact(child, seg) : matchesSegment(child, seg)
-        )
-          next.push(child);
-      }
-    }
-    nodes = next;
-    if (nodes.length === 0) return [];
-  }
-
-  return nodes;
-}
 
 // --- candidate builders ---
 
@@ -374,15 +183,9 @@ export function buildTaskCommandCandidates(
     return [];
   }
 
-  // The active list keeps its shared live source. The server's archived fact
-  // for the viewed task selects the archived list's shared source.
-  if (isViewedTaskArchived()) {
-    return deriveLive(archivedTaskListSource, (tasks) =>
-      buildMessageCandidates(parsed, tasks),
-    );
-  }
-  return deriveLive(taskListSource, (tasks) =>
-    buildMessageCandidates(parsed, tasks),
+  return deriveLive(
+    createNeighborhoodSource(state.taskId, parsed.path.absolute),
+    (neighborhood) => buildMessageCandidates(parsed, neighborhood),
   );
 }
 
@@ -395,117 +198,6 @@ function bareCreateCandidates(): Candidate[] {
       kind: "placeholder",
     },
   ];
-}
-
-/**
- * cwd rows for `+`: the current cwd plus recents when no cwd is typed yet, or
- * the real directory layer to drill into once a prefix is present. The recents
- * are a live source, so a picker paints the last list and follows the refresh;
- * a directory listing stays a one-shot read.
- */
-function buildCreateCwdCandidates(
-  title: string,
-  rawCwd: string,
-  /** `<agent>:` to keep glued to every fill, so completing a path after a
-   *  settled coordinate never drops the chosen agent. */
-  coordinatePrefix = "",
-): LiveSource<Candidate[]> {
-  const titleWord = quoteShellWord(title);
-  const base = state.taskCwd ?? "";
-
-  if (rawCwd === "") {
-    const display = state.taskCwdDisplay ?? base;
-    return deriveLive(errorsAsEmpty(recentPathsSource), (recents) => {
-      const rows: Candidate[] = [];
-      if (base) {
-        rows.push({
-          spec: {
-            primary: display,
-            key: base,
-            current: true,
-            fill: `+${titleWord} ${coordinatePrefix}${display}`,
-            continueOnFill: true,
-          },
-          prefix: "*",
-          kind: "data",
-        });
-      }
-      for (const p of recents) {
-        if (p.cwd.toLowerCase() === base.toLowerCase()) continue;
-        rows.push({
-          spec: {
-            primary: p.cwdDisplay,
-            key: p.cwd,
-            fill: `+${titleWord} ${coordinatePrefix}${p.cwdDisplay}`,
-            continueOnFill: true,
-          },
-          prefix: "",
-          kind: "data",
-        });
-      }
-      return rows;
-    });
-  }
-
-  // A directory listing is one-shot: each input builds a fresh source, so a
-  // late answer cannot reach a newer prefix.
-  return onceSource(() =>
-    listCreateDirectories(titleWord, rawCwd, base, coordinatePrefix),
-  );
-}
-
-/** The directory layer for a typed cwd prefix; never cached. */
-async function listCreateDirectories(
-  titleWord: string,
-  rawCwd: string,
-  base: string,
-  coordinatePrefix: string,
-): Promise<Candidate[]> {
-  let directory: string;
-  let filter: string;
-  try {
-    ({ directory, filter } = resolveBrowseTarget(rawCwd, base || null));
-  } catch {
-    return [];
-  }
-
-  let entries: api.FileListEntry[];
-  try {
-    // Same dot rule as `/view`: a leading `.` in the segment being typed is
-    // how a hidden directory (`~/.config`) becomes reachable.
-    entries = (
-      await api.listFiles(directory, { includeHidden: wantsHidden(filter) })
-    ).entries;
-  } catch {
-    // The prefix may not resolve to a readable directory yet.
-    return [];
-  }
-
-  const lastSep = rawCwd.lastIndexOf("/");
-  const completedPrefix = lastSep >= 0 ? rawCwd.slice(0, lastSep + 1) : "";
-
-  return entries
-    .filter(
-      (e) =>
-        e.kind === "dir" &&
-        (filter === "" ||
-          e.name.toLowerCase().startsWith(filter.toLowerCase())),
-    )
-    .map((entry) => {
-      const rowPath = `${completedPrefix}${entry.name}/`;
-      return {
-        spec: {
-          primary: entry.name,
-          key: rowPath,
-          // The cwd is verbatim, so the completed path is appended raw: a
-          // space in a directory name never needs quoting after the title.
-          fill: `+${titleWord} ${coordinatePrefix}${rowPath}`,
-          continueOnFill: true,
-        },
-        prefix: "",
-        kind: "data",
-      };
-    });
 }
 
 function buildCreateCandidates(parsed: {
@@ -537,67 +229,38 @@ function buildCreateCandidates(parsed: {
     ];
   }
 
-  // The raw cwd field: only the separator after the title is removed, so a
-  // coordinate's suffix keeps its bytes. A field with no path creates where
-  // this task runs, and so does an empty coordinate suffix.
-  const rawCwd = parsed.remainder.replace(/^\s+/u, "");
-  // One read of the same grammar submission uses: a settled coordinate points
-  // path completion at its suffix and keeps `<agent>:` on every fill.
-  const coordinate = parseCoordinate(rawCwd, configuredAgentIds());
-  const coordinatePrefix =
-    coordinate.agentId === null ? "" : `${coordinate.agentId}:`;
-  const candidates: Candidate[] = [
-    {
-      spec: {
-        primary:
-          rawCwd === ""
-            ? `create ${previewValue(title)}`
-            : `create ${previewValue(title)} at ${previewValue(previewCreateCwd(rawCwd, configuredAgentIds()))}`,
-        fill: `+${quoteShellWord(title)}${parsed.remainder}`,
-        onSelect: () => executeCreateTask(title, parsed.remainder),
-      },
-      prefix: "\u21b5",
-      kind: "freeform",
-    },
-  ];
-
   // The cwd field only exists once the separating space has been typed.
-  if (parsed.remainder === "") return candidates;
+  if (parsed.remainder === "") {
+    return [
+      {
+        spec: {
+          primary: `create ${previewValue(title)}`,
+          fill: `+${quoteShellWord(title)}`,
+          onSelect: () => executeCreateTask(title, ""),
+        },
+        prefix: "\u21b5",
+        kind: "freeform",
+      },
+    ];
+  }
 
-  // Once a coordinate is settled, path completion applies to its suffix and
-  // every fill re-states `<agent>:` instead of dropping it.
-  const pathInput =
-    coordinate.agentId === null ? rawCwd.trim() : coordinate.cwd;
-  const cwdCandidates = buildCreateCwdCandidates(
+  const rawCwd = parsed.remainder.replace(/^\s+/u, "");
+  return buildCoordinateMenuCandidates({
+    mode: "plus",
+    fillPrefix: `+${quoteShellWord(title)} `,
+    rawField: rawCwd,
     title,
-    pathInput,
-    coordinatePrefix,
-  );
-  const withCwdRows = (rows: Candidate[]): Candidate[] => {
-    const built = [...candidates];
-    if (rows.length > 0) {
-      built.push({ spec: { primary: "" }, prefix: "", kind: "separator" });
-      built.push(...rows);
-    }
-    // The menu ends with the one-line hint: agents are typed, paths are
-    // completed, and no agent row is ever offered.
-    const hint = agentHintRow(rawCwd, configuredAgentIds(), state.taskAgentId);
-    if (hint !== null) built.push(hint);
-    return built;
-  };
-  // The hint names an agent the task is not running on, so a binding change is
-  // another input to this list; the watch follows both.
-  return deriveLive(cwdCandidates, withCwdRows);
+    onSubmit: (field) => executeCreateTask(title, ` ${field}`),
+  });
 }
 
 /** Resolve one submitted @ target using the full Task path semantics. */
 function resolveMessageTargets(
-  currentTaskId: string | null,
-  tasks: TaskSummary[],
+  neighborhood: TaskNeighborhood,
   path: TaskPath,
 ): TaskNode[] {
   if (path.segments.length === 0) return [];
-  return resolveTaskPathNodes(currentTaskId, tasks, path, true);
+  return resolveNeighborhoodPathNodes(neighborhood, path, true);
 }
 
 function addTaskTargetEntry(args: {
@@ -649,14 +312,14 @@ function addDirectoryEntries(args: {
   candidates: Candidate[];
   directory: TaskNode;
   marker: string;
-  map: Map<string, TaskNode>;
+  neighborhood: TaskNeighborhood;
   scopeIds: Set<string>;
 }): void {
-  for (const node of args.directory.children.sort(compareTaskNodes)) {
+  for (const node of [...args.directory.children].sort(compareTaskNodes)) {
     addTaskTargetEntry({
       candidates: args.candidates,
       node,
-      targetPath: taskNodePath(node, args.map),
+      targetPath: formatNodeTargetPath(node, args.neighborhood),
       primary: taskNodeName(node),
       marker: args.marker,
       scopeIds: args.scopeIds,
@@ -667,11 +330,11 @@ function addDirectoryEntries(args: {
 function addNavigateCommand(args: {
   candidates: Candidate[];
   target: TaskNode;
-  map: Map<string, TaskNode>;
+  neighborhood: TaskNeighborhood;
   marker: string;
   scopeIds: Set<string>;
 }): void {
-  const fullPath = taskNodePath(args.target, args.map);
+  const fullPath = formatNodeTargetPath(args.target, args.neighborhood);
   const targetPath = fullPath === "/" ? "/." : fullPath;
   args.candidates.push(
     makeNavigationCandidate({
@@ -690,14 +353,14 @@ function addNavigateCommand(args: {
 function addParentTargetEntry(args: {
   candidates: Candidate[];
   directory: TaskNode;
-  map: Map<string, TaskNode>;
+  neighborhood: TaskNeighborhood;
   marker: string;
   scopeIds: Set<string>;
 }): void {
   if (!args.directory.parentId) return;
-  const parent = args.map.get(args.directory.parentId);
+  const parent = args.neighborhood.map.get(args.directory.parentId);
   if (!parent) return;
-  const parentPath = taskNodePath(parent, args.map);
+  const parentPath = formatNodeTargetPath(parent, args.neighborhood);
   addTaskTargetEntry({
     candidates: args.candidates,
     node: parent,
@@ -712,21 +375,21 @@ function addParentTargetEntry(args: {
 function addTaskContextEntries(args: {
   candidates: Candidate[];
   directory: TaskNode;
-  map: Map<string, TaskNode>;
+  neighborhood: TaskNeighborhood;
   marker: string;
   scopeIds: Set<string>;
 }): void {
   addNavigateCommand({
     candidates: args.candidates,
     target: args.directory,
-    map: args.map,
+    neighborhood: args.neighborhood,
     marker: args.marker,
     scopeIds: args.scopeIds,
   });
   addParentTargetEntry({
     candidates: args.candidates,
     directory: args.directory,
-    map: args.map,
+    neighborhood: args.neighborhood,
     marker: args.marker,
     scopeIds: args.scopeIds,
   });
@@ -734,7 +397,7 @@ function addTaskContextEntries(args: {
     candidates: args.candidates,
     directory: args.directory,
     marker: args.marker,
-    map: args.map,
+    neighborhood: args.neighborhood,
     scopeIds: args.scopeIds,
   });
 }
@@ -746,23 +409,25 @@ function buildMessageCandidates(
     path: TaskPath;
     remainder: string;
   },
-  tasks: TaskSummary[],
+  neighborhood: TaskNeighborhood,
 ): Candidate[] {
   if (!state.taskId) return [];
-
-  const map = buildTaskTree(tasks);
-  const current = map.get(state.taskId);
-  if (!current) return [];
-  const scopeIds = new Set(getLocalScope(state.taskId, tasks).map((n) => n.id));
+  const start = parsed.path.absolute
+    ? neighborhood.absoluteRoot
+    : neighborhood.current;
+  if (!start) return [];
+  const scopeIds = new Set(
+    getNeighborhoodLocalScope(neighborhood).map((n) => n.id),
+  );
 
   const candidates: Candidate[] = [];
   if (parsed.path.trailingSlash) {
-    const browsed = getChildrenAtPath(state.taskId, tasks, parsed.path);
+    const browsed = getNeighborhoodChildrenAtPath(neighborhood, parsed.path);
     if (!browsed) return [];
     addParentTargetEntry({
       candidates,
       directory: browsed.directory,
-      map,
+      neighborhood,
       marker: parsed.marker,
       scopeIds,
     });
@@ -770,7 +435,7 @@ function buildMessageCandidates(
       candidates,
       directory: browsed.directory,
       marker: parsed.marker,
-      map,
+      neighborhood,
       scopeIds,
     });
     return candidates;
@@ -779,28 +444,28 @@ function buildMessageCandidates(
   if (parsed.target === "") {
     addParentTargetEntry({
       candidates,
-      directory: current,
-      map,
+      directory: start,
+      neighborhood,
       marker: parsed.marker,
       scopeIds,
     });
     addDirectoryEntries({
       candidates,
-      directory: current,
+      directory: start,
       marker: parsed.marker,
-      map,
+      neighborhood,
       scopeIds,
     });
     return candidates;
   }
 
-  const resolved = resolveTaskPathNodes(state.taskId, tasks, parsed.path);
-  const exact = resolveTaskPathNodes(state.taskId, tasks, parsed.path, true);
+  const resolved = resolveNeighborhoodPathNodes(neighborhood, parsed.path);
+  const exact = resolveNeighborhoodPathNodes(neighborhood, parsed.path, true);
   if (exact.length === 1) {
     addTaskContextEntries({
       candidates,
       directory: exact[0],
-      map,
+      neighborhood,
       marker: parsed.marker,
       scopeIds,
     });
@@ -809,7 +474,7 @@ function buildMessageCandidates(
       addTaskTargetEntry({
         candidates,
         node,
-        targetPath: taskNodePath(node, map),
+        targetPath: formatNodeTargetPath(node, neighborhood),
         primary: taskNodeName(node),
         marker: parsed.marker,
         scopeIds,
@@ -827,11 +492,13 @@ async function expandBrowseInput(
   path: TaskPath,
 ): Promise<void> {
   try {
-    const tasks = await loadCurrentTreeTaskList();
-    const current = buildTaskTree(tasks).get(state.taskId ?? "");
-    const resolved = resolveTaskPathNodes(state.taskId, tasks, path);
-    if (current && resolved.length === 1) {
-      const fullPath = taskNodePath(resolved[0], buildTaskTree(tasks));
+    const neighborhood = await loadTaskNeighborhood(
+      state.taskId,
+      path.absolute,
+    );
+    const resolved = resolveNeighborhoodPathNodes(neighborhood, path);
+    if (resolved.length === 1) {
+      const fullPath = formatNodeTargetPath(resolved[0], neighborhood);
       setInputValue(`${marker}${fullPath === "/" ? "/" : `${fullPath}/`}`);
       return;
     }
@@ -845,8 +512,8 @@ async function executeCreateTask(
   title: string,
   remainder: string,
 ): Promise<void> {
-  const currentTaskId = state.taskId;
-  if (!currentTaskId) {
+  const ctx = captureSubmissionContext();
+  if (!ctx.sourceTaskId) {
     addSystem("err: No active task");
     return;
   }
@@ -864,42 +531,21 @@ async function executeCreateTask(
   }
 
   const rawCwd = remainder.replace(/^\s+/u, "");
-  const coordinate = parseCoordinate(rawCwd, configuredAgentIds());
-  // Submission-time facts for a late failure. The view can move to another
-  // task while the probe/POST is pending, and the rescue must name the agent
-  // and directory that actually failed.
-  const failedAgentId = coordinate.agentId ?? state.taskAgentId;
-  const failedCwd = state.taskCwd;
-  let agentId: string | undefined;
-  let cwd: string;
-  if (coordinate.agentId !== null) {
-    const resolved = await resolveCoordinateTarget({
-      agentId: coordinate.agentId,
-      rawSuffix: coordinate.cwd,
-    });
-    if ("error" in resolved) {
-      addSystem(`err: create failed — ${resolved.error}`);
-      return;
-    }
-    agentId = resolved.agentId;
-    cwd = resolved.cwd;
-  } else {
-    const resolved = await resolveCreateCwd(rawCwd.trim());
-    if ("error" in resolved) {
-      addSystem(`err: create failed — ${resolved.error}`);
-      return;
-    }
-    cwd = resolved.cwd;
+  const resolved = await resolveCoordinateSubmission(ctx, rawCwd, "plus");
+  if (resolved.kind === "aborted") return;
+  if (resolved.kind === "error") {
+    addSystem(`err: create failed — ${resolved.error}`);
+    return;
   }
+  if (!isConnCurrent(ctx)) return;
 
-  // Title first, cwd verbatim: creation is idle and does not switch. The
-  // first instruction follows as a separate `@<title> <body>` send.
+  const failedAgentId = resolved.agentId ?? ctx.sourceAgentId;
   const body = {
-    parentId: currentTaskId,
-    cwd,
+    parentId: ctx.sourceTaskId,
     title,
-    inheritFromTaskId: currentTaskId,
-    ...(agentId !== undefined ? { agentId } : {}),
+    ...(resolved.cwd !== undefined ? { cwd: resolved.cwd } : {}),
+    ...(resolved.agentId !== null ? { agentId: resolved.agentId } : {}),
+    ...(resolved.host !== null ? { host: resolved.host } : {}),
   };
 
   try {
@@ -909,11 +555,12 @@ async function executeCreateTask(
     // would duplicate that fact and disappear on reload.
     await api.createTask(body);
   } catch (err) {
+    if (!isConnCurrent(ctx)) return;
     for (const line of taskAgentFailureLines(
       "create",
       err,
       failedAgentId,
-      failedCwd,
+      ctx.sourceCwd,
     )) {
       addSystem(line);
     }
@@ -933,25 +580,26 @@ async function executeMessageTask(
     addSystem("err: Task target is required after @");
     return;
   }
-  let tasks: TaskSummary[];
+  const path = parseTaskPath(target);
+  let neighborhood: TaskNeighborhood;
   try {
-    tasks = await loadCurrentTreeTaskList();
+    neighborhood = await loadTaskNeighborhood(currentTaskId, path.absolute);
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     addSystem(`err: task list failed — ${msg}`);
     return;
   }
 
-  const map = buildTaskTree(tasks);
-  const current = map.get(currentTaskId);
-  if (!current) {
+  const start = path.absolute
+    ? neighborhood.absoluteRoot
+    : neighborhood.current;
+  if (!start) {
     addSystem("err: Current task not found");
     return;
   }
 
-  const path = parseTaskPath(target);
-  const resolved = resolveMessageTargets(currentTaskId, tasks, path);
-  const scope = getLocalScope(currentTaskId, tasks);
+  const resolved = resolveMessageTargets(neighborhood, path);
+  const scope = getNeighborhoodLocalScope(neighborhood);
   const scopeIds = new Set(scope.map((n) => n.id));
   const matches = resolved;
   if (matches.length !== 1) {
@@ -961,39 +609,31 @@ async function executeMessageTask(
 
   const targetTask = matches[0];
   const body = remainder.trim();
-  if (body && !scopeIds.has(targetTask.id)) {
+  if (!body) {
+    // An empty message is navigation, not a ping: selecting a target
+    // without anything to say just jumps to it (the server rejects empty
+    // bodies, so this is the only sensible empty-body behavior).
+    await switchToTask(targetTask.id);
+    return;
+  }
+  if (!scopeIds.has(targetTask.id)) {
     addSystem(
       `err: ${taskNodeName(targetTask)} is navigation — enter this Task before sending a message`,
     );
     return;
   }
-  await executeMessageToTask(targetTask.id, remainder);
-}
-
-async function executeMessageToTask(
-  targetTaskId: string,
-  remainder: string,
-): Promise<void> {
-  const sourceTaskId = state.taskId;
-  if (!sourceTaskId) {
-    addSystem("err: No active task");
-    return;
-  }
-  const body = remainder.trim();
-  if (!body) {
-    // An empty message is navigation, not a ping: selecting a target
-    // without anything to say just jumps to it (the server rejects empty
-    // bodies, so this is the only sensible empty-body behavior).
-    await switchToTask(targetTaskId);
-    return;
-  }
-  try {
-    // No local acknowledgement: the send is recorded server-side and broadcast
-    // as a collaboration row, and a local copy would just vanish on reload.
-    await api.sendCollaborationMessage(sourceTaskId, targetTaskId, body);
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    addSystem(`err: message failed — ${msg}`);
+  // No local acknowledgement: the send is recorded server-side and broadcast
+  // as a collaboration row, and a local copy would just vanish on reload.
+  const res = await api.sendCollaborationMessage(
+    currentTaskId,
+    targetTask.id,
+    body,
+    api.newOpId(),
+  );
+  if (res.kind !== "accepted") {
+    const prefix =
+      res.kind === "rejected" ? "message failed" : "message outcome unknown";
+    addSystem(`err: ${prefix} — ${res.message}`);
   }
 }
 

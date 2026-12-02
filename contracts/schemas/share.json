@@ -1,0 +1,484 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://webagent.local/contracts/schemas/share.json",
+  "title": "Share wire types",
+  "$defs": {
+    "SharedEvent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["seq", "type", "data"],
+      "properties": {
+        "id": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "type": {
+          "type": "string"
+        },
+        "data": {
+          "type": "object",
+          "additionalProperties": true
+        },
+        "createdAt": {
+          "type": "number"
+        }
+      }
+    },
+    "CreateShareRequest": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "ttl_hours": {
+          "type": ["number", "null"]
+        },
+        "display_name": {
+          "type": ["string", "null"]
+        },
+        "owner_label": {
+          "type": ["string", "null"]
+        }
+      }
+    },
+    "CreateShareResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "token",
+        "taskId",
+        "shareSnapshotSeq",
+        "ttlHours",
+        "displayName",
+        "ownerLabel",
+        "sharedAt",
+        "reused"
+      ],
+      "properties": {
+        "token": {
+          "type": "string"
+        },
+        "taskId": {
+          "type": "string"
+        },
+        "shareSnapshotSeq": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "ttlHours": {
+          "type": ["integer", "null"],
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "displayName": {
+          "type": ["string", "null"]
+        },
+        "ownerLabel": {
+          "type": ["string", "null"]
+        },
+        "sharedAt": {
+          "oneOf": [
+            {
+              "$ref": "./common.json#/$defs/IsoTimestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "reused": {
+          "type": "boolean"
+        }
+      }
+    },
+    "SharePreviewMeta": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "token",
+        "taskId",
+        "taskTitle",
+        "sharedAt",
+        "shareSnapshotSeq",
+        "currentLastSeq",
+        "eventsSinceSnapshot",
+        "createdAt",
+        "displayName",
+        "ownerLabel",
+        "ttlHours"
+      ],
+      "properties": {
+        "token": {
+          "type": "string"
+        },
+        "taskId": {
+          "type": "string"
+        },
+        "taskTitle": {
+          "type": ["string", "null"]
+        },
+        "sharedAt": {
+          "oneOf": [
+            {
+              "$ref": "./common.json#/$defs/IsoTimestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "shareSnapshotSeq": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "currentLastSeq": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "eventsSinceSnapshot": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "createdAt": {
+          "$ref": "./common.json#/$defs/IsoTimestamp"
+        },
+        "displayName": {
+          "type": ["string", "null"]
+        },
+        "ownerLabel": {
+          "type": ["string", "null"]
+        },
+        "ttlHours": {
+          "type": ["integer", "null"],
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        }
+      }
+    },
+    "SharePreviewResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schemaVersion", "share", "events", "imageReferences"],
+      "properties": {
+        "schemaVersion": {
+          "const": "1.0"
+        },
+        "share": {
+          "$ref": "#/$defs/SharePreviewMeta"
+        },
+        "events": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SharedEvent"
+          }
+        },
+        "imageReferences": {
+          "type": "array",
+          "items": {
+            "$ref": "./common.json#/$defs/MarkdownImageReference"
+          }
+        }
+      }
+    },
+    "PublishShareRequest": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["token"],
+      "properties": {
+        "token": {
+          "type": "string",
+          "minLength": 1
+        },
+        "display_name": {
+          "type": ["string", "null"]
+        },
+        "owner_label": {
+          "type": ["string", "null"]
+        }
+      }
+    },
+    "PublishShareResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "token",
+        "taskId",
+        "sharedAt",
+        "displayName",
+        "ownerLabel",
+        "publicUrl"
+      ],
+      "properties": {
+        "token": {
+          "type": "string"
+        },
+        "taskId": {
+          "type": "string"
+        },
+        "sharedAt": {
+          "oneOf": [
+            {
+              "$ref": "./common.json#/$defs/IsoTimestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "displayName": {
+          "type": ["string", "null"]
+        },
+        "ownerLabel": {
+          "type": ["string", "null"]
+        },
+        "publicUrl": {
+          "type": "string"
+        }
+      }
+    },
+    "PublicShareMeta": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "token",
+        "taskTitle",
+        "sharedAt",
+        "shareSnapshotSeq",
+        "displayName",
+        "createdAt",
+        "ttlHours"
+      ],
+      "properties": {
+        "token": {
+          "type": "string"
+        },
+        "taskTitle": {
+          "type": ["string", "null"]
+        },
+        "sharedAt": {
+          "oneOf": [
+            {
+              "$ref": "./common.json#/$defs/IsoTimestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "shareSnapshotSeq": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "displayName": {
+          "type": ["string", "null"]
+        },
+        "createdAt": {
+          "$ref": "./common.json#/$defs/IsoTimestamp"
+        },
+        "ttlHours": {
+          "type": ["integer", "null"],
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        }
+      }
+    },
+    "PublicSharedEventsResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schemaVersion", "share", "events", "imageReferences"],
+      "properties": {
+        "schemaVersion": {
+          "const": "1.0"
+        },
+        "share": {
+          "$ref": "#/$defs/PublicShareMeta"
+        },
+        "events": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SharedEvent"
+          }
+        },
+        "imageReferences": {
+          "type": "array",
+          "items": {
+            "$ref": "./common.json#/$defs/MarkdownImageReference"
+          }
+        }
+      }
+    },
+    "RevokeShareRequest": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["token"],
+      "properties": {
+        "token": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "RevokeShareResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ok", "token", "revoked", "purgeStatus"],
+      "properties": {
+        "ok": {
+          "const": true
+        },
+        "token": {
+          "type": "string"
+        },
+        "revoked": {
+          "type": "boolean"
+        },
+        "purgeStatus": {
+          "const": "skipped"
+        }
+      }
+    },
+    "PatchShareRequest": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["token"],
+      "properties": {
+        "token": {
+          "type": "string",
+          "minLength": 1
+        },
+        "owner_label": {
+          "type": ["string", "null"]
+        },
+        "display_name": {
+          "type": ["string", "null"]
+        }
+      }
+    },
+    "PatchShareResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["token", "taskId", "ownerLabel", "displayName"],
+      "properties": {
+        "token": {
+          "type": "string"
+        },
+        "taskId": {
+          "type": "string"
+        },
+        "ownerLabel": {
+          "type": ["string", "null"]
+        },
+        "displayName": {
+          "type": ["string", "null"]
+        }
+      }
+    },
+    "OwnerShareItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "token",
+        "taskId",
+        "taskTitle",
+        "sharedAt",
+        "createdAt",
+        "displayName",
+        "ownerLabel",
+        "shareSnapshotSeq",
+        "ttlHours",
+        "lastAccessedAt"
+      ],
+      "properties": {
+        "token": {
+          "type": "string"
+        },
+        "taskId": {
+          "type": "string"
+        },
+        "taskTitle": {
+          "type": ["string", "null"]
+        },
+        "sharedAt": {
+          "oneOf": [
+            {
+              "$ref": "./common.json#/$defs/IsoTimestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "createdAt": {
+          "$ref": "./common.json#/$defs/IsoTimestamp"
+        },
+        "displayName": {
+          "type": ["string", "null"]
+        },
+        "ownerLabel": {
+          "type": ["string", "null"]
+        },
+        "shareSnapshotSeq": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "ttlHours": {
+          "type": ["integer", "null"],
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "lastAccessedAt": {
+          "oneOf": [
+            {
+              "$ref": "./common.json#/$defs/IsoTimestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "OwnerSharesListResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["shares"],
+      "properties": {
+        "shares": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/OwnerShareItem"
+          }
+        }
+      }
+    },
+    "ShareDisplayNameResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["value"],
+      "properties": {
+        "value": {
+          "type": ["string", "null"]
+        }
+      }
+    },
+    "SetShareDisplayNameRequest": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "value": {
+          "type": ["string", "null"]
+        }
+      }
+    }
+  }
+}

@@ -1,154 +1,75 @@
+import { randomUUID } from "node:crypto";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import type { McpTaskHistoryRow } from "./task-history.ts";
-import { buildTaskCreateDescription } from "./task-create-description.ts";
+import {
+  DirectoryError,
+  type AgentCaller,
+  type DirectoryOps,
+  type TaskCreateFailure,
+  type TaskOps,
+} from "../api/index.ts";
+import type { AgentConfigOption } from "../contracts/index.ts";
+import { toTaskQueryWire, toTaskReadWire } from "../task-history.ts";
+import { TASK_UPDATE_STATUSES } from "../shared/workflow-status.ts";
+import {
+  agentStartError,
+  configOverrideError,
+  unconfiguredAgentError,
+} from "./create-errors.ts";
 
-export type McpWorkflowStatus =
-  "running" | "idle" | "waiting" | "blocked" | "done";
-
-export interface McpTaskListItem {
-  id: string;
-  title: string;
-  relation: "self" | "parent" | "child";
-  /**
-   * Lifecycle status of the Task's last turn, matching `task_query`'s
-   * `workflowStatus`. `done` is per turn, not a lifecycle terminal.
-   */
-  workflowStatus: McpWorkflowStatus;
-  /**
-   * Live execution source from the runtime: `agent` while an ACP turn or
-   * delivery is running, `bash` while a user shell command owns the task, and
-   * `idle` otherwise. Distinct from `workflowStatus`, which is the last typed
-   * report, not execution truth.
-   */
-  executionState: "idle" | "agent" | "bash";
-  /**
-   * ISO-8601 time of the Task's latest qualifying agent-runtime event, or
-   * null when none has been observed. Unlike `lastEventAt`, it ignores user
-   * and system events, so it is a silence signal for a running turn.
-   */
-  lastAgentActivityAt: string | null;
-  /**
-   * `created_at` of the Task's most recent persisted event, any type — the
-   * Task's own activity clock. Rendered as ISO-8601 UTC with an explicit `Z`,
-   * like every other MCP timestamp. `null` when the Task has no persisted
-   * events yet. It is a lag signal, not proof of work: a long silent tool call
-   * can look stale while the Task is still running.
-   */
-  lastEventAt: string | null;
+function formatMcpCreateFailure(result: TaskCreateFailure): string {
+  switch (result.kind) {
+    case "agent_not_configured":
+      return unconfiguredAgentError(result.agentId);
+    case "agent_start":
+      return agentStartError(result.agentId, result.reason);
+    case "config":
+      return configOverrideError(result);
+    case "input":
+      return result.clientMessage;
+    case "conflict":
+    case "deleted":
+      return result.message;
+    case "host_not_configured":
+      return `Host ${result.host} is not configured`;
+    case "remote_config":
+      return `Remote task creation does not support ${result.logicalId} overrides`;
+    case "rejected":
+      return `Remote task creation rejected by ${result.host}: ${result.reason}`;
+    case "not_sent":
+      return `Remote task request was not sent to ${result.host}: ${result.reason}`;
+    case "unknown":
+      return `Remote task creation result is unknown for ${result.host}: ${result.reason}`;
+    case "partial_success":
+      return `Remote task ${result.remoteTaskId} was created on ${result.host}, but the local link could not be registered`;
+    case "parent_not_found":
+    case "execution_replaced":
+    case "target_not_allowed":
+    case "task_not_found":
+      return result.kind;
+  }
 }
 
-export type McpTaskHistoryRecord = McpTaskHistoryRow;
+const TASK_CREATE_DESCRIPTION =
+  "Create a direct child Task. It does not run until it receives a message. " +
+  "Use `agent_list` to discover available agents and `agent_get` to inspect their options; " +
+  "omit `agent` to inherit this Task's agent.";
 
-export interface McpTaskQueryInput {
-  taskId?: string;
-  text?: string;
-  range?: [number, number];
-}
+const TASK_CREATE_HOST_DESCRIPTION =
+  "Configured Host; use `host_list` to discover available hosts. " +
+  "Omit or use null for local. A remote host requires an explicit bare agent id.";
 
-export interface McpTaskQueryResult {
-  task_id: string;
-  max_seq: number;
-  rows: McpTaskHistoryRow[];
-}
-
-export interface McpTaskReadInput {
-  taskId?: string;
-  seqs: number[];
-}
-
-export interface McpTaskReadRow {
-  seq: number;
-  type: string;
-  at: string;
-  from: string;
-  data: unknown;
-}
-
-export interface McpTaskReadResult {
-  task_id: string;
-  rows: McpTaskReadRow[];
-}
-
-export interface McpTaskCancelResult {
-  accepted: true;
-  taskId: string;
-  status: "idle" | "cancelling" | "cancelled" | "superseded";
-}
-
-export interface McpTaskCreateInput {
-  title: string;
-  cwd?: string;
-  model?: string;
-  thinking?: string;
-  /**
-   * The execution agent the child is created for, as configured at startup.
-   * Omitted means "this Task's agent", which is the only value the caller can
-   * always derive without knowing the deployment.
-   */
-  agent?: string;
-}
-
-export interface McpTaskCreateResult {
-  taskId: string;
-}
-
-/**
- * The caller identity of one MCP request, captured once at the endpoint and
- * never mutated.
- *
- * `taskId` is the agent's own task, `agentId` the agent that capability was
- * minted for, and `generation` the execution generation the *token* was
- * promoted for. That generation is the authorization: a request that outlives
- * a rotation must not write even though its token authenticated, and an old
- * token must not inherit the task's newer generation. `initializing` marks the
- * pending window of a session creation, where only the protocol handshake is
- * allowed.
- */
-export interface McpCallerPrincipal {
-  readonly taskId: string;
-  readonly agentId: string;
-  readonly generation: number | null;
-  readonly initializing: boolean;
-}
-
-/**
- * Operations supplied by the WebAgent runtime behind the MCP tool surface.
- *
- * Every operation takes the request's immutable caller principal: the write
- * operations re-check it at their own submission boundary (immediately before
- * the first side effect), so a rotation that lands while a request is in
- * flight cannot be written through.
- */
-export interface McpTaskToolHost {
-  list(principal: McpCallerPrincipal): McpTaskListItem[];
-  query(
-    principal: McpCallerPrincipal,
-    input: McpTaskQueryInput,
-  ): McpTaskQueryResult;
-  read(
-    principal: McpCallerPrincipal,
-    input: McpTaskReadInput,
-  ): McpTaskReadResult;
-  cancel(
-    principal: McpCallerPrincipal,
-    targetTaskId: string,
-    reason: string,
-  ): Promise<McpTaskCancelResult>;
-  create(
-    principal: McpCallerPrincipal,
-    input: McpTaskCreateInput,
-  ): Promise<McpTaskCreateResult>;
-  send(
-    principal: McpCallerPrincipal,
-    targetTaskId: string,
-    body: string,
-  ): Promise<void>;
-  update(
-    principal: McpCallerPrincipal,
-    status: "waiting" | "blocked" | "done",
-    body: string,
-  ): Promise<{ note?: string }>;
+function projectSelectOptions(configOptions: readonly AgentConfigOption[]) {
+  return configOptions
+    .filter(
+      (option): option is Extract<AgentConfigOption, { type: "select" }> =>
+        option.type === "select",
+    )
+    .map((option) => ({
+      id: option.id,
+      name: option.name,
+      values: option.options.map(({ value, name }) => ({ value, name })),
+    }));
 }
 
 const TASK_ID = z.string().trim().min(1).max(256);
@@ -177,19 +98,32 @@ function unavailable(): never {
 
 /** Registration inputs that come from the running deployment, not the request. */
 export interface McpToolRegistrationOptions {
-  /**
-   * Configured agent ids from the startup snapshot. The MCP server is built per
-   * request, so `task_create`'s description can be computed against the
-   * deployment that is actually running instead of a static schema.
-   */
-  configuredAgentIds?: readonly string[];
+  /** Neutral directory port for agent_list, agent_get, and host_list. */
+  directoryTools?: DirectoryOps;
+  /** Non-empty gates the presence of `task_create`'s `host` parameter. */
+  configuredHostIds?: readonly string[];
 }
+
+/**
+ * MCP-scoped request principal: pairs the immutable Core `AgentCaller` with
+ * the MCP-only `initializing` handshake window flag.
+ */
+export interface McpToolPrincipal {
+  readonly caller: AgentCaller;
+  readonly initializing: boolean;
+}
+
+/** The subset of `TaskOps` commands registered as MCP tools. */
+export type McpTaskOps = Pick<
+  TaskOps,
+  "list" | "query" | "read" | "cancel" | "create" | "send" | "update"
+>;
 
 /** Register the Agent-facing Task control-plane tools. */
 export function registerMcpTools(
   server: McpServer,
-  principal: McpCallerPrincipal,
-  host?: McpTaskToolHost,
+  principal: McpToolPrincipal,
+  host?: McpTaskOps,
   options: McpToolRegistrationOptions = {},
 ): void {
   /**
@@ -202,11 +136,20 @@ export function registerMcpTools(
     if (principal.initializing) throw new Error("initializing");
   };
 
+  const guardDirectory = (): DirectoryOps => {
+    if (!options.directoryTools) {
+      throw new Error("Directory MCP tools are not configured");
+    }
+    if (principal.initializing) throw new Error("initializing");
+    return options.directoryTools;
+  };
+
   server.registerTool(
     "task_list",
     {
       description:
         "List the current Task, its parent, and its direct children. " +
+        "Remote children carry host and optional unreachable. " +
         "workflowStatus is the last typed update or the runtime turn status " +
         "(`running`, `idle`); it is not a lifecycle terminal. executionState is " +
         "the live runtime (`agent`, `bash`, or `idle`). lastEventAt is the " +
@@ -217,7 +160,14 @@ export function registerMcpTools(
     },
     async () => {
       guard();
-      return jsonContent({ tasks: host!.list(principal) });
+      const result = await host!.list(principal.caller);
+      switch (result.kind) {
+        case "ok":
+          return jsonContent({ tasks: result.items });
+        case "execution_replaced":
+        case "task_not_found":
+          throw new Error(result.kind);
+      }
     },
   );
 
@@ -269,13 +219,28 @@ export function registerMcpTools(
     },
     async ({ task_id, text, range }) => {
       guard();
-      return jsonContent(
-        host!.query(principal, {
-          taskId: task_id ?? undefined,
-          text: text ?? undefined,
-          range: range ?? undefined,
-        }),
-      );
+      const result = await host!.query(principal.caller, {
+        taskId: task_id ?? undefined,
+        text: text ?? undefined,
+        range: range ?? undefined,
+      });
+      switch (result.kind) {
+        case "ok":
+          return jsonContent(toTaskQueryWire(result.data));
+        case "execution_replaced":
+        case "target_not_allowed":
+          throw new Error(result.kind);
+        case "response_too_large":
+          throw new Error(
+            JSON.stringify({
+              error: "response_too_large",
+              required_bytes: result.requiredBytes,
+              limit_bytes: result.limitBytes,
+              max_seq: result.maxSeq,
+              hint: { range: result.hintRange },
+            }),
+          );
+      }
     },
   );
 
@@ -300,17 +265,40 @@ export function registerMcpTools(
     },
     async ({ task_id, seqs }) => {
       guard();
-      return jsonContent(
-        host!.read(principal, { taskId: task_id ?? undefined, seqs }),
-      );
+      const result = await host!.read(principal.caller, {
+        taskId: task_id ?? undefined,
+        seqs,
+      });
+      switch (result.kind) {
+        case "ok":
+          return jsonContent(toTaskReadWire(result.data));
+        case "execution_replaced":
+        case "target_not_allowed":
+          throw new Error(result.kind);
+        case "unknown_seq":
+          throw new Error(
+            JSON.stringify({ error: "unknown_seq", missing: result.missing }),
+          );
+        case "too_many_seqs":
+          throw new Error(`too_many_seqs: maximum is ${result.limit}`);
+        case "response_too_large":
+          throw new Error(
+            JSON.stringify({
+              error: "response_too_large",
+              required_bytes: result.requiredBytes,
+              limit_bytes: result.limitBytes,
+              seqs: result.seqs,
+            }),
+          );
+      }
     },
   );
 
   server.registerTool(
     "task_create",
     {
-      description: buildTaskCreateDescription(options.configuredAgentIds ?? []),
-      inputSchema: {
+      description: TASK_CREATE_DESCRIPTION,
+      inputSchema: z.strictObject({
         title: z
           .string()
           .trim()
@@ -332,11 +320,23 @@ export function registerMcpTools(
           .string()
           .trim()
           .min(1)
+          .refine((value) => !value.includes("@"), "agent must be a bare id")
           .nullable()
           .optional()
           .describe(
             "Execution agent; null or omission inherits the current Task's agent",
           ),
+        ...((options.configuredHostIds?.length ?? 0) > 0
+          ? {
+              host: z
+                .string()
+                .trim()
+                .min(1)
+                .nullable()
+                .optional()
+                .describe(TASK_CREATE_HOST_DESCRIPTION),
+            }
+          : {}),
         model: z
           .string()
           .trim()
@@ -357,19 +357,25 @@ export function registerMcpTools(
           .describe(
             "Thinking level override; null or omission inherits the current Task",
           ),
-      },
+      }),
     },
-    async ({ title, cwd, agent, model, thinking }) => {
+    async ({ title, cwd, agent, host: remoteHost, model, thinking }) => {
       guard();
-      return jsonContent(
-        await host!.create(principal, {
-          title,
-          cwd: cwd ?? undefined,
-          agent: agent ?? undefined,
-          model: model ?? undefined,
-          thinking: thinking ?? undefined,
-        }),
-      );
+      const result = await host!.create(principal.caller, {
+        title,
+        cwd: cwd ?? undefined,
+        agentId: agent ?? undefined,
+        ...(remoteHost == null ? {} : { host: remoteHost as string }),
+        model: model ?? undefined,
+        thinking: thinking ?? undefined,
+        parentId: principal.caller.taskId,
+        source: "agent",
+        opId: randomUUID(),
+      });
+      if (result.kind === "ok") {
+        return jsonContent({ taskId: result.result.task.id });
+      }
+      throw new Error(formatMcpCreateFailure(result));
     },
   );
 
@@ -385,7 +391,32 @@ export function registerMcpTools(
     },
     async ({ target, reason }) => {
       guard();
-      return jsonContent(await host!.cancel(principal, target, reason));
+      const result = await host!.cancel({
+        kind: "agent",
+        principal: principal.caller,
+        targetTaskId: target,
+        reason,
+      });
+      switch (result.kind) {
+        case "ok":
+          return jsonContent(result.outcome);
+        case "not_found":
+          throw new Error("task_not_found");
+        case "target_not_allowed":
+          throw new Error("target_not_allowed");
+        case "execution_replaced":
+          throw new Error("execution_replaced");
+        case "agent_not_ready":
+          throw new Error(`Agent is not ready for task ${result.taskId}`);
+        case "remote_rejected":
+          throw new Error(
+            `Remote task cancel rejected by ${result.host}: ${result.reason}`,
+          );
+        case "remote_unknown":
+          throw new Error(
+            `Remote task cancel result is unknown for ${result.host}: ${result.reason}`,
+          );
+      }
     },
   );
 
@@ -393,7 +424,8 @@ export function registerMcpTools(
     "task_send",
     {
       description:
-        "Queue a durable message to a visible Task. " +
+        "Queue a durable message to a visible Task (local, linked remote child, or this Task's external parent). " +
+        "Accepted means the message is durably queued locally; a linked remote peer receives it via the link outbox. " +
         "It is delivered at the recipient's next turn boundary and wakes it. " +
         "An agent's message to its direct child opens or keeps open the account for that edge once it is delivered.",
       inputSchema: {
@@ -403,8 +435,15 @@ export function registerMcpTools(
     },
     async ({ target, body }) => {
       guard();
-      await host!.send(principal, target, body);
-      return accepted();
+      const result = await host!.send(principal.caller, target, body);
+      switch (result.kind) {
+        case "ok":
+          return accepted();
+        case "execution_replaced":
+        case "task_not_found":
+        case "target_not_allowed":
+          throw new Error(result.kind);
+      }
     },
   );
 
@@ -418,7 +457,7 @@ export function registerMcpTools(
         "Any update satisfies the current turn's account check. The Task is not deleted or closed.",
       inputSchema: {
         status: z
-          .enum(["waiting", "blocked", "done"])
+          .enum(TASK_UPDATE_STATUSES)
           .describe(
             "`done`: the work is complete. `blocked`: progress needs the requester, a human, an external event, missing information, or permission. `waiting`: work continues without the requester, and a Task this one dispatched or its own background work will wake it.",
           ),
@@ -429,8 +468,123 @@ export function registerMcpTools(
     },
     async ({ status, body }) => {
       guard();
-      const { note } = await host!.update(principal, status, body);
-      return jsonContent({ accepted: true, ...(note ? { note } : {}) });
+      const result = await host!.update(principal.caller, status, body);
+      switch (result.kind) {
+        case "ok":
+          return jsonContent({
+            accepted: true,
+            ...(result.note ? { note: result.note } : {}),
+          });
+        case "execution_replaced":
+        case "task_not_found":
+        case "external_parent_link_missing":
+          throw new Error(result.kind);
+      }
     },
+  );
+
+  async function runDirectoryTool<T>(fn: () => Promise<T>): Promise<T> {
+    try {
+      return await fn();
+    } catch (err) {
+      if (err instanceof DirectoryError) {
+        throw new Error(`${err.code}: ${err.message}`, { cause: err });
+      }
+      throw err;
+    }
+  }
+
+  const hostParam = z
+    .string()
+    .trim()
+    .min(1)
+    .nullable()
+    .optional()
+    .describe("Configured Host name; omit or use null for local");
+
+  server.registerTool(
+    "agent_list",
+    {
+      description:
+        "List configured execution agents on the local instance or a configured remote Host. Read-only; never starts any agent process.",
+      inputSchema: { host: hostParam },
+    },
+    async ({ host: targetHost }) =>
+      runDirectoryTool(async () => {
+        const directory = guardDirectory();
+        const normalizedHost = targetHost ?? undefined;
+        const result = await directory.listAgents(
+          principal.caller,
+          normalizedHost,
+        );
+        return jsonContent({
+          host: normalizedHost ?? null,
+          default_agent_id: result.defaultAgentId,
+          agents: result.agents.map((entry) => ({
+            agent_id: entry.id,
+            name: entry.info?.name ?? null,
+            version: entry.info?.version ?? null,
+          })),
+        });
+      }),
+  );
+
+  server.registerTool(
+    "agent_get",
+    {
+      description:
+        "Get details and selectable configuration options (such as model and thinking) for one configured agent on the local instance or a configured remote Host. " +
+        "When the process has not yet observed options, this triggers a probe that may start the agent process and take several seconds; reads return the process's in-memory snapshot, which real sessions may update.",
+      inputSchema: {
+        agent_id: z.string().trim().min(1).describe("Configured bare agent id"),
+        host: hostParam,
+      },
+    },
+    async ({ agent_id, host: targetHost }) =>
+      runDirectoryTool(async () => {
+        const directory = guardDirectory();
+        const normalizedHost = targetHost ?? undefined;
+        const current = await directory.getAgent(
+          principal.caller,
+          agent_id,
+          normalizedHost,
+        );
+        const resolved =
+          current.configOptions === null
+            ? await directory.probeAgent(
+                principal.caller,
+                agent_id,
+                normalizedHost,
+              )
+            : current;
+        return jsonContent({
+          host: normalizedHost ?? null,
+          agent_id: resolved.id,
+          name: resolved.info?.name ?? null,
+          version: resolved.info?.version ?? null,
+          options: projectSelectOptions(resolved.configOptions ?? []),
+        });
+      }),
+  );
+
+  server.registerTool(
+    "host_list",
+    {
+      description:
+        "List remote Hosts configured on this instance with their current connection state. Read-only; never starts any agent process.",
+      inputSchema: {},
+    },
+    async () =>
+      runDirectoryTool(async () => {
+        const hosts = await guardDirectory().listHosts(principal.caller);
+        return jsonContent({
+          hosts: hosts.map(({ name, state, reason, since }) => ({
+            name,
+            state,
+            ...(reason ? { reason } : {}),
+            since,
+          })),
+        });
+      }),
   );
 }

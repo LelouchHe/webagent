@@ -38,6 +38,15 @@ cmd = "copilot --acp"
 # [agents.opencode]
 # cmd = "opencode acp"
 
+# Other WebAgent instances this one connects to (optional; none by default).
+# The table key is the host name used in `agent@host`:
+# lowercase letters, digits, and dashes. `token` is a literal token issued by that host, or a
+# `!command` whose trimmed output is the token, run on each connection.
+# The other host needs no matching entry.
+# [hosts.workstation]
+# url = "http://127.0.0.1:6800"
+# token = "!security find-generic-password -a webagent-workstation -w"
+
 [limits]
 # Max bash output stored in DB per command (bytes, default 1 MB)
 bash_output = 1_048_576
@@ -57,6 +66,11 @@ cancel_timeout = 10_000
 # for this long during a running turn, or after it reported `waiting` with no
 # wake source the runtime can see.
 silence_timeout = 15
+
+# Offline remote message handoff timeout (minutes, default 10, max 1440). While a
+# hub link has no active watch, queued outbound messages not yet handed off to the
+# peer fail after this duration and notify the sender.
+remote_delivery_timeout = 10
 
 # Max recent paths shown in the /new and + path pickers (default 10, 0 = show all)
 recent_paths = 10

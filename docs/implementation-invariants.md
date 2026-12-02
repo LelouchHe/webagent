@@ -44,7 +44,7 @@ The operational form of that sentence:
 - **At most one current execution binding per live task, globally** — not one
   per agent. `agent_sessions` still carries a per-`(agent_key, task_id)` unique
   index, so the constraint is enforced at the application write boundary
-  (`attach` / `replace` / `detach` in `src/store.ts`), not by the schema. A
+  (`attach` / `replace` / `detach` in `src/store/tasks.ts`), not by the schema. A
   rotation replaces the binding; it never adds another one. *Why:* two bindings
   for one task means two executions writing one transcript and two answers to
   "who owns this task". Tombstones kept for a share and an unmaterialized Root
@@ -139,19 +139,20 @@ The operational form of that sentence:
   string, an effort level); carrying them over silently asks the new agent for
   something it may not support, and an unclear replacement falls back to the
   agent's shared schema cache, i.e. another task's session.
-- **A read may write the execution config columns; it may not move an owner.**
-  A detail or snapshot read starts a background warm, and a task whose binding
+- **Only an explicitly warmed read may write the execution config columns; it
+  may not move an owner.** `GET /api/v1/tasks/:id?warm=1` or
+  `.../snapshot?warm=1` starts a background warm, and a task whose binding
   agent is configured but whose execution slot is unmaterialized (an earlier
   takeover, or an exit's replacement Root whose wake-up failed after its commit) is
   materialized by that warm. The session it creates
   reports its own execution config, and adoption records it for the columns the
-  task has no value of its own — so a plain GET can turn `model: null` into the
-  agent's reported value. The same read never takes a task over from an agent
+  task has no value of its own — so an explicit warm can turn `model: null`
+  into the agent's reported value. The same request never takes a task over from an agent
   that left the configuration: a read must answer while the agent is gone, so
   the takeover stays an operation's job (next use or explicit `/clear`).
-  *Why:* the alternative — refusing to write from a read — leaves an
-  unmaterialized task's reads forever unknown, and a fresh session's report is
-  the only honest default. What must not leak from a read is a binding change.
+  Plain reads do not start that warm and do not write. *Why:* callers can
+  choose the materialization and config-write effect explicitly, while the
+  read itself never changes a binding.
 - **A new task may name its agent; an existing task's binding is never chosen
   by a caller.** Creating a child for a different agent than its parent is a
   declared environment, so the parent-binding guard is skipped only there, and
@@ -162,9 +163,9 @@ The operational form of that sentence:
   for one.** Listing, reading a task, its snapshot, attachments, shares, and
   deletion return while the binding agent is missing, dead, or no longer
   configured, and they return immediately: no fixed bound is involved. A read
-  *may* start a warm-up — an opened task starts its agent so the schema and
-  commands can be reported — but that runs in the background and never decides
-  the response. When it finishes, the restored facts are published to that
+  starts a warm-up only when the caller sends `warm=1` — an opened browser
+  task does so to obtain the schema and commands — and it runs in the
+  background without deciding the response. When it finishes, the restored facts are published to that
   task's subscribers as `task_runtime_warmed`, which is the only compensation a
   cold client gets. A failed warm-up is silent, and a warm-up that outlived a
   rotation is refused before publishing (same task, same binding agent, same
@@ -172,7 +173,7 @@ The operational form of that sentence:
   compact, create, approve, reload, explicit `/clear`) resolve one, and they
   fail with the rescue path (`POST /clear { agentId }`) instead of falling back
   to another agent's process. A write that needs the execution ready *waits*
-  for the warm-up/restore a read started (`ensureResumed` shares one resume per
+  for the warm-up/restore an explicit read started (`ensureResumed` shares one resume per
   task) instead of reporting it as busy; only destructive operations (`/clear`,
   delete, Root exit) refuse while restoring, because they would replace the
   execution that is being loaded. *Why:* a real CLI replays history on restore, so any fixed wait is
@@ -215,29 +216,7 @@ The operational form of that sentence:
 
 ## Architecture Notes
 
-- **Single bridge**: One bridge instance per server, multiple tasks multiplexed over it.
-- **Handshake protocol version is checked**: `bridge.start()` refuses an agent whose `InitializeResponse.protocolVersion` is not exactly `PROTOCOL_VERSION`, on the same path as a refused handshake — the child process is reaped, the bridge stays not-ready, and the error names the version the agent reported. *Why:* `protocolVersion` is the only signal that says which event stream we will be reading, so an unknown version means every later render and persisted row would be an interpretation we cannot defend; a failed start is diagnosable, a silent mis-read is not. Capability gates (below) describe drift *within* v1; this refuses a different protocol.
-- **Busy→idle unfinished-work recovery**: `TaskManager.syncBusy()` is the single normal state edge for recovery. When a task transitions from busy to idle, it schedules one microtask through its private `scheduleUnfinishedWorkRecovery()` helper if queued collaboration deliveries remain; the recovery drains deliveries and never submits a handoff reminder. Per-task deduplication prevents re-entry loops, and deletion/reset/rotation guards prevent work from being started during cleanup. The condition is intentionally independent of which busy source just ended, so new busy sources cannot silently strand work. **Reload exception:** `bridge.restart()` intentionally clears busy state directly while the ACP bridge is unavailable and cancels pending submissions; it does not submit recovery during restart, and queued work waits for the next explicit interaction/drain after the bridge is ready.
-- **Directed dispatch closure**: The directed-dispatch obligation mechanism — the one-account rule, the arming predicate, the record's identities and fact vocabulary, settlement, recovery, and notices — is documented in [`task-obligations.md`](./task-obligations.md). The runtime records and reports facts and never concludes for the accountable party; see [Task semantic authority](#task-semantic-authority) above.
-- **Agent reload**: `bridge.restart()` kills and re-spawns the agent subprocess without restarting the server. Cancels active prompts, flushes buffers, cleans up state. Tasks restore lazily via `ensureResumed()`. Triggered by `/reload` slash command or `POST /api/v1/bridge/reload`. Retries start 3× with exponential backoff.
-- **Task restore**: `bridge.loadSession()` restores ACP context after server restart, preferring advertised `session/resume` over advertised `session/load`. Capability gates come from `InitializeResponse.agentCapabilities`, with resume/retirement under `sessionCapabilities`; neither restore capability means a user-actionable failure, never a fresh session. During restore, `restoringTasks` Set suppresses duplicate transcript storage/broadcast.
-- **On-demand tasks**: No pre-warming. Tasks created via `+` / autocomplete, auto-resumed on page open.
-- **Model inheritance**: A newly created task inherits the current task's saved model when available; restored tasks keep their own persisted model. Mode is NOT inherited — new tasks always start in agent mode.
-- **Auto-resume**: Frontend resumes the most recent task with user-originated input on page open (no hash → fetch `/api/v1/tasks` → choose the first `hasUserInput` task); Root is the fallback when no task has user input.
-- **Event aggregation**: `message_chunk` / `thought_chunk` are buffered in memory, flushed to DB as full `assistant_message` / `thinking` on boundaries (tool_call, plan, prompt_done).
-- **Silent sessions**: The bridge's silent-session variant suppresses normal UI events for internally created sessions and for the temporary text capture behind compact summarization. Silence is an execution property, not a creation property: a session mapped to a real Task is never silent, so a persisted, user-visible Task keeps streaming and persisting from its first prompt. Suppressing a Task's *creation announcement* is a separate decision (`announce: false`, used by inbox consume); it must not also mute the execution. `promptForText` restores whatever silence a session already had instead of unmuting it when the capture ends. Automatic task-title generation was removed; titles come from creation (`+<title>`, `/rename`) or default to the task id.
-- **Multi-client broadcast**: Events broadcast to all WS clients. Permission responses, user messages, bash output sync across devices. `broadcast()` supports sender exclusion.
-- **PWA**: Minimal service worker (no offline cache), manifest.json, installable to home screen.
-- **Web Push**: VAPID-based push notifications via `web-push`. Global task-level visibility suppression: if any client is actively viewing a task, push is suppressed for that task across all endpoints/devices. Subscriptions stored in SQLite. Notifiable events: `permission_request`, `prompt_done`, `bash_done`. Note: Web Push is browser-specific; other client types would need their own notification mechanism. These endpoints live under `/api/beta/` to reflect their experimental, browser-specific nature.
-  - **Global task visibility**: Each SSE client registers its push endpoint via `/api/beta/push/register-client` on connect and reports its current task via `POST /api/beta/clients/:clientId/visibility` with `{ visible: boolean, taskId?: string }`. `sendToAll()` checks globally whether **any** client is both visible and viewing the notification's task — if so, push is suppressed for **all** endpoints. This means: laptop viewing task A → phone also won't buzz for task A. But task B completing in the background still pushes to all devices.
-  - **Visibility reporting**: The frontend reports visibility on three occasions: (1) SSE connect, (2) `visibilitychange` event, (3) task switch (`task_created` handler). All three include the current `state.taskId`. A client with no task set does not suppress any push.
-  - **Subscription cleanup**: Stale endpoints are auto-removed in two ways: (1) 410 Gone responses are removed immediately; (2) any other error that occurs 5 consecutive times removes the subscription (`MAX_CONSECUTIVE_FAILURES` in `push-service.ts`). A single successful send resets the counter. This prevents expired tokens (e.g. WNS returning 403) from spamming logs indefinitely.
-  - **Troubleshooting lost notifications**: If a client stops receiving push notifications, run `/notify off` then `/notify on` to re-subscribe with a fresh endpoint. Old endpoints may have been auto-cleaned after repeated failures.
-  - **Activating push on a new device**:
-    1. **iOS**: Install PWA to home screen (Add to Home Screen) — Safari tabs don't support Push API.
-    2. Open the app and type `/notify on`. The browser will prompt for notification permission — allow it.
-    3. If notifications stop working after a server update or VAPID key change, re-install the PWA (delete from home screen, re-add), then `/notify on` again. Simply toggling `/notify off` → `/notify on` may not be enough if the Service Worker cache is stale.
-  - **iOS PWA quirks**: Apple's push service (`web.push.apple.com`) rejects VAPID subjects with `localhost` domains (`403 BadJwtToken`) — use a real-looking email like `mailto:noreply@example.com`. When changing `push.vapid_subject`, delete `data/vapid.json` to regenerate keys, then all clients must re-subscribe.
+Runtime behavior notes now live with the part they describe: execution (handshake, reload, restore, silent sessions) and domain behavior (unfinished-work recovery, model inheritance) in [Server Architecture](./architecture/server.md), Web Push in [Server Architecture: Web Push](./architecture/server.md#web-push), auto-resume in [Client Architecture](./architecture/client.md#hash-routing), and push setup in [Features](./features.md#push-notifications).
 
 ## ACP config choices and model identity
 
@@ -275,9 +254,9 @@ When the agent reads a user-uploaded attachment, it sees and emits the internal 
 - **Storage invariant**: the `events` table stores raw ACP data. `tool_call.title`, `tool_call.rawInput.path`, and `permission_request.title` all keep the uuid path as agent emitted them. Ops `SELECT data FROM events` sees ground truth.
 - **Egress invariant**: every code path that ships event data to a client passes it through `enrichEventForDisplay` (`src/attachment-labels.ts`), which substring-replaces internal paths with `<displayName> [#<id4>]` (e.g. `report.pdf [#abc1]`). The `[#<id4>]` suffix is unconditional — disambiguates duplicates and gives users a stable reference anchor; no collision detection needed.
 - **Two chokepoints**:
-  - **Live** (`SseManager.sendEvent` in `src/sse-manager.ts`): a label-map provider is wired at server boot (`server.ts`); every event passing through SSE — including direct `sendEvent` calls like `Last-Event-ID` replay — goes through `enrichEventForDisplay` before serialization.
-  - **Replay** (`enrichStoredEventsForDisplay` helper): `routes.ts` history GET and `share/routes.ts` viewer paths call this on `store.getEvents()` results before sending. JSON-string-level rewrite, parallel to `reSignAttachmentUrlsInJson` in `auth.ts`.
-- **Cache** (`TaskManager.getLabelMap` / `invalidateLabelCache`): per-task `Map<realpath|basename, label>`, lazy-built on first egress, invalidated on attachment INSERT (`routes.ts`) and task DELETE. Restart-safe: empty on cold start, rebuilt µs-fast.
+  - **Live** (`SseManager.sendEvent` in `src/sse-manager.ts`): a label-map provider is wired at server boot (`server.ts`); every ephemeral event passing through SSE goes through `enrichEventForDisplay` before serialization. Persisted rows are enriched by `projectStoredEvents` before feed publication.
+  - **Replay** (`enrichStoredEventsForDisplay` helper): `src/task-reads.ts` history GET and `src/share/routes.ts` viewer paths call this on `store.getEvents()` results before sending. JSON-string-level rewrite, parallel to `reSignAttachmentUrlsInJson` in `auth.ts`.
+- **Cache** (`TaskManager.getLabelMap` / `invalidateLabelCache`): per-task `Map<realpath|basename, label>`, lazy-built on first egress, invalidated on attachment INSERT (`src/http/attachments.ts` via `AttachmentMetaPort`) and task DELETE. Restart-safe: empty on cold start, rebuilt µs-fast.
 - **Critical safety invariant — never rewrite `permission_request.rawInput`**: the F2 attachment auto-approve in `src/attachment-interceptor.ts` reads `rawInput.path` for realpath-equality checks. Rewriting it to a label string would silently break the security gate. Tests in `test/attachment-labels.test.ts` and `test/routes-attachment-labels.test.ts` lock this down.
 - **Untouched fields**: `permission_request.rawInput`, `permission_request.locations[].path` (ACP protocol, not user-visible), `user_message.attachments[].displayName` (`<a class="user-file" download>` link, different modality). Frontend has zero changes — the rewrite happens entirely server-side.
 - **Precedent**: this is the same egress-mutation pattern as `reSignAttachmentUrlsInJson` (re-sign image URLs at egress so 1h-old stored URLs render again). Keep them aligned in mental model: storage is raw, every display path mutates on the way out.
@@ -289,10 +268,10 @@ Bearer token authentication is **required**. Server refuses to start when `data/
 Quick reference for code-level work:
 
 - Whitelist lives in `src/auth-middleware.ts` (`WHITELIST` array). Adding a new public path = appending an entry there.
-- HTML entrypoint registry in `src/routes.ts` (`HTML_ENTRYPOINTS`) drives both static-file serving AND CSP injection. Adding a new HTML page means adding to that array; the three guard tests (`test/csp.test.ts`, `test/html-entrypoints.test.ts`, `test/inline-assets.test.ts`) will fail loudly otherwise.
-- **Read scope is an allowlist.** `READ_SCOPE_PATHS` / `isReadScopeAllowedPath` in `src/auth-middleware.ts` is the only place a `read` token becomes authorized; every route outside it is denied before dispatch. Adding a read endpoint for external consumers means appending an entry deliberately. `read` calls to `GET /api/v1/tasks/:id` and `/snapshot` must never warm an execution.
-- **The task list never touches execution; stored history is scope-dependent.** `GET /api/v1/tasks` never materializes, warms, or resumes anything for any scope. `GET /api/v1/tasks/:id/events` never touches execution either, but only a `read` token is side-effect free: it returns persisted rows without flushing thinking/assistant buffers or advancing `seq`. An `api`/`admin` read keeps the UI's existing flush behavior and is tracked as a known issue. `test/read-scope.test.ts` guards both the read-token purity and the api-scope control.
-- **What “read pure” covers.** A `read` token writes no task, event, execution, or config row: list, the detail projection (including the legacy model-identity canonicalization, which is display-only for this scope), events, status, and permissions. Accepted non-task metadata: authentication updates token `lastUsedAt`, and normal egress work may fill in-memory display caches (for example attachment labels). `GET /api/v1/tasks/:id/snapshot` is not in the read allowlist because that path may warm an execution.
+- HTML entrypoint registry in `src/http/static.ts` (`HTML_ENTRYPOINTS`, re-exported from `src/http/index.ts`) drives both static-file serving AND CSP injection. Adding a new HTML page means adding to that array; the three guard tests (`test/csp.test.ts`, `test/html-entrypoints.test.ts`, `test/inline-assets.test.ts`) will fail loudly otherwise.
+- **Scopes gate routes, not read parameters.** Host scope remains an explicit route allowlist. Read side effects are selected uniformly by query parameters after a caller has access to a route.
+- **The task list never touches execution; read side effects are explicit.** `GET /api/v1/tasks` never materializes, warms, or resumes anything for any scope. Plain task detail, snapshot, and events reads are side-effect free for every scope: no warm, buffer flush, event/`seq` advance, or stored-model write-back. `warm=1` opts into the existing background restore.
+- **What “read pure” covers.** A default task read writes no task, event, execution, or config row: list, detail, events, snapshot, status, and permissions. Stored model values are projected for display without write-back. Accepted non-task metadata: authentication updates token `lastUsedAt`, and normal egress work may fill in-memory display caches (for example attachment labels).
 - **Archive is structure, not state.** A live, parentless, non-Root task and its subtree are an archived tree; there is no column or table to consult. See [Task Lifecycle](./task-lifecycle.md#archived-trees).
 - Whichever request authenticates first puts the principal on the request; scope gates read it from there. The SSE ticket carries the same scope.
 - Frontend token storage key is `wa_token`, exported as `TOKEN_STORAGE_KEY` from `public/js/login-core.ts`. Never hardcode the literal — import the constant.
@@ -342,8 +321,8 @@ Keep this distinction clear in docs and code discussions: some missing capabilit
 ## Frontend Conventions
 
 - **esbuild bundling** — Frontend source is TypeScript in `public/js/*.ts`. `scripts/build.js` bundles via esbuild with `splitting: true`, emitting `dist/js/app.[hash].js` + `chunk.[hash].js` (shared deps, including hljs which is dynamically imported). CSS is content-hashed. Dev mode (`--dev`) outputs to `dist-dev/` without minification on the entry but still produces hashed chunks (esbuild requires unique chunk names); `--watch` adds live rebuild. `marked` + `dompurify` are installed as npm deps and bundled into the app — no CDN scripts in `index.html`. Prod builds retain the 2 newest hashed `app.*.js` / `login.*.js` / `styles.*.css` in `dist/` so in-flight page loads during an upgrade can still fetch their pinned version. **Chunk prune is reachability-aware**: any `chunk.*.js` referenced by a retained app/login bundle is kept regardless of mtime — never delete chunks by mtime alone or in-flight tabs will 404 on lazy import. The build also injects `<link rel="modulepreload" href="/js/chunk.*.js">` into `index.html` for every chunk the app statically imports, so the browser fetches them in parallel with `app.js` (lazy `import()` of hljs hits the preload cache for near-zero perceived delay).
-- **Cache-Control** — `routes.ts` static file handler has three buckets: (1) hashed app/login bundles (`*.[8+ hex].{js,css}`) → `Cache-Control: public, max-age=31536000, immutable`; (2) `/lib/**` vendored third-party assets (SHA-pinned upstream, treated as immutable by content even though the URL is unhashed) → same immutable header; (3) everything else (`index.html`, `manifest.json`, `sw.js`, icons, favicon) → `Cache-Control: no-cache` (revalidate every request). `.wasm` files are served with `Content-Type: application/wasm` so `WebAssembly.compileStreaming` works; without it the browser silently falls back to `ArrayBuffer` instantiation which re-fetches the bytes a second time.
-- **Module structure** — `public/js/state.ts` (shared state + DOM refs), `render.ts` (UI helpers + theme), `events.ts` (WS event dispatch + history), `commands.ts` (slash commands + autocomplete), `attachments.ts` (attach/paste, image + file), `input.ts` (send/keyboard), `connection.ts` (WS lifecycle), `app.ts` (boot entry).
+- **Cache-Control** — `src/http/static.ts` static file handler has three buckets: (1) hashed app/login bundles (`*.[8+ hex].{js,css}`) → `Cache-Control: public, max-age=31536000, immutable`; (2) `/lib/**` vendored third-party assets (SHA-pinned upstream, treated as immutable by content even though the URL is unhashed) → same immutable header; (3) everything else (`index.html`, `manifest.json`, `sw.js`, icons, favicon) → `Cache-Control: no-cache` (revalidate every request). `.wasm` files are served with `Content-Type: application/wasm` so `WebAssembly.compileStreaming` works; without it the browser silently falls back to `ArrayBuffer` instantiation which re-fetches the bytes a second time.
+- **Module structure** — see [Client Architecture: Module Structure](./architecture/client.md#module-structure).
 - **Shared code** — Frontend imports types (`AgentEvent`, `ConfigOption`) from `src/types.ts`. Display constants (`TOOL_ICONS`, `PLAN_STATUS_ICONS`) live in `public/js/constants.ts` alongside other frontend modules. esbuild resolves cross-directory type imports at bundle time.
 - **Terminal aesthetic** — monospace fonts, `^C` / `^U` style button labels, `*` git-branch-style task markers.
 - **Keyboard shortcuts** — `Ctrl+C` cancel (smart: native copy when text selected), `Ctrl+U` upload. Enter always sends input (never cancels, never selects menu item). Tab fills menu selection into input without executing. Click/tap on menu item = fill + send.

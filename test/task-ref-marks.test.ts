@@ -1,7 +1,7 @@
 import { describe, it, before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { setupDOM, teardownDOM, resetState } from "./frontend-setup.ts";
-import { buildCollaborationBroadcast } from "../src/collaboration-message.ts";
+import { buildCollaborationSystemMessage } from "../src/collaboration-message.ts";
 
 /**
  * A row that names another task keeps naming it after it is renamed or
@@ -131,6 +131,47 @@ describe("task-reference marks", () => {
       // A delete learned from the stream without a list is still no claim.
       marks.noteTaskDeleted("child");
       assertLive(refSpan(row), "@child");
+    });
+
+    it("treats a listed remote child as existing, but not as a local task", async () => {
+      const previous = globalThis.fetch;
+      globalThis.fetch = async () =>
+        new Response(
+          JSON.stringify([
+            { id: "root", title: null, parent_id: null },
+            {
+              id: "remote-known",
+              host: "owner",
+              parent_id: "root",
+              title: "remote-child",
+            },
+            {
+              id: "remote-untitled",
+              host: "owner",
+              parent_id: "root",
+              title: null,
+              unreachable: true,
+            },
+          ]),
+        );
+      try {
+        const tasks = await topology.loadTaskList();
+        assert.deepEqual(
+          tasks.map((task) => task.id),
+          ["root"],
+        );
+      } finally {
+        globalThis.fetch = previous;
+      }
+      assertLive(
+        refSpan(renderCreatedRow("remote-known", "remote-child")),
+        "@remote-child",
+      );
+      // No mirrored title yet: unknown, never struck.
+      assert.equal(
+        view(refSpan(renderCreatedRow("remote-untitled", "other"))).state,
+        null,
+      );
     });
 
     it("leaves a live reference completely unmarked", () => {
@@ -593,18 +634,19 @@ describe("task-reference marks", () => {
       // A second client watching the source task: row and delete both arrive live.
       state.taskId = "a";
       snapshot({ a: "a", b: "b" });
-      events.handleEvent(
-        buildCollaborationBroadcast({
+      events.handleEvent({
+        type: "system_message",
+        taskId: "a",
+        ...buildCollaborationSystemMessage({
           messageId: "m1",
           sourceTaskId: "a",
           sourceLabel: "a",
           targetTaskId: "b",
           targetLabel: "b",
           role: "source",
-          taskId: "a",
           body: "hello",
         }),
-      );
+      });
       const row = dom.messages.querySelector(
         ".system-msg",
       ) as HTMLElement | null;

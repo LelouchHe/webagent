@@ -4,8 +4,8 @@ import http from "node:http";
 import { mkdtempSync, rmSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { Store } from "../src/store.ts";
-import { createRequestHandler } from "../src/routes.ts";
+import { Store } from "../src/store/index.ts";
+import { createTestRequestHandler as createRequestHandler } from "./fixtures.ts";
 import { SseManager } from "../src/sse-manager.ts";
 
 function req(
@@ -42,6 +42,7 @@ describe("GET /api/v1/messages — list + single", () => {
     writeFileSync(join(publicDir, "index.html"), "<h1>t</h1>");
     store = new Store(tmpDir);
     const handler = createRequestHandler({
+      attachmentSecret: Buffer.alloc(32, 7),
       sseManager: new SseManager(),
       store,
       publicDir,
@@ -121,7 +122,7 @@ describe("GET /api/v1/messages — list + single", () => {
     const body = JSON.parse(res.body);
     assert.equal(body.id, "abc");
     assert.equal(body.body, "hello world");
-    assert.equal(body.from_ref, "cron:nightly");
+    assert.equal(body.fromRef, "cron:nightly");
   });
 
   it("GET /api/v1/messages/:id returns 404 for unknown id", async () => {

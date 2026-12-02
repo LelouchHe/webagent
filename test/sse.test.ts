@@ -4,11 +4,12 @@ import http from "node:http";
 import { mkdtempSync, rmSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { Store } from "../src/store.ts";
-import type { TaskManager } from "../src/task-manager.ts";
-import { createTaskManager } from "../src/task-manager.ts";
+import { Store } from "../src/store/index.ts";
+import type { TaskManager } from "../src/task/index.ts";
+import { createTaskManager } from "../src/task/index.ts";
 import { SseManager } from "../src/sse-manager.ts";
-import { createRequestHandler } from "../src/routes.ts";
+import { createTestRequestHandler as createRequestHandler } from "./fixtures.ts";
+import { createLocalTaskOps } from "./fixtures.ts";
 import type { ConfigOption } from "../src/types.ts";
 import type { AgentBridge } from "../src/bridge.ts";
 function makeRequest(
@@ -16,6 +17,7 @@ function makeRequest(
   method: string,
   path: string,
   body?: string,
+  extraHeaders?: Record<string, string>,
 ): Promise<{
   status: number;
   body: string;
@@ -28,7 +30,7 @@ function makeRequest(
         port,
         path,
         method,
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...extraHeaders },
       },
       (res) => {
         let data = "";
@@ -131,6 +133,7 @@ function createMockBridge() {
     denyPermission: async () => {},
     restart: (async () => {}) as AgentBridge["restart"],
     reloading: false,
+    probeConfigOptions: async () => [],
   };
 }
 
@@ -170,8 +173,10 @@ describe("SSE REST API", () => {
     tasks.attachExecutionBridge(mockBridge);
 
     const handler = createRequestHandler({
+      attachmentSecret: Buffer.alloc(32, 7),
       store,
       tasks,
+      taskOps: createLocalTaskOps({ store, tasks }),
       publicDir,
       dataDir: tmpDir,
       limits: { bash_output: 1024, image_upload: 1024 },
@@ -308,115 +313,7 @@ describe("SSE REST API", () => {
     });
   });
 
-  describe("GET /api/v1/tasks/:id/events/stream (per-task)", () => {
-    it("only receives events for its task", async () => {
-      const id1 = await createTask();
-      const id2 = await createTask();
-
-      const sse = openSse(port, `/api/v1/tasks/${id1}/events/stream`);
-      sseCleanups.push(sse.close);
-      await sse.response;
-      await waitFor(() => sse.events.length >= 1);
-
-      // Broadcast events from both tasks
-      sseManager.broadcast({
-        type: "message_chunk",
-        taskId: id1,
-        text: "mine",
-      });
-      sseManager.broadcast({
-        type: "message_chunk",
-        taskId: id2,
-        text: "other",
-      });
-
-      // Short wait to let any *erroneous* cross-task events leak through.
-      // Both broadcasts are synchronous; a bug leaking id2 to id1 would be
-      // observable within a tick. Keep short to avoid slowing the suite.
-      await new Promise((r) => setTimeout(r, 20));
-      // Should only have connected + the event for id1
-      const dataEvents = sse.events.slice(1).map((e) => JSON.parse(e));
-      assert.equal(dataEvents.length, 1);
-      assert.equal(dataEvents[0].taskId, id1);
-      assert.equal(dataEvents[0].text, "mine");
-    });
-
-    it("returns 404 for unknown task", async () => {
-      const res = await makeRequest(
-        port,
-        "GET",
-        "/api/v1/tasks/nonexistent/events/stream",
-      );
-      assert.equal(res.status, 404);
-    });
-
-    it("replays events from Last-Event-ID", async () => {
-      const id = await createTask();
-
-      // Store some events
-      store.saveEvent(
-        id,
-        "user_message",
-        { text: "msg1" },
-        { from_ref: "user" },
-      );
-      const evt2 = store.saveEvent(
-        id,
-        "assistant_message",
-        { text: "reply1" },
-        { from_ref: "agent" },
-      );
-      store.saveEvent(
-        id,
-        "user_message",
-        { text: "msg2" },
-        { from_ref: "user" },
-      );
-
-      // Connect with Last-Event-ID pointing to evt2's seq
-      const sse = openSse(port, `/api/v1/tasks/${id}/events/stream`, {
-        lastEventId: String(evt2.seq),
-      });
-      sseCleanups.push(sse.close);
-      await sse.response;
-      await waitFor(() => sse.events.length >= 2); // connected + 1 replayed event
-
-      const replayed = sse.events.slice(1).map((e) => JSON.parse(e));
-      assert.equal(replayed.length, 1);
-      assert.equal(replayed[0].type, "user_message");
-      assert.ok(
-        JSON.parse(replayed[0].data ?? "{}").text === "msg2" ||
-          replayed[0].text === "msg2",
-      );
-    });
-
-    it("replays events with seq as SSE id", async () => {
-      const id = await createTask();
-      const evt1 = store.saveEvent(
-        id,
-        "user_message",
-        { text: "test" },
-        { from_ref: "user" },
-      );
-
-      // Use Last-Event-ID=0 to get all events replayed with id: field
-      const sse = openSse(port, `/api/v1/tasks/${id}/events/stream`, {
-        lastEventId: "0",
-      });
-      sseCleanups.push(sse.close);
-      await sse.response;
-      await waitFor(() => sse.rawChunks.length >= 1);
-
-      const allRaw = sse.rawChunks.join("");
-      // Replayed events should include id: field with their seq number
-      assert.ok(
-        allRaw.includes(`id: ${evt1.seq}`),
-        "Replayed SSE events should include id field with seq",
-      );
-    });
-  });
-
-  describe("POST /api/beta/clients/:clientId/visibility", () => {
+  describe("POST /api/v1/clients/:clientId/visibility", () => {
     it("updates client visibility", async () => {
       const sse = openSse(port, "/api/v1/events/stream");
       sseCleanups.push(sse.close);
@@ -429,24 +326,15 @@ describe("SSE REST API", () => {
       const res = await makeRequest(
         port,
         "POST",
-        `/api/beta/clients/${clientId}/visibility`,
-        JSON.stringify({ visible: true }),
+        `/api/v1/clients/${clientId}/visibility`,
+        JSON.stringify({ taskIds: [] }),
+        { "X-Visibility-Rev": "1" },
       );
       assert.equal(res.status, 200);
       assert.deepEqual(JSON.parse(res.body), { ok: true });
     });
 
-    it("returns 404 for unknown clientId", async () => {
-      const res = await makeRequest(
-        port,
-        "POST",
-        "/api/beta/clients/unknown/visibility",
-        JSON.stringify({ visible: true }),
-      );
-      assert.equal(res.status, 404);
-    });
-
-    it("returns 400 for missing visible field", async () => {
+    it("returns 400 when X-Visibility-Rev header is missing", async () => {
       const sse = openSse(port, "/api/v1/events/stream");
       sseCleanups.push(sse.close);
       await sse.response;
@@ -456,7 +344,33 @@ describe("SSE REST API", () => {
       const res = await makeRequest(
         port,
         "POST",
-        `/api/beta/clients/${clientId}/visibility`,
+        `/api/v1/clients/${clientId}/visibility`,
+        JSON.stringify({ taskIds: [] }),
+      );
+      assert.equal(res.status, 400);
+    });
+
+    it("returns 404 for unknown clientId", async () => {
+      const res = await makeRequest(
+        port,
+        "POST",
+        "/api/v1/clients/unknown/visibility",
+        JSON.stringify({ taskIds: [] }),
+      );
+      assert.equal(res.status, 404);
+    });
+
+    it("returns 400 for missing taskIds field", async () => {
+      const sse = openSse(port, "/api/v1/events/stream");
+      sseCleanups.push(sse.close);
+      await sse.response;
+      await waitFor(() => sse.events.length >= 1);
+      const clientId = JSON.parse(sse.events[0]).clientId;
+
+      const res = await makeRequest(
+        port,
+        "POST",
+        `/api/v1/clients/${clientId}/visibility`,
         JSON.stringify({}),
       );
       assert.equal(res.status, 400);
@@ -472,13 +386,13 @@ describe("SSE REST API", () => {
       const res = await makeRequest(
         port,
         "POST",
-        `/api/beta/clients/${clientId}/visibility`,
+        `/api/v1/clients/${clientId}/visibility`,
         "bad",
       );
       assert.equal(res.status, 400);
     });
 
-    it("accepts optional taskId in visibility update", async () => {
+    it("accepts taskIds list in visibility update", async () => {
       const sse = openSse(port, "/api/v1/events/stream");
       sseCleanups.push(sse.close);
       await sse.response;
@@ -488,8 +402,9 @@ describe("SSE REST API", () => {
       const res = await makeRequest(
         port,
         "POST",
-        `/api/beta/clients/${clientId}/visibility`,
-        JSON.stringify({ visible: true, taskId: "task-123" }),
+        `/api/v1/clients/${clientId}/visibility`,
+        JSON.stringify({ taskIds: ["task-123"] }),
+        { "X-Visibility-Rev": "1" },
       );
       assert.equal(res.status, 200);
       assert.deepEqual(JSON.parse(res.body), { ok: true });
@@ -530,8 +445,8 @@ describe("SSE REST API", () => {
       assert.equal(heartbeats[0], "event: heartbeat\ndata: {}\n\n");
     });
 
-    describe("global broadcasts", () => {
-      it("delivers inbox count changes to task-scoped clients", () => {
+    describe("broadcasts", () => {
+      it("delivers inbox count changes to every client", () => {
         const sse = new SseManager();
         const chunks: string[] = [];
         const fakeRes = {
@@ -542,9 +457,9 @@ describe("SSE REST API", () => {
           },
           on() {},
         } as any;
-        sse.add({ id: "task-client", res: fakeRes, taskId: "s1" });
+        sse.add({ id: "global-client", res: fakeRes });
 
-        sse.broadcastGlobal({
+        sse.broadcast({
           type: "inbox_count_changed",
           pendingCount: 2,
         });

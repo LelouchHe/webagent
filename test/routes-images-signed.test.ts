@@ -1,13 +1,12 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
-import { randomBytes } from "node:crypto";
 import { mkdtempSync, rmSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { Store } from "../src/store.ts";
+import { Store } from "../src/store/index.ts";
 import { storeAgentImage } from "../src/agent-image.ts";
-import { createRequestHandler } from "../src/routes.ts";
+import { createTestRequestHandler as createRequestHandler } from "./fixtures.ts";
 import { AuthStore } from "../src/auth-store.ts";
 import { signAttachmentUrl, verifyAttachmentSig } from "../src/auth.ts";
 
@@ -77,7 +76,7 @@ describe("image signed URLs", () => {
   let server: http.Server;
   let port: number;
   let token: string;
-  const attachmentSecret = randomBytes(32);
+  const attachmentSecret = Buffer.alloc(32, 7);
 
   before(async () => {
     tmpDir = mkdtempSync(join(tmpdir(), "webagent-img-sign-"));
@@ -183,9 +182,9 @@ describe("image signed URLs", () => {
 
     assert.equal(response.status, 200);
     const payload = JSON.parse(response.body) as {
-      events: Array<{ data: string }>;
+      events: Array<{ data: { data: string } }>;
     };
-    const eventData = JSON.parse(payload.events.at(-1)!.data) as {
+    const eventData = JSON.parse(payload.events.at(-1)!.data.data) as {
       imageUrl: string;
     };
     const parsed = new URL(eventData.imageUrl, "http://localhost");
@@ -283,9 +282,11 @@ describe("image signed URLs", () => {
     });
     assert.equal(response.status, 200);
     const payload = JSON.parse(response.body) as {
-      events: Array<{ type: string; data: string }>;
+      events: Array<{ data: { type: string; data: string } }>;
     };
-    const row = payload.events.find((event) => event.type === "agent_image");
+    const row = payload.events.find(
+      (event) => event.data.type === "agent_image",
+    )?.data;
     assert.ok(row);
     assert.equal(
       row.data.includes(PNG.toString("base64")),

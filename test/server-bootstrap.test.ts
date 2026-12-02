@@ -14,7 +14,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { AuthStore } from "../src/auth-store.ts";
@@ -126,29 +126,6 @@ describe("server first-run bootstrap (integration)", () => {
         });
       });
       rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
-  it("legacy agent_cmd fails before creating data_dir or auth.json", () => {
-    const root = mkdtempSync(join(tmpdir(), "webagent-legacy-config-"));
-    try {
-      const dataDir = join(root, "nested", "data");
-      const cfgPath = join(root, "config.toml");
-      writeFileSync(
-        cfgPath,
-        `port = 27104\ndata_dir = "${dataDir}"\nagent_cmd = "node"\n`,
-      );
-      const result = spawnSync(process.execPath, [BIN, "--config", cfgPath], {
-        encoding: "utf-8",
-        timeout: 15_000,
-      });
-      assert.equal(result.status, 1, `stderr: ${result.stderr}`);
-      assert.match(result.stderr, /agent_cmd.*no longer supported/);
-      // Config validation runs before the startup gate: no data dir, no DB,
-      // no auth.json.
-      assert.equal(existsSync(dataDir), false);
-    } finally {
-      rmSync(root, { recursive: true, force: true });
     }
   });
 

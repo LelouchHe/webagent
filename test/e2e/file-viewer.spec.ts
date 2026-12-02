@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { homedir, tmpdir } from "node:os";
 import { gotoConnected } from "./helpers.ts";
-import { MAX_TEXT_PREVIEW_BYTES } from "../../src/files/limits.ts";
+import { MAX_TEXT_PREVIEW_BYTES } from "../../src/shared/file-viewer-limits.ts";
 
 const FIXTURE = "test/e2e/fixtures/file-viewer.md";
 

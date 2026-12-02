@@ -16,14 +16,39 @@ npm start             # start on port 6800
 npm run dev           # port 6801, esbuild watch + server auto-restart on file changes
 ```
 
+Outside dev mode, a frontend-only change needs `npm run build`: the server reads
+generated assets on each request and content hashes invalidate caches. A backend
+change needs the server process restarted through the environment's service
+workflow.
+
 ## Testing
 
 ```bash
 npm test              # unit + integration
+npm run test:regression # external behavior golden suite (A/A)
 npm run test:e2e      # Playwright browser E2E
 ```
 
 - `TEST_SCENARIOS.md` is the scenario-level coverage map for the current suite.
+
+### File length ratchet
+
+`npm run lint` enforces `max-lines` on code lines (blank lines and comments do
+not count): 800 for `src/`, `public/js/`, and `scripts/`; 1500 for `test/` and
+`bench/`. Files that were already longer are pinned at their size in
+`eslint.config.js`: they may shrink but never grow. A change that shrinks a
+pinned file lowers its pin in the same commit, and removes it once the file is
+under the global cap. Do not raise a pin to land a change; split the file.
+
+### External behavior regression tests
+
+`npm run test:regression` starts an isolated real server and deterministic ACP
+peer for each scenario, runs every scenario twice, and compares public REST,
+SSE, MCP, mock-call, SQL, and final database observations with a checked-in
+golden. Use `npm run test:regression -- <scenario>` for one scenario. Use
+`--update` only after reviewing an intentional external behavior change. See
+[`test/regression/README.md`](../test/regression/README.md) for the architecture,
+golden review process, and how to add scenarios.
 - Use it when reviewing what is already protected before adding new tests or auditing gaps.
 - The E2E suite covers task lifecycle, reconnect/restart recovery, permissions, cancel flows, bash lifecycle, media persistence, slash-menu UX, config persistence/inheritance, and multi-client config behavior.
 
@@ -43,6 +68,12 @@ worktree and a machine:
   token, storage state, generated server config, and Playwright output. Nothing
   removes the parent directory, so a concurrent run keeps its files. Spec
   servers keep their data under `<runId>/specs/`.
+- **Failure evidence.** Playwright keeps a trace for every failed test
+  (`trace: "retain-on-failure"`) in `<runId>/test-results/`; open it with
+  `npx playwright show-trace <trace.zip>`. Green runs keep nothing. The
+  regression runner names each failed scenario and prints its stack, after the
+  `ok` lines of the scenarios that passed. A failure that does not reproduce on
+  demand is diagnosed from these artifacts, not re-run until it passes.
 - **Heartbeat watchdog.** The runner touches `<runId>/heartbeat` every second
   while it is alive. A server started with `E2E_RUN_DIR` set checks the file
   every 2 seconds and shuts down normally (killing the agents it spawned) when
@@ -82,7 +113,7 @@ instead.
 
 Published to npm as `@lelouchhe/webagent`. CI and release are handled by GitHub Actions:
 
-- **CI** (`.github/workflows/ci.yml`): Runs `npm test` + Playwright E2E on every push to `main` and on PRs.
+- **CI** (`.github/workflows/ci.yml`): On pushes to `main` / `multi-hosts` and on PRs, runs parallel jobs — static checks (format, codegen, lint, typecheck), unit + regression, and Playwright E2E split into three shards — aggregated into the single required `test` check. The local pre-push hook mirrors it: fast checks in order, then unit, regression, and the three e2e shards in parallel.
 - **Publish** (`.github/workflows/publish.yml`): Triggers on a pushed `v*` tag, reuses CI, publishes to npm with provenance, and creates a GitHub Release whose body is the matching `CHANGELOG.md` section plus its compare link.
 
 Release from the `main` worktree and `origin` remote. Before changing release files, require a clean worktree, choose the SemVer bump, and prepare the matching Keep a Changelog entry (including the `[<version>]:` compare link, which the publish workflow uses in the GitHub Release body).

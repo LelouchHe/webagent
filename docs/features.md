@@ -135,7 +135,7 @@ Commands with submenus (`/model`, `/mode`, `/think`, `/notify`, `/switch`, `/cle
 | `/log [level]`        | Set local log level (`off`, `debug`, `info`, `warn`, `error`, `reset`). Log records render inline as system messages.         |
 | `/plan [show\|hide\|toggle]`  | Toggle, show, or hide the current pinned plan panel                                                                           |
 | `/cancel`             | Cancel current response                                                                                                       |
-| `/clear [cwd]`        | Clear current context while keeping task history, optionally in another cwd (model/think inherited)                 |
+| `/clear [agent:][cwd]` | Clear current context while keeping task history, optionally in another cwd or on another local agent (relative paths resolve against the current task's cwd; model/think inherited when agent is unchanged) |
 | `/compact`            | Summarize the current conversation; the visible history stays and the next message continues with a compacted context         |
 | `/reset`              | Reset local frontend state for this device (keeps login token)                                                                |
 | `/switch <title\|id>` | Switch task (match by title or ID prefix)                                                                                  |
@@ -200,13 +200,36 @@ interfering with native double-tap text selection inside the textarea.
 - Terminal-style UI (monospace font, `>_` logo)
 - Preference saved to localStorage
 
+## Push notifications
+
+`/notify on` subscribes the current device; push is suppressed for a task while
+any of your clients is viewing it.
+
+- **Activating on a new device**
+  1. **iOS**: install the PWA to the home screen (Add to Home Screen) — Safari
+     tabs do not support the Push API.
+  2. Open the app and type `/notify on`, then allow the browser's notification
+     permission prompt.
+  3. If notifications stop after a server update or a VAPID key change,
+     re-install the PWA (remove it from the home screen and add it again), then
+     `/notify on` again. Toggling `/notify off` → `/notify on` may not be enough
+     while the service worker cache is stale.
+- **Lost notifications** — run `/notify off` then `/notify on` to re-subscribe
+  with a fresh endpoint; an old endpoint may have been removed after repeated
+  delivery failures.
+- **iOS and the VAPID subject** — Apple's push service rejects VAPID subjects
+  with a `localhost` domain (`403 BadJwtToken`); set `push.vapid_subject` to a
+  real-looking address such as `mailto:noreply@example.com`
+  ([Configuration](configuration.md)). After changing it, delete
+  `data/vapid.json` to regenerate the keys; every client must subscribe again.
+
 ## Other
 
 - PWA support (installable to home screen)
 - Web Push notifications — background alerts when no browser tab is visible (use `/notify on`)
 - Inbox (`/inbox`) — a structured-notification primitive for cron jobs, webhooks, and other local tools. External senders `POST` to `/api/v1/messages`; the user engages on their own terms. See [Messages / Inbox](messages.md).
 - SSE auto-reconnect (3s retry on disconnect)
-- 15s SSE heartbeat keepalive (also drives push visibility refresh — see [architecture](client-architecture.md#visibility-sync--push-suppression))
+- 15s SSE heartbeat keepalive (also drives push visibility refresh — see [architecture](architecture/client.md#visibility-sync--push-suppression))
 - Auto-expanding input box
 - Mobile-friendly layout
 - Multi-client broadcast (events synced across devices)

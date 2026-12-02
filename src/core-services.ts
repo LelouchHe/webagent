@@ -1,0 +1,187 @@
+import type { HostStatusReader, LocalAgentDirectory } from "./host/api.ts";
+import type {
+  AttachmentMetaPort,
+  LinkSyncOwnerPort,
+  OpsPersistencePort,
+  PushSubscriptionPort,
+  ShareRouteHandler,
+  VisibilityCoordinatorPort,
+} from "./api/index.ts";
+import type { InboxService } from "./api/index.ts";
+import type { SystemService } from "./api/index.ts";
+import type { TaskOps } from "./api/index.ts";
+import type { ClientRegistry } from "./client-registry.ts";
+import type { Config } from "./config.ts";
+import { projectStoredEvents, toEventFeedEntries } from "./event-egress.ts";
+import { createInboxService } from "./inbox-ops.ts";
+import type { PushService } from "./push-service.ts";
+import { handleShareRoutes } from "./share/routes.ts";
+import type { SseManager } from "./sse-manager.ts";
+import type { Store } from "./store/index.ts";
+import { createSystemService } from "./system-ops.ts";
+import type { TaskManager } from "./task/index.ts";
+import type { AgentEvent } from "./types.ts";
+
+export interface CoreServicesDeps {
+  store: Store;
+  tasks?: TaskManager;
+  taskOps: TaskOps;
+  linkSyncOwner?: LinkSyncOwnerPort;
+  sseManager: SseManager;
+  clientRegistry?: ClientRegistry;
+  publicDir: string;
+  dataDir: string;
+  agentDirectory: LocalAgentDirectory;
+  limits: Pick<Config["limits"], "bash_output" | "image_upload"> &
+    Partial<
+      Pick<
+        Config["limits"],
+        "file_upload" | "cancel_timeout" | "recent_paths" | "recent_paths_ttl"
+      >
+    >;
+  pushService?: PushService;
+  serverVersion?: string;
+  shareConfig?: Config["share"];
+  hostRegistry?: HostStatusReader;
+  attachmentSecret: Buffer;
+}
+
+export interface CoreServices {
+  taskOps: TaskOps;
+  inbox: InboxService;
+  system: SystemService;
+  ops: OpsPersistencePort;
+  attachments: AttachmentMetaPort;
+  push?: PushSubscriptionPort;
+  visibility?: VisibilityCoordinatorPort;
+  linkSyncOwner?: LinkSyncOwnerPort;
+  shareHandler?: ShareRouteHandler;
+}
+
+const wiredCommittedEventManagers = new WeakSet<SseManager>();
+
+export function createCoreServices(deps: CoreServicesDeps): CoreServices {
+  const { store, tasks, sseManager, pushService, clientRegistry } = deps;
+
+  if (!wiredCommittedEventManagers.has(sseManager)) {
+    wiredCommittedEventManagers.add(sseManager);
+    store.onEventsCommitted((rows) => {
+      const projected = projectStoredEvents(rows, {
+        store,
+        tasks,
+        attachmentSecret: deps.attachmentSecret,
+      });
+      for (const entry of toEventFeedEntries(projected)) {
+        if (typeof sseManager.broadcastFeedEntry === "function") {
+          sseManager.broadcastFeedEntry(entry);
+        } else {
+          sseManager.broadcast(entry as unknown as AgentEvent);
+        }
+      }
+    });
+  }
+
+  const broadcast = (event: AgentEvent): void => {
+    sseManager.broadcast(event);
+  };
+
+  const inbox = createInboxService({
+    store,
+    tasks,
+    pushService,
+    broadcast,
+  });
+  const system = createSystemService({
+    store,
+    tasks,
+    agentDirectory: deps.agentDirectory,
+    serverVersion: deps.serverVersion,
+    cancelTimeout: deps.limits.cancel_timeout ?? 0,
+    recentPathsLimit: deps.limits.recent_paths ?? 10,
+    recentPathsTtlDays: deps.limits.recent_paths_ttl ?? 30,
+    hostStatusReader: deps.hostRegistry,
+  });
+
+  const attachments: AttachmentMetaPort = {
+    hasTask: (taskId) => store.getTask(taskId) !== undefined,
+    insertAttachment: (input) => {
+      const row = store.insertAttachment(input);
+      tasks?.invalidateLabelCache(input.taskId);
+      return row;
+    },
+    getAttachmentByFile: (taskId, fileName) =>
+      store.getAttachmentByFile(taskId, fileName),
+  };
+
+  const push: PushSubscriptionPort | undefined = pushService
+    ? {
+        getPublicKey: () => pushService.getPublicKey(),
+        subscribe: ({ endpoint, auth, p256dh, clientId }) => {
+          store.saveSubscription(endpoint, auth, p256dh);
+          if (clientId) {
+            pushService.registerClient(clientId, endpoint);
+          }
+        },
+        registerClient: (clientId, endpoint) => {
+          pushService.registerClient(clientId, endpoint);
+        },
+        unsubscribe: (endpoint) => {
+          store.removeSubscription(endpoint);
+        },
+      }
+    : undefined;
+
+  const visibility: VisibilityCoordinatorPort | undefined = clientRegistry
+    ? {
+        reportVisibility: (clientId, taskIds, rev) => {
+          if (!clientRegistry.get(clientId)) {
+            clientRegistry.register(clientId, { capabilities: [] });
+          }
+          const { newlyVisibleTaskIds } = clientRegistry.setVisibility(
+            clientId,
+            taskIds,
+            rev,
+          );
+          if (newlyVisibleTaskIds.length > 0 && pushService) {
+            for (const taskId of newlyVisibleTaskIds) {
+              void pushService.sendClose(`sess-${taskId}-done`);
+              if (tasks) {
+                for (const perm of tasks.pendingPermissions.values()) {
+                  if (perm.taskId === taskId) {
+                    void pushService.sendClose(
+                      `sess-${taskId}-perm-${perm.requestId}`,
+                    );
+                  }
+                }
+              }
+            }
+          }
+        },
+      }
+    : undefined;
+
+  const shareConfig = deps.shareConfig;
+  const shareHandler: ShareRouteHandler | undefined = shareConfig
+    ? (req, res, readBody) =>
+        handleShareRoutes(req, res, {
+          store,
+          tasks,
+          config: shareConfig,
+          dataDir: deps.dataDir,
+          publicDir: deps.publicDir,
+          readBody,
+        })
+    : undefined;
+
+  return {
+    taskOps: deps.taskOps,
+    inbox,
+    system,
+    ops: store.ops,
+    attachments,
+    push,
+    visibility,
+    linkSyncOwner: deps.linkSyncOwner,
+    shareHandler,
+  };
+}

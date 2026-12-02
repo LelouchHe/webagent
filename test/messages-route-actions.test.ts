@@ -4,11 +4,11 @@ import http from "node:http";
 import { mkdtempSync, rmSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { Store } from "../src/store.ts";
-import { createRequestHandler } from "../src/routes.ts";
+import { Store } from "../src/store/index.ts";
+import { createTestRequestHandler as createRequestHandler } from "./fixtures.ts";
 import { SseManager } from "../src/sse-manager.ts";
-import type { TaskManager } from "../src/task-manager.ts";
-import { createTaskManager } from "../src/task-manager.ts";
+import type { TaskManager } from "../src/task/index.ts";
+import { createTaskManager } from "../src/task/index.ts";
 import type { AgentEvent, ConfigOption } from "../src/types.ts";
 import { mockBridgeStubs, waitFor } from "./fixtures.ts";
 
@@ -146,16 +146,12 @@ describe("POST /api/v1/messages/:id/consume + ack + DELETE", () => {
       broadcasts.push(ev);
       orig(ev);
     };
-    const origGlobal = sseManager.broadcastGlobal.bind(sseManager);
-    sseManager.broadcastGlobal = (ev: AgentEvent) => {
-      broadcasts.push(ev);
-      origGlobal(ev);
-    };
     // Production installs the creation hook in `src/server.ts`; the harness
     // records it into the same stream so "no announcement" is observable.
     tasks.setTaskCreatedBroadcast((event) => broadcasts.push(event));
 
     const handler = createRequestHandler({
+      attachmentSecret: Buffer.alloc(32, 7),
       sseManager,
       store,
       tasks,
@@ -437,11 +433,11 @@ describe("POST /api/v1/messages/:id/consume + ack + DELETE", () => {
     assert.equal(r.status, 404);
   });
 
-  // ack / DELETE ---------------------------------------------------------
+  // DELETE ---------------------------------------------------------------
 
-  it("ack deletes row, broadcasts message_acked", async () => {
+  it("DELETE /api/v1/messages/:id deletes row and broadcasts message_acked", async () => {
     mkMsg("m3");
-    const r = await send(port, "POST", "/api/v1/messages/m3/ack");
+    const r = await send(port, "DELETE", "/api/v1/messages/m3");
     assert.equal(r.status, 200);
     assert.equal(store.getMessage("m3"), undefined);
 
@@ -454,16 +450,15 @@ describe("POST /api/v1/messages/:id/consume + ack + DELETE", () => {
     );
   });
 
-  it("DELETE /api/v1/messages/:id is an alias for ack", async () => {
-    mkMsg("m4");
-    const r = await send(port, "DELETE", "/api/v1/messages/m4");
-    assert.equal(r.status, 200);
-    assert.equal(store.getMessage("m4"), undefined);
-    assert.ok(broadcasts.find((e) => e.type === "message_acked"));
+  it("DELETE of unknown id returns 404", async () => {
+    const r = await send(port, "DELETE", "/api/v1/messages/nope");
+    assert.equal(r.status, 404);
   });
 
-  it("ack of unknown id returns 404", async () => {
-    const r = await send(port, "POST", "/api/v1/messages/nope/ack");
+  it("POST /api/v1/messages/:id/ack is retired and returns 404", async () => {
+    mkMsg("m4");
+    const r = await send(port, "POST", "/api/v1/messages/m4/ack");
     assert.equal(r.status, 404);
+    assert.ok(store.getMessage("m4"));
   });
 });

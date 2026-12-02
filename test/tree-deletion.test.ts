@@ -3,9 +3,9 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { emptyExecutionSlot, Store } from "../src/store.ts";
+import { emptyExecutionSlot, Store } from "../src/store/index.ts";
 import { AgentUnavailableError } from "../src/agent-registry.ts";
-import { TaskBusyError, TaskManager } from "../src/task-manager.ts";
+import { TaskBusyError, TaskManager } from "../src/task/index.ts";
 import { TaskStateManager } from "../src/task-state.ts";
 import { ExecutionAdapter } from "../src/execution-adapter.ts";
 import { StaticAgentEnvironment } from "../src/agent-registry.ts";
@@ -38,6 +38,7 @@ describe("task-tree deletion across agents", () => {
       retireExecution: async (sessionId: string) => {
         retiredB.push(sessionId);
       },
+      probeConfigOptions: async () => [],
     });
     tasks = new TaskManager({
       store,
@@ -98,6 +99,7 @@ describe("task-tree deletion across agents", () => {
     async loadSession(taskId: string) {
       return { taskId, configOptions: [] };
     },
+    probeConfigOptions: async () => [],
   };
 
   it("deletes the whole subtree and retires each execution in its own adapter", async () => {

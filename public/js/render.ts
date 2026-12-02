@@ -9,6 +9,7 @@ import type {
   TaskRefRowInput,
   TaskRefTarget,
 } from "./task-ref-marks.ts";
+import type { CollaborationDeliveryState } from "../../src/shared/delivery-status.ts";
 
 // Pure DOM helpers live in render-event.ts (single source for both main app
 // and share viewer). Re-exported here for callers that want them via render.ts.
@@ -45,11 +46,7 @@ export function addMessage(role: string, text: string): HTMLDivElement {
   return el;
 }
 
-export interface DeliveryState {
-  status: "queued" | "delivered" | "failed";
-  deliveredAt?: string;
-  failureReason?: string;
-}
+export type DeliveryState = CollaborationDeliveryState;
 
 export interface SystemMessageOptions {
   title: string;
@@ -245,7 +242,6 @@ export function finishAssistant() {
     );
   state.pendingFinalAnswerToolText = null;
   if (assistantEl && typeof assistantEl.querySelector === "function") {
-    assistantEl.removeAttribute("data-primed");
     enhanceCodeBlocks(assistantEl);
     // Turn boundary: drop the per-block memo. The bubble is now sealed —
     // any future write into this element (e.g. agent-instructed user
@@ -286,10 +282,35 @@ export function finishThinking() {
     sum.textContent = "⠿ thought";
     sum.classList.remove("active");
     sum.style.animation = "none";
-    state.currentThinkingEl.removeAttribute("data-primed");
     state.currentThinkingEl = null;
     state.currentThinkingText = "";
   }
+}
+
+/** Discard unsealed streaming preview DOM nodes (e.g. on disconnect or authoritative empty snapshot). */
+export function discardAssistantPreview(): void {
+  if (state.assistantRafToken != null) {
+    if (typeof cancelAnimationFrame === "function") {
+      cancelAnimationFrame(state.assistantRafToken);
+    }
+    state.assistantRafToken = null;
+  }
+  const el = state.currentAssistantEl;
+  if (el) {
+    resetMarkdownStream(el);
+    el.remove();
+  }
+  state.currentAssistantEl = null;
+  state.currentAssistantText = "";
+  state.pendingFinalAnswerToolText = null;
+}
+
+export function discardThinkingPreview(): void {
+  if (state.currentThinkingEl) {
+    state.currentThinkingEl.remove();
+  }
+  state.currentThinkingEl = null;
+  state.currentThinkingText = "";
 }
 
 let waitingEl: HTMLDivElement | null = null;
@@ -485,12 +506,3 @@ export function finishBash(
   }
   if (el === state.currentBashEl) state.currentBashEl = null;
 }
-
-// --- Theme ---
-//
-// Theme cycling, persistence, and the `#theme-btn` click handler all live
-// in `./theme.ts` (also imported by the share viewer). Re-export
-// `onThemeChange` here so callers (app.ts) can keep using the existing
-// import path.
-
-export { onThemeChange } from "./theme.ts";

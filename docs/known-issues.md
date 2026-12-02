@@ -12,6 +12,314 @@ How to add an entry: open it when you knowingly leave a defect or a soft edge
 behind, with the symptom, where it lives, and why deferring was right at the
 time. An entry without a "closing condition" is a wish, not an issue.
 
+## Cross-instance collaboration
+
+- **A committed remote create can outlive a failed post-commit read/broadcast.**
+  The durable owner task and hub link are already complete; only follow-up
+  display refresh may fail. *Closing:* require presentation to be retriable
+  without weakening the durable write.
+- **Hub and owner must be upgraded together.** Pre-1.0 has no cross-version
+  multi-host wire compatibility; mixing a new hub with an older owner is
+  unsupported. *Closing:* introduce protocol versioning at 1.0 if needed.
+- **A hard-deleted remote child can be recreated if a create retry lands after
+  deletion.** Remote `POST /api/v1/tasks` derives its task id from
+  `opIdentity(TASK_CREATE_NAMESPACE, token:<authenticated token name>, opId)`. A soft-deleted
+  (shared) task still exists in `tasks` and returns `404 target_deleted` on
+  replay, but a hard-deleted task removes the row so a late retry inside the
+  hub's retry window would insert it again (requires create response loss,
+  immediate hard delete, and retry within the same window). *Closing:* accepted
+  edge case; do not add a tombstone table for it.
+- **Crash or shutdown between `ops.claim` and `ops.complete` leaves an orphan
+  `pending` row for 24 hours.** Replaying the same `(caller, opId)` after
+  restart returns `409` (`op_aborted`): the outcome is unknown, and the server
+  guarantees it will not run the handler a second time. *Closing:* accepted
+  safety trade-off; callers inspect live state or retry with a fresh `opId`
+  once safe.
+- **HTTP `ops` replays return the original response snapshot.** Signed URLs
+  inside a replayed body may have expired and a preview share token may since
+  have been revoked; callers re-read live state when needed. *Closing:*
+  accepted trade-off of generic response snapshots.
+- **Persisted `5xx` responses replay unchanged for 24 hours.** `ops` has no
+  status-based `abandon` path because routes such as `/api/v1/agents/reload`
+  can produce partial side effects before returning `5xx`. After fixing the
+  underlying fault, retry with a new `X-Client-Op-Id`. *Closing:* accepted
+  at-most-once invariant.
+- **Revoking and re-issuing an `api` token with the same name continues
+  the same `token:<name>` op scope, and fact-based routes do not cross-check
+  keys against `ops`.** Static `401`/`403` checks (including `/api/v1/tokens`
+  `admin` checks) always run before replay, so a demoted token cannot replay
+  an admin op. *Closing:* accepted naming scope; reuse token names only for
+  the same logical caller.
+- **Retention windows differ between `ops` and fact-based routes.** `ops`
+  retains records for a fixed 24 hours (`OPS_TTL_MS`), while fact-based routes
+  (`POST /api/v1/tasks`, `POST /api/v1/tasks/:id/messages`,
+  `POST /api/v1/link/entries`) deduplicate while the underlying fact exists.
+  *Closing:* documented contract boundary.
+- **`POST /api/v1/tokens`, `POST /api/v1/sse-ticket`, and
+  `POST /api/v1/tasks/:id/attachments` reject `X-Client-Op-Id` with `400`
+  (`op_id_not_supported`).** One-time plaintext secrets, short-lived SSE
+  tickets, and streaming multipart uploads do not buffer or replay responses.
+  *Closing:* explicit contract exclusion.
+- **A dangling external parent can combine a stale create request with durable
+  link state.** A caller can present a parent id that is neither a live local
+  fact nor a local tombstone at the owner but has ceased to be usable on the
+  caller; the owner then persists an external-parent edge to the caller's
+  authenticated name. The same state occurs when a peer permanently
+  disconnects and leaves R1 owner-side, and owner entries for that link stay
+  queued indefinitely because the pull-side outbox does not expire. On the
+  owner, ordinary delete or unarchive detaches such an R1. *Closing:* add an
+  explicit host/link removal and stale-parent decision primitive.
+- **A peer delete whose edge is removed before the request arrives can run as
+  a normal delete.** Peer classification happens at the owner route boundary.
+  If the hub's authenticated name no longer has a matching external-parent
+  edge when the DELETE first arrives, the request cannot be distinguished from
+  an ordinary owner delete. This needs a concurrent unarchive/delete window on
+  both instances. *Closing:* accepted boundary of the unchanged wire format; no
+  in-band delete marker is allowed.
+- **Client operation ids must be globally unique across instances for a given
+  protocol caller.** Two instances using the same token name and the same
+  `X-Client-Op-Id` for `POST /api/v1/tasks` derive the same id in each local
+  database and can create different tasks with the same global address.
+  WebAgent-generated clients use random UUIDs. *Closing:* require a caller-wide
+  unique op-id source if cross-instance clients ever become shared.
+- **Owner-to-hub messages have no offline handoff timeout.** Timeout T runs
+  only on the hub pusher. While the hub is offline, an R1 → P `task_send` stays
+  queued on the owner with no failure notice to R1, unlike P → R1 (exception E1 in
+  [multi-host](./architecture/multi-host.md#differences-from-local)). The owner cannot time out honestly: the pull side has no
+  handoff signal (the hub does not acknowledge its `applied` position), and a
+  missing receipt only means P has not drained the message yet, so timing out
+  on receipts would report failure for messages P later receives. *Closing:*
+  when a real workflow needs R1 to learn that the hub is gone, have the hub
+  report `applied` to the owner and apply the same `max(queued_at,
+  offlineSince) + T` rule and failed-run absorption on the owner's pull-side
+  cursor.
+- **A temporary apply failure on one link blocks later entries on that link.**
+  Feed application is strictly serial per link; a transient error retries in
+  place rather than skipping ahead. *Closing:* accepted trade-off until
+  per-task partitioning is ever required.
+- **A pull-side protocol error stops that link until operator intervention.**
+  Relationship mismatches or unknown envelopes stop automatic reconnect for
+  that link without advancing `applied_pos`; other links continue normally.
+  *Closing:* operator fixes the configuration/data and restarts the process.
+- **Re-issuing a revoked peer token name to a different hub inherits the old
+  link's outbox and cursor.** Links are identified by `(remote_role,
+  remote_host)` using the token name; reuse a token name only when rotating
+  credentials for the same hub. *Closing:* operational convention.
+- **`outbox.pos` relies on monotonic SQLite `rowid` without online deletion.**
+  No online outbox purge or `VACUUM` path exists yet. *Closing:* before adding
+  outbox compaction, switch to `INTEGER PRIMARY KEY AUTOINCREMENT` and define
+  `prev` truncation rules.
+- **Remote text search fetches the full owner history.** The owner exposes no
+  server-side search endpoint, so the hub applies the shared projector after a
+  full task-events read. *Closing:* add a bounded history-search route and
+  preserve the MCP shapes and limits.
+- **A timed-out hub push whose earlier attempt had an unknown result may still
+  have been accepted by the owner.** Offline handoff timeout T reports that
+  handoff was not confirmed before the deadline, without revoking work the
+  owner already committed; a late receipt is consumed without flipping status.
+  *Closing:* accepted residual of at-least-once handoff; do not add a rollback
+  or cancel protocol for it.
+- **Open obligation accounts are in-memory on both local and remote tasks.**
+  An owner restart drops open accounts, so subsequent `no_update` /
+  `no_activity` notices for pre-restart dispatches are not emitted; `done` and
+  `blocked` reports still reach the external parent via the persisted
+  `remote_tasks` fallback. *Closing:* accepted parity with local tasks; no
+  obligation persistence planned.
+- **Soft-deleting a shared remote child with both an open external account and
+  a queued inbound message can emit two notices to the hub parent.** Soft delete
+  leaves the inbound row untouched while keeping the tombstone, and purges the
+  in-memory account (emitting an A3 `target_removed` notice); the second notice
+  happens only if the last share is later revoked and its failed receipt reaches
+  the hub (emitting an A1 notice).
+  *Closing:* fail outstanding inbound rows in the soft-delete transaction so
+  the existing status-before-purge ordering deduplicates them.
+- **`SyncOutbox.wake()` during an empty `pump()` is dropped.** While
+  `SyncOutbox.pump()` is awaiting `port.next()` on an empty snapshot, an
+  intervening `wake()` returns early because `pumping` is still `true`; under
+  offline timeout `T`, a message fails without any POST only if no later wake
+  revives the pump first. *Closing:* latch a pending wake during `pumping` and
+  recheck once when `pump()` completes empty.
+- **A transient SQLite `SELECT` error in the pusher's `next()` escapes the
+  fire-and-forget pump.** `SyncOutbox.pump()` invokes `port.next()` without a
+  catch handler (`src/shared/sync/outbox.ts`), so a transient head-read error
+  becomes an unhandled promise rejection: under Node's default handling it
+  terminates the process, and otherwise it leaves the pump idle until a
+  subsequent wake. *Closing:* the adapter catches
+  head-read errors and schedules a pump retry.
+- **Round-trip delegation duplicates ephemeral SSE frames on revisiting machines.**
+  If a machine appears `N` times on a task's ancestor path (round-trip
+  delegation), it receives that task's ephemeral SSE frames `N` times; durable
+  persisted feed entries are deduplicated by `SyncFeedConsumer` via
+  `feed`/`pos`. *Closing:* accepted trade-off of stateless per-edge raw relay.
+- **A viewed remote page whose route disappears without a terminal frame behaves
+  like the local case.** If a remote task's route disappears without its
+  terminal frame reaching the viewer (delete, archive, or `child_left`
+  ordering), the page falls into the same state as an equivalent local task
+  today. *Closing:* follow local lifecycle UX improvements if needed.
+- **Relayed attachment URLs are owner-signed and push suppression is local.**
+  Attachment URLs inside raw relayed frames are signed by the owner and do not
+  open on the hub, and Web Push suppression is not coordinated cross-host.
+  *Closing:* cross-host attachment proxying and push coordination are deferred
+  to contract-12.
+- **Frames produced between a new edge's commit and its upstream's first connect
+  are not replayed live.** During the brief millisecond window after a new
+  remote child edge commits and before its upstream finishes its first connect
+  (for example, an agent creates a remote child and messages it immediately
+  while a hub browser already views that child), live frames are not replayed
+  and browsers are not disconnected; the next persisted frame lets the browser
+  catch up through its normal gap fill. *Closing:* accepted trade-off to avoid
+  disturbing browsers on remote child creation.
+- **Cold-opening a remote task while its owner is offline falls into the
+  existing fallback.** Reopen the task after its owner returns. *Closing:*
+  accepted offline boundary; no hub-side task snapshot cache planned.
+- **Deferred remote commands and two-endpoint messages only reject on explicit
+  routing reasons (and non-TaskHost routes remain local).** Deferred single-task
+  commands (`archive`, `unarchive`, `DELETE`, `prompt` with attachment
+  references) and two-endpoint `POST /api/v1/tasks/:id/messages` never fan out:
+  the routing layer returns `409 remote_unsupported` without forwarding only
+  when scoped and hitting locally or when the target (either end for messages)
+  is a direct remote child (including when that owner is offline). Everything
+  else falls through to the local handler, so a remote descendant deeper than a
+  direct child addressed directly on the hub returns the local handler's `404`
+  instead of `409 remote_unsupported` (preserving local idempotent replay and
+  preventing stale cascade deletes from triggering global searches). Attachment
+  uploads/downloads (`404`/`401`) and share links (`404`) are deferred out of
+  the MVP task core. *Closing:* implement the contract-12 follow-up slices.
+- **Two browser actions on a remote task silently act on the hub instead of
+  failing.** The file viewer request carries only a path, so opening a path
+  from a remote task's output reads that path on the hub's local filesystem.
+  Opening the Inbox while viewing a remote task uses the current task as the
+  inheritance source; the hub cannot resolve it, so it creates a hub-local task
+  with default settings and consumes the message there. Neither returns an
+  error. *Closing:* the contract-12 file viewer slice (signed `taskId` context
+  routed to the owner) and inbox inheritance slice; scheduled after the first
+  multi-host release.
+- **Self-pointing `[hosts.<name>]` aliases are a configuration error.** Because
+  a service has no global instance identity, configuring a host alias that
+  points back to the same service causes `host: "<self>"` create placement to
+  treat the parent as local on the receiving side rather than forming a remote
+  edge. *Closing:* operational configuration limit; do not configure a host
+  pointing to itself.
+- **Unlink race before an addressed request arrives.** If a remote child edge is
+  detached (`child_left` / unarchive / delete) while an addressed request is in
+  flight, the request may still reach the owner before the edge removal commits
+  or return `404 task_not_routed` immediately after. *Closing:* accepted
+  distributed consistency boundary; no global distributed lock.
+- **R1 can share a title with a hub sibling task.** Sibling title uniqueness is
+  enforced only within each instance's SQLite table, never across hosts;
+  callers disambiguate by task id. *Closing:* accepted design boundary.
+- **Nonexistent task id lookups fan out sequentially across all in-scope direct
+  children.** Because addressing performs no caching, learning, or probing, a
+  `404 task_not_routed` visits every in-scope direct child branch before
+  returning `404`. *Closing:* add optional next-hop caching or SSE route
+  learning in contract-12 if fan-out latency becomes observable.
+- **Owner database reset / history replacement is not covered by recovery.** If
+  an owner replaces its SQLite database while keeping the same host URL, hub
+  cursors and client snapshots do not reconcile the reset history. *Closing:*
+  explicit DB-reset recovery flow in contract-12.
+- **Per-hop full-response timeouts can exhaust an outer request's budget in
+  nested searches.** When a deep branch hangs for the per-hop timeout, the
+  outer hop's own timeout can fire before a healthy sibling branch is tried.
+  Under Keep it simple, nested fan-out search is best effort within the
+  request's total deadline and does not propagate remaining-deadline headers.
+  *Closing:* add optional route caching or deadline propagation only if deep
+  multi-hop fan-out stalls become observable in practice.
+- **Unregistered methods or paths under `/api/v1/tasks/{id}/…` are forwarded by
+  the default prefix matcher.** Requests such as `GET /api/v1/tasks/R1/status?x=1`,
+  unregistered subpaths, or wrong HTTP methods under a routed task id are
+  forwarded rather than rejected by a duplicated route table, returning either
+  the owner's route-level `404` (terminal, passed back verbatim) or a gateway
+  error when the owner is offline. *Closing:* accepted boundary under Keep it
+  simple (clients do not send unregistered paths; no route table is maintained
+  in `task-routing.ts`).
+- **Generation reuse ABA boundary after hard delete + task-id rebuild.** Even
+  after removing the long-lived empty-slot transition Map, generation numbers
+  can still be reused if a task id is hard-deleted and later recreated with the
+  exact same id, so an in-flight lease captured before the hard delete would
+  share `(taskId, generation)`. *Closing:* accepted boundary (task ids are
+  UUIDs or deterministic op ids never reused after delete); no extra counter
+  added.
+- **`setConfig` returns `409` if a separate warm-up starts and finishes while
+  the `PUT` body is still being read.** On a cold deferred R1, if `setConfig`
+  captures generation `G1` before `readInput()` when no resume is in flight yet,
+  and another connection starts and completes empty-slot materialization to `G2`
+  before the small JSON body finishes arriving, `setConfig` has no pre-captured
+  resume promise and returns `409 execution_replaced`. *Closing:* accepted rare
+  race boundary (client retries once against the now-warm task); no extra
+  tracking mechanism added.
+- **An offline owner blocks deleting its hub parent.** Deleting a hub task (or
+  exiting Root) synchronously deletes each remote child first; while an owner is
+  offline or unreachable, the delete fails and preserves the parent (analogous
+  to a busy local descendant blocking parent delete). *Closing:* future host
+  removal flow.
+- **A timed-out synchronous remote command may complete after the caller reports
+  an unknown result.** When a synchronous remote cancel or delete times out or
+  loses its response, the owner may still commit after the caller reports an
+  unknown outcome; no background retry or compensation runs. *Closing:* accepted
+  limit of synchronous network calls.
+- **Create-vs-delete/unarchive link-registration window.** If an owner deletes
+  or unarchives a newly created remote child after owner commit but before the
+  hub records the child link, the owner's `child_left` is a no-op on the hub and
+  the hub then records a stale child link; similarly, deleting a hub parent
+  while a remote create is in flight can miss the new child. *Closing:*
+  lifecycle-safe link creation.
+- **Remote task create lacks a pre-packet generation recheck after credential
+  resolution or retry.** `TaskHost.create` (`src/host/tasks.ts`) checks the
+  agent caller's generation before calling `remote.create()` and again after the
+  remote call returns, but `HostConnection.createTask()`
+  (`src/host/remote/connection.ts`) does not accept a `beforeSend` generation
+  fence (unlike `HostConnection.cancelTask()`). If the caller's execution
+  rotates while resolving host credentials or between create retry attempts,
+  the outbound `POST /api/v1/tasks` packet is still sent and — if the owner
+  actually succeeds — only fails afterward as `partial_success` when link
+  registration re-checks the generation. Deferred during the core-neutrality
+  pure refactor to preserve existing behavior unchanged. *Closing:* thread a
+  `beforeSend` caller-generation fence into `HostConnection.createTask()`
+  before every packet send (matching `HostConnection.cancelTask()`) and add a
+  rotation-during-credential-resolution test.
+- **Agent create/cancel tail and local send drain timing.** An agent
+  create/cancel tail (generation recheck + caller-side record) now runs in the
+  continuation right after the downstream effect, and local `task_send` kicks
+  the drain synchronously after commit (rather than in a later awaited
+  continuation); a concurrent binding replacement queued in that window
+  linearizes after them (baseline linearized it before). *Closing:* an observed
+  wrong caller-side record or delivery attempt traced to this window.
+- **Cross-host user `@` messages and remote archive/unarchive stay deferred.**
+  `POST /api/v1/tasks/:id/archive`, `POST /api/v1/tasks/:id/unarchive`, and
+  cross-instance `POST /api/v1/tasks/:id/messages` still return
+  `409 remote_unsupported`. *Closing:* contract-13e (remote archive/unarchive)
+  and contract-14 (sender-actor field on link messages and deterministic source
+  replay).
+- **Rename-before-edge window on remote children.** An owner-side rename of a
+  newly created remote child that happens before the hub has recorded its
+  `remote_tasks` child edge produces a `child_title` fact that the hub ignores
+  as an unknown edge, so that early rename is not synced. *Closing:*
+  lifecycle-safe link creation or edge-registration reconciliation.
+- **Lost remote `DELETE` response is not replayed as `200`.** If the owner
+  commits a forwarded `DELETE /api/v1/tasks/:id` and the `200` response is lost
+  in transit, a routed retry becomes a lookup miss (`404`) rather than replaying
+  the original `200`; the browser confirms the task is gone via `GET /tasks/:id`
+  (`404`) and leaves the page to its recorded logical parent. *Closing:*
+  accepted boundary (no scoped-ops widening or hub tombstone).
+- **Stage-2 gateway failure classified as a stage-1 candidate failure.** On
+  two-stage machine-addressed reads (`?at=T&host=X`), `src/host/addressing.ts`
+  treats `502`/`504` responses carrying `host_error` or `upstream_unauthorized`
+  as candidate-edge failures, continues probing remaining branches, and returns
+  the first recorded failure. When reverse links are configured alongside a
+  branched remote task tree, a stage-2 gateway error after locating `T` can
+  keep probing sibling branches or surface an earlier unrelated branch's
+  gateway error. *Closing:* a real topology combining reverse links with a
+  branched task tree; distinguish a located-target result internally without
+  changing public status codes or error codes.
+- **Cross-host `/new` does not re-check source liveness after the directory
+  probe.** Same-machine explicit-agent `/new` never re-checked source liveness
+  after its probe either. If another client deletes the launching task while the
+  probe is pending, the view resets and the create request is then rejected.
+  Kept intentionally for "Remote equals local" parity and the request budget
+  pinned by `test/e2e/agent-labels.spec.ts`. *Closing:* observed in real use;
+  defer the destructive reset until create succeeds, for both local and remote
+  `/new`.
+
 ## Permission and turn lifecycle
 
 - **A pending permission has no turn-boundary cleanup.** `bridge.cancel` /
@@ -36,17 +344,32 @@ time. An entry without a "closing condition" is a wish, not an issue.
   the turn-authorization invariant in
   [`implementation-invariants.md`](./implementation-invariants.md).
 
-## Read surface
-
-- **`api`/`admin` `/events` reads still flush streaming buffers.** That is the
-  UI's long-standing replay behavior: a history read writes the pending
-  thinking/assistant text as events and advances `seq`. A `read` token is
-  side-effect free, so external consumers are unaffected; the UI path was left
-  unchanged in this range on purpose. *Closing:* decide whether the UI should
-  read buffers without persisting them (or render them from a separate runtime
-  projection) and change both the route and its replay tests together.
-
 ## Task lifecycle and storage
+
+- **Starting against an unsupported older database can change it before startup
+  fails.** Schema initialization can create a new table before a later
+  statement fails on an old table. Follow the [pre-1.0 reset policy](schema.md#pre-10-reset-policy)
+  before upgrading. *Closing:* define and enforce the supported storage
+  upgrade policy at 1.0.
+- **Task creation repeats input-shape validation.** `src/commands/lifecycle.ts`
+  and `src/host/local/adapter.ts` both check basic fields such as `agentId` and
+  the external `parentId`. *Closing:* revisit after the create path is
+  refactored. If the duplication remains, validate input shape once with Zod
+  at the Core API boundary and pass typed input downstream. Keep authorization
+  and state-dependent checks in their owning layers, and preserve the existing
+  REST and MCP error behavior.
+- **Concurrent bash starts can race past the single-process check across
+  `readInput()`.** `src/host/local/task-bash.ts` (`startBash`, moved verbatim
+  from `src/task/bash.ts`) checks `tasks.runningBashProcs.has(taskId)` before
+  awaiting `readInput()` and does not reserve a slot or re-check after
+  `readInput()` resolves before spawning and inserting into `runningBashProcs`.
+  Two concurrent `POST /api/v1/tasks/:id/bash` requests on an idle task can both
+  pass the pre-body check and spawn overlapping bash processes, with the second
+  overwriting the first's handle in `runningBashProcs`. Deferred during the
+  core-neutrality pure refactor to preserve existing behavior unchanged.
+  *Closing:* reserve a per-task bash start slot synchronously before
+  `readInput()` (or re-check under an atomic claim right before spawn) and
+  reject the racing start with `409`, backed by a concurrent-start test.
 
 - **A Root replacement is announced only when the fallback lands normally.**
   `/exit` prints its request row and the landing prints a `notify: Root replaced`
@@ -113,6 +436,29 @@ time. An entry without a "closing condition" is a wish, not an issue.
   source task is deleted during the cwd probe) leaves no active task until a
   reload. The probe's liveness guard fails open on purpose. *Closing:* clear
   only after a successful create, or restore the previous task on failure.
+
+## Browser sync and SharedWorker
+
+- **The 5-second SSE grace period on last-tab close is a best-effort upper
+  bound.** Browsers decide when to terminate a `SharedWorker` once it has zero
+  active documents (HTML Standard §10.2.3); WebAgent does not add leader
+  election or a persistent worker protocol to extend it. *Closing:* accepted
+  platform behavior.
+- **Single-SSE sharing is scoped to one shared worker instance.** Tabs share one
+  physical SSE stream per origin, storage partition, and build version (during a
+  deploy, old-version and new-version tabs each connect to their own version's
+  worker; environments without `SharedWorker` fall back to one connection per
+  tab). *Closing:* accepted browser isolation boundary.
+- **Pre-1.0 browser sync wire switch requires a page refresh.** Migrating to the
+  unified `{ feed, pos, prev, data: StoredEvent }` envelope and declarative
+  `{ taskIds }` `/visibility` payload intentionally omits dual-stack legacy
+  compatibility; open tabs refresh after deploy to adopt the new wire format.
+  *Closing:* protocol versioning at 1.0 if needed.
+- **Browser `POST /api/v1/tasks` (`create`) remains single-shot (`retries: 0`).**
+  Hard-deleting an unshared child task removes its row without retaining replay
+  identity, so retrying a create whose response was lost could recreate a
+  deleted child. *Closing:* enable browser create retries once hard-deleted
+  tasks retain replay identity.
 - **Archive UI and late delivery are best effort.** An already-open task menu
   on another client may keep a pre-archive row until the menu is reopened; work
   already handed to ACP may still be delivered after archive; and a late
@@ -130,8 +476,28 @@ time. An entry without a "closing condition" is a wish, not an issue.
   not against two real clients. *Closing:* a two-client integration test that
   asserts exactly one row per client.
 
+- **Browser SSE revocation is name-bound while link watch is hash-bound.**
+  `src/server.ts:293–297` and `src/http/events.ts:40–69` check a browser
+  stream's token by name, whereas the link watch checks the token hash
+  (`src/http/admin.ts:97`). Reissuing a token under the same name without
+  tearing down connections can leave an old browser-style stream open on the
+  previous credential. Same-name cutovers therefore restart the service.
+  *Closing:* bind browser SSE clients to the token hash, or tear down a token's
+  streams on reissue.
+
 ## Protocol and agent compatibility
 
+- **A credential-resolution shell command can ignore cancellation or leave descendants holding
+  its stdout pipe.** The command receives SIGTERM on stop/timeout, and the
+  connection waits for the child `close` event, so a replacement command is not
+  started early. A shell that ignores SIGTERM or a descendant that retains the
+  pipe can therefore delay that host's next retry beyond the five-second
+  command timeout; other configured hosts do not share the wait. *Closing:*
+  handle this after a real command demonstrates the behavior, then choose an
+  explicit process-tree termination mechanism. While the command is still
+  pending, the attempt watchdog continues from its original start, so the
+  diagnostic host state may alternate between `connecting` and
+  `unreachable(network)` every 45–50 seconds; no second command starts.
 - **`MAX_ACP_MESSAGE_BYTES` is a hardcoded 128 MiB cap.** It is not derived from
   configured limits, so raising `file_upload` above roughly 120 MiB still hits
   it. *Closing:* derive the cap from the configured upload limit (with a
@@ -151,8 +517,28 @@ time. An entry without a "closing condition" is a wish, not an issue.
 - **`POST /api/v1/tasks` will need `TaskConfigOverrideError` mapping** once it
   accepts `model` / `thinking`; today only the MCP path renders the candidates.
   *Closing:* the same budgeted error rendering at the REST boundary.
-- **`configOptionsFor` caches one slot.** A second agent's snapshot can evict
-  the first within a request. *Closing:* key the cache by agent.
+- **A probe session remains in the agent's own history when the agent lacks
+  `session/delete` / `session/close` or retirement fails.** Probe retirement is
+  best-effort (`delete` → `close` → skip). *Closing:* all integrated agents
+  support `session/delete`.
+- **A probe retirement RPC that never replies leaves the probe session id
+  tracked in `probeSessions` until reload or shutdown.** *Closing:* an agent
+  observed that answers `session/new` but never replies to
+  `session/delete` / `session/close`.
+- **A reload during an in-flight probe may write the old process's options into
+  the new process's cache.** No process-incarnation fence guards the probe
+  write-back (both processes normally expose the same options). *Closing:*
+  observed mismatched options in practice.
+- **Agents that report config options only via `config_option_update`
+  notifications probe as `[]`.** Internal probe sessions read only `session/new`
+  responses and drop notifications. *Closing:* integrating an agent with that
+  behavior.
+- **Within one agent process, a server-side change to the agent's model list is
+  not picked up.** The in-memory capability cache is reset only on process
+  start, reload, or disconnect, or replaced by real-session config updates.
+  *Closing:* a stale list is actually observed; then add a `refresh` option to
+  probe that opens a new probe session and overwrites the cache without
+  restarting the process.
 - **Trip-wire: Copilot's image tool.** Once it emits a real ACP image block,
   delete `src/agent-compatibility/copilot-image-path.ts`, its import in
   `src/event-handler.ts`, and the one call in that file's `tool_call_update`
@@ -232,6 +618,17 @@ time. An entry without a "closing condition" is a wish, not an issue.
 
 ## Performance
 
+- **Plain HTTP/1.1 exhausts a browser origin's connection pool at about six
+  WebAgent tabs.** Browsers allow roughly six concurrent connections per
+  origin for plain HTTP/1.1, shared across all tabs. Every WebAgent tab holds
+  one long-lived SSE connection (for example when opened directly at
+  `http://127.0.0.1:6800`), so around six open tabs consume the pool: further
+  tabs' SSE connections and all tabs' REST requests queue, and the UI appears
+  frozen. HTTPS through a reverse proxy or CDN serving HTTP/2 or HTTP/3 avoids
+  this limit. *Closing:* move each browser profile's long-lived connection into
+  a SharedWorker that owns one `watch` and fans out to tabs over MessagePort
+  (planned with the browser migration to the feed model), or document HTTP/2
+  as a deployment requirement.
 - **A cold page load waits six serial round trips before it settles.** With a
   task hash: HTML → assets → `POST /sse-ticket` → `GET /config` (stream opens)
   → history + detail → snapshot. Server time is 1–7 ms per call, so this is
@@ -265,6 +662,34 @@ time. An entry without a "closing condition" is a wish, not an issue.
   rounds earlier; settlement stays at six. *Closing:* cold-load latency on a
   real client matters enough to pay for the second history read and the
   replace step.
+
+## Architecture debt
+
+Layering that still mixes responsibilities after the single `TaskOps` command
+surface landed. These are not defects; they are recorded so the next change in
+these areas starts from the right split instead of adding to the mix.
+
+- **Store carries domain rules, not only persistence.**
+  `src/store/task-lifecycle.ts` (archive cuts cross-edge deliveries, writes the
+  transcript, removes external links, queues `child_left`),
+  `src/store/link-apply.ts` (apply rules, receipt CAS),
+  `src/store/collaboration-messages.ts` (replay / conflict decisions) and
+  `src/store/deliveries.ts` hold collaboration semantics that merely borrow the
+  database transaction. Changing those semantics means changing Store, which
+  Core and `host/local/` both treat as a trusted atomic unit; cross-instance
+  structural operations (remote archive / restore, user delivery to a reachable
+  non-edge target) are hard for this reason. *Closing:* when collaboration rules
+  or cross-edge structural operations need to change, design the split first:
+  rules move up to `host/local/` or Core, Store keeps transaction primitives
+  and queries.
+- **TaskManager mixes execution with collaboration policy.** `src/task/` runs
+  ACP execution (bindings, turns, bash, rotation) and also owns collaboration
+  rules (delivery drain, account / obligation settlement, reminders,
+  `settleAgentUpdate`); `obligation-controller` is interleaved with execution
+  state. `host/local/` now wraps it, but the two concerns still share one
+  object. *Closing:* when collaboration rules need to evolve independently
+  (for example `task_notify` or `task_decide`), design the split before adding
+  to it.
 
 ## Deferred features (design decided, not scheduled)
 

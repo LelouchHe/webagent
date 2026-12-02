@@ -5,20 +5,27 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 
-import { CapabilityStore } from "../../src/mcp/capability.ts";
-import { createMcpEndpoint } from "../../src/mcp/server.ts";
-import { createMcpTaskToolHost } from "../../src/mcp/task-host.ts";
-import type { McpTaskToolHost } from "../../src/mcp/tools.ts";
-import { TaskManager, type DeliveryBridge } from "../../src/task-manager.ts";
+import { CapabilityStore } from "../../src/mcp/index.ts";
+import {
+  createMcpEndpoint,
+  createMcpSessionCapabilities,
+} from "../../src/mcp/index.ts";
+import { createTaskOps } from "../../src/commands/index.ts";
+import {
+  createLocalTaskHost,
+  createTaskHost,
+  HostRegistry,
+} from "../../src/host/index.ts";
+import { TaskManager, type DeliveryBridge } from "../../src/task/index.ts";
 import { TaskStateManager } from "../../src/task-state.ts";
 import {
   AgentUnavailableError,
   StaticAgentEnvironment,
 } from "../../src/agent-registry.ts";
 import { ExecutionAuthority } from "../../src/execution-authority.ts";
-import { Store } from "../../src/store.ts";
+import { Store } from "../../src/store/index.ts";
 import { SseManager } from "../../src/sse-manager.ts";
-import { createRequestHandler } from "../../src/routes.ts";
+import { createTestRequestHandler as createRequestHandler } from "../fixtures.ts";
 import { handleAgentEvent } from "../../src/event-handler.ts";
 import type { AgentBridge } from "../../src/bridge.ts";
 import type { ConfigOption } from "../../src/types.ts";
@@ -101,6 +108,7 @@ export interface Harness {
   agents: Record<string, HarnessAgent>;
   /** Tokens minted for tasks, in order. */
   minted: Array<{ taskId: string; token: string }>;
+  createCalls: Array<"user" | "agent" | "host">;
   baseUrl(): string;
   request(
     method: string,
@@ -167,8 +175,10 @@ export async function startHarness(options: HarnessOptions): Promise<Harness> {
     store,
     defaultCwd: dir,
     dataDir: dir,
-    capabilities,
-    mcpBaseUrl: "http://127.0.0.1:1",
+    sessionCapabilities: createMcpSessionCapabilities(
+      capabilities,
+      "http://127.0.0.1:1",
+    ),
     state: new TaskStateManager(),
     authority,
     agents: env,
@@ -193,17 +203,35 @@ export async function startHarness(options: HarnessOptions): Promise<Harness> {
     return token;
   };
 
-  const host: McpTaskToolHost = createMcpTaskToolHost({ store, tasks });
+  const createCalls: Array<"user" | "agent" | "host"> = [];
+  const emptyRemote = new HostRegistry({}, { listLinks: () => [] });
+  const rawTaskHost = createTaskHost({
+    local: createLocalTaskHost({
+      store,
+      tasks,
+      agentIds: configured,
+    }),
+    remote: emptyRemote,
+    store,
+  });
+  const host = createTaskOps({
+    ...rawTaskHost,
+    async create(command) {
+      createCalls.push(command.caller.kind);
+      return rawTaskHost.create(command);
+    },
+  });
   const endpoint = createMcpEndpoint({
     capabilities,
     isTaskActive: (taskId) => tasks.isMcpSessionActive(taskId),
     taskTools: host,
-    configuredAgentIds: configured,
   });
   const sseManager = Object.assign(new SseManager(), { broadcast() {} });
   const handler = createRequestHandler({
+    attachmentSecret: Buffer.alloc(32, 7),
     store,
     tasks,
+    taskOps: host,
     sseManager,
     publicDir: join(dir, "public"),
     dataDir: dir,
@@ -222,6 +250,7 @@ export async function startHarness(options: HarnessOptions): Promise<Harness> {
     tasks,
     agents,
     minted,
+    createCalls,
     baseUrl: () => `http://127.0.0.1:${port}`,
     request: (method, path, body) =>
       new Promise((resolve, reject) => {

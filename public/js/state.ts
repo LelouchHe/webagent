@@ -15,12 +15,23 @@ import {
   shouldShowModePill,
   formatModeLabel,
 } from "../../src/mode-bucket.ts";
+import {
+  findSelectConfigOption,
+  findThinkingConfigOption,
+} from "../../src/shared/config-option-select.ts";
 import * as api from "./api.ts";
+import type { StatePatchPayload, TaskSnapshot } from "./preview-reconciler.ts";
+export type { StatePatchPayload, TaskSnapshot };
 import { HTTP_STATUS } from "../../src/http-status.ts";
-import { getDefaultAgentId, installAgentDirectory } from "./agent-directory.ts";
+import {
+  getDefaultAgentId,
+  getDefaultAgentInfo,
+  installAgentDirectory,
+} from "./agent-directory.ts";
 import {
   isParentResolved,
   parentOf,
+  refreshCurrentTaskParent,
   subscribeTaskTopology,
 } from "./task-topology.ts";
 
@@ -228,23 +239,24 @@ export function updateInboxCount(pendingCount: number): void {
 
 // --- Config helpers ---
 
+export function applyAgentDirectory(
+  agents: unknown,
+  defaultAgent: unknown,
+): void {
+  installAgentDirectory(agents, defaultAgent);
+  const info = getDefaultAgentInfo();
+  state.agentName = info?.name ?? null;
+  state.agentVersion = info?.version ?? null;
+}
+
 export function getConfigOption(id: string) {
   return state.configOptions.find((o) => o.id === id);
 }
-export function getSelectConfigOption(id: string) {
-  const opt = getConfigOption(id);
-  return opt && "options" in opt ? opt : null;
+export function getSelectConfigOption(id: string): ConfigSelectOption | null {
+  return findSelectConfigOption(state.configOptions, id);
 }
 export function getThinkingConfigOption(): ConfigSelectOption | null {
-  const exact =
-    getSelectConfigOption("reasoning_effort") ??
-    getSelectConfigOption("thought_level");
-  if (exact) return exact;
-  const opt = state.configOptions.find(
-    (option): option is ConfigSelectOption =>
-      option.category === "thought_level" && "options" in option,
-  );
-  return opt ?? null;
+  return findThinkingConfigOption(state.configOptions);
 }
 export function getConfigValue(id: string) {
   return getConfigOption(id)?.currentValue ?? null;
@@ -368,12 +380,11 @@ export function splitDisplayPath(cwd: string): {
 } {
   const drive = cwd.match(/^[A-Za-z]:[\\/]/)?.[0];
   if (drive) return { prefix: drive, tail: cwd.slice(drive.length) };
-  // A coordinate keeps its `<agent>:` glued to whatever root follows, so only
-  // the part after the root can be truncated. Without this the whole
-  // `agent:~/repo`, `agent:C:/repo`, or `agent:~` would land in the
-  // ellipsising tail and take the agent and its colon with it.
-  const coordinate = /^([a-z0-9][a-z0-9-]*):(.*)$/u.exec(cwd);
-  if (coordinate) {
+  // A coordinate keeps its `<agent>:` / `@<host>:` / `<agent>@<host>:` glued to
+  // whatever root follows, so only the part after the root can be truncated.
+  const coordinate =
+    /^((?:[a-z0-9][a-z0-9-]*)?(?:@[A-Za-z0-9._-]+)?):(.*)$/u.exec(cwd);
+  if (coordinate?.[1]) {
     const inner = splitDisplayPath(coordinate[2]);
     return { prefix: `${coordinate[1]}:${inner.prefix}`, tail: inner.tail };
   }
@@ -403,14 +414,26 @@ export function splitDisplayPath(cwd: string): {
  * tell what the coordinate is being compared against.
  */
 function statusCwdField(cwd: string): { text: string; title: string } {
-  const agent = state.taskAgentId;
-  if (agent === null || agent === "") return { text: cwd, title: cwd };
-  // The reference is the parent's binding; until it is settled there is
-  // nothing to compare against, so no coordinate is drawn.
+  // The reference is the parent's binding (and relative host); until it is
+  // settled there is nothing to compare against, so no coordinate is drawn.
   if (!isParentResolved(state.taskId)) return { text: cwd, title: cwd };
   const parent = parentOf(state.taskId);
+  const host = parent?.host ?? null;
+  const agent = state.taskAgentId;
+  if (host !== null) {
+    // Remote tasks always display their own agent id when bound; agent names
+    // are per-machine config keys and are never compared against the parent's.
+    const hasAgent = agent !== null && agent !== "";
+    const coord = hasAgent ? `${agent}@${host}` : `@${host}`;
+    return {
+      text: `${coord}:${cwd}`,
+      title: `This task runs on ${coord}`,
+    };
+  }
   const reference = parent?.agentId ?? getDefaultAgentId();
-  if (reference === null || reference === agent) {
+  const showAgent =
+    agent !== null && agent !== "" && reference !== null && reference !== agent;
+  if (!showAgent) {
     return { text: cwd, title: cwd };
   }
   const title =
@@ -491,54 +514,18 @@ subscribeTaskTopology(updateStatusBar);
 
 // --- Snapshot / state_patch (client-server-split M1) ---
 
-export interface TaskSnapshot {
-  version: number;
-  seq: number;
-  task: {
-    id: string;
-    title: string | null;
-    cwd: string;
-    cwdDisplay?: string;
-    model: string | null;
-    mode: string | null;
-    createdAt: string | null;
-    lastEventSeq: number;
-  };
-  runtime: {
-    busy: {
-      kind: "agent" | "bash";
-      since: string;
-      promptId: string | null;
-      cancelStatus?: "requested" | "unconfirmed" | null;
-    } | null;
-    pendingPermissions?: unknown[];
-    streaming?: { assistant: boolean; thinking: boolean };
-    plan?: PlanEntry[] | null;
-    contextUsage?: ContextUsage | null;
-  };
-  agentCommands?: AgentCommandSnapshot;
-}
-
-export interface StatePatchPayload {
-  runtime?: {
-    busy?: {
-      kind: "agent" | "bash";
-      since: string;
-      promptId: string | null;
-      cancelStatus?: "requested" | "unconfirmed" | null;
-    } | null;
-    plan?: PlanEntry[] | null;
-    contextUsage?: ContextUsage | null;
-  };
-}
-
 let planStateApplier: (plan: PlanEntry[] | null) => void = () => {};
 export function setPlanStateApplier(
   fn: (plan: PlanEntry[] | null) => void,
 ): void {
   planStateApplier = fn;
 }
-
+let snapshotExtrasApplier: (snap: TaskSnapshot) => void = () => {};
+export function setSnapshotExtrasApplier(
+  fn: (snap: TaskSnapshot) => void,
+): void {
+  snapshotExtrasApplier = fn;
+}
 function applyRuntimePlan(plan: PlanEntry[] | null): void {
   state.plan = plan?.map((entry) => ({ ...entry })) ?? null;
   planStateApplier(state.plan);
@@ -562,10 +549,15 @@ export function applySnapshot(snap: TaskSnapshot): void {
   state.contextUsage = snap.runtime.contextUsage
     ? { ...snap.runtime.contextUsage }
     : null;
-  state.taskCwdDisplay = snap.task.cwdDisplay ?? snap.task.cwd;
+  const cwdDisplay = snap.task.cwdDisplay ?? snap.task.cwd;
+  if (cwdDisplay) state.taskCwdDisplay = cwdDisplay;
+  snapshotExtrasApplier(snap);
   applyAgentCommandSnapshot(
     snap.agentCommands ?? { epoch: "", revision: 0, commands: [] },
   );
+  if (snap.configOptions && snap.configOptions.length > 0) {
+    updateConfigOptions(snap.configOptions);
+  }
   // Bug A: populate display fallback from snapshot and repaint. Guarded
   // internally — no-op if configOptions is already non-empty.
   setFallbackFromSnapshot(snap);
@@ -748,42 +740,42 @@ export function setBusy(on: boolean) {
 
 export function requestNewTask({
   cwd,
-  inheritFromTaskId = state.taskId,
   parentId = state.taskId,
   agentId,
+  host,
   onError,
 }: {
   cwd?: string;
-  inheritFromTaskId?: string | null;
   parentId?: string | null;
   agentId?: string | null;
+  host?: string | null;
   onError?: (err: unknown) => void;
 } = {}) {
   void createNewTaskRequest({
     cwd,
-    inheritFromTaskId,
     parentId,
     agentId,
+    host,
     onError,
   });
 }
 
 export function requestBootstrapTask(): void {
-  void createNewTaskRequest({ bootstrap: true, inheritFromTaskId: null });
+  void createNewTaskRequest({ bootstrap: true });
 }
 
 export async function createNewTaskRequest({
   cwd,
-  inheritFromTaskId = state.taskId,
   parentId = state.taskId,
   agentId,
+  host,
   bootstrap = false,
   onError,
 }: {
   cwd?: string;
-  inheritFromTaskId?: string | null;
   parentId?: string | null;
   agentId?: string | null;
+  host?: string | null;
   bootstrap?: boolean;
   onError?: (err: unknown) => void;
 } = {}): Promise<boolean> {
@@ -806,10 +798,7 @@ export async function createNewTaskRequest({
   try {
     const task = bootstrap
       ? await api.bootstrapTask(clientOpId)
-      : await api.createTask(
-          { cwd, inheritFromTaskId, parentId, agentId },
-          clientOpId,
-        );
+      : await api.createTask({ cwd, parentId, agentId, host }, clientOpId);
     state.newTaskRequestInFlight = false;
     if (!isCurrentRequest()) {
       // A superseded create (or a new connection) owns the metadata now; its
@@ -820,13 +809,18 @@ export async function createNewTaskRequest({
       }
       return false;
     }
-    installAgentDirectory(task.agents, task.defaultAgentId);
+    if ("agents" in task) {
+      installAgentDirectory(task.agents, task.defaultAgentId);
+    }
     if (typeof task.id !== "string") {
       throw new Error("Task create response is missing an id");
     }
     confirmedNewTaskOps.delete(clientOpId);
     finishNewTaskRequest();
     createdTaskActivator(task);
+    if (host) {
+      refreshCurrentTaskParent(task.id);
+    }
     return true;
   } catch (err) {
     if (confirmedNewTaskOps.delete(clientOpId)) return true;

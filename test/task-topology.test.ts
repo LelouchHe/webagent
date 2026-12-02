@@ -35,11 +35,12 @@ function task(id: string, agentId: string | null): TaskSummary {
     title: id,
     model: null,
     mode: null,
-    reasoning_effort: null,
+    reasoningEffort: null,
     source: "auto",
-    created_at: "2026-01-01T00:00:00.000Z",
-    last_active_at: "2026-01-01T00:00:00.000Z",
-    parent_id: null,
+    createdAt: "2026-01-01T00:00:00.000Z",
+    lastActiveAt: "2026-01-01T00:00:00.000Z",
+    deletedAt: null,
+    parentId: null,
     agentId,
     isRoot: false,
   };
@@ -109,6 +110,7 @@ describe("parent reference", () => {
       assert.deepEqual(parentOf("child"), {
         parentId: "parent",
         agentId: "pi",
+        host: null,
       });
     } finally {
       fetchStub.restore();
@@ -142,6 +144,7 @@ describe("parent reference", () => {
       assert.deepEqual(parentOf("child"), {
         parentId: "parent",
         agentId: "pi",
+        host: null,
       });
       noteTaskArchived("child");
       assert.equal(parentOf("child"), null);
@@ -154,9 +157,9 @@ describe("parent reference", () => {
 
   it("reads the task's link and then the parent's binding without a hint", async () => {
     const fetchStub = stubFetch((url) => {
-      if (url === "/api/v1/tasks/child")
+      if (url.split("?")[0] === "/api/v1/tasks/child")
         return detailBody("child", "parent", "copilot");
-      if (url === "/api/v1/tasks/parent")
+      if (url.split("?")[0] === "/api/v1/tasks/parent")
         return detailBody("parent", null, "pi");
       throw new Error(`Unexpected fetch: ${url}`);
     });
@@ -170,6 +173,7 @@ describe("parent reference", () => {
       assert.deepEqual(parentOf("child"), {
         parentId: "parent",
         agentId: "pi",
+        host: null,
       });
     } finally {
       fetchStub.restore();
@@ -178,7 +182,7 @@ describe("parent reference", () => {
 
   it("settles 'no parent' from the task read without a parent read", async () => {
     const fetchStub = stubFetch((url) => {
-      if (url === "/api/v1/tasks/child")
+      if (url.split("?")[0] === "/api/v1/tasks/child")
         return detailBody("child", null, "copilot");
       throw new Error(`Unexpected fetch: ${url}`);
     });
@@ -196,7 +200,7 @@ describe("parent reference", () => {
   it("does not let a late read describe a task the client has left", async () => {
     let releaseChild!: (response: Response) => void;
     const fetchStub = stubFetch((url) => {
-      if (url === "/api/v1/tasks/child") {
+      if (url.split("?")[0] === "/api/v1/tasks/child") {
         return new Promise<Response>((resolve) => {
           releaseChild = resolve;
         });
@@ -232,11 +236,13 @@ describe("parent reference", () => {
       assert.deepEqual(parentOf("child"), {
         parentId: "parent",
         agentId: "mock3",
+        host: null,
       });
       observeTaskDeleted("parent");
       assert.deepEqual(parentOf("child"), {
         parentId: "parent",
         agentId: null,
+        host: null,
       });
       observeTaskCreated("unrelated", "copilot");
       assert.equal(parentOf("child")?.agentId, null);

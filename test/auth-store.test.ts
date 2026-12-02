@@ -9,10 +9,44 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { AuthStore } from "../src/auth-store.ts";
+import { AUTH_SCOPES, AuthStore, isScope } from "../src/auth-store.ts";
 import { generateToken, hashToken } from "../src/auth.ts";
 
 describe("AuthStore", () => {
+  it("defines the complete scope vocabulary in one place", () => {
+    assert.deepEqual(AUTH_SCOPES, ["admin", "api"]);
+    assert.equal(isScope("api"), true);
+    assert.equal(isScope("admin"), true);
+    assert.equal(isScope("host"), false);
+    assert.equal(isScope("read"), false);
+    assert.equal(isScope("write"), false);
+    assert.equal(isScope(undefined), false);
+  });
+
+  it("rejects leftover host scope rows on load()", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "webagent-auth-legacy-host-"));
+    try {
+      const authPath = join(dir, "auth.json");
+      writeFileSync(
+        authPath,
+        JSON.stringify({
+          tokens: [
+            {
+              name: "hub-legacy",
+              scope: "host",
+              hash: hashToken(generateToken()),
+              createdAt: Date.now(),
+              lastUsedAt: null,
+            },
+          ],
+        }),
+      );
+      const legacyStore = new AuthStore(authPath);
+      await assert.rejects(() => legacyStore.load(), /scope invalid/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
   let tmpDir: string;
   let authPath: string;
   let store: AuthStore;
@@ -55,6 +89,25 @@ describe("AuthStore", () => {
       assert.equal(list[0].scope, "admin");
     });
 
+    it("rejects a persisted read-scope token as an unknown scope", async () => {
+      writeFileSync(
+        authPath,
+        JSON.stringify({
+          tokens: [
+            {
+              name: "reader",
+              scope: "read",
+              hash: hashToken(generateToken()),
+              createdAt: 1000,
+              lastUsedAt: null,
+            },
+          ],
+        }),
+        { mode: 0o600 },
+      );
+      await assert.rejects(() => store.load(), /scope/i);
+    });
+
     it("rejects malformed JSON gracefully", async () => {
       writeFileSync(authPath, "not json", { mode: 0o600 });
       await assert.rejects(() => store.load());
@@ -77,14 +130,11 @@ describe("AuthStore", () => {
       assert.equal(parsed.tokens[0].hash, hashToken(token));
     });
 
-    it("creates a read-scope token that survives reload", async () => {
+    it("refuses a removed read scope on token creation", async () => {
       await store.load();
-      const { record } = await store.addToken("reader", "read");
-      assert.equal(record.scope, "read");
-      await store.reload();
-      assert.equal(
-        store.list().find((token) => token.name === "reader")?.scope,
-        "read",
+      await assert.rejects(
+        () => store.addToken("reader", "read" as never),
+        /Invalid scope/,
       );
     });
 

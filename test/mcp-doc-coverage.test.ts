@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { registerMcpTools } from "../src/mcp/tools.ts";
-import { MCP_SERVER_INSTRUCTIONS } from "../src/mcp/server.ts";
+import { registerMcpTools } from "../src/mcp/index.ts";
+import { MCP_SERVER_INSTRUCTIONS } from "../src/mcp/index.ts";
 
 const ROOT = join(import.meta.dirname, "..");
 const MCP_DOC = readFileSync(join(ROOT, "docs/task-mcp.md"), "utf-8");
@@ -49,6 +49,7 @@ type RegisteredTool = {
   inputSchema: {
     properties?: Record<string, unknown>;
     required?: string[];
+    def?: { shape?: Record<string, { description?: string }> };
   };
 };
 
@@ -56,37 +57,89 @@ type RegisteredServer = {
   _registeredTools: Record<string, RegisteredTool>;
 };
 
-function registeredTools(): Record<string, RegisteredTool> {
+function registeredTools(
+  configuredHostIds: readonly string[] = [],
+): Record<string, RegisteredTool> {
   const server = new McpServer({ name: "doc-coverage", version: "0.0.0" });
   const host = {
-    list: () => [],
-    query: () => ({
-      task_id: "current",
-      max_seq: 0,
-      rows: [],
+    list: async () => ({ kind: "ok" as const, items: [] }),
+    query: async () => ({
+      kind: "ok" as const,
+      data: {
+        taskId: "current",
+        maxSeq: 0,
+        rows: [],
+      },
     }),
-    read: () => ({ task_id: "current", rows: [] }),
+    read: async () => ({
+      kind: "ok" as const,
+      data: { taskId: "current", rows: [] },
+    }),
     cancel: async () => ({
-      accepted: true as const,
-      taskId: "child",
-      status: "idle" as const,
+      kind: "ok" as const,
+      outcome: {
+        accepted: true as const,
+        taskId: "child",
+        status: "idle" as const,
+      },
     }),
-    create: async () => ({ taskId: "child" }),
-    send: async () => {},
-    update: async () => ({}),
+    create: async () => ({
+      kind: "ok" as const,
+      result: {
+        task: {
+          id: "child",
+          title: "child",
+          agentId: "agent-a",
+          cwd: "/tmp",
+          model: null,
+          thinking: null,
+          parentId: "current",
+          workflowStatus: "idle" as const,
+          source: "agent",
+        },
+      },
+    }),
+    send: async () => ({
+      kind: "ok" as const,
+      data: {
+        messageId: "message",
+        targetTaskId: "child",
+        targetLabel: "child",
+        sourceLabel: "current",
+      },
+    }),
+    update: async () => ({ kind: "ok" as const }),
   };
   registerMcpTools(
     server,
     {
-      taskId: "current",
-      agentId: "agent-a",
-      generation: 1,
+      caller: {
+        kind: "agent",
+        taskId: "current",
+        agentId: "agent-a",
+        generation: 1,
+      },
       initializing: false,
     },
     host,
+    { configuredHostIds },
   );
   return (server as unknown as RegisteredServer)._registeredTools;
 }
+
+describe("task_create host schema", () => {
+  it("omits host without configured hosts and exposes it with descriptions", () => {
+    assert.equal(
+      registeredTools()["task_create"].inputSchema.def?.shape?.host,
+      undefined,
+    );
+    const withHosts = registeredTools(["owner", "mini"])["task_create"]
+      .inputSchema.def?.shape?.host;
+    assert.ok(withHosts);
+    assert.match(withHosts.description ?? "", /host_list/);
+    assert.doesNotMatch(withHosts.description ?? "", /\bowner\b|\bmini\b/);
+  });
+});
 
 function documentedToolNames(): string[] {
   const toolsStart = MCP_DOC.indexOf("\n## Tools");

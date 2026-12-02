@@ -1,6 +1,6 @@
 # Test Scenarios
 
-Last updated: 2026-11-19
+Last updated: 2026-11-30
 
 This file is a scenario-level map of the current automated test suite.
 It is intentionally higher-level than raw test names so we can review coverage,
@@ -10,7 +10,9 @@ spot gaps, and decide what still needs to be added without reading every spec.
 
 - Unit / integration tests: `test/*.test.ts`
 - Browser E2E tests: `test/e2e/*.spec.ts`
+- External behavior regression goldens: `test/regression/scenarios/*.ts`
 - Current focus of the suite:
+  - browser migration onto `shared/sync` (`test/sync.test.ts`, `test/browser-sync.test.ts`, `test/e2e/shared-worker-sync.spec.ts`): `sendSyncRequest` 409 `op_aborted`/`unknown->4xx`/backoff/`beforeSend`, `SyncFeedConsumer` `ephemeral` + `catchUpOnConnect` + `external` liveness, server outer-commit `events` feed publication, `PreviewReconciler` streaming watermark, declarative `{ taskIds }` `/visibility` + `X-Visibility-Rev`, and static same-origin `SharedWorker` single-SSE multiplexing under strict CSP
   - task lifecycle and restore behavior
   - cross-client synchronization
   - permission and cancel lifecycles
@@ -22,6 +24,272 @@ spot gaps, and decide what still needs to be added without reading every spec.
   - Share links (token issue, owner auth, sanitizer, viewer routes, attachment proxy, build prune)
   - Attachment upload pipeline (image + file, send-time upload, atomic disk writes)
   - Local file viewer (arbitrary paths, signed bytes, slash picker, responsive viewer)
+  - cross-instance Task lifecycle over ordinary `api` credentials, explicit
+    parent/cancel/delete classification, deferred ACP, durable links, and
+    same-name credential rotation
+
+### Multi-host collaboration
+
+- `test/regression/scenarios/multi-host-create.ts` (two real runtimes, distinct agent directories)
+  - REST and MCP both create `agent@host` Tasks through the same `TaskOps` command
+  - tri-state `host`: `host: null` suppresses addressing and classifies
+    `parentId` as live local, local tombstone (`400`), or external parent of the
+    authenticated caller; omitted `host` or named `host: "X"` addresses
+    `parentId` first (`404 task_not_routed` when nowhere found); omitted/null
+    `parentId` defaults to Root
+  - only the executor owns the Task row; both instances persist their one-sided relation after restart
+  - executor bindings remain empty (`no-execution:`) and no remote ACP process starts
+- `test/remote-addressing.test.ts` and `test/remote-addressing-create.test.ts` (multi-instance HTTP + MCP acceptance suite for PR ②/④ addressing, eager external-parent create, in-flight occupation, and remote `DELETE`)
+  - immediate id addressing after REST and MCP remote create, owner-created
+    descendants, persistence across hub restart, and `404 task_not_routed` for
+    unrelated active/archived owner tasks
+  - multi-owner fan-out with scoped `X-WebAgent-Parents` misses, zero writes on
+    missed branches, fault tolerance across branch `401`/`502`/unreachable when
+    a sibling hits, and gateway error mapping (`502 host_error`,
+    `504 host_error`, `502 upstream_unauthorized`) vs. passthrough business `503`
+  - loop and chain termination: A/B mutual loop terminates in exact fixed hops
+    with per-hop replaced `X-WebAgent-Parents`, three-machine ring
+    (`A → B → C → A`), and chain (`hub → owner → owner2`) read/write addressing
+  - full D3 single-task command parity suite run identically against local and
+    remote tasks (detail, snapshot, status, events with query params, title,
+    config, permissions list/respond, prompt with acceptance callback count = 1,
+    cancel, bash, bash/cancel, compact with acceptance callback count = 1, clear)
+  - miss vs. terminal classification across sub-resource `404`, business `503`,
+    route-level `404`, and explicit `404 task_not_routed`, each paired with a
+    failing sibling branch
+  - `X-WebAgent-Parents` scope narrowing before local hit and direct-child fast
+    path, strict `400 invalid_parents_scope` on empty/whitespace/comma/duplicate
+    headers, and immediate `404` on missing or tombstoned scope root
+  - deferred remote commands (`DELETE`, `archive`, `unarchive`, `prompt` with
+    schema-valid attachment references) and two-endpoint
+    `POST /tasks/:id/messages` never fan out: the routing layer rejects with
+    `409 remote_unsupported` without forwarding only on scoped local hits or
+    direct remote children (even when offline), and everything else falls
+    through to the local handler (preserving local message replay after target
+    deletion with an unrelated remote child present, and returning the local
+    handler's `404` for deeper remote descendants) — all with zero task/edge/ops
+    writes on remote sides while local-parent cascade delete stays intact
+    (including stale cascade DELETE and explicit MCP `/status`/`/cancel` scoped
+    with `X-WebAgent-Parents: <targetId>` making zero fan-out calls to an
+    offline unrelated child branch)
+  - ops seam & idempotency: routing before `ops` claim, zero hub `ops` rows on
+    forwarded writes, raw body Buffer and raw URL preservation (`409 op_conflict`
+    on JSON whitespace or trailing-slash diffs), pre-routing replay of completed
+    local ops (e.g. post-delete retry with an offline unrelated child branch)
+    without turning non-local misses into `op_conflict`, real single-execution
+    write counters, and wrong-scope same-key never replaying cached `ops`
+  - client disconnects: headerless disconnect aborts in-flight branch 1 and
+    skips branch 2; disconnect during credential resolution even with
+    `X-Client-Op-Id` makes zero outbound requests and zero writes; disconnect
+    after `X-Client-Op-Id` send completes execution on owner and replays
+    identically
+  - create tri-state: omitted `host` parent-routed to owner (no hub edge),
+    `host: "owner"` via REST/MCP in unidirectional and mutual topologies,
+    round-trip delegation (`B → A → B`) verifying exact outbound headers/bodies
+    (no stale `X-WebAgent-Parents` on placement leg, `host: null`) and only `N`
+    recording the child edge, chain and three-machine ring create routing and
+    placement, `host: null` with live local/external/tombstone parent,
+    `404 task_not_routed` on missing parent with zero writes, same-agent local
+    parent config inheritance vs. defaults for cross-agent/true-no-parent/external
+    and inbox `consumeMessage` isolation under a non-default Root, rejection of
+    retired `inheritFromTaskId`, and fact-based create idempotency across lost
+    `201`
+  - cold deferred R1 config write while background warm-up is in flight reuses
+    only the empty-slot materialization lease under its fence while still
+    rejecting real execution replacement (`409`)
+  - local-only REST `GET /tasks` and `?archived=true` (zero remote calls,
+    `RemoteChildTaskSummary` DTO placeholders) alongside MCP `task_list` live
+    `/status` and `unreachable` regression guard
+- `test/remote-sse-relay.test.ts` and `test/remote-sse-recovery.test.ts` (PR ③ multi-instance SSE relay, scoped push, recovery, and detail projection)
+  - delivery matrix counted server-side for persisted, `tool_call_raw_output`, and
+    ephemeral frames across opposite edges (`A ↔ B`) and chain
+    (`hub → owner → owner2`): exact-once delivery to every in-scope stream, zero
+    to out-of-scope streams, out-of-subtree local tasks and instance frames
+    (including `message_consumed` carrying an in-subtree `taskId`) excluded,
+    byte-identical raw relay
+  - admission and framing: ticket-only stream admission (Bearer rejected),
+    `400 invalid_parents_scope` body on malformed header, `404 task_not_routed`
+    on unknown/tombstoned scope, hub ticket flow (`POST /sse-ticket` then
+    `GET /events/stream?ticket=…`), upstream `401` logged with existing host
+    failure reasons while link state stays healthy, upstream `connected` and
+    `heartbeat` never relayed, and chunk-split SSE frame parsing
+  - recovery and edge lifecycle (barrier- and controllable-clock-driven, no
+    fixed sleeps): breaking one of two opposite edges after both relays digest
+    their first connect reconnects ancestor subscribers with bounded reconnects
+    and real `GET /snapshot`-point post-snapshot ephemeral ordering without
+    disconnecting the unrelated reverse stream; creating a remote child never
+    disconnects any browser or ancestor stream and live frames flow over the
+    existing streams; edge removal via delete cascade or `child_left` aborts
+    in-flight fetch / cancels retry timer with zero extra fetches; owner
+    restart (SQLite kept) recovers an open subscriber
+  - detail relations (`GET /api/v1/tasks/:id`): identical local/remote shape,
+    live local children only (`{ id, title, workflowStatus }`), remote child
+    edges (`{ id, title, host }`, no `workflowStatus`, zero downstream
+    requests), external `parentId` on detail only when no local parent, and
+    `parentAgentId` omitted for external parents
+- `test/remote-task-command.test.ts` (PR ③/④ browser `@` remote neighborhood, parent-relative `@host` status bar, hub-relative `/switch` `agent@host:cwd` row coordinates, placement-201 parent refresh, `/exit` parent fallback + 404/5xx-unknown recovery, and bare `+`/`/new` unit tests)
+  - hub `@` and `/switch` include remote child placeholders (`R1`); `/switch`
+    uses one hub-relative `agent@host:cwd` coordinate (remote placeholders
+    always show `@host` with `agentId`/`cwd` from the creation record and empty
+    time cell; local rows never show `@host`), and same-name local/remote
+    siblings disambiguate by id in fill, intermediate path segments, Tab
+    expansion, and Enter while keeping titles for display
+  - remote task `@` builds candidates from fresh detail `children` via one
+    shared loader (archived-list failure never blocks detail fallback), supports
+    `@..` to detail `parentId`, `@../` siblings from parent detail `children`,
+    Tab expansion and Enter parity, chain `R2` `@..` and children, and absolute
+    `/` resolution from the hub's local Root even when the owner's Root is
+    archived
+  - omitted `parentAgentId` on external-parent detail triggers existing
+    `GET /api/v1/tasks/:parentId` lookup so matching non-default agents show no
+    status-bar mismatch prefix
+  - bare `+` and bare `/new` on a remote task skip hub-side `api.getFileInfo`
+    cwd pre-check while `+ <path>` still validates locally
+- `test/mcp-task-host.test.ts` and `test/host-connection.test.ts`
+  - Core emits one structured `{agentId, host?}` target through one injected `TaskCreateHost` call
+  - MCP and REST carry bare `agent`/`agentId` plus separate `host`; combined
+    `agent@host` is rejected below the UI boundary
+  - MCP exposes `host` only when hosts are configured and lists their dynamic
+    names separately from configured agents
+  - Host selector alone chooses LocalHost or RemoteHost; an owner Host request cannot redispatch on `@host`
+  - one dispatch/no automatic retry, exact short-agent/parent payload, generation re-check, unknown outcome, local partial-success, and pre-dispatch config rejection
+  - explicit external parents are non-empty strings; owner relay and malformed
+    coordinates are input errors, not transport outcomes
+  - deferred owner creation has a same-transaction, non-broadcast creation anchor; aged tasks survive normal empty-task GC while ordinary empty tasks are still removed
+  - coalesced/split watch SSE entry frames, stalled handshake timeout and retry,
+    parallel remote status reads within a single short deadline (including
+    blocked credential resolution), status-OK while watch-offline separation
+    (E1), and `SyncRequestTransport` three-way classification for create/status/events
+  - an owner-local unarchive does not misclassify an external account, and a
+    duplicate queued report remains eligible for one drain
+  - only the target's linked external parent opens an external account; a
+    remote child's report into its hub parent opens none
+  - links and task protocol routes use ordinary `api` credentials; peer meaning
+    comes from relation facts plus the authenticated token name. Token
+    revocation closes active `/api/v1/link/watch` on heartbeat by hash, while a
+    same-name replacement continues the same persisted link
+  - local send and update records commit with their Host write; injected
+    failure leaves no delivery/report or closed account
+  - local create keeps the baseline post-persistence config/cleanup flow; the
+    caller-side created row is recorded after the Host returns and broadcast
+    before `config_option_update`
+  - remote create facts control the effective row, and a failed second write
+    rolls back the hub link while retaining the partial-success child id
+  - remote `task_created` facts persist bare `agentId` plus `host`; rendering
+    shows separate `agent:` and `host:` lines
+  - inbound remote labels come from the persisted envelope `source_label`
+    snapshot; outbound target labels resolve from the creation `task_created`
+    snapshot (falling back to short id)
+  - replayed `task_created` transcript rows display the reference without
+    teaching the client that the remote task currently exists
+- `test/regression/scenarios/multi-host-loop.ts`
+  - a remote child appears in `task_list` via parallel owner `status` reads;
+    cold `task_query` / `task_read` project owner history without starting ACP
+  - `task_send` queues locally in hub `outbox` + `deliveries`, hands off via
+    `POST /api/v1/link/entries`, and updates hub delivery to `delivered` via
+    owner receipt; `POST /api/v1/link/entries` replays `202` for identical UUID
+    payloads, returns `409` on conflict, and rejects mismatched sources (`400`);
+    offline `task_send` queues locally and delivers after owner reconnect
+  - owner restart preserves external-parent report routing; hub restart guards
+    on persisted `applied_pos` without duplicating reports
+- `test/regression/scenarios/multi-host-link-transport.ts` (controllable `RegressionForwarder`)
+  - POST disconnect queues locally and delivers exactly once after reconnect
+    with bidirectional receipts (`delivered` on both sides)
+  - dropped `202` with watch disconnected retries with the same op id and
+    deduplicates on owner (`count = 1`)
+  - watch disconnect buffers two children's `done` reports and delivers both in
+    commit order on reconnect
+  - receipt arriving over watch while the first POST response is held advances
+    `pushed_pos` and unblocks the second entry before the held response releases
+  - E3: waiting parent with a linked remote child while watch is disconnected
+    suppresses the `No visible wake source` note
+  - a same-name `api` credential rotation guard leaves a persisted, undelivered
+    link entry at its original cursor; restart sends that entry exactly once
+    and never replays ids before the saved `pushed_pos`
+- `test/regression/scenarios/multi-host-delivery.ts` and `multi-host-delivery-failures.ts` (two real runtimes + forwarder)
+  - deleted remote child notifies hub P once (`reason: target_removed`, delivery
+    `target_deleted`)
+  - real `/clear` of a queued inbound message in both directions (P → R1 and
+    R1 → P ordinary `task_send`) emits the failed receipt, notifies and wakes
+    the sender once, and emits zero notices on the receiver side
+  - R1 → P ordinary `task_send` delivers to P and marks owner outbound delivery
+    `delivered` via receipt while E9 still refuses `task_query` / `task_read` on P
+  - deleted hub P2 fails R2's report with a sender-side notice on owner without
+    recreating P2 or blocking a subsequent report to live P on the same link
+  - owner `no_update` and hard-delete `target_removed` notices travel over the
+    parent-to-hub feed with real R1 titles and wake P
+- `test/delivery-parity.test.ts`
+  - Scenario 9 local vs linked parity across Scenarios 1 & 4 (`delivered -> failed`
+    ACP rejection with two-receipt sequence), 3 (ordinary child → P send), and 6
+    (`no_update`, `no_activity` via injected obligation clock, hard-delete
+    `target_removed`), comparing normalized projections and masking only E7
+- `test/link-sync.test.ts`, `test/link-outbox.test.ts`, `test/collaboration-delivery.test.ts`, and `test/idempotency-conformance.test.ts`
+  - `LinkSyncOwner`, `LinkSyncHubConsumer`, `LinkSyncHubPusher` (`202`, `401`/`403`
+    credential failure, authenticated `400`/`409`, receipt link fault), post-commit
+    `onOutboxCommitted`, creation title snapshot, deleted-source late receipt,
+    target-deleted replayable `202`, and archive exclusion for outbound rows
+  - single-source failure notices on first-failed CAS (receipt, reject, T) with
+    rollback-and-retry fault injection between audit and system delivery; A2
+    silent external-account closure on inbound failure; `notice` direction guard
+    (rejected on owner push) and hub apply (live, missing, mismatch, replay);
+    pre-delete external parent capture on hard delete and Root exit + A1/A3
+    deduplication (6a); R1 → P `task_send` latest inbound `sourceLabel` and
+    authorization guards; T deadline calculation, backoff skip, in-flight
+    invalidation, receipt-head preservation, and late-receipt consumption;
+    read-only preflight refusal of the old 3-category `outbox` CHECK
+  - reusable `assertIdempotentRoute` conformance helper (`test/fixtures/idempotency.ts`)
+    applied to owner `POST /api/v1/tasks` (peer deterministic UUIDv5 via `opIdentity`,
+    caller scoping, `409` conflict, `404 target_deleted` on soft delete),
+    `POST /api/v1/link/entries`, and `POST /api/v1/tasks/:sourceTaskId/messages`,
+    plus hub `createTask` bounded retries on `unknown` with a single `X-Client-Op-Id`
+- `test/collaboration-message-idempotency.test.ts`
+  - constructive idempotency for `POST /api/v1/tasks/:sourceTaskId/messages`:
+    concurrent identical requests return two `202`s with one persisted fact,
+    replay returns current delivery status (`delivered`/`failed`) and survives
+    target hard delete, Root exit (archived tree), and simulated restart,
+    source/target/verbatim-body mismatch returns `409` before target checks,
+    caller scoping by token name, `401`/`403` before replay, zero replay side
+    effects (SSE/lastActive/drain), missing
+    header creates distinct facts without echoing `clientOpId`, and empty/>128
+    header returns `400`
+- `test/ops-store.test.ts` and `test/ops-adapter.test.ts`
+  - `OpsStore` `claim` / `complete` / `sweep` state machine: first claim `new`,
+    `pending` / `replay` / fingerprint `conflict` priority, exact 24h TTL
+    reset boundary, `204` empty `Buffer` preservation, `sweep` active-key
+    protection, and real `src/server.ts` startup sweep, hourly timer sweep
+    preserving live `inFlight` keys, and `clearInterval` before `store.close()`
+  - HTTP `ops` adapter binary gzip `Buffer` + `Content-Encoding` fidelity,
+    hop-by-hop header stripping, `URIError` `400` and uncaught `500`
+    persistence, and `ops.complete` failure keeping `pending` (`409 op_aborted`)
+    without ever returning success
+- `test/http-ops-idempotency.test.ts` and `test/remote-lifecycle-idempotency.test.ts`
+  - unified HTTP `ops` replay across opted-in routes (permission, prompt with
+    raw `clientOpId` echo, cancel, ingress, `DELETE /tokens/:name` `204` empty
+    body, `share` `Cache-Control: no-store`, `push/subscribe` buffered body
+    reader, Root exit `replacedBy`, unmatched `404`, files `405`),
+    fingerprint conflict (`409 op_conflict` on method/URL/raw bytes), caller
+    isolation, non-owning host rejection, demoted admin `403` before replay,
+    headerless fast path, strict physical header validation (`400 invalid_op_id`),
+    concurrent `inFlight` coalescing & >24h TTL survival, restart replay &
+    orphan `pending` (`409 op_aborted`), mid-body disconnect no-claim, claimed
+    `prompt` disconnect survival + explicit cancel, reject list (`400 op_id_not_supported`),
+    and bypass list (zero `ops` rows)
+  - survivor-based local (archived parent) and host (external parent link)
+    create replay across Root exit using `TASK_CREATE_NAMESPACE`
+  - multi-hop `HostConnection` single-hop retries on remote cancel (REST + MCP)
+    and cascade multi-child delete against real Owner `ops`, per-send
+    `beforeSend` fence stopping retry on post-unknown rotation/archive, and
+    owner `409 op_aborted` / post-unknown `4xx` classified as terminal `unknown`.
+    Delete fixtures cover no edge/already gone, matching-edge loss after entry,
+    and wrong/no edge normal deletion with typed response differences; a
+    definite plain owner `404 {error}` decodes as already gone
+- `test/hosts-routes.test.ts` and `test/events.test.ts`
+  - an owner task list includes its external parent as an unknown remote entry
+    without a host/title, without an added SQL read
+  - a live `system_message(kind=task_created)` proves remote id existence to
+    reference marks without switching the viewed task
+- `test/sse-ticket-routes.test.ts`
+  - two real peer-token/link pairs receive only events for their own Tasks
 
 ## Unit / Integration Scenarios
 
@@ -40,13 +308,18 @@ spot gaps, and decide what still needs to be added without reading every spec.
 - `test/multi-agent-mcp.test.ts` (production host + endpoint + real store/ledger; business calls go through real HTTP `tools/call`)
   - a caller that rotates while a `task_create` waits for the tree lock is refused before the task row is written
   - a caller that rotates while a `task_cancel` awaits the transport gets a refused tool result and no cancellation row
-  - a caller that rotates during a child's config inheritance is refused before the source transcript row is written; the already-committed child stays
+  - a caller that rotates during a child's config inheritance is refused
+    before the source transcript row is written; the committed child stays
   - an `initializing` capability completes the MCP handshake but every business tool returns `initializing`; after promotion the same token works
   - a request authenticated before a real rotation cannot write after it (the task-persist boundary re-checks after `newSession`), while a fresh token against the current generation succeeds; the rotated-away token is revoked
   - a token whose task moved to another agent is refused; a Root exit revokes the old Root's token
   - unknown/revoked tokens are refused before any protocol work; the caller principal is frozen and carries `(task, agent, generation)`
 
 - `test/multi-agent-mcp-create.test.ts` (production host + endpoint + real REST handler, one distinguishable transport per configured agent)
+  - REST validates `agentId` and `host` at entry before constructing the
+    typed create input, while MCP uses its own strict schema
+  - one create result carries effective `task` fields and optional `session`
+    fields without duplicating title/agent/cwd in both
   - `task_create(agent: …)` creates the child on the target: exactly one new session on B, none on the parent's A, the child's binding and session belong to B, a relative `cwd` still resolves against the parent's `cwd`, and exactly one five-field creation record (`Task ID`/`agent`/`cwd`/`model`/`thinking`) is written to the parent
   - the three argument forms resolve to three bindings: omitted (parent's A), explicit same agent (A), and a third configured agent (C, with B never started)
   - an explicit `model` the target accepts really applies: the row, the detail read, the target mock's session values, and the creation record all agree
@@ -126,7 +399,7 @@ spot gaps, and decide what still needs to be added without reading every spec.
   - a configuration request parked in `readBody` while the task is cleared onto another agent is refused with `409`, and no configuration request reaches the new execution
 
 - `test/runtime-warm.test.ts` (background warm-up)
-  - a read-started materialization of an unmaterialized task projects its creation claim and then re-projects busy to idle when it finishes, so a client that read mid-flight is not left with a spinner no local event can end
+  - an explicitly requested materialization of an unmaterialized task projects its creation claim and then re-projects busy to idle when it finishes, so a client that read mid-flight is not left with a spinner no local event can end
   - a completed warm-up publishes the restored schema and commands once per task and generation
   - concurrent reads share one restore; a failed warm-up publishes nothing
   - a warm-up that outlived a rotation publishes nothing (the guard is exercised directly: a stale generation and a moved binding are both refused)
@@ -141,6 +414,17 @@ spot gaps, and decide what still needs to be added without reading every spec.
   - three genuinely different unavailable shapes, each produced its own way: a real spawn of a missing binary, a configured agent whose transport was shut down, and a binding whose agent left the configuration
   - reads cover task detail, snapshot, events, the list, attachment bytes, the owner share list, and deletion, in every state, without moving the binding
   - the snapshot returns while a restore is still hanging (it does not wait at all)
+
+- `test/snapshot-route.test.ts`
+  - a snapshot reconciles a held prompt reservation into `busy`
+
+- `test/api-module.test.ts`, `test/events.test.ts`, `test/task-topology.test.ts`,
+  and `test/e2e/attachment-cache-switch.spec.ts` (browser action selectors)
+  - task-opening call sites request `warm=1`, while metadata-only source and
+    parent-link detail lookups do not
+  - initial history and reconnect/catch-up request `flush=1`, while older-only
+    pagination does not
+  - `attachment-cache-switch.spec.ts` observes incremental `flush=1` over HTTP
 
 - `test/multi-agent-clear.test.ts` (HTTP)
   - `/clear { agentId }` moves a task off a removed agent, records `explicit_clear`, preserves history, and creates exactly one session on the configured agent
@@ -274,6 +558,10 @@ spot gaps, and decide what still needs to be added without reading every spec.
     reference exited clears that mark again (driven through `handleEvent`,
     the path every creation initiator now feeds)
   - rows rendered before the boot list read are re-evaluated when it arrives
+  - a remote child in the list read counts as existing for references (live
+    with a mirrored title, unknown without one) but never enters the local
+    task list (`test/hosts-routes.test.ts` covers the REST list appending a
+    listed parent's remote children)
   - `task_title_updated` refreshes a row that names a Task the client is not
     viewing, and applies to a row rendered after it; the current Task's header
     is untouched by another Task's rename
@@ -321,6 +609,17 @@ spot gaps, and decide what still needs to be added without reading every spec.
 - `test/api-module.test.ts` (request building)
   - `createTask`/`clearTask` send a named `agentId`, omit it for `null` or an
     omitted option, and refuse an empty string locally before any request
+  - `sendCollaborationMessage` requires `clientOpId: string | null`, validates
+    acceptance responses (`messageId`, `deliveryId`, valid delivery status,
+    echoed `clientOpId`), skips retry on first-attempt `4xx`, retries `unknown`
+    outcomes with the same op ID, and keeps `unknown` if a `4xx` follows an
+    earlier `unknown` attempt
+- `test/task-command-message.test.ts`
+  - real browser `@` send path attaches a fresh `X-Client-Op-Id` per logical
+    send, does not retry first-attempt `4xx` (`message failed`), retries
+    `unknown` outcomes with the same op ID, and reports `message outcome unknown`
+    (never `message failed`) when retries are exhausted or a `4xx` follows an
+    unknown attempt
 
 - `test/slash-tree.test.ts` (`resolvePath` raw remainder)
   - `rawRemainder` keeps the argument byte for byte (trailing space, TAB,
@@ -592,7 +891,7 @@ spot gaps, and decide what still needs to be added without reading every spec.
   - value-only, idempotent model identity, regrouping stability, opaque values, and collision rejection
 
 - `test/config-model-persistence.test.ts`
-  - legacy identity migration, stale-snapshot normalization, and stable repeated writes/reopen
+  - a previously encoded model value is not rewritten on read, stale-snapshot normalization, and stable repeated writes/reopen
 
 - `test/field-block.test.ts`
   - `formatFieldBlock` keeps the caller's field order, emits values verbatim
@@ -625,7 +924,7 @@ spot gaps, and decide what still needs to be added without reading every spec.
   - target removal: deleting or archiving the target reports `target_removed`; losing the source drops the account silently; dispose stops timers
 
 - `test/turn-slot.test.ts`
-  - one turn slot per task, and every real submission assigns its own origin: the interactive route, `/compact`, and the beta quick prompt are `interactive`; a collaboration drain is `delegated` for an all-agent/system batch and `interactive` for a batch containing one user message. Nothing inherits the previous turn's value
+  - one turn slot per task, and every real submission assigns its own origin: the interactive route and `/compact` are `interactive`; a collaboration drain is `delegated` for an all-agent/system batch and `interactive` for a batch containing one user message. Nothing inherits the previous turn's value
   - every per-path release point of the end-of-turn table closes the slot — `prompt_done`, agent error, drain rejection, interactive `finally`, `/compact` `finally`, `resetTaskRuntime` even under `preserveRuntimeState`, and an agent-scoped `clearAgentRuntime` — and the next turn on that task is interactive again; a cancel request alone ends nothing, because only the turn's own terminal does. The task-vanishing row is covered only through its production entries (next bullet), never by calling a private release method
   - a superseded turn's late terminal (including a late `prompt_done`) never releases or re-origins the turn that replaced it
   - the submission protocol is shared and survives awaits: a runtime reservation blocks an interactive submit and vice versa, the slot is held across `ensureResumed`, a submitter that wins during the transport resolution is the only one that reaches `bridge.prompt` (and the loser's delivery stays queued), and a reservation invalidated by a cancel during that await gives up without claiming or submitting
@@ -680,21 +979,21 @@ spot gaps, and decide what still needs to be added without reading every spec.
   - the stored cwd form: pure string folding — `.` and repeated/trailing separators removed, `..` folded logically like `cd` (`a/link/..` is `a`), HOME expanded first, a relative `~/…` directory never turned into HOME shorthand, and idempotency over every case
 
 - `test/store.test.ts`
-  - a database whose `tasks.workflow_status` CHECK predates `waiting`, or whose `deliveries` CHECK still has `draining`, is refused at startup with the pre-1.0 reset message
   - task creation / deletion / updates
-  - a stored cwd has no `.` and no `..`: `a/b/..` and `a/link/..` both become `a` (shell folding) and a reopen leaves them unchanged; a store opened on a database holding legacy variants merges each into its canonical row keeping its newest use, while a legacy row that still carries `..` keeps its bytes so a running task cannot move
+  - a stored cwd has no `.` and no `..`: `a/b/..` and `a/link/..` both become `a` (shell folding) and a reopen leaves them unchanged
   - config persistence, including clearing one column with `null` without touching the others
   - an agent image is stored as an attachment (file + row) and referenced by its own `agent_image` record between the surrounding text blocks; the persisted row carries no base64, the live broadcast is the same reference, and an oversized image becomes visible text with no row
   - title persistence
   - unix-millisecond `last_active_at` for stable ordering
   - each database gets its own UUID Root, stable across reopen and agent keys; it keeps `parent_id = NULL`, preserves a renamed title, and is never adopted into a parent
+  - reopening a current database preserves tasks with ordinary `root-`-prefixed IDs and tasks bound to agent IDs no longer configured
   - `createTask` creates the Root on the first direct write when absent; omitted/null `parentId` attaches to the Root, and creation only ever produces the Root parentless (a delete may detach a collision survivor to `NULL`)
   - a second agent cannot attach another binding to the shared Root; ownership moves only through the replace path, and `ensureRootTask` is idempotent
   - ensure and rotate leave the Root anchor and cwd stable without ownership assertions
   - ordinary creation of the Root id is rejected; prefix-shaped ids are ordinary tasks
   - delete, tombstone reap, and empty-task GC refuse the Root even when its tombstone flag is corrupted
   - `getParentTask` accepts the global Root for another agent's task
-  - reset sentinels cover events, client_ops, attachments, compact summaries, previews, and descendants; Root keeps an ownership binding holding its own `no-execution:<id>` slot and reports the retired execution
+  - reset sentinels cover events, attachments, compact summaries, previews, and descendants; Root keeps an ownership binding holding its own `no-execution:<id>` slot and reports the retired execution
   - `replaceRoot` inserts a new Root (new id; same directory, title, model, and agent as an empty slot; no history), moves the `workspace` pointer durably, and deletes the old tree in one transaction; a failure while deleting the old tree (after the in-memory pointer moved) leaves the old Root, its tree, its binding, and both the in-memory and stored pointer as they were; a caller naming a Root that is no longer the Root is refused
   - a shared Root is tombstoned and still replaced, and is reapable once no longer the Root
   - binding write authority: a foreign attach is refused with no fact emitted, detach removes the binding, the same session id from two agents is two different executions, one outermost commit emits one fact per task, and a rolled-back batch is discarded rather than leaked into the next commit
@@ -702,20 +1001,7 @@ spot gaps, and decide what still needs to be added without reading every spec.
   - the empty-task GC still re-parents a surviving child under Root instead of deleting it
   - deleteEmptyTasks age gating
   - hasInterruptedTurn detection
-  - migration idempotency
-
-- `test/timestamp-migration.test.ts`
-  - legacy string timestamps (with and without milliseconds) convert to unix millis, checked against an independent `Date.parse`
-  - per-table row counts and every stored value are preserved (non-vacuous seeds)
-  - boundary values (`1970-01-01`, `9999-12-31`, a real leap day) convert without aborting
-  - the oldest live DDL shape (`datetime('now')` default, nullable `last_active_at`) converts, with a NULL falling back to the row's `created_at`
-  - the real historical `tasks` / `events` DDL layout (quoted table name, out-of-order columns) migrates without rewriting the non-timestamp parts
-  - migrated schema text is byte-identical to a freshly created database; every index on a rebuilt table is recreated byte-identically
-  - a malformed legacy value (`'0'`, empty, `'now'`, `T` separator, out-of-range, or calendar-invalid such as `2026-02-29` / `24:00:00` / `23:59:60`) aborts the migration with the offending row and rolls back with nothing changed
-  - an INTEGER column whose default is still the legacy expression is rebuilt and its values copied through untouched, including `shares.created_at` / `owner_prefs.updated_at` converging from the seconds-aligned default
-  - migration is idempotent and leaves an already-INTEGER database untouched
-  - the legacy task-only `agent_sessions` index is dropped during a timestamp table rebuild; per-(agent, task) uniqueness remains, while a second agent can no longer attach another binding to an already-bound task
-  - `foreign_key_check` / `integrity_check` pass after the rebuild
+  - startup performs no data migration
 
 - `test/daemon.test.ts`
   - subcommand recognition
@@ -731,7 +1017,7 @@ spot gaps, and decide what still needs to be added without reading every spec.
   - task list is global (`?agent=` narrows); every list entry, task detail, snapshot, bootstrap/create/clear payload, and `task_created` broadcast carries `agentId`; only `/api/v1/config` reports `rootTaskId`, and responses and the SSE `connected` event do not repeat it
   - creating a child of a task carried by another configured agent targets that agent without rotating the parent; when the parent's agent is gone the child is created for `default_agent`
   - `POST /clear { agentId }` rescues a task onto another configured agent, leaves the `agent_rotation` record, and refuses an unconfigured / non-string `agentId`
-  - a cwd must be absolute once HOME is expanded: a relative create and a relative rotation both answer 400 without moving the task, while a rotation that names no new directory keeps a legacy `..` or relative row exactly as stored (no user input, so no silent move)
+  - a cwd must be absolute once HOME is expanded: relative create/rotation and a stored relative cwd are refused, while absolute stored cwd spellings are canonicalized through `resolveTaskCwd()`
   - REST and MCP callers cannot choose reserved task ids; bootstrap, clear, compact, and actual/synthetic task_created envelopes preserve Root identity
   - bootstrap materializes the Root as the workspace's first task (attach on a never-bound Root, materialize an exit's empty slot) instead of creating an unrelated task
   - config update (model, mode) and broadcast
@@ -769,6 +1055,7 @@ spot gaps, and decide what still needs to be added without reading every spec.
   - title generation trigger for untitled tasks
   - image support in prompts
   - input validation and bridge-not-ready errors
+  - 400 boundary tightening across write routes (`prompt` with `attachments: false`/`0`/`""`/`null`, and `"null"`/`[]` JSON bodies across `prompt`/`title`/`bash`/`config`/`clear`/`compact`/`permissions`/`agents/reload`), with and without `X-Client-Op-Id`, verifying zero side effects and preserved 404/409/503 business error precedence
   - raw `//` storage/broadcast with canonical `/command` Agent forwarding
   - undeclared Agent command rejection before prompt side effects
 
@@ -792,21 +1079,16 @@ spot gaps, and decide what still needs to be added without reading every spec.
   - repeated bash cancel escalation (`SIGINT` → `SIGKILL`)
   - local bash cancellation still runs when the agent bridge is unavailable
   - status: idle / busy-agent / busy-bash
-  - `GET /api/v1/config` includes the backend's canonical `rootTaskId`
+  - `GET /api/v1/config` includes the backend's canonical `rootTaskId` (narrowed to `{ rootTaskId, defaultAgentId, cancelTimeout, recentPathsLimit }`); `GET /api/v1/agents` serves the cold-safe agent directory (`api`/`admin`/`host` scopes); retired routes (`/api/v1/bridge/reload`, `/api/beta/clients/:id/visibility`, `/api/v1/messages/:id/ack`) return 404 for ordinary requests with a valid Bearer (no replayable prior op)
+  - `test/permission-raw-input-egress.test.ts`: verifies `permission_request.rawInput` (including attachment-shaped URLs and snake_case keys) is preserved verbatim across DB, `GET /api/v1/tasks/:id/events`, and live SSE while display attachment URLs are still re-signed
   - bridge-not-ready error handling
 
 - `test/sse.test.ts`
   - SSE client ID generation and tracking
-  - global and per-task SSE streams include the current `rootTaskId` in their initial connected event
+  - the global SSE stream's `connected` event carries connection state without a task Root id
   - global SSE stream (broadcast from all tasks)
-  - per-task SSE stream (task filtering, Last-Event-ID replay)
-  - `POST /api/beta/clients/:clientId/visibility` (update, taskId, validation)
+  - `POST /api/v1/clients/:clientId/visibility` (update, taskId, validation)
   - heartbeat delivery
-
-- `test/quick-prompt.test.ts`
-  - task creation and prompt forwarding
-  - custom cwd and source=auto marking
-  - input validation and bridge-not-ready errors
 
 - `test/messages-route-actions.test.ts`, `test/messages-schema.test.ts`
   - Inbox consume creates a live ACP-backed task and never reloads it
@@ -888,17 +1170,11 @@ spot gaps, and decide what still needs to be added without reading every spec.
   - a queued delivery across the cut edge is not drained
   - a handed-over delivery stays `delivered` across archive
 
-- `test/read-scope.test.ts`
-  - a `read` token reaches the task list, stored history, detail, status, and
-    permissions (including trailing-slash forms the routes support), but is
-    denied every write and undeclared read, including `/snapshot`
-  - a read-token `/events` returns persisted rows only: no buffer flush, no seq
-    advance, `streaming: false`; an api-token control still flushes
-  - read-scope detail never warms an execution; an api-scope read still warms
-    (control)
-  - the task list never warms anything for any scope
-  - a read-token detail does not persist legacy model canonicalization; an api
-    read keeps the write-back (control)
+- `test/tasks.test.ts`
+  - default task detail and snapshot do not warm or write config; `warm=1` retains the
+    existing background restore and canonicalization behavior
+  - default `/events` leaves buffers and event `seq` untouched; `flush=1`
+    retains the existing persistence and streaming response
 
 ### Frontend state and UI event flow
 
@@ -1149,14 +1425,20 @@ spot gaps, and decide what still needs to be added without reading every spec.
   - sendToAll: consecutive failure cleanup, 410 Gone removal, task-based suppression
 
 - `test/doc-coverage.test.ts`
-  - staleness guard: asserts all endpoints in routes.ts are documented in docs/api.md
+  - staleness guard: asserts all endpoints in `src/http/` and `src/share/routes.ts` are documented in `docs/api.md`
+
+- `test/openapi-coverage.test.ts`
+  - bidirectional route coverage between `contracts/openapi.json` and all HTTP route modules (`src/http/*`, `src/share/routes.ts`), fail-closed diff proof for missing/stale routes, and `$ref` resolution across `contracts/openapi.json` and `contracts/schemas/*.json`
+
+- `test/contracts-codegen.test.ts`
+  - deterministic codegen drift, missing-file, and orphan-file detection (`checkGeneratedContracts`), fail-closed rejection of unsupported JSON Schema constructs, and JSON Schema ↔ generated Zod acceptance/rejection parity
+
+- `test/eslint-boundaries.test.ts`
+  - architecture dependency boundary matrix including `contracts/` single-entrypoint (`src/contracts/index.ts`), platform neutrality, and `shared/sync` isolation
 
 - `test/config.test.ts`
   - multi-agent TOML parsing, `default_agent` membership, lenient root/nested tables, strict agent-entry keys
-  - rejects empty `agents`, empty `cmd`, invalid ids, unknown `default_agent`, and a leftover `agent_cmd` (before any startup side effect)
-- `test/legacy-database.test.ts`
-  - read-only refusal of tasks without the Root `workspace` names (including a pre-UUID literal `root` database) / command-path `agent_key`s with the database bytes and directory unchanged
-  - accepts a migrated DB (UUID Root, including a removed-but-valid agent id), ordinary prefix-shaped ids such as `root-forged` / `root-2f3a9c`, and a fresh DB
+  - rejects empty `agents`, empty `cmd`, invalid ids, and unknown `default_agent` (before any startup side effect)
 - `test/server-bootstrap.test.ts`
   - a missing default-agent binary still starts the service: nothing probes PATH at boot, so the failure is the first use's 503 rather than a startup warning
 
@@ -1695,6 +1977,29 @@ spot gaps, and decide what still needs to be added without reading every spec.
   - `^P` button publishes; viewer page (`/s/<token>`) loads under strict CSP with no violations and renders the sanitized event stream
   - public JSON (`/api/v1/shared/<token>/events`) does not leak `task_id`
   - unknown token → HTTP 410
+
+### Multi-host remote SSE & navigation
+
+- `remote-sse.spec.ts` (real hub, owner, and owner2 servers with mock agents)
+  - remote task live streaming output and interactive permission approval render
+    once in a hub browser (live + catch-up)
+  - `@` navigation reaches a remote child placeholder (`R1`), its direct child
+    by relative name, a sibling via `@../`, `@..` back to hub parent, and bare
+    `+` / bare `/new` on a remote task create children on the owner
+  - URL hash `#<id>` opens a remote task directly, and owner restart (SQLite
+    kept) recovers live output on an open hub page
+  - chain `hub → owner → owner2` live output renders in a hub browser and `@..`
+    from `R2` navigates to `R1`
+
+- `remote-create-ui.spec.ts`
+  - `/new pi@<peer>:`, `/new @<peer>:` (peer default agent), and `+ title pi@<peer>:` (creates without switching)
+  - missing-agent warning when typing `copilot@<peer>` and submit rejection on `copilot@<peer>:`
+  - remote task `/new` live directory completion from owner, `/clear` with owner-only agent and pure owner-only path preserving task id, `/clear @host` rejection
+  - true two-stage neighbor addressing (`?at=R1&host=leaf`) from a remote parent to a neighbor unknown on the hub, and remote status bar agent display
+
+- Unit/integration coverage for contract-15 (`test/remote-addressing-machine.test.ts`, `test/remote-create-coordinate.test.ts`)
+  - two-stage `?at=&host=` routing across local, 1-hop `R1`, 2-hop `R2`, host-only, and `R1 -> hub` round-trip; query param passthrough; `Cache-Control` forwarding; auth-before-routing; file `404`/`403` vs `task_not_routed`, `host_not_configured`, `invalid_parents_scope`, and injected 1-hop timeout/401 gateway errors
+  - unified coordinate-input component generation fences (`/new`, `/clear`, `+`), fill-gestures-never-write, bare/relative/absolute `/clear` with `..` folding and `~user` rejection, cross-host bare relative path rejection, `@X:` missing-default rejection, and live target-host switching without leaking hub recents
 
 ### Screenshots (separate script, not in E2E suite)
 

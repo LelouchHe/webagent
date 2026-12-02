@@ -12,16 +12,19 @@ import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { homedir, tmpdir } from "node:os";
-import { emptyExecutionSlot, Store } from "../src/store.ts";
+import { emptyExecutionSlot, Store } from "../src/store/index.ts";
 import { generateShareToken } from "../src/tokens.ts";
-import type { TaskManager } from "../src/task-manager.ts";
+import type { TaskManager } from "../src/task/index.ts";
 import {
   TaskBusyError,
   TaskNotFoundError,
   createTaskManager,
-} from "../src/task-manager.ts";
-import { CapabilityStore } from "../src/mcp/capability.ts";
-import { createMcpEndpoint } from "../src/mcp/server.ts";
+} from "../src/task/index.ts";
+import { CapabilityStore } from "../src/mcp/index.ts";
+import {
+  createMcpEndpoint,
+  createMcpSessionCapabilities,
+} from "../src/mcp/index.ts";
 import type { ConfigOption } from "../src/types.ts";
 
 async function startMcpTestServer(
@@ -93,8 +96,16 @@ function makeRecoveryBridge(promptTexts: string[]) {
       promptTexts.push(text);
     },
     async cancel() {},
+    probeConfigOptions: async () => [],
   };
 }
+
+const stubUnusedLoadAndProbe = {
+  async loadSession(): Promise<{ taskId: string; configOptions: [] }> {
+    throw new Error("loadSession should not be called");
+  },
+  probeConfigOptions: async () => [],
+};
 
 describe("TaskManager", () => {
   let store: Store;
@@ -181,7 +192,6 @@ describe("TaskManager", () => {
       // (none) instead of being delivered to the parent the task left.
       const result = sm.settleAgentUpdate("child", "done", "finished");
       assert.equal(result.accountTargetTaskId, null);
-      assert.equal(result.collaborationMessageId, null);
     });
 
     it("keeps a handed-over delivery delivered across archive", async () => {
@@ -225,6 +235,7 @@ describe("TaskManager", () => {
           await promptGate;
         },
         isAvailable: () => true,
+        probeConfigOptions: async () => [],
       });
 
       const drained = sm.drainCollaborationDeliveries("child");
@@ -303,8 +314,7 @@ describe("TaskManager", () => {
         store,
         tmpDir,
         tmpDir,
-        capabilities,
-        mcpServer.baseUrl,
+        createMcpSessionCapabilities(capabilities, mcpServer.baseUrl),
       );
       mcpTaskManagerRef.current = mcpTaskManager;
 
@@ -329,9 +339,7 @@ describe("TaskManager", () => {
         async setConfigOption() {
           return [];
         },
-        async loadSession() {
-          throw new Error("loadSession should not be called");
-        },
+        ...stubUnusedLoadAndProbe,
       };
 
       try {
@@ -355,8 +363,7 @@ describe("TaskManager", () => {
         store,
         tmpDir,
         tmpDir,
-        capabilities,
-        mcpServer.baseUrl,
+        createMcpSessionCapabilities(capabilities, mcpServer.baseUrl),
       );
       mcpTaskManagerRef.current = mcpTaskManager;
 
@@ -384,6 +391,7 @@ describe("TaskManager", () => {
           await assertMcpInitialize(mcpServer.baseUrl, authorization);
           return { taskId, configOptions: [] };
         },
+        probeConfigOptions: async () => [],
       };
 
       try {
@@ -402,8 +410,7 @@ describe("TaskManager", () => {
         store,
         tmpDir,
         tmpDir,
-        capabilities,
-        "http://127.0.0.1:1",
+        createMcpSessionCapabilities(capabilities, "http://127.0.0.1:1"),
       );
       const bridge = {
         async newSession(_cwd: string, options?: { mcpServers?: any[] }) {
@@ -419,9 +426,7 @@ describe("TaskManager", () => {
         async setConfigOption() {
           return [];
         },
-        async loadSession() {
-          throw new Error("loadSession should not be called");
-        },
+        ...stubUnusedLoadAndProbe,
       };
 
       await assert.rejects(() => mcpTaskManager.createTask(bridge), {
@@ -438,8 +443,8 @@ describe("TaskManager", () => {
     it("cleans up all state", async () => {
       store.createTask("s1", "/x", "auto", "test-agent");
       sm.liveTasks.add("s1");
-      sm.assistantBuffers.set("s1", "partial");
-      sm.thinkingBuffers.set("s1", "hmm");
+      sm.appendAssistant("s1", "partial");
+      sm.appendThinking("s1", "hmm");
       sm.updateAgentCommands("s1", [
         { name: "context", description: "Show context usage" },
       ]);
@@ -447,8 +452,8 @@ describe("TaskManager", () => {
       await sm.deleteTask(undefined, "s1");
 
       assert.ok(!sm.liveTasks.has("s1"));
-      assert.ok(!sm.assistantBuffers.has("s1"));
-      assert.ok(!sm.thinkingBuffers.has("s1"));
+      assert.equal(sm.getStreamingSnapshot("s1").assistant, undefined);
+      assert.equal(sm.getStreamingSnapshot("s1").thinking, undefined);
       const commands = sm.getAgentCommands("s1");
       assert.ok(commands.epoch);
       assert.deepEqual(commands, {
@@ -519,7 +524,7 @@ describe("TaskManager", () => {
       );
       sm.liveTasks.add("parent");
       sm.liveTasks.add("child");
-      sm.assistantBuffers.set("child", "partial answer");
+      sm.appendAssistant("child", "partial answer");
       const retired: string[] = [];
       const bridge = {
         async newSession() {
@@ -534,6 +539,7 @@ describe("TaskManager", () => {
         async retireExecution(agentSessionId: string) {
           retired.push(agentSessionId);
         },
+        probeConfigOptions: async () => [],
       };
 
       const result = await sm.deleteTask(bridge, "parent");
@@ -545,7 +551,7 @@ describe("TaskManager", () => {
       assert.deepEqual(retired.sort(), ["agent-child", "agent-parent"]);
       assert.ok(!sm.liveTasks.has("parent"));
       assert.ok(!sm.liveTasks.has("child"));
-      assert.ok(!sm.assistantBuffers.has("child"));
+      assert.equal(sm.getStreamingSnapshot("child").assistant, undefined);
       assert.ok(!sm.pendingPromptSubmissions.has("child"));
     });
 
@@ -774,10 +780,8 @@ describe("TaskManager", () => {
     it("deletes the failed task before releasing its creation claim", async () => {
       // A model override that the agent refuses must roll the task back. The
       // rollback runs while the creation claim is still standing, because
-      // releasing it first projects busy→idle, which schedules the
-      // unfinished-work recovery: a recovery that claims this task's prompt
-      // slot in that gap makes the delete refuse as busy, so the failed task
-      // survives with a prompt already submitted into it.
+      // releasing it first projects busy→idle, which schedules unfinished
+      // recovery that could prompt the failed task before deletion.
       store.ensureRootTask(tmpDir);
       sm.cachedConfigOptions = [
         {
@@ -809,8 +813,6 @@ describe("TaskManager", () => {
           };
         },
         async setConfigOption() {
-          // The task row already exists by now, which is exactly the window a
-          // client can read and a peer task can queue work into.
           createdTaskId =
             store.listTasks().find((task) => task.id !== store.rootTaskId)
               ?.id ?? null;
@@ -826,6 +828,7 @@ describe("TaskManager", () => {
           prompts.push(text);
           return Promise.resolve();
         },
+        probeConfigOptions: async () => [],
       };
       sm.attachExecutionBridge(bridge);
 
@@ -838,9 +841,6 @@ describe("TaskManager", () => {
 
       await inOverride;
       assert.ok(createdTaskId);
-      // A read lands here and projects the creation claim; a peer task queues
-      // work for the task. Releasing the claim is then a busy→idle edge that
-      // retries that work.
       sm.syncBusy(createdTaskId);
       store.createCollaborationMessage({
         id: "collab-1",
@@ -913,9 +913,7 @@ describe("TaskManager", () => {
           configCalls.push({ taskId, configId, value });
           return [];
         },
-        async loadSession() {
-          throw new Error("loadSession should not be called");
-        },
+        ...stubUnusedLoadAndProbe,
       };
 
       const created = await sm.createTask(bridge, undefined, "s1");
@@ -992,9 +990,7 @@ describe("TaskManager", () => {
           configCalls.push({ configId, value });
           return [];
         },
-        async loadSession() {
-          throw new Error("loadSession should not be called");
-        },
+        ...stubUnusedLoadAndProbe,
       };
 
       const created = await sm.createTask(bridge, undefined, "s1");
@@ -1025,9 +1021,7 @@ describe("TaskManager", () => {
         async setConfigOption() {
           throw new Error("setConfigOption should not be called");
         },
-        async loadSession() {
-          throw new Error("loadSession should not be called");
-        },
+        ...stubUnusedLoadAndProbe,
       };
 
       await assert.rejects(
@@ -1054,9 +1048,7 @@ describe("TaskManager", () => {
           configCalled = true;
           return [];
         },
-        async loadSession() {
-          throw new Error("loadSession should not be called");
-        },
+        ...stubUnusedLoadAndProbe,
       };
 
       const created = await sm.createTask(bridge);
@@ -1081,9 +1073,7 @@ describe("TaskManager", () => {
         async setConfigOption() {
           return [];
         },
-        async loadSession() {
-          throw new Error("loadSession should not be called");
-        },
+        ...stubUnusedLoadAndProbe,
       };
 
       const created = await sm.createTask(bridge);
@@ -1104,6 +1094,7 @@ describe("TaskManager", () => {
         async loadSession() {
           return { taskId: "agent-home", configOptions: [] };
         },
+        probeConfigOptions: async () => [],
       };
 
       const created = await sm.createTask(bridge, "~");
@@ -1123,6 +1114,7 @@ describe("TaskManager", () => {
         async loadSession() {
           throw new Error("should not be called");
         },
+        probeConfigOptions: async () => [],
       };
 
       await assert.rejects(() => sm.createTask(bridge, "/no/such/path"), {
@@ -1160,6 +1152,7 @@ describe("TaskManager", () => {
         async loadSession() {
           throw new Error("should not be called");
         },
+        probeConfigOptions: async () => [],
       };
 
       await sm.createTask(bridge);
@@ -1187,6 +1180,7 @@ describe("TaskManager", () => {
         async loadSession() {
           throw new Error("should not be called");
         },
+        probeConfigOptions: async () => [],
       };
 
       await sm.createTask(bridge);
@@ -1252,9 +1246,7 @@ describe("TaskManager", () => {
         async setConfigOption() {
           return [];
         },
-        async loadSession() {
-          throw new Error("loadSession should not be called");
-        },
+        ...stubUnusedLoadAndProbe,
       };
       // A message queued after the failed dispatch never reached the old
       // execution; the rotation must still finalize it instead of leaving it
@@ -1312,9 +1304,7 @@ describe("TaskManager", () => {
         async retireExecution(agentSessionId: string) {
           retired.push(agentSessionId);
         },
-        async loadSession() {
-          throw new Error("loadSession should not be called");
-        },
+        ...stubUnusedLoadAndProbe,
       };
 
       const result = await sm.clearTask(bridge, "web-1");
@@ -1357,6 +1347,7 @@ describe("TaskManager", () => {
         async retireExecution(agentSessionId: string) {
           retired.push(agentSessionId);
         },
+        probeConfigOptions: async () => [],
       };
 
       await sm.clearTask(bridge, "web-1");
@@ -1390,9 +1381,7 @@ describe("TaskManager", () => {
           configCalls.push({ id, value });
           return [];
         },
-        async loadSession() {
-          throw new Error("loadSession should not be called");
-        },
+        ...stubUnusedLoadAndProbe,
       };
 
       await sm.clearTask(bridge, "web-1");
@@ -1403,8 +1392,8 @@ describe("TaskManager", () => {
     it("clears runtime buffers and command snapshots for the replacement execution", async () => {
       store.createTask("web-1", tmpDir, "auto", "test-agent", "agent-old");
       sm.liveTasks.add("web-1");
-      sm.assistantBuffers.set("web-1", "partial answer");
-      sm.thinkingBuffers.set("web-1", "partial thought");
+      sm.appendAssistant("web-1", "partial answer");
+      sm.appendThinking("web-1", "partial thought");
       sm.pendingPermissions.set("request-1", {
         requestId: "request-1",
         taskId: "web-1",
@@ -1422,15 +1411,14 @@ describe("TaskManager", () => {
         async setConfigOption() {
           return [];
         },
-        async loadSession() {
-          throw new Error("loadSession should not be called");
-        },
+        ...stubUnusedLoadAndProbe,
       };
 
       await sm.clearTask(bridge, "web-1");
-
-      assert.equal(sm.assistantBuffers.has("web-1"), false);
-      assert.equal(sm.thinkingBuffers.has("web-1"), false);
+      const clearedSnap = sm.getStreamingSnapshot("web-1");
+      assert.equal(clearedSnap.assistant, undefined);
+      assert.equal(clearedSnap.thinking, undefined);
+      assert.equal(clearedSnap.lastSegmentId, 2);
       assert.equal(sm.pendingPermissions.has("request-1"), false);
       assert.deepEqual(sm.getAgentCommands("web-1").commands, []);
       assert.equal(sm.state.getState("web-1").runtime.busy, null);
@@ -1467,9 +1455,7 @@ describe("TaskManager", () => {
         async setConfigOption() {
           return [];
         },
-        async loadSession() {
-          throw new Error("loadSession should not be called");
-        },
+        ...stubUnusedLoadAndProbe,
       };
 
       await sm.clearTask(bridge, "web-1");
@@ -1493,8 +1479,7 @@ describe("TaskManager", () => {
         store,
         tmpDir,
         tmpDir,
-        capabilities,
-        "http://127.0.0.1:6800",
+        createMcpSessionCapabilities(capabilities, "http://127.0.0.1:6800"),
       );
 
       const bridge = {
@@ -1506,9 +1491,7 @@ describe("TaskManager", () => {
         async setConfigOption() {
           return [];
         },
-        async loadSession() {
-          throw new Error("loadSession should not be called");
-        },
+        ...stubUnusedLoadAndProbe,
       };
 
       await manager.clearTask(bridge, "web-1");
@@ -1532,9 +1515,7 @@ describe("TaskManager", () => {
         async setConfigOption() {
           return [];
         },
-        async loadSession() {
-          throw new Error("loadSession should not be called");
-        },
+        ...stubUnusedLoadAndProbe,
       };
 
       await assert.rejects(
@@ -1556,8 +1537,7 @@ describe("TaskManager", () => {
         store,
         tmpDir,
         tmpDir,
-        capabilities,
-        "http://127.0.0.1:6800",
+        createMcpSessionCapabilities(capabilities, "http://127.0.0.1:6800"),
       );
 
       const bridge = {
@@ -1567,9 +1547,7 @@ describe("TaskManager", () => {
         async setConfigOption() {
           return [];
         },
-        async loadSession() {
-          throw new Error("loadSession should not be called");
-        },
+        ...stubUnusedLoadAndProbe,
       };
 
       await assert.rejects(
@@ -1593,9 +1571,7 @@ describe("TaskManager", () => {
         async setConfigOption() {
           return [];
         },
-        async loadSession() {
-          throw new Error("loadSession should not be called");
-        },
+        ...stubUnusedLoadAndProbe,
       };
 
       sm.attachExecutionBridge(bridge);
@@ -1625,9 +1601,7 @@ describe("TaskManager", () => {
         async setConfigOption() {
           return [];
         },
-        async loadSession() {
-          throw new Error("loadSession should not be called");
-        },
+        ...stubUnusedLoadAndProbe,
       };
 
       // The replacement Root has a binding row holding its own empty execution
@@ -1692,9 +1666,7 @@ describe("TaskManager", () => {
             option.id === id ? { ...option, currentValue: value } : option,
           ) as ConfigOption[];
         },
-        async loadSession() {
-          throw new Error("loadSession should not be called");
-        },
+        ...stubUnusedLoadAndProbe,
       };
 
       const result = (await sm.resumeTask(bridge, rootId)) as {
@@ -1743,9 +1715,7 @@ describe("TaskManager", () => {
         async setConfigOption() {
           return [];
         },
-        async loadSession() {
-          throw new Error("loadSession should not be called");
-        },
+        ...stubUnusedLoadAndProbe,
       };
       sm.attachExecutionBridge(bridge);
 
@@ -1795,6 +1765,7 @@ describe("TaskManager", () => {
         async retireExecution(sessionId: string) {
           retired.push(sessionId);
         },
+        probeConfigOptions: async () => [],
       };
 
       const { rootTaskId: newRootId } = await sm.exitRoot(bridge);
@@ -1892,9 +1863,7 @@ describe("TaskManager", () => {
         async setConfigOption() {
           return [];
         },
-        async loadSession() {
-          throw new Error("loadSession should not be called");
-        },
+        ...stubUnusedLoadAndProbe,
       };
 
       await sm.exitRoot(bridge);
@@ -1950,9 +1919,7 @@ describe("TaskManager", () => {
         async setConfigOption() {
           return [];
         },
-        async loadSession() {
-          throw new Error("loadSession should not be called");
-        },
+        ...stubUnusedLoadAndProbe,
       };
 
       const rootCreate = sm.createTask(bridge, tmpDir, undefined, "auto", {
@@ -2002,9 +1969,7 @@ describe("TaskManager", () => {
         async setConfigOption() {
           return [];
         },
-        async loadSession() {
-          throw new Error("loadSession should not be called");
-        },
+        ...stubUnusedLoadAndProbe,
       };
 
       const first = sm.createTask(bridge, tmpDir, undefined, "auto", {
@@ -2060,9 +2025,7 @@ describe("TaskManager", () => {
           await inheritanceReleased;
           return [];
         },
-        async loadSession() {
-          throw new Error("loadSession should not be called");
-        },
+        ...stubUnusedLoadAndProbe,
       };
 
       const create = sm.createTask(bridge, tmpDir, "a", "auto", {
@@ -2092,9 +2055,7 @@ describe("TaskManager", () => {
         async setConfigOption() {
           return [];
         },
-        async loadSession() {
-          throw new Error("loadSession should not be called");
-        },
+        ...stubUnusedLoadAndProbe,
       };
 
       const exit = sm.exitRoot(bridge);
@@ -2128,9 +2089,7 @@ describe("TaskManager", () => {
         async setConfigOption() {
           return [];
         },
-        async loadSession() {
-          throw new Error("loadSession should not be called");
-        },
+        ...stubUnusedLoadAndProbe,
       };
 
       const exit = sm.exitRoot(bridge);
@@ -2159,75 +2118,64 @@ describe("TaskManager", () => {
 
       sm.appendAssistant("s1", "Hello ");
       sm.appendAssistant("s1", "world");
-      assert.equal(sm.assistantBuffers.get("s1"), "Hello world");
+      assert.equal(
+        sm.getStreamingSnapshot("s1").assistant?.text,
+        "Hello world",
+      );
 
       sm.flushBuffers("s1");
 
-      assert.ok(!sm.assistantBuffers.has("s1"));
+      assert.equal(sm.getStreamingSnapshot("s1").assistant, undefined);
       const events = store.getEvents("s1");
-      assert.equal(events.length, 1);
-      assert.equal(events[0].type, "assistant_message");
-      assert.deepEqual(JSON.parse(events[0].data), { text: "Hello world" });
+      assert.equal(events[0]?.type, "assistant_message");
+      const flushedData = JSON.parse(events[0].data);
+      assert.equal(flushedData.text, "Hello world");
+      assert.equal(flushedData.segmentId, 1);
     });
 
     it("appends and flushes thinking buffer", () => {
       store.createTask("s1", "/x", "auto", "test-agent");
-
       sm.appendThinking("s1", "Let me think...");
       sm.flushBuffers("s1");
-
-      const events = store.getEvents("s1");
-      assert.equal(events.length, 1);
-      assert.equal(events[0].type, "thinking");
+      assert.equal(store.getEvents("s1")[0]?.type, "thinking");
     });
 
     it("flush is a no-op when buffers are empty", () => {
       store.createTask("s1", "/x", "auto", "test-agent");
-      sm.flushBuffers("s1"); // should not throw
+      sm.flushBuffers("s1");
       assert.deepEqual(store.getEvents("s1"), []);
     });
 
     it("discards late buffers for a deleted task", () => {
       store.createTask("s1", "/x", "auto", "test-agent");
       store.deleteTask("s1");
-      sm.assistantBuffers.set("s1", "late answer");
-      sm.thinkingBuffers.set("s1", "late thought");
-
+      sm.appendAssistant("s1", "late answer");
+      sm.appendThinking("s1", "late thought");
       assert.doesNotThrow(() => {
         sm.flushBuffers("s1");
       });
-      assert.equal(sm.assistantBuffers.has("s1"), false);
-      assert.equal(sm.thinkingBuffers.has("s1"), false);
+      assert.equal(sm.getStreamingSnapshot("s1").assistant, undefined);
+      assert.equal(sm.getStreamingSnapshot("s1").thinking, undefined);
     });
 
     it("flushAssistantBuffer saves only the assistant buffer", () => {
       store.createTask("s1", "/x", "auto", "test-agent");
       sm.appendAssistant("s1", "Hello");
       sm.appendThinking("s1", "hmm");
-
       sm.flushAssistantBuffer("s1");
-
-      // Assistant saved, thinking still buffered
-      assert.ok(!sm.assistantBuffers.has("s1"));
-      assert.equal(sm.thinkingBuffers.get("s1"), "hmm");
-      const events = store.getEvents("s1");
-      assert.equal(events.length, 1);
-      assert.equal(events[0].type, "assistant_message");
+      assert.equal(sm.getStreamingSnapshot("s1").assistant, undefined);
+      assert.equal(sm.getStreamingSnapshot("s1").thinking?.text, "hmm");
+      assert.equal(store.getEvents("s1")[0]?.type, "assistant_message");
     });
 
     it("flushThinkingBuffer saves only the thinking buffer", () => {
       store.createTask("s1", "/x", "auto", "test-agent");
       sm.appendAssistant("s1", "Hello");
       sm.appendThinking("s1", "hmm");
-
       sm.flushThinkingBuffer("s1");
-
-      // Thinking saved, assistant still buffered
-      assert.ok(!sm.thinkingBuffers.has("s1"));
-      assert.equal(sm.assistantBuffers.get("s1"), "Hello");
-      const events = store.getEvents("s1");
-      assert.equal(events.length, 1);
-      assert.equal(events[0].type, "thinking");
+      assert.equal(sm.getStreamingSnapshot("s1").thinking, undefined);
+      assert.equal(sm.getStreamingSnapshot("s1").assistant?.text, "Hello");
+      assert.equal(store.getEvents("s1")[0]?.type, "thinking");
     });
   });
 
@@ -2458,6 +2406,7 @@ describe("TaskManager", () => {
           loadCalled = true;
           return { taskId: "s1", configOptions: [] };
         },
+        probeConfigOptions: async () => [],
       };
 
       await sm.ensureResumed(bridge, "s1");
@@ -2488,6 +2437,7 @@ describe("TaskManager", () => {
           loadCalled = true;
           return { taskId: "s1", configOptions: [] };
         },
+        probeConfigOptions: async () => [],
       };
 
       await sm.ensureResumed(bridge, "s1");
@@ -2518,6 +2468,7 @@ describe("TaskManager", () => {
             },
           );
         },
+        probeConfigOptions: async () => [],
       };
 
       // Fire two concurrent calls
@@ -2545,6 +2496,7 @@ describe("TaskManager", () => {
         async loadSession() {
           throw new Error("ACP timeout");
         },
+        probeConfigOptions: async () => [],
       };
 
       const p1 = sm.ensureResumed(bridge, "s1");
@@ -2607,6 +2559,7 @@ describe("TaskManager", () => {
             ],
           };
         },
+        probeConfigOptions: async () => [],
       };
 
       await sm.ensureResumed(bridge, "s1");
@@ -2642,6 +2595,7 @@ describe("TaskManager", () => {
         async loadSession() {
           return { taskId: "s1", configOptions: [] };
         },
+        probeConfigOptions: async () => [],
       };
 
       await sm.ensureResumed(bridge, "s1");
@@ -2664,6 +2618,7 @@ describe("TaskManager", () => {
         async loadSession() {
           return { taskId: "s1", configOptions: [] };
         },
+        probeConfigOptions: async () => [],
       };
 
       await sm.ensureResumed(bridge, "s1");
@@ -2717,6 +2672,7 @@ describe("TaskManager", () => {
             ],
           };
         },
+        probeConfigOptions: async () => [],
       };
 
       await sm.ensureResumed(bridge, "s1");
@@ -2756,6 +2712,7 @@ describe("TaskManager", () => {
         async loadSession() {
           return { taskId: "s1", configOptions: [] };
         },
+        probeConfigOptions: async () => [],
       };
 
       await sm.ensureResumed(bridge, "s1");
@@ -2779,6 +2736,7 @@ describe("TaskManager", () => {
         async loadSession() {
           return { taskId: "s1", configOptions: [] };
         },
+        probeConfigOptions: async () => [],
       };
 
       await sm.ensureResumed(bridge, "s1");
@@ -2826,6 +2784,7 @@ describe("TaskManager", () => {
         async loadSession() {
           return { taskId: "s1", configOptions: [] };
         },
+        probeConfigOptions: async () => [],
       };
 
       await sm.ensureResumed(bridge, "s1");
@@ -2996,6 +2955,7 @@ describe("TaskManager", () => {
           await gate.promise;
           return { taskId, configOptions: [] };
         },
+        probeConfigOptions: async () => [],
       };
 
       const restore = sm.resumeTask(loadingBridge, "child");
@@ -3021,6 +2981,7 @@ describe("TaskManager", () => {
           await gate.promise;
           return { taskId, configOptions: [] };
         },
+        probeConfigOptions: async () => [],
       };
 
       const restore = sm.resumeTask(loadingBridge, "web-1");
@@ -3037,9 +2998,7 @@ describe("TaskManager", () => {
           async setConfigOption() {
             return [];
           },
-          async loadSession() {
-            throw new Error("loadSession should not be called");
-          },
+          ...stubUnusedLoadAndProbe,
         };
 
         await assert.rejects(
@@ -3071,6 +3030,7 @@ describe("TaskManager", () => {
           await gate.promise;
           return { taskId, configOptions: [] };
         },
+        probeConfigOptions: async () => [],
       };
 
       const restore = sm.resumeTask(loadingBridge, "web-1");
@@ -3101,9 +3061,7 @@ describe("TaskManager", () => {
         async setConfigOption() {
           return [];
         },
-        async loadSession() {
-          throw new Error("loadSession should not be called");
-        },
+        ...stubUnusedLoadAndProbe,
       };
 
       // Without the controlled internal path the compaction rotation is

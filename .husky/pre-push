@@ -3,13 +3,10 @@
 # Pre-push gate: mirrors the CI pipeline locally so regressions are caught
 # before reaching the remote.
 #
-# Order: cheapest/fastest checks first so failures exit early.
-#   format     ~1s
-#   lint       ~2s
-#   typecheck  ~3s
-#   build      ~3s
-#   npm test   ~7s
-#   test:e2e   ~50s
+# Fast checks run first, in order, so a format or type error fails early.
+# The slow suites then run in parallel, like the CI jobs: unit tests,
+# regression goldens, and e2e split into shards. Each e2e run mints its own
+# port and data directory, so shards cannot collide.
 #
 # Skip with: git push --no-verify
 # Rationale: pre-commit (lint-staged) only formats/lints STAGED files with
@@ -23,6 +20,9 @@ set -e
 echo "▶ pre-push: format"
 npm run format:check
 
+echo "▶ pre-push: codegen check"
+npm run codegen:check
+
 echo "▶ pre-push: lint"
 npm run lint
 
@@ -32,10 +32,51 @@ npm run typecheck
 echo "▶ pre-push: build"
 npm run build
 
-echo "▶ pre-push: unit tests (npm test)"
-npm test
+E2E_SHARDS=3
+logs="$(mktemp -d "${TMPDIR:-/tmp}/webagent-pre-push.XXXXXX")"
 
-echo "▶ pre-push: E2E tests (npm run test:e2e)"
-npm run test:e2e
+echo "▶ pre-push: unit, regression, and e2e (${E2E_SHARDS} shards) in parallel — logs in $logs"
+pids=""
+names=""
+start() {
+  name="$1"
+  shift
+  "$@" >"$logs/$name.log" 2>&1 &
+  pids="$pids $!"
+  names="$names $name"
+}
 
+start unit npm test
+start regression npm run test:regression
+i=1
+while [ "$i" -le "$E2E_SHARDS" ]; do
+  start "e2e-$i" npm run test:e2e -- "--shard=$i/$E2E_SHARDS"
+  i=$((i + 1))
+done
+
+failed=""
+set -- $names
+for pid in $pids; do
+  name="$1"
+  shift
+  if wait "$pid"; then
+    echo "  ✔ $name"
+  else
+    echo "  ✖ $name"
+    failed="$failed $name"
+  fi
+done
+
+if [ -n "$failed" ]; then
+  for name in $failed; do
+    echo
+    echo "──── $name (tail of $logs/$name.log) ────"
+    tail -n 60 "$logs/$name.log"
+  done
+  echo
+  echo "✖ pre-push failed:$failed"
+  exit 1
+fi
+
+rm -rf "$logs"
 echo "✔ pre-push checks passed"

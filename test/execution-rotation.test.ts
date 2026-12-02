@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { emptyExecutionSlot, Store } from "../src/store.ts";
-import { TaskManager } from "../src/task-manager.ts";
+import { emptyExecutionSlot, Store } from "../src/store/index.ts";
+import { TaskManager } from "../src/task/index.ts";
 import { TaskStateManager } from "../src/task-state.ts";
 import { ExecutionAdapter } from "../src/execution-adapter.ts";
 import { StaticAgentEnvironment } from "../src/agent-registry.ts";
@@ -79,6 +79,7 @@ describe("implicit owner rotation", () => {
         async prompt(_taskId: string, text: string) {
           prompts.push(text);
         },
+        probeConfigOptions: async () => [],
       },
     };
   }

@@ -1,7 +1,6 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
-import { randomBytes } from "node:crypto";
 import {
   mkdtempSync,
   rmSync,
@@ -14,15 +13,15 @@ import {
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { Store } from "../src/store.ts";
-import { createRequestHandler } from "../src/routes.ts";
+import { Store } from "../src/store/index.ts";
+import { createTestRequestHandler as createRequestHandler } from "./fixtures.ts";
 import { AuthStore } from "../src/auth-store.ts";
 import { signAttachmentUrl } from "../src/auth.ts";
 import {
   MAX_IMAGE_BYTES,
   MAX_LIST_ITEMS,
   MAX_TEXT_PREVIEW_BYTES,
-} from "../src/files/limits.ts";
+} from "../src/shared/file-viewer-limits.ts";
 
 interface Resp {
   status: number;
@@ -74,7 +73,7 @@ describe("file viewer routes", () => {
   let server: http.Server;
   let port: number;
   let token: string;
-  const attachmentSecret = randomBytes(32);
+  const attachmentSecret = Buffer.alloc(32, 7);
 
   // Files created in before() — kept as paths under tmpDir.
   let textFile: string;

@@ -2,9 +2,13 @@ import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Store } from "../src/store.ts";
-import { createTaskManager } from "../src/task-manager.ts";
-import type { TaskManager } from "../src/task-manager.ts";
+import { Store } from "../src/store/index.ts";
+import {
+  projectStoredEvents,
+  toEventFeedEntries,
+} from "../src/event-egress.ts";
+import { createTaskManager } from "../src/task/index.ts";
+import type { TaskManager } from "../src/task/index.ts";
 import { handleAgentEvent } from "../src/event-handler.ts";
 import type { AgentEvent, ToolContentItem } from "../src/types.ts";
 
@@ -78,6 +82,26 @@ export function createToolResultImageHarness(
         broadcasts.push(event);
       },
     } as unknown as Parameters<typeof handleAgentEvent>[5]);
+
+  realStore.onEventsCommitted((rows) => {
+    const projected = projectStoredEvents(rows, { store: realStore, tasks });
+    for (const entry of toEventFeedEntries(projected)) {
+      if (
+        typeof (sseManager as { broadcastFeedEntry?: unknown })
+          .broadcastFeedEntry === "function"
+      ) {
+        (
+          sseManager as { broadcastFeedEntry(e: typeof entry): void }
+        ).broadcastFeedEntry(entry);
+      } else {
+        broadcasts.push({
+          ...JSON.parse(entry.data.data),
+          type: entry.data.type,
+          taskId: entry.data.taskId,
+        } as AgentEvent);
+      }
+    }
+  });
 
   function config() {
     return {

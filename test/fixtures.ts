@@ -7,6 +7,30 @@
 
 import type { EventHandlerConfig } from "../src/event-handler.ts";
 import type { AgentBridge } from "../src/bridge.ts";
+import type { Store } from "../src/store/index.ts";
+import type { TaskManager } from "../src/task/index.ts";
+import type { TaskOps } from "../src/api/index.ts";
+import type { AgentEvent } from "../src/types.ts";
+import {
+  createLocalAgentDirectory,
+  createLocalTaskHost,
+  createLocalTaskRouting,
+  createTaskHost,
+  createTaskRouter,
+  type LocalAgentDirectory,
+  type RoutedRemoteHost,
+} from "../src/host/index.ts";
+import type { PushService } from "../src/push-service.ts";
+import { createTaskOps } from "../src/commands/index.ts";
+import {
+  createCoreServices,
+  type CoreServicesDeps,
+} from "../src/core-services.ts";
+import {
+  createRequestHandler,
+  type RequestHandler,
+  type RequestHandlerDeps,
+} from "../src/http/index.ts";
 
 export function makeEventHandlerConfig(
   overrides: Partial<EventHandlerConfig> = {},
@@ -55,6 +79,7 @@ export type MockBridge = Pick<
   | "newSession"
   | "setConfigOption"
   | "loadSession"
+  | "probeConfigOptions"
   | "reloading"
   | "cancel"
   | "resolvePermission"
@@ -79,10 +104,129 @@ export function mockBridgeStubs(): MockBridge {
     newSession: async () => ({ sessionId: "", configOptions: [] }),
     loadSession: async () => ({ taskId: "", configOptions: [] }),
     setConfigOption: async () => [],
+    probeConfigOptions: async () => [],
     prompt: async () => {},
     cancel: async () => {},
     resolvePermission: async () => {},
     denyPermission: async () => {},
     restart: async () => {},
   };
+}
+
+/**
+ * Assemble the production Core `TaskOps` over `createTaskHost` +
+ * `createLocalTaskHost` (with optional `remote` router) for tests.
+ */
+export function createLocalTaskOps(deps: {
+  store: Store;
+  tasks?: TaskManager;
+  attachmentSecret?: Buffer;
+  bashOutputLimit?: number;
+  agentIds?: readonly string[];
+  pushService?: Pick<PushService, "sendClose">;
+  broadcast?: (event: AgentEvent) => void;
+  cancelTimeoutMs?: number;
+  remote?: RoutedRemoteHost;
+  broadcastConfigUpdate?: (
+    event: Extract<AgentEvent, { type: "config_option_update" }>,
+  ) => void;
+}): TaskOps {
+  const broadcast =
+    deps.broadcast ??
+    (deps.broadcastConfigUpdate
+      ? (event: AgentEvent) => {
+          if (event.type === "config_option_update") {
+            deps.broadcastConfigUpdate!(event);
+          }
+        }
+      : undefined);
+  const host = createTaskHost({
+    local: createLocalTaskHost({
+      store: deps.store,
+      tasks: deps.tasks,
+      attachmentSecret: deps.attachmentSecret,
+      bashOutputLimit: deps.bashOutputLimit,
+      agentIds: deps.agentIds,
+      pushService: deps.pushService,
+      broadcast,
+      cancelTimeoutMs: deps.cancelTimeoutMs,
+    }),
+    remote: deps.remote,
+    store: deps.store,
+  });
+  return createTaskOps(host);
+}
+
+export type TestRequestHandlerDeps = Omit<
+  CoreServicesDeps,
+  "agentDirectory" | "taskOps" | "hostRegistry"
+> & {
+  taskOps?: TaskOps;
+  agentIds?: string[];
+  agentDirectory?: LocalAgentDirectory;
+  hostRegistry?: CoreServicesDeps["hostRegistry"] & RoutedRemoteHost;
+} & Pick<
+    RequestHandlerDeps,
+    | "debugLevel"
+    | "authStore"
+    | "ticketStore"
+    | "onRequestBodyReadStart"
+    | "mcpEndpoint"
+    | "opsClock"
+  >;
+
+/**
+ * Shared test fixture wrapper that assembles Core services via the production
+ * `createCoreServices` factory and returns a wired HTTP `RequestHandler`.
+ */
+export function createTestRequestHandler(
+  deps: TestRequestHandlerDeps,
+): RequestHandler {
+  const { agentIds, ...coreDeps } = deps;
+  const agentDirectory =
+    deps.agentDirectory ??
+    createLocalAgentDirectory({
+      agentIds: agentIds ?? [],
+      agents: deps.tasks?.agents,
+    });
+  const broadcast = (event: AgentEvent) => {
+    deps.sseManager.broadcast(event);
+  };
+  const taskOps =
+    deps.taskOps ??
+    createLocalTaskOps({
+      store: deps.store,
+      tasks: deps.tasks,
+      attachmentSecret: deps.attachmentSecret,
+      bashOutputLimit: deps.limits.bash_output,
+      agentIds: agentDirectory.list().agents.map((entry) => entry.id),
+      pushService: deps.pushService,
+      broadcast,
+      cancelTimeoutMs: deps.limits.cancel_timeout,
+      remote: deps.hostRegistry,
+    });
+  const coreServices = createCoreServices({
+    ...coreDeps,
+    taskOps,
+    agentDirectory,
+  });
+  const taskRouter = createTaskRouter({
+    local: createLocalTaskRouting({ store: deps.store }),
+    remote: deps.hostRegistry,
+  });
+  return createRequestHandler({
+    ...coreServices,
+    taskRouter,
+    sseManager: deps.sseManager,
+    publicDir: deps.publicDir,
+    dataDir: deps.dataDir,
+    limits: deps.limits,
+    debugLevel: deps.debugLevel,
+    authStore: deps.authStore,
+    ticketStore: deps.ticketStore,
+    onRequestBodyReadStart: deps.onRequestBodyReadStart,
+    attachmentSecret: deps.attachmentSecret,
+    mcpEndpoint: deps.mcpEndpoint,
+    opsClock: deps.opsClock,
+  });
 }

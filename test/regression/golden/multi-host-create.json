@@ -1,0 +1,1579 @@
+{
+  "steps": [
+    {
+      "name": "setup",
+      "response": {
+        "provisioned": {
+          "tokenPath": "<INSTANCE:hub>/owner-token",
+          "created": {
+            "status": 201,
+            "name": "hub-connection",
+            "scope": "api"
+          }
+        },
+        "hubParentId": "00000000-0000-4000-8001-000000000001",
+        "ownerDb": "<INSTANCE:owner>/data/webagent.db",
+        "hubDb": "<INSTANCE:hub>/data/webagent.db"
+      },
+      "instances": [
+        {
+          "name": "owner",
+          "sse": [],
+          "mock": [],
+          "sql": {
+            "writes": [],
+            "reads": 0
+          }
+        },
+        {
+          "name": "hub",
+          "sse": [
+            {
+              "taskId": "*",
+              "events": [
+                {
+                  "type": "connected",
+                  "agent": {
+                    "name": "mock-agent",
+                    "version": "0.1.0"
+                  },
+                  "agentId": "mock",
+                  "configOptions": [],
+                  "cancelTimeout": 10000,
+                  "recentPathsLimit": 10
+                }
+              ]
+            },
+            {
+              "taskId": "00000000-0000-4000-8001-000000000001",
+              "events": [
+                {
+                  "type": "task_created",
+                  "taskId": "00000000-0000-4000-8001-000000000001",
+                  "cwd": "/",
+                  "cwdDisplay": "/",
+                  "title": "root",
+                  "parentId": null,
+                  "parentAgentId": null,
+                  "agentId": "mock",
+                  "configOptions": [],
+                  "agentCommands": {
+                    "epoch": "00000000-0000-4000-8001-000000000004",
+                    "revision": 1,
+                    "commands": [
+                      {
+                        "name": "context",
+                        "description": "Show context usage"
+                      },
+                      {
+                        "name": "compact",
+                        "description": "Compact conversation",
+                        "input": {
+                          "hint": "focus instructions"
+                        }
+                      }
+                    ]
+                  }
+                }
+              ]
+            }
+          ],
+          "mock": [
+            {
+              "sessionId": "*",
+              "calls": [
+                {
+                  "kind": "acp",
+                  "method": "initialize"
+                }
+              ]
+            },
+            {
+              "sessionId": "00000000-0000-4000-8001-000000000001",
+              "calls": [
+                {
+                  "kind": "acp",
+                  "method": "session/new",
+                  "sessionId": "00000000-0000-4000-8001-000000000001",
+                  "cwd": "/"
+                }
+              ]
+            }
+          ],
+          "sql": {
+            "writes": [
+              [
+                {
+                  "kind": "write",
+                  "method": "run",
+                  "sql": "INSERT INTO agent_sessions (agent_key, agent_session_id, task_id, created_at) VALUES (?, ?, ?, ?)",
+                  "args": [
+                    "mock",
+                    "00000000-0000-4000-8001-000000000001",
+                    "00000000-0000-4000-8001-000000000001",
+                    1789333200000
+                  ]
+                }
+              ],
+              [
+                {
+                  "kind": "write",
+                  "method": "run",
+                  "sql": "UPDATE tasks SET parent_id = NULL WHERE id = ?",
+                  "args": ["00000000-0000-4000-8001-000000000001"]
+                },
+                {
+                  "kind": "write",
+                  "method": "run",
+                  "sql": "UPDATE tasks SET title = 'root' WHERE id = ? AND title IS NULL",
+                  "args": ["00000000-0000-4000-8001-000000000001"]
+                }
+              ]
+            ],
+            "reads": 27
+          }
+        }
+      ]
+    },
+    {
+      "name": "api-token-accepts-external-parent",
+      "response": {
+        "status": 503,
+        "body": {
+          "error": "Agent owner-only is not available: ACP connection closed",
+          "agentId": "owner-only"
+        }
+      },
+      "instances": [
+        {
+          "name": "owner",
+          "sse": [
+            {
+              "taskId": "*",
+              "events": [
+                {
+                  "type": "agent_disconnected",
+                  "agentId": "owner-only"
+                }
+              ]
+            }
+          ],
+          "mock": [],
+          "sql": {
+            "writes": [],
+            "reads": 5
+          }
+        },
+        {
+          "name": "hub",
+          "sse": [],
+          "mock": [],
+          "sql": {
+            "writes": [],
+            "reads": 0
+          }
+        }
+      ]
+    },
+    {
+      "name": "api-token-keeps-root-default-and-cannot-relay",
+      "response": [
+        {
+          "status": 201,
+          "body": {
+            "id": "00000000-0000-4000-8000-000000000008",
+            "cwd": "/",
+            "cwdDisplay": "/",
+            "parentId": "00000000-0000-4000-8000-000000000001",
+            "parentAgentId": null,
+            "agentId": "mock",
+            "title": "Missing parent",
+            "model": "mock-model",
+            "thinking": "medium",
+            "workflowStatus": "idle",
+            "source": "auto",
+            "configOptions": [
+              {
+                "type": "select",
+                "id": "model",
+                "name": "Model",
+                "category": "model",
+                "currentValue": "mock-model",
+                "options": [
+                  {
+                    "value": "mock-model",
+                    "name": "Mock Model"
+                  },
+                  {
+                    "value": "mock-model-2",
+                    "name": "Mock Model 2"
+                  }
+                ]
+              },
+              {
+                "type": "select",
+                "id": "mode",
+                "name": "Mode",
+                "category": "mode",
+                "currentValue": "agent",
+                "options": [
+                  {
+                    "value": "agent",
+                    "name": "Agent"
+                  },
+                  {
+                    "value": "chat#plan",
+                    "name": "Plan"
+                  },
+                  {
+                    "value": "chat#autopilot",
+                    "name": "Autopilot"
+                  }
+                ]
+              },
+              {
+                "type": "select",
+                "id": "reasoning_effort",
+                "name": "Reasoning",
+                "category": "thought_level",
+                "currentValue": "medium",
+                "options": [
+                  {
+                    "value": "low",
+                    "name": "Low"
+                  },
+                  {
+                    "value": "medium",
+                    "name": "Medium"
+                  },
+                  {
+                    "value": "high",
+                    "name": "High"
+                  }
+                ]
+              }
+            ],
+            "agentCommands": {
+              "epoch": "00000000-0000-4000-8000-000000000007",
+              "revision": 1,
+              "commands": [
+                {
+                  "name": "context",
+                  "description": "Show context usage"
+                },
+                {
+                  "name": "compact",
+                  "description": "Compact conversation",
+                  "input": {
+                    "hint": "focus instructions"
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "status": 400,
+          "body": {
+            "error": "parentId must be a non-empty string",
+            "code": "external_parent_required"
+          }
+        },
+        {
+          "status": 400,
+          "body": {
+            "error": "Invalid task create request body"
+          }
+        },
+        {
+          "status": 404,
+          "body": {
+            "error": "Task not found",
+            "code": "task_not_routed"
+          }
+        },
+        {
+          "status": 201,
+          "body": {
+            "id": "00000000-0000-4000-8000-000000000009",
+            "cwd": "/",
+            "cwdDisplay": "/",
+            "parentId": "00000000-0000-4000-8000-000000000001",
+            "parentAgentId": null,
+            "agentId": "mock",
+            "title": "Null parent",
+            "model": "mock-model",
+            "thinking": "medium",
+            "workflowStatus": "idle",
+            "source": "auto",
+            "configOptions": [
+              {
+                "type": "select",
+                "id": "model",
+                "name": "Model",
+                "category": "model",
+                "currentValue": "mock-model",
+                "options": [
+                  {
+                    "value": "mock-model",
+                    "name": "Mock Model"
+                  },
+                  {
+                    "value": "mock-model-2",
+                    "name": "Mock Model 2"
+                  }
+                ]
+              },
+              {
+                "type": "select",
+                "id": "mode",
+                "name": "Mode",
+                "category": "mode",
+                "currentValue": "agent",
+                "options": [
+                  {
+                    "value": "agent",
+                    "name": "Agent"
+                  },
+                  {
+                    "value": "chat#plan",
+                    "name": "Plan"
+                  },
+                  {
+                    "value": "chat#autopilot",
+                    "name": "Autopilot"
+                  }
+                ]
+              },
+              {
+                "type": "select",
+                "id": "reasoning_effort",
+                "name": "Reasoning",
+                "category": "thought_level",
+                "currentValue": "medium",
+                "options": [
+                  {
+                    "value": "low",
+                    "name": "Low"
+                  },
+                  {
+                    "value": "medium",
+                    "name": "Medium"
+                  },
+                  {
+                    "value": "high",
+                    "name": "High"
+                  }
+                ]
+              }
+            ],
+            "agentCommands": {
+              "epoch": "00000000-0000-4000-8000-000000000007",
+              "revision": 1,
+              "commands": [
+                {
+                  "name": "context",
+                  "description": "Show context usage"
+                },
+                {
+                  "name": "compact",
+                  "description": "Compact conversation",
+                  "input": {
+                    "hint": "focus instructions"
+                  }
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "instances": [
+        {
+          "name": "owner",
+          "sse": [
+            {
+              "taskId": "*",
+              "events": [
+                {
+                  "type": "connected",
+                  "agent": {
+                    "name": "mock-agent",
+                    "version": "0.1.0"
+                  },
+                  "agentId": "mock",
+                  "configOptions": [],
+                  "cancelTimeout": 10000,
+                  "recentPathsLimit": 10
+                }
+              ]
+            },
+            {
+              "taskId": "00000000-0000-4000-8000-000000000008",
+              "events": [
+                {
+                  "type": "available_commands_update",
+                  "taskId": "00000000-0000-4000-8000-000000000008",
+                  "commands": [
+                    {
+                      "name": "context",
+                      "description": "Show context usage"
+                    },
+                    {
+                      "name": "compact",
+                      "description": "Compact conversation",
+                      "input": {
+                        "hint": "focus instructions"
+                      }
+                    }
+                  ],
+                  "epoch": "00000000-0000-4000-8000-000000000007",
+                  "revision": 1
+                },
+                {
+                  "type": "task_created",
+                  "taskId": "00000000-0000-4000-8000-000000000008",
+                  "agentId": "mock",
+                  "cwd": "/",
+                  "cwdDisplay": "/",
+                  "title": "Missing parent",
+                  "parentId": "00000000-0000-4000-8000-000000000001",
+                  "parentAgentId": null,
+                  "configOptions": [
+                    {
+                      "type": "select",
+                      "id": "model",
+                      "name": "Model",
+                      "category": "model",
+                      "currentValue": "mock-model",
+                      "options": [
+                        {
+                          "value": "mock-model",
+                          "name": "Mock Model"
+                        },
+                        {
+                          "value": "mock-model-2",
+                          "name": "Mock Model 2"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "select",
+                      "id": "mode",
+                      "name": "Mode",
+                      "category": "mode",
+                      "currentValue": "agent",
+                      "options": [
+                        {
+                          "value": "agent",
+                          "name": "Agent"
+                        },
+                        {
+                          "value": "chat#plan",
+                          "name": "Plan"
+                        },
+                        {
+                          "value": "chat#autopilot",
+                          "name": "Autopilot"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "select",
+                      "id": "reasoning_effort",
+                      "name": "Reasoning",
+                      "category": "thought_level",
+                      "currentValue": "medium",
+                      "options": [
+                        {
+                          "value": "low",
+                          "name": "Low"
+                        },
+                        {
+                          "value": "medium",
+                          "name": "Medium"
+                        },
+                        {
+                          "value": "high",
+                          "name": "High"
+                        }
+                      ]
+                    }
+                  ],
+                  "agentCommands": {
+                    "epoch": "00000000-0000-4000-8000-000000000007",
+                    "revision": 1,
+                    "commands": [
+                      {
+                        "name": "context",
+                        "description": "Show context usage"
+                      },
+                      {
+                        "name": "compact",
+                        "description": "Compact conversation",
+                        "input": {
+                          "hint": "focus instructions"
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "type": "config_option_update",
+                  "taskId": "00000000-0000-4000-8000-000000000008",
+                  "configOptions": [
+                    {
+                      "type": "select",
+                      "id": "model",
+                      "name": "Model",
+                      "category": "model",
+                      "currentValue": "mock-model",
+                      "options": [
+                        {
+                          "value": "mock-model",
+                          "name": "Mock Model"
+                        },
+                        {
+                          "value": "mock-model-2",
+                          "name": "Mock Model 2"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "select",
+                      "id": "mode",
+                      "name": "Mode",
+                      "category": "mode",
+                      "currentValue": "agent",
+                      "options": [
+                        {
+                          "value": "agent",
+                          "name": "Agent"
+                        },
+                        {
+                          "value": "chat#plan",
+                          "name": "Plan"
+                        },
+                        {
+                          "value": "chat#autopilot",
+                          "name": "Autopilot"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "select",
+                      "id": "reasoning_effort",
+                      "name": "Reasoning",
+                      "category": "thought_level",
+                      "currentValue": "medium",
+                      "options": [
+                        {
+                          "value": "low",
+                          "name": "Low"
+                        },
+                        {
+                          "value": "medium",
+                          "name": "Medium"
+                        },
+                        {
+                          "value": "high",
+                          "name": "High"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "taskId": "00000000-0000-4000-8000-000000000009",
+              "events": [
+                {
+                  "type": "available_commands_update",
+                  "taskId": "00000000-0000-4000-8000-000000000009",
+                  "commands": [
+                    {
+                      "name": "context",
+                      "description": "Show context usage"
+                    },
+                    {
+                      "name": "compact",
+                      "description": "Compact conversation",
+                      "input": {
+                        "hint": "focus instructions"
+                      }
+                    }
+                  ],
+                  "epoch": "00000000-0000-4000-8000-000000000007",
+                  "revision": 1
+                },
+                {
+                  "type": "task_created",
+                  "taskId": "00000000-0000-4000-8000-000000000009",
+                  "agentId": "mock",
+                  "cwd": "/",
+                  "cwdDisplay": "/",
+                  "title": "Null parent",
+                  "parentId": "00000000-0000-4000-8000-000000000001",
+                  "parentAgentId": null,
+                  "configOptions": [
+                    {
+                      "type": "select",
+                      "id": "model",
+                      "name": "Model",
+                      "category": "model",
+                      "currentValue": "mock-model",
+                      "options": [
+                        {
+                          "value": "mock-model",
+                          "name": "Mock Model"
+                        },
+                        {
+                          "value": "mock-model-2",
+                          "name": "Mock Model 2"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "select",
+                      "id": "mode",
+                      "name": "Mode",
+                      "category": "mode",
+                      "currentValue": "agent",
+                      "options": [
+                        {
+                          "value": "agent",
+                          "name": "Agent"
+                        },
+                        {
+                          "value": "chat#plan",
+                          "name": "Plan"
+                        },
+                        {
+                          "value": "chat#autopilot",
+                          "name": "Autopilot"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "select",
+                      "id": "reasoning_effort",
+                      "name": "Reasoning",
+                      "category": "thought_level",
+                      "currentValue": "medium",
+                      "options": [
+                        {
+                          "value": "low",
+                          "name": "Low"
+                        },
+                        {
+                          "value": "medium",
+                          "name": "Medium"
+                        },
+                        {
+                          "value": "high",
+                          "name": "High"
+                        }
+                      ]
+                    }
+                  ],
+                  "agentCommands": {
+                    "epoch": "00000000-0000-4000-8000-000000000007",
+                    "revision": 1,
+                    "commands": [
+                      {
+                        "name": "context",
+                        "description": "Show context usage"
+                      },
+                      {
+                        "name": "compact",
+                        "description": "Compact conversation",
+                        "input": {
+                          "hint": "focus instructions"
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "type": "config_option_update",
+                  "taskId": "00000000-0000-4000-8000-000000000009",
+                  "configOptions": [
+                    {
+                      "type": "select",
+                      "id": "model",
+                      "name": "Model",
+                      "category": "model",
+                      "currentValue": "mock-model",
+                      "options": [
+                        {
+                          "value": "mock-model",
+                          "name": "Mock Model"
+                        },
+                        {
+                          "value": "mock-model-2",
+                          "name": "Mock Model 2"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "select",
+                      "id": "mode",
+                      "name": "Mode",
+                      "category": "mode",
+                      "currentValue": "agent",
+                      "options": [
+                        {
+                          "value": "agent",
+                          "name": "Agent"
+                        },
+                        {
+                          "value": "chat#plan",
+                          "name": "Plan"
+                        },
+                        {
+                          "value": "chat#autopilot",
+                          "name": "Autopilot"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "select",
+                      "id": "reasoning_effort",
+                      "name": "Reasoning",
+                      "category": "thought_level",
+                      "currentValue": "medium",
+                      "options": [
+                        {
+                          "value": "low",
+                          "name": "Low"
+                        },
+                        {
+                          "value": "medium",
+                          "name": "Medium"
+                        },
+                        {
+                          "value": "high",
+                          "name": "High"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "mock": [
+            {
+              "sessionId": "*",
+              "calls": [
+                {
+                  "kind": "acp",
+                  "method": "initialize"
+                }
+              ]
+            },
+            {
+              "sessionId": "00000000-0000-4000-8000-000000000001",
+              "calls": [
+                {
+                  "kind": "acp",
+                  "method": "session/new",
+                  "sessionId": "00000000-0000-4000-8000-000000000001",
+                  "cwd": "/"
+                }
+              ]
+            },
+            {
+              "sessionId": "00000000-0000-4000-8000-000000000002",
+              "calls": [
+                {
+                  "kind": "acp",
+                  "method": "session/new",
+                  "sessionId": "00000000-0000-4000-8000-000000000002",
+                  "cwd": "/"
+                }
+              ]
+            }
+          ],
+          "sql": {
+            "writes": [
+              [
+                {
+                  "kind": "write",
+                  "method": "run",
+                  "sql": "INSERT INTO events (task_id, seq, type, data, from_ref, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+                  "args": [
+                    "00000000-0000-4000-8000-000000000001",
+                    1,
+                    "system_message",
+                    "{\"kind\":\"task_created\",\"taskId\":\"00000000-0000-4000-8000-000000000008\",\"taskTitle\":\"Missing parent\",\"agentId\":\"mock\",\"cwd\":\"/\",\"model\":\"mock-model\",\"thinking\":\"medium\",\"title\":\"Created task @\\\"Missing parent\\\"\",\"body\":\"Task ID: 00000000-0000-4000-8000-000000000008\\nagent: mock\\ncwd: /\\nmodel: mock-model\\nthinking: medium\"}",
+                    "user",
+                    1789333200000
+                  ]
+                }
+              ],
+              [
+                {
+                  "kind": "write",
+                  "method": "run",
+                  "sql": "INSERT INTO events (task_id, seq, type, data, from_ref, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+                  "args": [
+                    "00000000-0000-4000-8000-000000000001",
+                    2,
+                    "system_message",
+                    "{\"kind\":\"task_created\",\"taskId\":\"00000000-0000-4000-8000-000000000009\",\"taskTitle\":\"Null parent\",\"agentId\":\"mock\",\"cwd\":\"/\",\"model\":\"mock-model\",\"thinking\":\"medium\",\"title\":\"Created task @\\\"Null parent\\\"\",\"body\":\"Task ID: 00000000-0000-4000-8000-000000000009\\nagent: mock\\ncwd: /\\nmodel: mock-model\\nthinking: medium\"}",
+                    "user",
+                    1789333200000
+                  ]
+                }
+              ],
+              [
+                {
+                  "kind": "write",
+                  "method": "run",
+                  "sql": "INSERT INTO tasks\n           (id, cwd, source, parent_id, title, workflow_status, created_at, last_active_at)\n           VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                  "args": [
+                    "00000000-0000-4000-8000-000000000008",
+                    "/",
+                    "auto",
+                    "00000000-0000-4000-8000-000000000001",
+                    "Missing parent",
+                    "idle",
+                    1789333200000,
+                    1789333200000
+                  ]
+                },
+                {
+                  "kind": "write",
+                  "method": "run",
+                  "sql": "INSERT INTO agent_sessions (agent_key, agent_session_id, task_id, created_at) VALUES (?, ?, ?, ?)",
+                  "args": [
+                    "mock",
+                    "00000000-0000-4000-8000-000000000001",
+                    "00000000-0000-4000-8000-000000000008",
+                    1789333200000
+                  ]
+                }
+              ],
+              [
+                {
+                  "kind": "write",
+                  "method": "run",
+                  "sql": "INSERT INTO tasks\n           (id, cwd, source, parent_id, title, workflow_status, created_at, last_active_at)\n           VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                  "args": [
+                    "00000000-0000-4000-8000-000000000009",
+                    "/",
+                    "auto",
+                    "00000000-0000-4000-8000-000000000001",
+                    "Null parent",
+                    "idle",
+                    1789333200000,
+                    1789333200000
+                  ]
+                },
+                {
+                  "kind": "write",
+                  "method": "run",
+                  "sql": "INSERT INTO agent_sessions (agent_key, agent_session_id, task_id, created_at) VALUES (?, ?, ?, ?)",
+                  "args": [
+                    "mock",
+                    "00000000-0000-4000-8000-000000000002",
+                    "00000000-0000-4000-8000-000000000009",
+                    1789333200000
+                  ]
+                }
+              ],
+              [
+                {
+                  "kind": "write",
+                  "method": "run",
+                  "sql": "UPDATE tasks SET mode = ? WHERE id = ?",
+                  "args": ["agent", "00000000-0000-4000-8000-000000000008"]
+                }
+              ],
+              [
+                {
+                  "kind": "write",
+                  "method": "run",
+                  "sql": "UPDATE tasks SET mode = ? WHERE id = ?",
+                  "args": ["agent", "00000000-0000-4000-8000-000000000009"]
+                }
+              ],
+              [
+                {
+                  "kind": "write",
+                  "method": "run",
+                  "sql": "UPDATE tasks SET model = ? WHERE id = ?",
+                  "args": ["mock-model", "00000000-0000-4000-8000-000000000008"]
+                }
+              ],
+              [
+                {
+                  "kind": "write",
+                  "method": "run",
+                  "sql": "UPDATE tasks SET model = ? WHERE id = ?",
+                  "args": ["mock-model", "00000000-0000-4000-8000-000000000009"]
+                }
+              ],
+              [
+                {
+                  "kind": "write",
+                  "method": "run",
+                  "sql": "UPDATE tasks SET reasoning_effort = ? WHERE id = ?",
+                  "args": ["medium", "00000000-0000-4000-8000-000000000008"]
+                }
+              ],
+              [
+                {
+                  "kind": "write",
+                  "method": "run",
+                  "sql": "UPDATE tasks SET reasoning_effort = ? WHERE id = ?",
+                  "args": ["medium", "00000000-0000-4000-8000-000000000009"]
+                }
+              ]
+            ],
+            "reads": 55
+          }
+        },
+        {
+          "name": "hub",
+          "sse": [],
+          "mock": [],
+          "sql": {
+            "writes": [],
+            "reads": 0
+          }
+        }
+      ]
+    },
+    {
+      "name": "initiator-rejects-malformed-targets-before-dispatch",
+      "response": [
+        {
+          "status": 400,
+          "body": {
+            "error": "agentId must be a bare agent id",
+            "code": "invalid_agent"
+          }
+        },
+        {
+          "status": 400,
+          "body": {
+            "error": "agentId must be a bare agent id",
+            "code": "invalid_agent"
+          }
+        },
+        {
+          "status": 400,
+          "body": {
+            "error": "agentId must be a bare agent id",
+            "code": "invalid_agent"
+          }
+        }
+      ],
+      "instances": [
+        {
+          "name": "owner",
+          "sse": [],
+          "mock": [],
+          "sql": {
+            "writes": [],
+            "reads": 0
+          }
+        },
+        {
+          "name": "hub",
+          "sse": [],
+          "mock": [],
+          "sql": {
+            "writes": [],
+            "reads": 3
+          }
+        }
+      ]
+    },
+    {
+      "name": "rest-creates-remote-task",
+      "response": {
+        "status": 502,
+        "body": {
+          "error": "Remote task creation result is unknown",
+          "reason": "Agent owner-only is not available: ACP connection closed",
+          "host": "owner",
+          "outcome": "unknown"
+        }
+      },
+      "instances": [
+        {
+          "name": "owner",
+          "sse": [
+            {
+              "taskId": "*",
+              "events": [
+                {
+                  "type": "agent_disconnected",
+                  "agentId": "owner-only"
+                }
+              ]
+            }
+          ],
+          "mock": [],
+          "sql": {
+            "writes": [],
+            "reads": 5
+          }
+        },
+        {
+          "name": "hub",
+          "sse": [],
+          "mock": [],
+          "sql": {
+            "writes": [],
+            "reads": 3
+          }
+        }
+      ]
+    },
+    {
+      "name": "mcp-creates-remote-task",
+      "response": {
+        "status": 202,
+        "body": {
+          "status": "accepted"
+        }
+      },
+      "instances": [
+        {
+          "name": "owner",
+          "sse": [
+            {
+              "taskId": "*",
+              "events": [
+                {
+                  "type": "agent_disconnected",
+                  "agentId": "owner-only"
+                },
+                {
+                  "type": "agent_disconnected",
+                  "agentId": "owner-only"
+                },
+                {
+                  "type": "agent_disconnected",
+                  "agentId": "owner-only"
+                }
+              ]
+            }
+          ],
+          "mock": [],
+          "sql": {
+            "writes": [],
+            "reads": 18
+          }
+        },
+        {
+          "name": "hub",
+          "sse": [
+            {
+              "taskId": "00000000-0000-4000-8001-000000000001",
+              "events": [
+                {
+                  "type": "state_patch",
+                  "taskId": "00000000-0000-4000-8001-000000000001",
+                  "seq": 1,
+                  "patch": {
+                    "runtime": {
+                      "busy": {
+                        "kind": "agent",
+                        "since": "2026-09-13T21:00:00.000Z",
+                        "promptId": "prompt-1",
+                        "cancelStatus": null
+                      }
+                    }
+                  }
+                },
+                {
+                  "type": "state_patch",
+                  "taskId": "00000000-0000-4000-8001-000000000001",
+                  "seq": 2,
+                  "patch": {
+                    "runtime": {
+                      "streaming": {
+                        "assistant": true,
+                        "thinking": false
+                      }
+                    }
+                  }
+                },
+                {
+                  "type": "message_chunk",
+                  "taskId": "00000000-0000-4000-8001-000000000001",
+                  "text": "Remote MCP child created.",
+                  "epoch": "00000000-0000-4000-8001-000000000002",
+                  "segmentId": 1,
+                  "offset": 0,
+                  "endOffset": 25
+                },
+                {
+                  "type": "state_patch",
+                  "taskId": "00000000-0000-4000-8001-000000000001",
+                  "seq": 3,
+                  "patch": {
+                    "runtime": {
+                      "busy": null
+                    }
+                  }
+                },
+                {
+                  "type": "state_patch",
+                  "taskId": "00000000-0000-4000-8001-000000000001",
+                  "seq": 4,
+                  "patch": {
+                    "runtime": {
+                      "streaming": {
+                        "assistant": false,
+                        "thinking": false
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          ],
+          "mock": [
+            {
+              "sessionId": "00000000-0000-4000-8001-000000000001",
+              "calls": [
+                {
+                  "kind": "acp",
+                  "method": "session/prompt",
+                  "sessionId": "00000000-0000-4000-8001-000000000001",
+                  "text": "create remote mcp"
+                },
+                {
+                  "kind": "mcp",
+                  "method": "initialize",
+                  "sessionId": "00000000-0000-4000-8001-000000000001",
+                  "status": 200,
+                  "result": {
+                    "result": {
+                      "protocolVersion": "2025-06-18",
+                      "capabilities": {
+                        "tools": {
+                          "listChanged": true
+                        }
+                      },
+                      "serverInfo": {
+                        "name": "lelouchhe_webagent",
+                        "version": "0.1.0"
+                      },
+                      "instructions": "Tasks form a tree; these tools reach only the current Task, its parent, and its direct children.\nMessages are queued and delivered at the recipient's next turn boundary; delivery wakes the recipient.\nAn agent's task_send to a direct child opens one account for that edge when it is delivered; the child's task_update(done|blocked) settles it.\nWhile an account is open: a turn that ends without any task_update gets one reminder, and a second such turn notifies the requester (no_update); no agent activity for the configured silence period, during a running turn or after a waiting the runtime cannot see a wake source for, notifies the requester (no_activity); a removed target notifies the requester (target_removed).\nAn agent's message that cannot be delivered notifies its sender (target_removed).\nTask history is the event log; summaries and updates are self-reports."
+                    },
+                    "jsonrpc": "2.0",
+                    "id": 1
+                  }
+                },
+                {
+                  "kind": "mcp",
+                  "method": "notifications/initialized",
+                  "sessionId": "00000000-0000-4000-8001-000000000001",
+                  "status": 202,
+                  "result": null
+                },
+                {
+                  "kind": "mcp",
+                  "sessionId": "00000000-0000-4000-8001-000000000001",
+                  "tool": "task_create",
+                  "arguments": {
+                    "title": "MCP remote child",
+                    "agent": "owner-only",
+                    "host": "owner"
+                  },
+                  "status": 200,
+                  "result": {
+                    "result": {
+                      "content": [
+                        {
+                          "type": "text",
+                          "text": "Remote task creation result is unknown for owner: Agent owner-only is not available: ACP connection closed"
+                        }
+                      ],
+                      "isError": true
+                    },
+                    "jsonrpc": "2.0",
+                    "id": 2
+                  }
+                }
+              ]
+            }
+          ],
+          "sql": {
+            "writes": [
+              [
+                {
+                  "kind": "write",
+                  "method": "run",
+                  "sql": "INSERT INTO events (task_id, seq, type, data, from_ref, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+                  "args": [
+                    "00000000-0000-4000-8001-000000000001",
+                    1,
+                    "user_message",
+                    "{\"text\":\"create remote mcp\",\"clientOpId\":\"00000000-0000-4000-8001-000000000005\"}",
+                    "user",
+                    1789333200000
+                  ]
+                }
+              ],
+              [
+                {
+                  "kind": "write",
+                  "method": "run",
+                  "sql": "INSERT INTO events (task_id, seq, type, data, from_ref, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+                  "args": [
+                    "00000000-0000-4000-8001-000000000001",
+                    2,
+                    "assistant_message",
+                    "{\"text\":\"Remote MCP child created.\",\"epoch\":\"00000000-0000-4000-8001-000000000002\",\"segmentId\":1}",
+                    "agent",
+                    1789333200000
+                  ]
+                }
+              ],
+              [
+                {
+                  "kind": "write",
+                  "method": "run",
+                  "sql": "INSERT INTO events (task_id, seq, type, data, from_ref, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+                  "args": [
+                    "00000000-0000-4000-8001-000000000001",
+                    3,
+                    "prompt_done",
+                    "{\"stopReason\":\"end_turn\",\"promptId\":\"prompt-1\"}",
+                    "agent",
+                    1789333200000
+                  ]
+                }
+              ],
+              [
+                {
+                  "kind": "write",
+                  "method": "run",
+                  "sql": "INSERT INTO recent_paths (cwd, last_used_at)\n       VALUES (?, ?)\n       ON CONFLICT(cwd) DO UPDATE SET last_used_at = excluded.last_used_at",
+                  "args": ["/", 1789333200000]
+                }
+              ],
+              [
+                {
+                  "kind": "write",
+                  "method": "run",
+                  "sql": "UPDATE tasks SET last_active_at = ? WHERE id = ?",
+                  "args": [
+                    1789333200000,
+                    "00000000-0000-4000-8001-000000000001"
+                  ]
+                }
+              ]
+            ],
+            "reads": 23
+          }
+        }
+      ]
+    },
+    {
+      "name": "links-survive-restarts",
+      "response": {
+        "ownerTasks": [
+          {
+            "id": "00000000-0000-4000-8000-000000000001",
+            "parent_id": null,
+            "source": "root"
+          },
+          {
+            "id": "00000000-0000-4000-8000-000000000008",
+            "parent_id": "00000000-0000-4000-8000-000000000001",
+            "source": "auto"
+          },
+          {
+            "id": "00000000-0000-4000-8000-000000000009",
+            "parent_id": "00000000-0000-4000-8000-000000000001",
+            "source": "auto"
+          }
+        ],
+        "hubTasks": [
+          {
+            "id": "00000000-0000-4000-8001-000000000001",
+            "parent_id": null,
+            "source": "root"
+          }
+        ],
+        "ownerLinks": [],
+        "hubLinks": [],
+        "ownerBindings": [
+          {
+            "task_id": "00000000-0000-4000-8000-000000000008",
+            "agent_key": "mock",
+            "agent_session_id": "00000000-0000-4000-8000-000000000001"
+          },
+          {
+            "task_id": "00000000-0000-4000-8000-000000000009",
+            "agent_key": "mock",
+            "agent_session_id": "00000000-0000-4000-8000-000000000002"
+          }
+        ],
+        "ownerAnchors": [
+          {
+            "task_id": "00000000-0000-4000-8000-000000000001",
+            "type": "system_message",
+            "kind": "task_created"
+          },
+          {
+            "task_id": "00000000-0000-4000-8000-000000000001",
+            "type": "system_message",
+            "kind": "task_created"
+          }
+        ]
+      },
+      "instances": [
+        {
+          "name": "owner",
+          "sse": [],
+          "mock": [],
+          "sql": {
+            "writes": [
+              [
+                {
+                  "kind": "write",
+                  "method": "run",
+                  "sql": "DELETE FROM inbox_messages WHERE created_at < ?",
+                  "args": [1786741200000]
+                }
+              ],
+              [
+                {
+                  "kind": "write",
+                  "method": "run",
+                  "sql": "DELETE FROM ops WHERE created_at <= ?",
+                  "args": [1789246800000]
+                }
+              ],
+              [
+                {
+                  "kind": "write",
+                  "method": "run",
+                  "sql": "UPDATE tasks SET parent_id = NULL WHERE id = ?",
+                  "args": ["00000000-0000-4000-8000-000000000001"]
+                },
+                {
+                  "kind": "write",
+                  "method": "run",
+                  "sql": "UPDATE tasks SET title = 'root' WHERE id = ? AND title IS NULL",
+                  "args": ["00000000-0000-4000-8000-000000000001"]
+                }
+              ]
+            ],
+            "reads": 8
+          }
+        },
+        {
+          "name": "hub",
+          "sse": [],
+          "mock": [],
+          "sql": {
+            "writes": [
+              [
+                {
+                  "kind": "write",
+                  "method": "run",
+                  "sql": "DELETE FROM inbox_messages WHERE created_at < ?",
+                  "args": [1786741200000]
+                }
+              ],
+              [
+                {
+                  "kind": "write",
+                  "method": "run",
+                  "sql": "DELETE FROM ops WHERE created_at <= ?",
+                  "args": [1789246800000]
+                }
+              ],
+              [
+                {
+                  "kind": "write",
+                  "method": "run",
+                  "sql": "UPDATE tasks SET parent_id = NULL WHERE id = ?",
+                  "args": ["00000000-0000-4000-8001-000000000001"]
+                },
+                {
+                  "kind": "write",
+                  "method": "run",
+                  "sql": "UPDATE tasks SET title = 'root' WHERE id = ? AND title IS NULL",
+                  "args": ["00000000-0000-4000-8001-000000000001"]
+                }
+              ]
+            ],
+            "reads": 8
+          }
+        }
+      ]
+    }
+  ],
+  "snapshot": [
+    {
+      "name": "owner",
+      "snapshot": {
+        "tasks": [
+          {
+            "id": "00000000-0000-4000-8000-000000000001",
+            "cwd": "/",
+            "title": "root",
+            "workflow_status": "idle",
+            "parent_id": null,
+            "pending_compact_summary": null,
+            "model": null,
+            "mode": null,
+            "reasoning_effort": null,
+            "source": "root",
+            "deleted_at": null,
+            "created_at": 1789333200000,
+            "last_active_at": 1789333200000
+          },
+          {
+            "id": "00000000-0000-4000-8000-000000000008",
+            "cwd": "/",
+            "title": "Missing parent",
+            "workflow_status": "idle",
+            "parent_id": "00000000-0000-4000-8000-000000000001",
+            "pending_compact_summary": null,
+            "model": "mock-model",
+            "mode": "agent",
+            "reasoning_effort": "medium",
+            "source": "auto",
+            "deleted_at": null,
+            "created_at": 1789333200000,
+            "last_active_at": 1789333200000
+          },
+          {
+            "id": "00000000-0000-4000-8000-000000000009",
+            "cwd": "/",
+            "title": "Null parent",
+            "workflow_status": "idle",
+            "parent_id": "00000000-0000-4000-8000-000000000001",
+            "pending_compact_summary": null,
+            "model": "mock-model",
+            "mode": "agent",
+            "reasoning_effort": "medium",
+            "source": "auto",
+            "deleted_at": null,
+            "created_at": 1789333200000,
+            "last_active_at": 1789333200000
+          }
+        ],
+        "agent_sessions": [
+          {
+            "agent_key": "mock",
+            "agent_session_id": "00000000-0000-4000-8000-000000000001",
+            "task_id": "00000000-0000-4000-8000-000000000008",
+            "created_at": 1789333200000
+          },
+          {
+            "agent_key": "mock",
+            "agent_session_id": "00000000-0000-4000-8000-000000000002",
+            "task_id": "00000000-0000-4000-8000-000000000009",
+            "created_at": 1789333200000
+          }
+        ],
+        "events": [
+          {
+            "id": 1,
+            "task_id": "00000000-0000-4000-8000-000000000001",
+            "seq": 1,
+            "type": "system_message",
+            "data": "{\"kind\":\"task_created\",\"taskId\":\"00000000-0000-4000-8000-000000000008\",\"taskTitle\":\"Missing parent\",\"agentId\":\"mock\",\"cwd\":\"/\",\"model\":\"mock-model\",\"thinking\":\"medium\",\"title\":\"Created task @\\\"Missing parent\\\"\",\"body\":\"Task ID: 00000000-0000-4000-8000-000000000008\\nagent: mock\\ncwd: /\\nmodel: mock-model\\nthinking: medium\"}",
+            "created_at": 1789333200000,
+            "from_ref": "user"
+          },
+          {
+            "id": 2,
+            "task_id": "00000000-0000-4000-8000-000000000001",
+            "seq": 2,
+            "type": "system_message",
+            "data": "{\"kind\":\"task_created\",\"taskId\":\"00000000-0000-4000-8000-000000000009\",\"taskTitle\":\"Null parent\",\"agentId\":\"mock\",\"cwd\":\"/\",\"model\":\"mock-model\",\"thinking\":\"medium\",\"title\":\"Created task @\\\"Null parent\\\"\",\"body\":\"Task ID: 00000000-0000-4000-8000-000000000009\\nagent: mock\\ncwd: /\\nmodel: mock-model\\nthinking: medium\"}",
+            "created_at": 1789333200000,
+            "from_ref": "user"
+          }
+        ],
+        "messages": [],
+        "message_projections": [],
+        "deliveries": [],
+        "recent_paths": []
+      }
+    },
+    {
+      "name": "hub",
+      "snapshot": {
+        "tasks": [
+          {
+            "id": "00000000-0000-4000-8001-000000000001",
+            "cwd": "/",
+            "title": "root",
+            "workflow_status": "idle",
+            "parent_id": null,
+            "pending_compact_summary": null,
+            "model": null,
+            "mode": null,
+            "reasoning_effort": null,
+            "source": "root",
+            "deleted_at": null,
+            "created_at": 1789333200000,
+            "last_active_at": 1789333200000
+          }
+        ],
+        "agent_sessions": [
+          {
+            "agent_key": "mock",
+            "agent_session_id": "00000000-0000-4000-8001-000000000001",
+            "task_id": "00000000-0000-4000-8001-000000000001",
+            "created_at": 1789333200000
+          }
+        ],
+        "events": [
+          {
+            "id": 1,
+            "task_id": "00000000-0000-4000-8001-000000000001",
+            "seq": 1,
+            "type": "user_message",
+            "data": "{\"text\":\"create remote mcp\",\"clientOpId\":\"00000000-0000-4000-8001-000000000005\"}",
+            "created_at": 1789333200000,
+            "from_ref": "user"
+          },
+          {
+            "id": 2,
+            "task_id": "00000000-0000-4000-8001-000000000001",
+            "seq": 2,
+            "type": "assistant_message",
+            "data": "{\"text\":\"Remote MCP child created.\",\"epoch\":\"00000000-0000-4000-8001-000000000002\",\"segmentId\":1}",
+            "created_at": 1789333200000,
+            "from_ref": "agent"
+          },
+          {
+            "id": 3,
+            "task_id": "00000000-0000-4000-8001-000000000001",
+            "seq": 3,
+            "type": "prompt_done",
+            "data": "{\"stopReason\":\"end_turn\",\"promptId\":\"prompt-1\"}",
+            "created_at": 1789333200000,
+            "from_ref": "agent"
+          }
+        ],
+        "messages": [],
+        "message_projections": [],
+        "deliveries": [],
+        "recent_paths": [
+          {
+            "cwd": "/",
+            "last_used_at": 1789333200000
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -4,27 +4,27 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import Database from "better-sqlite3";
-import { Store } from "../src/store.ts";
+import { Store } from "../src/store/index.ts";
 
 /**
  * Staleness guard: ensures docs/schema.md covers every table and index
- * declared in src/store.ts.
+ * declared in src/store/schema.ts.
  *
  * How it works:
  *   1. Parses CREATE TABLE / CREATE [UNIQUE] INDEX statements out of
- *      src/store.ts.
+ *      src/store/schema.ts.
  *   2. Reads docs/schema.md.
  *   3. Asserts every table name appears as an `### \`<name>\`` heading and
  *      every index name appears anywhere in the doc (typically the
  *      Indexes table).
  *
- * If this test fails, you added or renamed a table/index in src/store.ts
+ * If this test fails, you added or renamed a table/index in src/store/schema.ts
  * without updating docs/schema.md.
  */
 
 const ROOT = join(import.meta.dirname, "..");
 
-const STORE_SRC = readFileSync(join(ROOT, "src/store.ts"), "utf-8");
+const STORE_SRC = readFileSync(join(ROOT, "src/store/schema.ts"), "utf-8");
 const SCHEMA_DOC = readFileSync(join(ROOT, "docs/schema.md"), "utf-8");
 
 // CREATE TABLE [IF NOT EXISTS] <name> ( ...
@@ -75,7 +75,7 @@ schemaDb.close();
 rmSync(schemaDir, { recursive: true, force: true });
 
 describe("schema coverage", () => {
-  it("should find every table in src/store.ts", () => {
+  it("should find every table in src/store/schema.ts", () => {
     // Floor matches the current count (8 tables as of writing). Bumping this
     // is fine when you add a table — it just guards against the regex silently
     // matching nothing.
@@ -85,7 +85,13 @@ describe("schema coverage", () => {
     );
   });
 
-  it("should find indexes in src/store.ts", () => {
+  it("keeps link transfer persistence to outbox and outbox_cursors", () => {
+    assert.equal(tables.includes("outbox"), true);
+    assert.equal(tables.includes("outbox_cursors"), true);
+    assert.equal(tables.includes("peer_inbound_ops"), false);
+  });
+
+  it("should find indexes in src/store/schema.ts", () => {
     assert.ok(
       indexes.length >= 5,
       `Expected ≥5 indexes, found ${indexes.length}: ${indexes.join(", ")}`,
@@ -100,7 +106,7 @@ describe("schema coverage", () => {
       const headingPattern = new RegExp(`^###\\s+\`${name}\`\\s*$`, "m");
       assert.ok(
         headingPattern.test(SCHEMA_DOC),
-        `Table \`${name}\` is created in src/store.ts but has no \`### \`${name}\`\` section in docs/schema.md.`,
+        `Table \`${name}\` is created in src/store/schema.ts but has no \`### \`${name}\`\` section in docs/schema.md.`,
       );
     });
   }
@@ -111,7 +117,7 @@ describe("schema coverage", () => {
       // somewhere in the doc.
       assert.ok(
         SCHEMA_DOC.includes(name),
-        `Index \`${name}\` is created in src/store.ts but is not mentioned in docs/schema.md.`,
+        `Index \`${name}\` is created in src/store/schema.ts but is not mentioned in docs/schema.md.`,
       );
     });
   }

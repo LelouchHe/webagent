@@ -97,7 +97,10 @@ The CLI prints the raw token to stdout exactly once. If you lose it, revoke and 
 
 - **`hash`**: SHA-256 of the raw token. The raw value never persists server-side.
 - **`name`**: free-form label, unique per file. Used by the CLI and `/tokens` API to address a token.
-- **`scope`**: `admin` (full access, including token CRUD), `api` (everything except `/tokens/**`), or `read` (pure reads only). `webagent --create-token` always creates `admin`. `POST /api/v1/tokens` creates `api` by default and accepts `read`.
+- **`scope`**: `admin` (full access, including token CRUD) or `api`
+  (everything except `/tokens/**`). `webagent --create-token` always creates
+  `admin`; `POST /api/v1/tokens` creates and accepts only `api`. There is no
+  separate peer credential scope.
 - **`lastUsedAt`**: updated on every successful auth, but buffered in memory and flushed every 60s (and on `SIGTERM`) to avoid hot-write churn. Reads from disk return the last-flushed value.
 - **File locking**: `proper-lockfile` guards every read-modify-write so the CLI (which mutates `auth.json` while the daemon is running) and the daemon's flush timer cannot interleave and lose updates.
 
@@ -110,13 +113,20 @@ Every HTTP request flows through `src/auth-middleware.ts`:
 1. If the path matches a whitelist entry → pass through unauthenticated.
 2. Otherwise extract `Authorization: Bearer <token>` from the request header.
 3. Hash the token, look up in `AuthStore`. On match, attach `principal: TokenRecord` to the request and continue. On any failure, return `401 Unauthorized`.
-4. A `read`-scope principal is then checked against an explicit read allowlist. Anything outside it — every write, plus undeclared reads such as `/api/v1/config`, `/api/v1/tokens`, and `/api/v1/files/**` — returns `403 Forbidden` with `reason: "read_scope"` before the route runs. The allowlist lives in `src/auth-middleware.ts`: task list, task detail, task events, status, permissions, version, and auth/verify. `/events` returns persisted rows only for this scope (no buffer flush, no seq advance); `/snapshot` is excluded because that path may warm an execution.
+4. Route-specific behavior after authentication is based on explicit request
+   fields and persisted Task relation facts plus the authenticated token name.
+   The token name is an identity, not a reduced capability.
+5. At egress (`src/event-egress.ts`, `src/sse-manager.ts`), attachment label
+   enrichment and attachment URL re-signing explicitly exclude
+   `permission_request.rawInput` so security-sensitive permission inputs are
+   never mutated or re-signed.
 
 Whitelisted paths (no auth required):
 
 | Path                                                             | Why                                                                       |
 | ---------------------------------------------------------------- | ------------------------------------------------------------------------- |
 | `GET /api/v1/version`                                            | Public probe; no PII                                                      |
+| `GET /api/v1/openapi.json`                                       | Public static OpenAPI 3.1 contract; no PII                                |
 | `GET /api/beta/push/vapid-key`                                   | Public probe; subscribing requires auth                                   |
 | `GET /`                                                          | HTML shell — `app.ts` redirects to `/login` if no token in `localStorage` |
 | `GET /login`, `/login.html`                                      | Login page                                                                |
@@ -127,6 +137,16 @@ Whitelisted paths (no auth required):
 | `GET /api/v1/files/content`                                           | Auth via a path-bound HMAC signature; file info/list remain Bearer-only   |
 
 Anything else (chat history, prompt submission, model selection, bash, push subscriptions) requires a Bearer token.
+
+For multi-host, an `api` token issued by an owner instance is usable by the
+configured peer with the same authority as any other `api` caller of that
+owner. Anyone holding an instance's `api` credential must therefore be treated
+as having the `api` capability of every peer that instance connects to: the
+trusted caller can use this instance as a full-API conduit to those peers.
+This trust statement does **not** mean the same bearer token authenticates
+directly on another instance; each connection still uses that instance's
+separately issued credential. Protect, rotate, and revoke every credential
+accordingly.
 
 ### Frontend wiring
 
@@ -210,7 +230,7 @@ No `unsafe-inline` for scripts. No `unsafe-eval`. The script-src includes the na
 - `marked` and `dompurify` are bundled into `app.[hash].js`. `highlight.js` common (36 languages) is dynamically imported into a separate `chunk.[hash].js`, preloaded via `<link rel="modulepreload">` — still all served from `'self'`, no `cdn.jsdelivr.net` at runtime.
 - `frame-ancestors 'none'` prevents any other site from embedding webagent in an `<iframe>`.
 
-The HTML entrypoint set is the **single source of truth** in `src/routes.ts`:
+The HTML entrypoint set is the **single source of truth** in `src/http/static.ts` (re-exported from `src/http/index.ts`):
 
 ```ts
 export const HTML_ENTRYPOINTS = [
@@ -239,7 +259,9 @@ webagent --create-token phone
 webagent --create-token cli-laptop
 ```
 
-Or after the first admin token, use the `/token` slash command (or `POST /api/v1/tokens`) from an authenticated task — those default to `api` scope. Pass `"scope": "read"` to mint a pure-read token for an external history consumer.
+Or after the first admin token, use the `/token` slash command (or
+`POST /api/v1/tokens`) from an authenticated task — those default to `api`
+scope.
 
 ### Revocation
 

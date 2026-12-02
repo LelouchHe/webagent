@@ -5,10 +5,11 @@ import { mkdtempSync, rmSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { EventEmitter } from "node:events";
-import { Store } from "../src/store.ts";
-import type { TaskManager } from "../src/task-manager.ts";
-import { createTaskManager } from "../src/task-manager.ts";
-import { createRequestHandler } from "../src/routes.ts";
+import { Store } from "../src/store/index.ts";
+import type { TaskManager } from "../src/task/index.ts";
+import { createTaskManager } from "../src/task/index.ts";
+import { createTestRequestHandler as createRequestHandler } from "./fixtures.ts";
+import { createLocalTaskOps } from "./fixtures.ts";
 import type { ConfigOption } from "../src/types.ts";
 import { mockBridgeStubs } from "./fixtures.ts";
 
@@ -96,6 +97,7 @@ describe("Operations REST API", () => {
   let server: http.Server;
   let port: number;
   let mockBridge: ReturnType<typeof createMockBridge>;
+  let cancelCommands: unknown[];
 
   beforeEach(async () => {
     tmpDir = mkdtempSync(join(tmpdir(), "webagent-ops-"));
@@ -108,9 +110,23 @@ describe("Operations REST API", () => {
     mockBridge = createMockBridge();
     tasks.attachExecutionBridge(mockBridge);
 
-    const handler = createRequestHandler({
+    cancelCommands = [];
+    const localTaskOps = createLocalTaskOps({
       store,
       tasks,
+      cancelTimeoutMs: 10000,
+    });
+    const handler = createRequestHandler({
+      attachmentSecret: Buffer.alloc(32, 7),
+      store,
+      tasks,
+      taskOps: {
+        ...localTaskOps,
+        cancel: async (command) => {
+          cancelCommands.push(command);
+          return localTaskOps.cancel(command);
+        },
+      },
       publicDir,
       dataDir: tmpDir,
       limits: { bash_output: 1024, image_upload: 1024, cancel_timeout: 10000 },
@@ -167,6 +183,7 @@ describe("Operations REST API", () => {
       });
       assert.ok(cancelCalled);
       assert.equal(tasks.activePrompts.has(taskId), true);
+      assert.deepEqual(cancelCommands, [{ kind: "user", taskId }]);
     });
 
     it("kills running bash process", async () => {
@@ -214,8 +231,13 @@ describe("Operations REST API", () => {
       offlineTasks.activePrompts.add(taskId);
       offlineTasks.syncBusy(taskId);
       const handler = createRequestHandler({
+        attachmentSecret: Buffer.alloc(32, 7),
         store,
         tasks: offlineTasks,
+        taskOps: createLocalTaskOps({
+          store,
+          tasks: offlineTasks,
+        }),
         publicDir,
         dataDir: tmpDir,
         limits: { bash_output: 1024, image_upload: 1024 },
@@ -303,8 +325,13 @@ describe("Operations REST API", () => {
       offlineTasks.activePrompts.add(taskId);
 
       const handler = createRequestHandler({
+        attachmentSecret: Buffer.alloc(32, 7),
         store,
         tasks: offlineTasks,
+        taskOps: createLocalTaskOps({
+          store,
+          tasks: offlineTasks,
+        }),
         publicDir,
         dataDir: tmpDir,
         limits: { bash_output: 1024, image_upload: 1024 },
@@ -327,7 +354,7 @@ describe("Operations REST API", () => {
       );
     });
 
-    it("is idempotent when the same X-Client-Op-Id is replayed", async () => {
+    it("replays the first response when the same X-Client-Op-Id is resent", async () => {
       const taskId = await createTask();
       tasks.activePrompts.add(taskId);
       tasks.syncBusy(taskId);
@@ -359,15 +386,31 @@ describe("Operations REST API", () => {
       assert.equal(res2.body, res1.body);
       assert.equal(callCount, 1);
 
+      // Even after the task settles to idle, replaying the same opId returns the
+      // original 202 response, while a new opId sees live idle state.
+      tasks.activePrompts.delete(taskId);
+      tasks.syncBusy(taskId);
       const res3 = await makeRequest(
+        port,
+        "POST",
+        `/api/v1/tasks/${taskId}/cancel`,
+        undefined,
+        headers,
+      );
+      assert.equal(res3.status, 202);
+      assert.equal(res3.body, res1.body);
+      assert.equal(callCount, 1);
+
+      const res4 = await makeRequest(
         port,
         "POST",
         `/api/v1/tasks/${taskId}/cancel`,
         undefined,
         { "X-Client-Op-Id": "op-cancel-2" },
       );
-      assert.equal(res3.status, 202);
-      assert.equal(callCount, 2);
+      assert.equal(res4.status, 200);
+      assert.deepEqual(JSON.parse(res4.body), { ok: true, status: "idle" });
+      assert.equal(callCount, 1);
     });
   });
 
@@ -430,24 +473,18 @@ describe("Operations REST API", () => {
   });
 
   describe("GET /api/v1/config", () => {
-    it("returns configOptions and cancelTimeout", async () => {
-      // Create a task to populate cachedConfigOptions
-      await createTask();
-
+    it("returns narrowed server config fields", async () => {
       const res = await makeRequest(port, "GET", "/api/v1/config");
       assert.equal(res.status, 200);
       const body = JSON.parse(res.body);
-      assert.ok(Array.isArray(body.configOptions));
+      assert.deepEqual(Object.keys(body).sort(), [
+        "cancelTimeout",
+        "defaultAgentId",
+        "recentPathsLimit",
+        "rootTaskId",
+      ]);
       assert.equal(body.rootTaskId, store.rootTaskId);
       assert.equal(body.cancelTimeout, 10000);
-    });
-
-    it("returns empty configOptions when no tasks exist", async () => {
-      const res = await makeRequest(port, "GET", "/api/v1/config");
-      assert.equal(res.status, 200);
-      const body = JSON.parse(res.body);
-      assert.deepEqual(body.configOptions, []);
-      assert.equal(body.rootTaskId, store.rootTaskId);
     });
   });
 });

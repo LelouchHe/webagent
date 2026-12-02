@@ -6,20 +6,23 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 
-import { CapabilityStore } from "../src/mcp/capability.ts";
-import { createMcpEndpoint } from "../src/mcp/server.ts";
-import type { McpCallerPrincipal, McpTaskToolHost } from "../src/mcp/tools.ts";
-import { createMcpTaskToolHost } from "../src/mcp/task-host.ts";
-import { TaskManager, type DeliveryBridge } from "../src/task-manager.ts";
+import { CapabilityStore } from "../src/mcp/index.ts";
+import {
+  createMcpEndpoint,
+  createMcpSessionCapabilities,
+} from "../src/mcp/index.ts";
+import type { AgentCaller, TaskOps } from "../src/api/index.ts";
+import { createLocalTaskOps } from "./fixtures.ts";
+import { TaskManager, type DeliveryBridge } from "../src/task/index.ts";
 import { TaskStateManager } from "../src/task-state.ts";
 import { StaticAgentEnvironment } from "../src/agent-registry.ts";
 import { ExecutionAuthority } from "../src/execution-authority.ts";
-import { Store } from "../src/store.ts";
+import { Store } from "../src/store/index.ts";
 
 /**
  * The MCP control plane is where a capability's authority has to be real.
  *
- * Every test here assembles the **production host** (`createMcpTaskToolHost`)
+ * Every test here assembles the **production host** (`createLocalTaskOps`)
  * and the production endpoint over a real Store, generation ledger, and task
  * runtime — no stand-in that re-implements the check being tested. A stand-in
  * would prove nothing about the wiring, which is exactly how an unwired
@@ -151,6 +154,7 @@ function makeBridge(
     resolvePermission: () => {},
     denyPermission: () => {},
     isAvailable: () => true,
+    probeConfigOptions: async () => [],
   } as DeliveryBridge;
 }
 
@@ -161,7 +165,7 @@ describe("mcp authority over the production host", () => {
   let authority: ExecutionAuthority;
   let tasks: TaskManager;
   let endpoint: Endpoint;
-  let host: McpTaskToolHost;
+  let host: TaskOps;
   let bridge: DeliveryBridge;
   let newSessionHook:
     ((options?: { mcpServers?: McpEntry[] }) => Promise<void>) | undefined;
@@ -178,14 +182,16 @@ describe("mcp authority over the production host", () => {
       store,
       defaultCwd: dir,
       dataDir: dir,
-      capabilities,
-      mcpBaseUrl: "http://127.0.0.1:1",
+      sessionCapabilities: createMcpSessionCapabilities(
+        capabilities,
+        "http://127.0.0.1:1",
+      ),
       state: new TaskStateManager(),
       authority,
       agents: new StaticAgentEnvironment("agent-a"),
     });
     tasks.attachExecutionBridge(bridge);
-    host = createMcpTaskToolHost({ store, tasks });
+    host = createLocalTaskOps({ store, tasks });
     endpoint = await startEndpoint({
       capabilities,
       isTaskActive: (taskId) => tasks.isMcpSessionActive(taskId),
@@ -200,15 +206,15 @@ describe("mcp authority over the production host", () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  /** The principal the endpoint builds for one token. */
-  function principalFor(token: string): McpCallerPrincipal {
+  /** The caller principal the endpoint builds for one token. */
+  function principalFor(token: string): AgentCaller {
     const grant = capabilities.resolve(token);
     assert.ok(grant, "the token must resolve");
     return Object.freeze({
+      kind: "agent",
       taskId: grant.taskId,
       agentId: grant.agentId,
       generation: grant.generation,
-      initializing: grant.state === "initializing",
     });
   }
 
@@ -529,20 +535,23 @@ describe("mcp authority over the production host", () => {
       return [modelOption];
     };
 
-    const pending = host.create(principalFor(token), { title: "kept child" });
+    const pending = host.create(principalFor(token), {
+      title: "kept child",
+      parentId: source.taskId,
+      source: "agent",
+      opId: null,
+    });
     await inInherit;
     // The source rotates while the child's inheritance is still in flight.
     await tasks.clearTask(bridge, source.taskId);
     release();
 
-    await assert.rejects(() => pending, /execution_replaced/);
+    assert.deepEqual(await pending, { kind: "execution_replaced" });
     // The child was committed before the rotation and stays: the missing step
     // is only the source-side commit.
     const children = store.getDescendantTaskIds(source.taskId);
     assert.equal(children.length, 1, "the child task is kept");
     assert.ok(store.getTask(children[0]));
-    // No source transcript row and no broadcast for a request that lost its
-    // authority before that write.
     assert.equal(
       store
         .getEvents(source.taskId)

@@ -4,11 +4,12 @@ import http from "node:http";
 import { mkdtempSync, rmSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { Store } from "../src/store.ts";
-import { createRequestHandler } from "../src/routes.ts";
+import { Store } from "../src/store/index.ts";
+import { createTestRequestHandler as createRequestHandler } from "./fixtures.ts";
 import { AuthStore } from "../src/auth-store.ts";
 import { TicketStore } from "../src/sse-ticket.ts";
 import { SseManager } from "../src/sse-manager.ts";
+import { LinkSyncOwner } from "../src/host/index.ts";
 
 interface Resp {
   status: number;
@@ -53,6 +54,8 @@ describe("SSE ticket flow", () => {
   let server: http.Server;
   let port: number;
   let token: string;
+  let hostToken: string;
+  let otherHostToken: string;
 
   before(async () => {
     tmpDir = mkdtempSync(join(tmpdir(), "webagent-sse-ticket-"));
@@ -64,12 +67,81 @@ describe("SSE ticket flow", () => {
     authStore = new AuthStore(join(tmpDir, "auth.json"));
     await authStore.load();
     token = (await authStore.addToken("ui", "api")).token;
+    hostToken = (await authStore.addToken("hub", "api")).token;
+    otherHostToken = (await authStore.addToken("other-hub", "api")).token;
+    store.createExternalParentTask({
+      id: "owned-by-hub",
+      cwd: tmpDir,
+      source: "host",
+      agentId: "mock",
+      agentSessionId: "s-owned-by-hub",
+      externalParentId: "hub-parent",
+      remoteHost: "hub",
+      title: "Hub child",
+      creationAnchor: {},
+    });
+    store.createExternalParentTask({
+      id: "owned-by-other-hub",
+      cwd: tmpDir,
+      source: "host",
+      agentId: "mock",
+      agentSessionId: "s-owned-by-other-hub",
+      externalParentId: "other-hub-parent",
+      remoteHost: "other-hub",
+      title: "Other hub child",
+      creationAnchor: {},
+    });
 
     ticketStore = new TicketStore({ ttlMs: 60_000 });
     sseManager = new SseManager(60_000); // long heartbeat (won't fire in test)
+    const linkSyncOwner = new LinkSyncOwner(store);
 
     const handler = createRequestHandler({
+      attachmentSecret: Buffer.alloc(32, 7),
       store,
+      tasks: {} as never,
+      linkSyncOwner,
+      taskOps: {
+        executionAvailable: true,
+        async createFromRest(
+          _caller: { kind: string },
+          input: { parentId?: string },
+        ) {
+          store.createExternalParentTask({
+            id: "new-subscription-child",
+            cwd: tmpDir,
+            source: "host",
+            agentId: "mock",
+            agentSessionId: "s-new-subscription-child",
+            externalParentId: input.parentId!,
+            remoteHost: "hub",
+            title: "New subscription child",
+            creationAnchor: {},
+          });
+          return {
+            kind: "created" as const,
+            result: {
+              task: {
+                id: "new-subscription-child",
+                title: "New subscription child",
+                agentId: "mock",
+                cwd: tmpDir,
+                model: null,
+                thinking: null,
+                parentId: null,
+                workflowStatus: "idle" as const,
+                source: "host",
+              },
+              session: {
+                cwdDisplay: tmpDir,
+                parentAgentId: null,
+                configOptions: [],
+                agentCommands: { epoch: "test", revision: 0, commands: [] },
+              },
+            },
+          };
+        },
+      } as never,
       authStore,
       ticketStore,
       sseManager,
@@ -150,6 +222,202 @@ describe("SSE ticket flow", () => {
     });
   });
 
+  it("keeps ordinary ticket connection data unchanged", async () => {
+    const ticketResp = await req(port, "POST", "/api/v1/sse-ticket", {
+      Authorization: `Bearer ${token}`,
+      "Content-Length": "0",
+    });
+    const ticket = JSON.parse(ticketResp.body).ticket;
+
+    const data = await new Promise<string>((resolve, reject) => {
+      const request = http.request(
+        {
+          hostname: "127.0.0.1",
+          port,
+          path: `/api/v1/events/stream?ticket=${ticket}`,
+          method: "GET",
+        },
+        (response) => {
+          response.once("data", (chunk: Buffer) => {
+            resolve(chunk.toString());
+            response.destroy();
+          });
+          response.on("error", reject);
+        },
+      );
+      request.on("error", reject);
+      request.end();
+    });
+
+    const connected = JSON.parse(
+      data
+        .split("\n\n")
+        .map((block) =>
+          block
+            .split("\n")
+            .find((line) => line.startsWith("data: "))
+            ?.slice(6),
+        )
+        .find(Boolean)!,
+    ) as Record<string, unknown>;
+    assert.equal(connected.type, "connected");
+    assert.equal(connected.debugLevel, "off");
+    assert.equal(connected.pendingCount, 0);
+  });
+
+  it("allows api tokens on POST /api/v1/sse-ticket and /api/v1/link/* while isolating links by token name", async () => {
+    const ticketResp = await req(port, "POST", "/api/v1/sse-ticket", {
+      Authorization: `Bearer ${hostToken}`,
+      "Content-Length": "0",
+    });
+    assert.equal(ticketResp.status, 200);
+
+    // Unauthenticated /api/v1/link/* requests are still rejected with 401.
+    assert.equal(
+      (await req(port, "GET", "/api/v1/link/outbox?after=0")).status,
+      401,
+    );
+    assert.equal(
+      (await req(port, "GET", "/api/v1/link/watch?after=0")).status,
+      401,
+    );
+    assert.equal(
+      (
+        await req(
+          port,
+          "POST",
+          "/api/v1/link/entries",
+          { "Content-Type": "application/json" },
+          JSON.stringify({}),
+        )
+      ).status,
+      401,
+    );
+
+    store.enqueueLinkReport({
+      remoteRole: "parent",
+      remoteHost: "hub",
+      sourceTaskId: "owned-by-hub",
+      targetTaskId: "hub-parent",
+      sourceLabel: "Hub child",
+      body: "for-hub-only",
+    });
+    const hubOutbox = await req(port, "GET", "/api/v1/link/outbox?after=0", {
+      Authorization: `Bearer ${hostToken}`,
+    });
+    assert.equal(hubOutbox.status, 200);
+    assert.equal(JSON.parse(hubOutbox.body).entries.length, 1);
+
+    const otherOutbox = await req(port, "GET", "/api/v1/link/outbox?after=0", {
+      Authorization: `Bearer ${otherHostToken}`,
+    });
+    assert.equal(otherOutbox.status, 200);
+    assert.equal(JSON.parse(otherOutbox.body).entries.length, 0);
+  });
+
+  it("closes active /api/v1/link/watch on token hash revocation and continues link after same-name rotation", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "webagent-link-revoke-"));
+    const publicDir = join(dir, "public");
+    mkdirSync(publicDir);
+    writeFileSync(join(publicDir, "index.html"), "");
+    const localStore = new Store(dir);
+    const localAuth = new AuthStore(join(dir, "auth.json"));
+    await localAuth.load();
+    const { token: firstToken } = await localAuth.addToken("hub-rot", "api");
+    const owner = new LinkSyncOwner(localStore);
+    const localSse = new SseManager(60_000);
+    const handler = createRequestHandler({
+      attachmentSecret: Buffer.alloc(32, 7),
+      store: localStore,
+      authStore: localAuth,
+      linkSyncOwner: owner,
+      sseManager: localSse,
+      publicDir,
+      dataDir: dir,
+      limits: { bash_output: 1024, image_upload: 1024 },
+      serverVersion: "0.0.0-test",
+    });
+    const srv = http.createServer(handler);
+    await new Promise<void>((r) => srv.listen(0, "127.0.0.1", r));
+    const srvPort = (srv.address() as { port: number }).port;
+    try {
+      let ended = false;
+      let connected = false;
+      await new Promise<void>((resolve, reject) => {
+        const request = http.request(
+          {
+            hostname: "127.0.0.1",
+            port: srvPort,
+            path: "/api/v1/link/watch?after=0",
+            method: "GET",
+            headers: { Authorization: `Bearer ${firstToken}` },
+          },
+          (response) => {
+            assert.equal(response.statusCode, 200);
+            response.on("data", (chunk: Buffer) => {
+              if (!connected && chunk.toString().includes("event: connected")) {
+                connected = true;
+                resolve();
+              }
+            });
+            response.on("end", () => {
+              ended = true;
+            });
+            response.on("error", reject);
+          },
+        );
+        request.on("error", reject);
+        request.end();
+      });
+
+      // Revoke and re-issue with the SAME name: hash changed, so old watch must close on heartbeat.
+      await localAuth.revokeToken("hub-rot");
+      const { token: secondToken } = await localAuth.addToken("hub-rot", "api");
+      owner.heartbeat();
+      const deadline = performance.now() + 1_000;
+      const isEnded = () => ended;
+      while (!isEnded() && performance.now() < deadline) {
+        await new Promise((r) => setTimeout(r, 10));
+      }
+      assert.equal(ended, true);
+
+      // Reconnecting with the rotated same-name token reads the same link outbox.
+      localStore.createExternalParentTask({
+        id: "rot-child",
+        cwd: dir,
+        source: "host",
+        agentId: "mock",
+        agentSessionId: "s-rot-child",
+        externalParentId: "rot-parent",
+        remoteHost: "hub-rot",
+        title: "Rot child",
+        creationAnchor: {},
+      });
+      localStore.enqueueLinkReport({
+        remoteRole: "parent",
+        remoteHost: "hub-rot",
+        sourceTaskId: "rot-child",
+        targetTaskId: "rot-parent",
+        sourceLabel: "Rot child",
+        body: "after rotation",
+      });
+      const outbox = await req(srvPort, "GET", "/api/v1/link/outbox?after=0", {
+        Authorization: `Bearer ${secondToken}`,
+      });
+      assert.equal(outbox.status, 200);
+      assert.equal(JSON.parse(outbox.body).entries.length, 1);
+    } finally {
+      await localAuth.close();
+      localStore.close();
+      await new Promise<void>((r) => {
+        srv.close(() => {
+          r();
+        });
+      });
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("ticket is single-use (second open with same ticket fails)", async () => {
     const ticketResp = await req(port, "POST", "/api/v1/sse-ticket", {
       Authorization: `Bearer ${token}`,
@@ -201,6 +469,7 @@ describe("SSE revocation via heartbeat", () => {
     sse.startHeartbeat();
 
     const handler = createRequestHandler({
+      attachmentSecret: Buffer.alloc(32, 7),
       store,
       authStore,
       ticketStore,

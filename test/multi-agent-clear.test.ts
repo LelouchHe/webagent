@@ -8,13 +8,14 @@ import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { AgentBridge } from "../src/bridge.ts";
 import { AgentRegistry } from "../src/agent-registry.ts";
-import { CapabilityStore } from "../src/mcp/capability.ts";
+import { CapabilityStore } from "../src/mcp/index.ts";
+import { createMcpSessionCapabilities } from "../src/mcp/index.ts";
 import { ExecutionAuthority } from "../src/execution-authority.ts";
 import { SseManager } from "../src/sse-manager.ts";
-import { Store } from "../src/store.ts";
+import { Store } from "../src/store/index.ts";
 import { TaskStateManager } from "../src/task-state.ts";
-import { TaskManager, type TaskManagerOptions } from "../src/task-manager.ts";
-import { createRequestHandler } from "../src/routes.ts";
+import { TaskManager, type TaskManagerOptions } from "../src/task/index.ts";
+import { createTestRequestHandler as createRequestHandler } from "./fixtures.ts";
 
 /** `POST /api/v1/tasks/:id/clear` is the operator's resort when a task's
  * binding agent is gone: it must take the task over onto a configured agent,
@@ -102,14 +103,17 @@ describe("clear onto another agent", () => {
       store,
       defaultCwd: dir,
       dataDir: dir,
-      capabilities: new CapabilityStore(),
-      mcpBaseUrl: "http://127.0.0.1:6800",
+      sessionCapabilities: createMcpSessionCapabilities(
+        new CapabilityStore(),
+        "http://127.0.0.1:6800",
+      ),
       state: new TaskStateManager(),
       authority,
       agents: registry,
     };
     tasks = new TaskManager(options);
     const handler = createRequestHandler({
+      attachmentSecret: Buffer.alloc(32, 7),
       store,
       tasks,
       sseManager: Object.assign(new SseManager(), { broadcast() {} }),

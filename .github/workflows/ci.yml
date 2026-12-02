@@ -2,37 +2,55 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, multi-hosts]
     tags-ignore: ["**"]
   pull_request:
-    branches: [main]
+    branches: [main, multi-hosts]
   workflow_call:
 
+# Independent jobs run in parallel; e2e is split into shards, each with its own
+# runner and server. The `test` job aggregates them so branch protection keeps
+# requiring a single check named `test`.
 jobs:
-  test:
+  checks:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-
       - uses: actions/setup-node@v5
         with:
           node-version: "24"
-
       - run: npm ci
-
       - run: npm run format:check
-
+      - run: npm run codegen:check
       - run: npm run lint
-
       - run: npm run typecheck
 
+  unit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "24"
+      - run: npm ci
       - run: npm run build
-
       - run: npm test
+      - run: npm run test:regression
 
+  e2e:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "24"
+      - run: npm ci
+      - run: npm run build
       - name: Verify Chrome
-        env:
-          PLAYWRIGHT_CHROME_CHANNEL: chrome
         run: |
           if ! command -v google-chrome >/dev/null 2>&1; then
             echo "::error::google-chrome is not installed on this runner; cannot run Playwright with channel=chrome"
@@ -40,8 +58,21 @@ jobs:
           fi
           google-chrome --version
           npx playwright --version
-
-      - run: npm run test:e2e
+      - run: npm run test:e2e -- --shard=${{ matrix.shard }}/3
         timeout-minutes: 20
         env:
           PLAYWRIGHT_CHROME_CHANNEL: chrome
+
+  test:
+    if: always()
+    needs: [checks, unit, e2e]
+    runs-on: ubuntu-latest
+    steps:
+      - name: All jobs passed
+        run: |
+          if [ "${{ needs.checks.result }}" != "success" ] \
+            || [ "${{ needs.unit.result }}" != "success" ] \
+            || [ "${{ needs.e2e.result }}" != "success" ]; then
+            echo "::error::checks=${{ needs.checks.result }} unit=${{ needs.unit.result }} e2e=${{ needs.e2e.result }}"
+            exit 1
+          fi

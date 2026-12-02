@@ -73,10 +73,20 @@ describe("coordinate entries", () => {
   }
 
   function defaultHandler(url: string, init?: any): Response | undefined {
+    if (url.split("?")[0] === "/api/v1/agents") {
+      return json({
+        defaultAgentId: directory.getDefaultAgentId(),
+        agents: directory
+          .configuredAgentIds()
+          .map((id: string) => ({ id, info: null })),
+      });
+    }
+    if (url.split("?")[0] === "/api/v1/hosts") {
+      return json([]);
+    }
     if (url.startsWith("/api/v1/files/info?")) {
-      const path = decodeURIComponent(
-        url.slice("/api/v1/files/info?path=".length),
-      );
+      const path =
+        new URL(url, "http://localhost").searchParams.get("path") ?? "";
       return json({
         path,
         name: "x",
@@ -170,7 +180,7 @@ describe("coordinate entries", () => {
     // agent, never where the task runs.
     assert.equal(body.cwd, "/work");
     assert.equal(body.parentId, "old-1");
-    assert.equal(body.inheritFromTaskId, "old-1");
+    assert.equal(body.inheritFromTaskId, undefined);
   });
 
   it("a coordinate create and a bare create state the same directory", async () => {
@@ -426,11 +436,18 @@ describe("coordinate entries", () => {
     );
     state.taskAgentId = "mock";
     let releaseClear!: (response: Response) => void;
+    let clearCalls = 0;
     handler = (url, init) => {
       if (url.endsWith("/clear") && init?.method === "POST") {
-        return new Promise<Response>((resolve) => {
-          releaseClear = resolve;
-        });
+        clearCalls += 1;
+        if (clearCalls === 1) {
+          return new Promise<Response>((resolve) => {
+            releaseClear = resolve;
+          });
+        }
+        return Promise.resolve(
+          json({ error: "Agent copilot is not available: nope" }, 503),
+        );
       }
       return defaultHandler(url, init);
     };

@@ -1,9 +1,13 @@
 import type { ServerResponse } from "node:http";
 import { randomBytes } from "node:crypto";
 import type { AgentEvent } from "./types.ts";
-import { reSignAttachmentUrlsInJson } from "./auth.ts";
 import { enrichEventForDisplay, type LabelMap } from "./attachment-labels.ts";
 import { log } from "./log.ts";
+import {
+  reSignEventPayloadAttachments,
+  type EventFeedEntry,
+} from "./event-egress.ts";
+import { SSE_HEARTBEAT_INTERVAL_MS } from "./shared/stream-supervisor.ts";
 
 const slog = log.scope("sse");
 
@@ -18,11 +22,16 @@ const slog = log.scope("sse");
  */
 const SSE_HEARTBEAT_FRAME = "event: heartbeat\ndata: {}\n\n";
 
+export interface SseScopeFacts {
+  isLiveLocalTask(taskId: string): boolean;
+  isTaskInSubtree(taskId: string, scopeTaskId: string): boolean;
+}
+
 export interface SseClient {
   id: string;
   res: ServerResponse;
-  taskId?: string; // undefined = global stream
   tokenName?: string; // bound at connect via SSE ticket; used for revoke detection
+  scopeTaskId?: string; // present for X-WebAgent-Parents subtree-scoped streams
 }
 
 /**
@@ -35,11 +44,25 @@ export class SseManager {
   private readonly heartbeatInterval: number;
   private onRemoveCallback: ((clientId: string) => void) | null = null;
   private isTokenRevoked: ((tokenName: string) => boolean) | null = null;
+  private scopeFacts: SseScopeFacts | null = null;
   private attachmentSecret: Buffer | null = null;
   private getLabelMap: ((taskId: string) => LabelMap) | null = null;
+  private readonly stagedToolRawOutputs = new Map<string, unknown>();
 
-  constructor(heartbeatMs = 15_000) {
+  constructor(heartbeatMs = SSE_HEARTBEAT_INTERVAL_MS) {
     this.heartbeatInterval = heartbeatMs;
+  }
+
+  /**
+   * Stage stripped `rawOutput` for an immediately-following committed
+   * `tool_call_update` so the feed client receives the separate ephemeral.
+   */
+  stageToolCallRawOutput(
+    taskId: string,
+    toolCallId: string,
+    rawOutput: unknown,
+  ): void {
+    this.stagedToolRawOutputs.set(`${taskId}:${toolCallId}`, rawOutput);
   }
 
   /** Register a callback invoked when a client disconnects. */
@@ -58,12 +81,21 @@ export class SseManager {
    * Wire a label-map provider to enrich attachment uuid paths with
    * user-friendly labels at egress (CLAUDE.md "Attachment label
    * egress rewrite"). Applied per-event-task inside `sendEvent`,
-   * so both `broadcast()` and direct `sendEvent()` callers (e.g.
-   * SSE Last-Event-ID replay) get enriched output. DB still stores
-   * raw events.
+   * so both `broadcast()` and direct `sendEvent()` callers get enriched
+   * output. DB still stores raw events.
    */
   setLabelMapProvider(fn: (taskId: string) => LabelMap): void {
     this.getLabelMap = fn;
+  }
+
+  /** Install store-backed local task and ancestry checks for scoped streams. */
+  setScopeFacts(facts: SseScopeFacts): void {
+    this.scopeFacts = facts;
+  }
+
+  /** True when `taskId` is a live local task (fail-closed if facts unset). */
+  isLiveLocalTask(taskId: string): boolean {
+    return this.scopeFacts?.isLiveLocalTask(taskId) ?? false;
   }
 
   /** Install a revocation check called on every heartbeat. If it returns
@@ -113,7 +145,6 @@ export class SseManager {
     this.clients.set(client.id, client);
     slog.info("connected", {
       clientId: client.id,
-      taskId: client.taskId ?? "*",
       clients: this.clients.size,
     });
     client.res.on("close", () => {
@@ -148,7 +179,7 @@ export class SseManager {
   }
 
   /** Send an SSE event to a single client. */
-  sendEvent(client: SseClient, event: AgentEvent, seq?: number): void {
+  sendEvent(client: SseClient, event: AgentEvent): void {
     if (client.res.writableEnded) return;
     let outEvent = event;
     if (this.getLabelMap) {
@@ -161,11 +192,13 @@ export class SseManager {
     }
     let data = JSON.stringify(outEvent);
     if (this.attachmentSecret && data.includes("/attachments/")) {
-      data = reSignAttachmentUrlsInJson(data, this.attachmentSecret);
+      data = reSignEventPayloadAttachments(
+        outEvent.type,
+        data,
+        this.attachmentSecret,
+      );
     }
-    let msg = "";
-    if (seq != null) msg += `id: ${seq}\n`;
-    msg += `data: ${data}\n\n`;
+    const msg = `data: ${data}\n\n`;
     try {
       client.res.write(msg);
     } catch (err) {
@@ -176,28 +209,123 @@ export class SseManager {
     }
   }
 
+  private matchesScope(client: SseClient, taskId: string | null): boolean {
+    if (client.scopeTaskId === undefined) return true;
+    if (taskId === null) return false;
+    return (
+      this.scopeFacts?.isTaskInSubtree(taskId, client.scopeTaskId) ?? false
+    );
+  }
+
   /**
-   * Broadcast an event to all connected SSE clients.
-   * Global clients get all events. Per-task clients only get events for their task.
+   * Broadcast a committed persisted event feed entry to connected SSE clients.
+   */
+  broadcastFeedEntry(entry: EventFeedEntry): void {
+    let stagedRawOutput: { id: string; rawOutput: unknown } | null = null;
+    if (entry.data.type === "tool_call_update") {
+      try {
+        const parsed = JSON.parse(entry.data.data) as { id?: unknown };
+        if (typeof parsed.id === "string") {
+          const key = `${entry.feed}:${parsed.id}`;
+          if (this.stagedToolRawOutputs.has(key)) {
+            stagedRawOutput = {
+              id: parsed.id,
+              rawOutput: this.stagedToolRawOutputs.get(key),
+            };
+            this.stagedToolRawOutputs.delete(key);
+          }
+        }
+      } catch {
+        /* ignore */
+      }
+    }
+
+    const snapshot = [...this.clients.values()];
+    let feedFrame: string | null = null;
+    let rawOutputFrame: string | null = null;
+    for (const client of snapshot) {
+      if (client.res.writableEnded) continue;
+      if (!this.matchesScope(client, entry.feed)) continue;
+      feedFrame ??= `data: ${JSON.stringify(entry)}\n\n`;
+      try {
+        client.res.write(feedFrame);
+        if (stagedRawOutput !== null) {
+          rawOutputFrame ??= `data: ${JSON.stringify({
+            type: "tool_call_raw_output",
+            taskId: entry.feed,
+            id: stagedRawOutput.id,
+            rawOutput: stagedRawOutput.rawOutput,
+          })}\n\n`;
+          client.res.write(rawOutputFrame);
+        }
+      } catch (err) {
+        slog.warn("write failed", { clientId: client.id, err: String(err) });
+        this.remove(client.id, "write-failed");
+      }
+    }
+  }
+
+  /**
+   * Broadcast an event to connected SSE clients matching the event's task scope.
    */
   broadcast(event: AgentEvent): void {
-    const taskId = (event as Record<string, unknown>).taskId as
-      string | undefined;
+    const rawTaskId =
+      event.type === "message_consumed"
+        ? null
+        : (event as Record<string, unknown>).taskId;
+    const taskId = typeof rawTaskId === "string" ? rawTaskId : null;
     const snapshot = [...this.clients.values()];
     for (const client of snapshot) {
       if (client.res.writableEnded) continue;
-      if (client.taskId && client.taskId !== taskId) continue;
+      if (!this.matchesScope(client, taskId)) continue;
       this.sendEvent(client, event);
     }
   }
 
-  /** Broadcast global application state regardless of a client's task filter. */
-  broadcastGlobal(event: AgentEvent): void {
+  /**
+   * Relay a raw upstream SSE frame byte-identical to subscribers reached by
+   * `localParentTaskId` (unscoped subscribers, plus scoped subscribers whose
+   * scope contains `localParentTaskId`).
+   */
+  relayRawFrame(rawFrame: string, localParentTaskId: string): void {
     const snapshot = [...this.clients.values()];
+    if (snapshot.length === 0) return;
     for (const client of snapshot) {
       if (client.res.writableEnded) continue;
-      this.sendEvent(client, event);
+      if (!this.matchesScope(client, localParentTaskId)) continue;
+      try {
+        client.res.write(rawFrame);
+      } catch (err) {
+        slog.warn("write failed", { clientId: client.id, err: String(err) });
+        this.remove(client.id, "write-failed");
+      }
     }
+  }
+
+  /**
+   * Disconnect subscribers whose stream receives frames from an edge attached
+   * to `localParentTaskId` (unscoped subscribers plus scoped subscribers whose
+   * scope contains `localParentTaskId`). Called when an upstream reconnects
+   * after a drop so affected clients run their normal snapshot + catch-up path.
+   */
+  disconnectSubscribersForParent(
+    localParentTaskId: string,
+    reason = "upstream-connected",
+  ): number {
+    const snapshot = [...this.clients.values()];
+    let disconnected = 0;
+    for (const client of snapshot) {
+      if (client.res.writableEnded) continue;
+      if (!this.matchesScope(client, localParentTaskId)) continue;
+      disconnected += 1;
+      try {
+        client.res.end();
+      } catch {
+        /* already torn down */
+      }
+      this.remove(client.id, reason);
+    }
+    return disconnected;
   }
 
   /** Get count of connected clients. */

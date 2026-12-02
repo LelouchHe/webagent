@@ -4,8 +4,8 @@ import http from "node:http";
 import { mkdtempSync, rmSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { Store } from "../src/store.ts";
-import { createRequestHandler } from "../src/routes.ts";
+import { Store } from "../src/store/index.ts";
+import { createTestRequestHandler as createRequestHandler } from "./fixtures.ts";
 import { AuthStore } from "../src/auth-store.ts";
 
 interface Resp {
@@ -59,6 +59,7 @@ describe("tokens CRUD", () => {
     apiToken = (await authStore.addToken("api1", "api")).token;
 
     const handler = createRequestHandler({
+      attachmentSecret: Buffer.alloc(32, 7),
       store,
       authStore,
       publicDir,
@@ -83,7 +84,7 @@ describe("tokens CRUD", () => {
     rmSync(tmpDir, { recursive: true, force: true });
   });
 
-  it("POST /tokens with scope=read mints a usable read token", async () => {
+  it("POST /tokens rejects the removed read scope", async () => {
     const name = `reader-${Date.now().toString(36)}`;
     const created = await req(
       port,
@@ -95,20 +96,21 @@ describe("tokens CRUD", () => {
       },
       JSON.stringify({ name, scope: "read" }),
     );
-    assert.equal(created.status, 201);
-    const body = JSON.parse(created.body) as { token: string; scope: string };
-    assert.equal(body.scope, "read");
+    assert.equal(created.status, 400);
+    assert.match(JSON.parse(created.body).error, /'api'/);
 
-    const verify = await req(port, "GET", "/api/v1/auth/verify", {
-      Authorization: `Bearer ${body.token}`,
-    });
-    assert.equal(verify.status, 200);
-    assert.equal((JSON.parse(verify.body) as { scope: string }).scope, "read");
-    // It cannot reach an admin-only route.
-    const tokens = await req(port, "GET", "/api/v1/tokens", {
-      Authorization: `Bearer ${body.token}`,
-    });
-    assert.equal(tokens.status, 403);
+    const hostRejected = await req(
+      port,
+      "POST",
+      "/api/v1/tokens",
+      {
+        Authorization: `Bearer ${adminToken}`,
+        "Content-Type": "application/json",
+      },
+      JSON.stringify({ name: `legacy-host-${Date.now()}`, scope: "host" }),
+    );
+    assert.equal(hostRejected.status, 400);
+    assert.match(JSON.parse(hostRejected.body).error, /'api'/);
   });
 
   it("POST /tokens rejects admin scope", async () => {

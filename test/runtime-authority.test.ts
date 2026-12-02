@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { Store } from "../src/store.ts";
-import { TaskManager } from "../src/task-manager.ts";
+import { Store } from "../src/store/index.ts";
+import { TaskManager } from "../src/task/index.ts";
 import { TaskStateManager, type StatePatchEvent } from "../src/task-state.ts";
 import { ExecutionAdapter } from "../src/execution-adapter.ts";
 import { StaticAgentEnvironment } from "../src/agent-registry.ts";
@@ -45,6 +45,7 @@ describe("runtime authority regressions", () => {
       async loadSession(taskId: string) {
         return { taskId, configOptions: [] };
       },
+      probeConfigOptions: async () => [],
     };
   }
 

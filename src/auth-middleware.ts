@@ -1,4 +1,4 @@
-import type { AuthStore, Scope, TokenRecord } from "./auth-store.ts";
+import type { AuthStore, TokenRecord } from "./auth-store.ts";
 
 export type AuthFailureReason = "missing" | "invalid";
 
@@ -17,6 +17,7 @@ interface WhitelistEntry {
 const WHITELIST: readonly WhitelistEntry[] = [
   // Public probes
   { method: "GET", test: (p) => p === "/api/v1/version" },
+  { method: "GET", test: (p) => p === "/api/v1/openapi.json" },
   { method: "GET", test: (p) => p === "/api/beta/push/vapid-key" },
 
   // Static shell + login UI
@@ -43,10 +44,6 @@ const WHITELIST: readonly WhitelistEntry[] = [
   // SSE streams — authenticated via short-lived ticket in query string
   // (EventSource cannot send custom headers).
   { method: "GET", test: (p) => p === "/api/v1/events/stream" },
-  {
-    method: "GET",
-    test: (p) => /^\/api\/v1\/tasks\/[A-Za-z0-9_-]+\/events\/stream$/.test(p),
-  },
 
   // Image GETs — authenticated via HMAC sig+exp query string (an <img>
   // tag cannot send Authorization headers). The image route handler does
@@ -94,44 +91,6 @@ export function isWhitelistedPath(method: string, path: string): boolean {
 }
 
 /**
- * The pure-read surface a `read`-scope token may use. It is deliberately
- * narrow: task metadata, stored history, and runtime state that is already in
- * memory. Listing it here is the whole authorization decision — a new read
- * endpoint that external consumers need must be added explicitly.
- *
- * `/tasks/:id/events` and the task list are the contract with external history
- * consumers. `/status` and `/permissions` report only in-memory runtime facts.
- * `/snapshot` is deliberately excluded: the UI snapshot path may warm a task,
- * and `read` must not. `/version` and `/auth/verify` let a consumer discover
- * itself without starting any agent.
- */
-const READ_SCOPE_PATHS: readonly WhitelistEntry[] = [
-  { method: "GET", test: (p) => p === "/api/v1/version" },
-  { method: "GET", test: (p) => p === "/api/v1/auth/verify" },
-  { method: "GET", test: (p) => p === "/api/v1/tasks" },
-  { method: "GET", test: (p) => /^\/api\/v1\/tasks\/[^/]+\/?$/.test(p) },
-  {
-    method: "GET",
-    test: (p) => /^\/api\/v1\/tasks\/[^/]+\/events$/.test(p),
-  },
-  {
-    method: "GET",
-    test: (p) => /^\/api\/v1\/tasks\/[^/]+\/(status|permissions)\/?$/.test(p),
-  },
-];
-
-/**
- * True if a `read`-scope token may call this path. Path must already be
- * normalized by the caller (the route gate splits off the query string).
- */
-export function isReadScopeAllowedPath(method: string, path: string): boolean {
-  const m = method.toUpperCase();
-  return READ_SCOPE_PATHS.some(
-    (entry) => entry.method === m && entry.test(path),
-  );
-}
-
-/**
  * Validate the Authorization header against the auth store.
  * Touches lastUsedAt on success. Pure header parsing + store lookup —
  * no I/O beyond the in-memory map.
@@ -160,14 +119,4 @@ export function authenticate(
 
   store.touchLastUsed(token);
   return { ok: true, principal };
-}
-
-/**
- * Returns true if the auth result has at least the required scope.
- * admin > api > read (each is a superset of the one after it).
- */
-export function requireScope(result: AuthResult, required: Scope): boolean {
-  if (!result.ok) return false;
-  const rank: Record<Scope, number> = { read: 0, api: 1, admin: 2 };
-  return rank[result.principal.scope] >= rank[required];
 }

@@ -4,8 +4,8 @@ import http from "node:http";
 import { mkdtempSync, rmSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { Store } from "../src/store.ts";
-import { createRequestHandler } from "../src/routes.ts";
+import { Store } from "../src/store/index.ts";
+import { createTestRequestHandler as createRequestHandler } from "./fixtures.ts";
 import { AuthStore } from "../src/auth-store.ts";
 
 function req(
@@ -13,6 +13,7 @@ function req(
   method: string,
   path: string,
   headers?: Record<string, string>,
+  body?: string,
 ): Promise<{
   status: number;
   body: string;
@@ -34,7 +35,7 @@ function req(
       },
     );
     r.on("error", reject);
-    r.end();
+    r.end(body);
   });
 }
 
@@ -46,6 +47,7 @@ describe("routes auth gate", () => {
   let server: http.Server;
   let port: number;
   let token: string;
+  let hostToken: string;
 
   before(async () => {
     tmpDir = mkdtempSync(join(tmpdir(), "webagent-auth-routes-"));
@@ -58,12 +60,15 @@ describe("routes auth gate", () => {
     writeFileSync(join(publicDir, "icons", "icon-192.png"), "");
 
     store = new Store(tmpDir);
+    store.ensureRootTask(tmpDir);
     authStore = new AuthStore(join(tmpDir, "auth.json"));
     await authStore.load();
     const created = await authStore.addToken("test", "admin");
     token = created.token;
+    hostToken = (await authStore.addToken("peer", "api")).token;
 
     const handler = createRequestHandler({
+      attachmentSecret: Buffer.alloc(32, 7),
       store,
       authStore,
       publicDir,
@@ -116,10 +121,89 @@ describe("routes auth gate", () => {
       assert.equal(r.status, 200);
     });
 
-    it("401 on /api/beta/prompt without auth", async () => {
-      const r = await req(port, "POST", "/api/beta/prompt");
-      assert.equal(r.status, 401);
+    it("allows api tokens on standard API routes while preserving admin-only token writes", async () => {
+      const configRes = await req(port, "GET", "/api/v1/config", {
+        Authorization: `Bearer ${hostToken}`,
+      });
+      assert.equal(configRes.status, 200);
+
+      const tasksRes = await req(port, "GET", "/api/v1/tasks", {
+        Authorization: `Bearer ${hostToken}`,
+      });
+      assert.equal(tasksRes.status, 200);
+
+      const agentsRes = await req(port, "GET", "/api/v1/agents", {
+        Authorization: `Bearer ${hostToken}`,
+      });
+      assert.equal(agentsRes.status, 200);
+
+      const tokenWriteDenied = await req(
+        port,
+        "POST",
+        "/api/v1/tokens",
+        {
+          Authorization: `Bearer ${hostToken}`,
+          "Content-Type": "application/json",
+        },
+        JSON.stringify({ name: "nope", scope: "api" }),
+      );
+      assert.equal(tokenWriteDenied.status, 403);
     });
+
+    it("GET /api/v1/agents requires auth (401 without Bearer)", async () => {
+      const unauth = await req(port, "GET", "/api/v1/agents");
+      assert.equal(unauth.status, 401);
+
+      const ok = await req(port, "GET", "/api/v1/agents", {
+        Authorization: `Bearer ${token}`,
+      });
+      assert.equal(ok.status, 200);
+    });
+
+    for (const retired of [
+      {
+        method: "PUT",
+        label: "legacy config",
+        path: () => `/api/v1/tasks/${store.rootTaskId}/model`,
+      },
+      {
+        method: "GET",
+        label: "per-task SSE",
+        path: () => `/api/v1/tasks/${store.rootTaskId}/events/stream`,
+      },
+      {
+        method: "POST",
+        label: "beta prompt",
+        path: () => "/api/beta/prompt",
+      },
+      {
+        method: "POST",
+        label: "bridge reload",
+        path: () => "/api/v1/bridge/reload",
+      },
+      {
+        method: "POST",
+        label: "beta visibility",
+        path: () => "/api/beta/clients/cl-1/visibility",
+      },
+      {
+        method: "POST",
+        label: "messages ack",
+        path: () => "/api/v1/messages/m1/ack",
+      },
+    ]) {
+      it(`${retired.method} ${retired.label} stays 401 without auth`, async () => {
+        const r = await req(port, retired.method, retired.path());
+        assert.equal(r.status, 401);
+      });
+
+      it(`${retired.method} ${retired.label} is 404 with valid Bearer`, async () => {
+        const r = await req(port, retired.method, retired.path(), {
+          Authorization: `Bearer ${token}`,
+        });
+        assert.equal(r.status, 404);
+      });
+    }
   });
 
   describe("Whitelist passthrough", () => {

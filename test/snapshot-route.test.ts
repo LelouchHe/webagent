@@ -4,11 +4,11 @@ import http from "node:http";
 import { mkdtempSync, rmSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { homedir, tmpdir } from "node:os";
-import { Store } from "../src/store.ts";
-import type { TaskManager } from "../src/task-manager.ts";
-import { createTaskManager } from "../src/task-manager.ts";
+import { Store } from "../src/store/index.ts";
+import type { TaskManager } from "../src/task/index.ts";
+import { createTaskManager } from "../src/task/index.ts";
 import { SseManager } from "../src/sse-manager.ts";
-import { createRequestHandler } from "../src/routes.ts";
+import { createTestRequestHandler as createRequestHandler } from "./fixtures.ts";
 
 function req(
   port: number,
@@ -46,6 +46,7 @@ describe("GET /api/v1/tasks/:id/snapshot", () => {
     tasks = createTaskManager(store, tmpDir, tmpDir);
     sse = new SseManager();
     const handler = createRequestHandler({
+      attachmentSecret: Buffer.alloc(32, 7),
       store,
       tasks,
       sseManager: sse,
@@ -125,11 +126,23 @@ describe("GET /api/v1/tasks/:id/snapshot", () => {
   it("reflects agent busy when a prompt is active", async () => {
     store.createTask("s1", "/tmp/cwd", "auto", "test-agent");
     tasks.activePrompts.add("s1");
+    tasks.syncBusy("s1");
     const res = await req(port, "GET", "/api/v1/tasks/s1/snapshot");
     const body = JSON.parse(res.body);
     assert.ok(body.runtime.busy);
     assert.equal(body.runtime.busy.kind, "agent");
     assert.ok(body.seq >= 1);
+  });
+
+  it("reports a held prompt reservation as busy", async () => {
+    store.createTask("s1", "/tmp/cwd", "auto", "test-agent");
+    assert.notEqual(tasks.reservePromptSubmission("s1"), null);
+
+    const res = await req(port, "GET", "/api/v1/tasks/s1/snapshot");
+    const body = JSON.parse(res.body);
+
+    assert.equal(body.runtime.busy.kind, "agent");
+    assert.equal(body.runtime.busy.promptId !== null, true);
   });
 
   it("includes task.lastEventSeq from stored events", async () => {

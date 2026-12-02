@@ -42,6 +42,7 @@ export interface ProfiledAgent {
       taskId: string,
       cwd: string,
     ): Promise<{ taskId: string; configOptions: ConfigOption[] }>;
+    probeConfigOptions(): Promise<ConfigOption[]>;
     retireExecution(agentSessionId: string): Promise<void>;
     isAvailable(): boolean;
   };
@@ -110,6 +111,9 @@ export function createProfiledAgent(
     async loadSession(taskId: string, _cwd: string) {
       loads.push(taskId);
       return { taskId, configOptions: report(taskId) };
+    },
+    async probeConfigOptions() {
+      return copyOptions(schema);
     },
     async retireExecution(agentSessionId: string) {
       retired.push(agentSessionId);

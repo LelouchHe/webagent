@@ -4,13 +4,10 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { setupDOM, teardownDOM, resetState } from "./frontend-setup.ts";
-import { Store } from "../src/store.ts";
-import { createTaskManager } from "../src/task-manager.ts";
-import {
-  createMcpTaskToolHost,
-  type McpTaskCancelNotice,
-} from "../src/mcp/task-host.ts";
-import type { StoredEvent } from "../src/types.ts";
+import { Store } from "../src/store/index.ts";
+import { createTaskManager } from "../src/task/index.ts";
+import { createLocalTaskOps } from "./fixtures.ts";
+import type { AgentEvent, StoredEvent } from "../src/types.ts";
 
 /* eslint-disable @typescript-eslint/no-unsafe-function-type -- Promise resolver pattern uses generic Function type */
 
@@ -126,8 +123,9 @@ describe("events", () => {
         assert.equal(state.taskCwd, "/home");
         assert.equal(state.taskTitle, "Test Task");
         assert.equal(state.awaitingNewTask, false);
-        assert.equal(dom.status.dataset.state, "connected");
-        assert.equal(dom.status.getAttribute("aria-label"), "connected");
+        // Connection indicator is owned exclusively by the SSE lifecycle,
+        // not by task_created / REST task bootstrap.
+        assert.equal(dom.status.dataset.state, "disconnected");
       });
 
       it("recovers a committed create when its HTTP response is interrupted", async () => {
@@ -1743,7 +1741,7 @@ describe("events", () => {
         state.lastStateSeq = 0;
         let snapshotFetched = false;
         (globalThis as any).fetch = async (url: string) => {
-          if (url.endsWith("/snapshot")) {
+          if (url.split("?")[0].endsWith("/snapshot")) {
             snapshotFetched = true;
             const body = JSON.stringify({
               version: 1,
@@ -1789,7 +1787,7 @@ describe("events", () => {
           releaseSnapshot = resolve;
         });
         (globalThis as any).fetch = async (url: string) => {
-          if (url.endsWith("/snapshot")) {
+          if (url.split("?")[0].endsWith("/snapshot")) {
             await snapshotReady;
             const body = JSON.stringify({
               version: 1,
@@ -1876,11 +1874,11 @@ describe("events", () => {
               ok: true,
               text: async () => JSON.stringify([{ id: "s2" }]),
             };
-          if (url === "/api/v1/tasks/s2")
+          if (url.split("?")[0] === "/api/v1/tasks/s2")
             return { ok: true, text: async () => JSON.stringify(nextTask) };
           if (url.startsWith("/api/v1/tasks/s2/events"))
             return { ok: true, text: async () => "[]" };
-          if (url === "/api/v1/tasks/s2/snapshot")
+          if (url.split("?")[0] === "/api/v1/tasks/s2/snapshot")
             return {
               ok: true,
               text: async () =>
@@ -1911,7 +1909,7 @@ describe("events", () => {
         });
 
         events.handleEvent({ type: "task_deleted", taskId: "s1" });
-        for (let i = 0; i < 30; i++) await Promise.resolve();
+        await new Promise((r) => setTimeout(r, 10));
         assert.equal(state.taskId, "s2");
         assert.equal(dom.input.disabled, false);
         assert.equal(
@@ -1941,11 +1939,11 @@ describe("events", () => {
               text: async () => JSON.stringify([{ id: "parent-dedupe" }]),
             };
           }
-          if (url === "/api/v1/tasks/parent-dedupe")
+          if (url.split("?")[0] === "/api/v1/tasks/parent-dedupe")
             return { ok: true, text: async () => JSON.stringify(parentTask) };
           if (url.startsWith("/api/v1/tasks/parent-dedupe/events"))
             return { ok: true, text: async () => "[]" };
-          if (url === "/api/v1/tasks/parent-dedupe/snapshot")
+          if (url.split("?")[0] === "/api/v1/tasks/parent-dedupe/snapshot")
             return {
               ok: true,
               text: async () =>
@@ -2001,13 +1999,13 @@ describe("events", () => {
               text: async () =>
                 JSON.stringify([{ id: "mru" }, { id: "parent" }]),
             };
-          if (url === "/api/v1/tasks/parent") {
+          if (url.split("?")[0] === "/api/v1/tasks/parent") {
             parentReads += 1;
             return { ok: true, text: async () => JSON.stringify(parentTask) };
           }
           if (url.startsWith("/api/v1/tasks/parent/events"))
             return { ok: true, text: async () => "[]" };
-          if (url === "/api/v1/tasks/parent/snapshot")
+          if (url.split("?")[0] === "/api/v1/tasks/parent/snapshot")
             return {
               ok: true,
               text: async () =>
@@ -2061,14 +2059,14 @@ describe("events", () => {
                   { id: "archived-parent", archived: true },
                 ]),
             };
-          if (url === "/api/v1/tasks/archived-parent")
+          if (url.split("?")[0] === "/api/v1/tasks/archived-parent")
             return {
               ok: true,
               text: async () => JSON.stringify(archivedParent),
             };
           if (url.startsWith("/api/v1/tasks/archived-parent/events"))
             return { ok: true, text: async () => "[]" };
-          if (url === "/api/v1/tasks/archived-parent/snapshot")
+          if (url.split("?")[0] === "/api/v1/tasks/archived-parent/snapshot")
             return {
               ok: true,
               text: async () =>
@@ -2119,11 +2117,11 @@ describe("events", () => {
                   { id: NEW_ROOT_ID, isRoot: true },
                 ]),
             };
-          if (url === `/api/v1/tasks/${NEW_ROOT_ID}`)
+          if (url.split("?")[0] === `/api/v1/tasks/${NEW_ROOT_ID}`)
             return { ok: true, text: async () => JSON.stringify(newRoot) };
           if (url.startsWith(`/api/v1/tasks/${NEW_ROOT_ID}/events`))
             return { ok: true, text: async () => "[]" };
-          if (url === `/api/v1/tasks/${NEW_ROOT_ID}/snapshot`)
+          if (url.split("?")[0] === `/api/v1/tasks/${NEW_ROOT_ID}/snapshot`)
             return {
               ok: true,
               text: async () =>
@@ -2143,7 +2141,7 @@ describe("events", () => {
           parentId: null,
           replacedBy: NEW_ROOT_ID,
         });
-        for (let i = 0; i < 30; i++) await Promise.resolve();
+        await new Promise((r) => setTimeout(r, 10));
 
         assert.equal(state.taskId, NEW_ROOT_ID);
         assert.equal(location.hash, `#${NEW_ROOT_ID}`);
@@ -2160,7 +2158,10 @@ describe("events", () => {
             (!init?.method || init.method === "GET")
           )
             return { ok: true, text: async () => "[]" };
-          if (url === "/api/v1/tasks/bootstrap" && init?.method === "POST")
+          if (
+            url.split("?")[0] === "/api/v1/tasks/bootstrap" &&
+            init?.method === "POST"
+          )
             return {
               ok: true,
               text: async () =>
@@ -2203,11 +2204,11 @@ describe("events", () => {
               ok: true,
               text: async () => JSON.stringify([{ id: "s2" }]),
             };
-          if (url === "/api/v1/tasks/s2")
+          if (url.split("?")[0] === "/api/v1/tasks/s2")
             return { ok: true, text: async () => JSON.stringify(nextTask) };
           if (url.startsWith("/api/v1/tasks/s2/events"))
             return { ok: true, text: async () => "[]" };
-          if (url === "/api/v1/tasks/s2/snapshot") {
+          if (url.split("?")[0] === "/api/v1/tasks/s2/snapshot") {
             snapshotCalls++;
             await snapshotReady;
             return {
@@ -2546,7 +2547,7 @@ describe("events", () => {
                   {
                     seq: 2,
                     type: "user_message",
-                    task_id: "s1",
+                    taskId: "s1",
                     data: JSON.stringify({
                       text: "new question",
                       clientOpId: "op-new",
@@ -2555,13 +2556,13 @@ describe("events", () => {
                   {
                     seq: 3,
                     type: "assistant_message",
-                    task_id: "s1",
+                    taskId: "s1",
                     data: JSON.stringify({ text: "late terminal output" }),
                   },
                   {
                     seq: 4,
                     type: "prompt_done",
-                    task_id: "s1",
+                    taskId: "s1",
                     data: JSON.stringify({ stopReason: "cancelled" }),
                   },
                 ],
@@ -2612,7 +2613,7 @@ describe("events", () => {
                   {
                     seq: 1,
                     type: "user_message",
-                    task_id: "s1",
+                    taskId: "s1",
                     data: JSON.stringify({
                       text: "first question",
                       clientOpId: "op-fresh",
@@ -2621,7 +2622,7 @@ describe("events", () => {
                   {
                     seq: 2,
                     type: "assistant_message",
-                    task_id: "s1",
+                    taskId: "s1",
                     data: JSON.stringify({ text: "late first output" }),
                   },
                 ],
@@ -2753,9 +2754,10 @@ describe("events", () => {
           role: "source" | "target",
         ): StoredEvent => ({
           id,
-          task_id: taskId,
+          taskId,
           seq: 1,
           type: "system_message",
+          fromRef: "system",
           data: JSON.stringify({
             kind: "collaboration",
             messageId: "m1",
@@ -2767,7 +2769,7 @@ describe("events", () => {
             title: "@what sent @child-a",
             body: "please review",
           }),
-          created_at: new Date(0).toISOString(),
+          createdAt: new Date(0).toISOString(),
         });
 
         // Target-side copy: the same title is projected here, and both of its
@@ -3136,31 +3138,39 @@ describe("events", () => {
         );
         const lease = tasks.authority.leaseFor(source.id);
         assert.ok(lease, "the source task has a generation");
-        const frames: McpTaskCancelNotice[] = [];
-        const host = createMcpTaskToolHost({
-          store,
-          tasks,
-          broadcastTaskCancelNotice: (event) => frames.push(event),
-        });
-        await host.cancel(
-          {
+        const host = createLocalTaskOps({ store, tasks });
+        await host.cancel({
+          kind: "agent",
+          principal: {
+            kind: "agent",
             taskId: source.id,
             agentId: "test-agent",
             generation: lease.generation,
-            initializing: false,
           },
-          child.id,
-          "no longer needed",
-        );
+          targetTaskId: child.id,
+          reason: "no longer needed",
+        });
         const asStored = (rows: ReturnType<typeof store.getEvents>) =>
           rows.map((row): StoredEvent => ({
             id: row.id,
-            task_id: row.task_id,
+            taskId: row.task_id,
             seq: row.seq,
             type: row.type,
             data: row.data,
-            created_at: new Date(row.created_at).toISOString(),
+            fromRef: row.from_ref,
+            createdAt: new Date(row.created_at).toISOString(),
           }));
+        const frames = [
+          ...store.getEvents(source.id),
+          ...store.getEvents(child.id),
+        ].map(
+          (row) =>
+            ({
+              type: "system_message",
+              taskId: row.task_id,
+              ...(JSON.parse(row.data) as Record<string, unknown>),
+            }) as Extract<AgentEvent, { type: "system_message" }>,
+        );
         return {
           frames,
           sourceStored: asStored(store.getEvents(source.id)),
@@ -3300,7 +3310,7 @@ describe("events", () => {
       const storedEvents = [
         {
           seq: 1,
-          task_id: "s1",
+          taskId: "s1",
           type: "user_message",
           data: JSON.stringify({ text: "hello" }),
         },
@@ -3336,7 +3346,7 @@ describe("events", () => {
       const storedEvents = [
         {
           seq: 5,
-          task_id: "s1",
+          taskId: "s1",
           type: "user_message",
           data: JSON.stringify({ text: "old" }),
         },
@@ -3363,7 +3373,7 @@ describe("events", () => {
         [
           {
             seq: 10,
-            task_id: "s1",
+            taskId: "s1",
             type: "prompt_done",
             data: JSON.stringify({ stopReason: "end_turn" }),
           },
@@ -3411,13 +3421,13 @@ describe("events", () => {
       const storedEvents = [
         {
           seq: 10,
-          task_id: "s1",
+          taskId: "s1",
           type: "prompt_done",
           data: JSON.stringify({ stopReason: "end_turn" }),
         },
         {
           seq: 11,
-          task_id: "s1",
+          taskId: "s1",
           type: "user_message",
           data: JSON.stringify({ text: "new" }),
         },
@@ -3830,6 +3840,20 @@ describe("events", () => {
   });
 
   describe("loadHistory", () => {
+    it("does not request a buffer flush (pure read)", async () => {
+      let requestedUrl = "";
+      globalThis.fetch = (async (url: string) => {
+        requestedUrl = url;
+        return {
+          ok: true,
+          json: async () => ({ events: [] }),
+        };
+      }) as typeof fetch;
+
+      assert.equal(await events.loadHistory("s1"), true);
+      assert.equal(requestedUrl, "/api/v1/tasks/s1/events?limit=200");
+    });
+
     it("does not commit after the task UI is reset", async () => {
       let resolveResponse!: (value: Response) => void;
       globalThis.fetch = () =>
@@ -4145,6 +4169,30 @@ describe("events", () => {
   });
 
   describe("loadOlderEvents", () => {
+    it("does not request a buffer flush for an older-only page", async () => {
+      state.taskId = "s1";
+      state.hasMoreHistory = true;
+      state.oldestLoadedSeq = 100;
+      let requestedUrl = "";
+      globalThis.fetch = (async (url: string) => {
+        requestedUrl = url;
+        return {
+          ok: true,
+          json: async () => ({
+            events: [],
+            hasMore: false,
+            imageReferences: [],
+          }),
+        };
+      }) as typeof fetch;
+
+      assert.equal(await events.loadOlderEvents("s1"), true);
+      assert.equal(
+        requestedUrl,
+        "/api/v1/tasks/s1/events?limit=200&before=100",
+      );
+    });
+
     it("releases a stuck older-page load when the connection generation ends", async () => {
       state.taskId = "s1";
       state.hasMoreHistory = true;
@@ -4279,7 +4327,7 @@ describe("events", () => {
               events: [
                 {
                   seq: 301,
-                  task_id: "s1",
+                  taskId: "s1",
                   type: "tool_call_update",
                   data: JSON.stringify({
                     id: "tc-cross-page",
@@ -4304,7 +4352,7 @@ describe("events", () => {
             events: [
               {
                 seq: 100,
-                task_id: "s1",
+                taskId: "s1",
                 type: "tool_call",
                 data: JSON.stringify({
                   id: "tc-cross-page",
@@ -4315,7 +4363,7 @@ describe("events", () => {
               },
               {
                 seq: 200,
-                task_id: "s1",
+                taskId: "s1",
                 type: "tool_call_update",
                 data: JSON.stringify({
                   id: "tc-cross-page",
@@ -5130,7 +5178,8 @@ describe("events", () => {
             : input instanceof URL
               ? input.href
               : input.url;
-        if (url.includes("/old/events?after=")) return incrementalResponse;
+        if (url.includes("/old/events?flush=1&after="))
+          return incrementalResponse;
         return {
           ok: true,
           async json() {
@@ -5184,7 +5233,7 @@ describe("events", () => {
         },
       ];
       globalThis.fetch = ((url: string) => {
-        assert.ok(url.includes("after=1"));
+        assert.equal(url, "/api/v1/tasks/s1/events?after=1");
         return Promise.resolve({
           ok: true,
           json: () => Promise.resolve(newEvents),
@@ -5235,116 +5284,6 @@ describe("events", () => {
         liveContent,
         "empty catch-up must leave the pane untouched",
       );
-    });
-
-    it("still replaces live DOM when a frontier-zero catch-up returns events", async () => {
-      // Control for the test above: proves the wipe is still reachable, so the
-      // preservation assertion is not vacuously true.
-      state.taskId = "s1";
-      state.lastEventSeq = 0;
-      render.addSystem("Task created: fresh");
-      render.addMessage("user", "optimistic, not yet persisted");
-
-      globalThis.fetch = (() =>
-        Promise.resolve({
-          ok: true,
-          json: () =>
-            Promise.resolve([
-              {
-                seq: 1,
-                type: "user_message",
-                data: JSON.stringify({ text: "authoritative copy" }),
-              },
-            ]),
-        })) as any;
-
-      assert.equal(await events.loadNewEvents("s1"), true);
-      assert.ok(dom.messages.textContent.includes("authoritative copy"));
-      assert.ok(
-        !dom.messages.textContent.includes("Task created: fresh"),
-        "authoritative transcript replaces the live pane",
-      );
-      assert.equal(state.lastEventSeq, 1);
-    });
-
-    it("carries an unpersisted optimistic bubble across the frontier-zero wipe", async () => {
-      // An in-flight prompt (e.g. still uploading attachments) exists only in
-      // the DOM: it is not in the transcript we are about to fetch, and the
-      // server's eventual user_message broadcast is suppressed as this
-      // client's own echo. Wiping it would make the message unrecoverable
-      // without a manual reload.
-      state.taskId = "s1";
-      state.lastEventSeq = 0;
-      render.addMessage("assistant", "earlier reply");
-      const optimistic = render.addMessage("user", "still uploading");
-      optimistic.dataset.optimisticOpId = "op-42";
-      state.awaitingOwnUserEcho = true;
-      state.sentMessageOpId = "op-42";
-
-      globalThis.fetch = (() =>
-        Promise.resolve({
-          ok: true,
-          json: () =>
-            Promise.resolve([
-              {
-                seq: 1,
-                type: "assistant_message",
-                data: JSON.stringify({ text: "authoritative earlier reply" }),
-              },
-            ]),
-        })) as any;
-
-      assert.equal(await events.loadNewEvents("s1"), true);
-      assert.ok(
-        dom.messages.textContent.includes("authoritative earlier reply"),
-        "authoritative transcript must be applied",
-      );
-      assert.ok(
-        dom.messages.textContent.includes("still uploading"),
-        "in-flight bubble must survive",
-      );
-      assert.equal(
-        dom.messages.lastElementChild,
-        optimistic,
-        "it must stay at the tail, after the replayed transcript",
-      );
-      assert.ok(
-        !optimistic.hasAttribute("data-sync-boundary"),
-        "an unpersisted bubble must not become the persistence boundary",
-      );
-    });
-
-    it("drops the optimistic bubble once its own echo is no longer awaited", async () => {
-      // Control: once the POST is confirmed the bubble is redundant with the
-      // persisted copy, so the wipe must still remove it. Without this the
-      // preservation above could be keeping stale duplicates alive forever.
-      state.taskId = "s1";
-      state.lastEventSeq = 0;
-      const stale = render.addMessage("user", "already persisted");
-      stale.dataset.optimisticOpId = "op-41";
-      state.awaitingOwnUserEcho = false;
-      state.sentMessageOpId = null;
-
-      globalThis.fetch = (() =>
-        Promise.resolve({
-          ok: true,
-          json: () =>
-            Promise.resolve([
-              {
-                seq: 1,
-                type: "user_message",
-                data: JSON.stringify({ text: "already persisted" }),
-              },
-            ]),
-        })) as any;
-
-      assert.equal(await events.loadNewEvents("s1"), true);
-      assert.equal(
-        dom.messages.querySelectorAll(".msg.user").length,
-        1,
-        "only the persisted copy remains",
-      );
-      assert.equal(dom.messages.querySelector("[data-optimistic-op-id]"), null);
     });
 
     it("drops the optimistic bubble when the catch-up already contains it", async () => {
@@ -5654,92 +5593,6 @@ describe("events", () => {
       assert.equal(msgs[1].textContent, "next turn");
     });
 
-    it("merges adjacent assistant fragments across incremental replay", async () => {
-      const historyEvents = [
-        {
-          seq: 1,
-          type: "assistant_message",
-          data: JSON.stringify({ text: "reconnect { id" }),
-        },
-      ] as any;
-      events.replayEvent(
-        "assistant_message",
-        { text: "reconnect { id" },
-        historyEvents,
-        0,
-      );
-      state.lastEventSeq = 1;
-      dom.messages.lastElementChild.setAttribute("data-sync-boundary", "");
-
-      globalThis.fetch = (() =>
-        Promise.resolve({
-          ok: true,
-          json: () =>
-            Promise.resolve([
-              {
-                seq: 2,
-                type: "assistant_message",
-                data: JSON.stringify({ text: ": 3 }" }),
-              },
-            ]),
-        })) as any;
-
-      assert.equal(await events.loadNewEvents("s1"), true);
-      const msgs = dom.messages.querySelectorAll(".msg.assistant");
-      assert.equal(msgs.length, 1);
-      assert.equal(msgs[0].getAttribute("data-raw"), "reconnect { id: 3 }");
-    });
-
-    it("does not duplicate a live tail when its persisted fragment is reconciled", async () => {
-      state.taskId = "s1";
-      const historyEvents = [
-        {
-          seq: 1,
-          type: "assistant_message",
-          data: JSON.stringify({ text: "persisted " }),
-        },
-      ] as any;
-      events.replayEvent(
-        "assistant_message",
-        { text: "persisted " },
-        historyEvents,
-        0,
-      );
-      const assistant = dom.messages.querySelector(
-        ".msg.assistant",
-      ) as HTMLElement;
-      assistant.dataset.primed = "";
-      assistant.dataset.lastEventSeq = "1";
-      assistant.dataset.firstEventSeq = "1";
-      assistant.dataset.syncBoundary = "";
-      state.currentAssistantEl = assistant;
-      state.currentAssistantText = "persisted live tail";
-      state.lastEventSeq = 1;
-      render.updateAssistantDisplay(assistant, state.currentAssistantText);
-
-      globalThis.fetch = (() =>
-        Promise.resolve({
-          ok: true,
-          json: () =>
-            Promise.resolve({
-              events: [
-                {
-                  seq: 2,
-                  type: "assistant_message",
-                  data: JSON.stringify({ text: "live tail" }),
-                },
-              ],
-              streaming: { thinking: false, assistant: false },
-            }),
-        })) as any;
-
-      assert.equal(await events.loadNewEvents("s1"), true);
-      const messages = dom.messages.querySelectorAll(".msg.assistant");
-      assert.equal(messages.length, 1);
-      assert.equal(messages[0].textContent, "persisted live tail");
-      assert.equal(messages[0].textContent?.match(/live tail/g)?.length, 1);
-    });
-
     it("keeps runtime plan when reconnect history reaches prompt_done", async () => {
       applyPlanSnapshot([{ content: "Live work", status: "in_progress" }]);
       state.lastEventSeq = 1;
@@ -5808,47 +5661,6 @@ describe("events", () => {
       );
     });
 
-    it("removes post-boundary live elements before replaying", async () => {
-      // Simulate: loadHistory rendered 1 event, then live event added 1 more
-      events.replayEvent("user_message", { text: "from-db" }, [], 0);
-      state.lastEventSeq = 1;
-      dom.messages.lastElementChild.setAttribute("data-sync-boundary", "");
-
-      // Simulate a live-added element (after the boundary)
-      const liveEl = globalThis.document.createElement("div");
-      liveEl.textContent = "live-streamed";
-      dom.messages.appendChild(liveEl);
-      assert.equal(dom.messages.children.length, 2);
-
-      // New events from server include both the completed version of the live event
-      // and a new event
-      const newEvents = [
-        {
-          seq: 2,
-          type: "assistant_message",
-          data: JSON.stringify({ text: "full reply" }),
-        },
-        {
-          seq: 3,
-          type: "user_message",
-          data: JSON.stringify({ text: "follow up" }),
-        },
-      ];
-      globalThis.fetch = (() =>
-        Promise.resolve({
-          ok: true,
-          json: () => Promise.resolve(newEvents),
-        })) as any;
-
-      await events.loadNewEvents("s1");
-
-      // from-db (preserved) + full reply + follow up
-      assert.equal(dom.messages.children.length, 3);
-      assert.ok(dom.messages.children[0].textContent.includes("from-db"));
-      assert.ok(dom.messages.children[1].textContent.includes("full reply"));
-      assert.equal(state.lastEventSeq, 3);
-    });
-
     it("returns true with no DOM changes when there are no new events", async () => {
       events.replayEvent("user_message", { text: "msg" }, [], 0);
       state.lastEventSeq = 1;
@@ -5877,716 +5689,6 @@ describe("events", () => {
       await events.loadNewEvents("s1");
       assert.equal(state.replayInProgress, false);
       assert.deepEqual(state.replayQueue, []);
-    });
-
-    it("removes orphaned post-boundary elements even when no new events exist", async () => {
-      // Simulate: loadHistory rendered 1 event, then live streaming added an element
-      events.replayEvent("user_message", { text: "from-db" }, [], 0);
-      state.lastEventSeq = 1;
-      dom.messages.lastElementChild.setAttribute("data-sync-boundary", "");
-
-      // Simulate a live-streamed assistant element (added after boundary during streaming)
-      const liveEl = globalThis.document.createElement("div");
-      liveEl.className = "msg assistant";
-      liveEl.textContent = "partial stream content";
-      dom.messages.appendChild(liveEl);
-      assert.equal(dom.messages.children.length, 2);
-
-      // Simulate disconnect: finishAssistant clears state but not DOM
-      state.currentAssistantEl = null;
-      state.currentAssistantText = "";
-
-      // Reconnect: loadNewEvents returns empty (buffer not flushed yet)
-      globalThis.fetch = (() =>
-        Promise.resolve({
-          ok: true,
-          json: () => Promise.resolve([]),
-        })) as any;
-
-      await events.loadNewEvents("s1");
-
-      // The orphaned post-boundary element should have been removed
-      assert.equal(dom.messages.children.length, 1);
-      assert.ok(dom.messages.children[0].textContent.includes("from-db"));
-    });
-  });
-
-  describe("primeStreamingState and revert (duplicate message fix)", () => {
-    it("primeStreamingState sets data-primed on adopted assistant element", async () => {
-      const fakeEvents = [
-        { seq: 1, type: "user_message", data: JSON.stringify({ text: "hi" }) },
-        {
-          seq: 2,
-          type: "assistant_message",
-          data: JSON.stringify({ text: "hello" }),
-        },
-      ];
-      const response = {
-        events: fakeEvents,
-        streaming: { thinking: false, assistant: true },
-      };
-      globalThis.fetch = (() =>
-        Promise.resolve({
-          ok: true,
-          json: () => Promise.resolve(response),
-        })) as any;
-
-      await events.loadHistory("s1");
-      const el = dom.messages.querySelector(".msg.assistant");
-      assert.ok(
-        el.hasAttribute("data-primed"),
-        "primed element should have data-primed",
-      );
-      assert.ok(state.currentAssistantEl === el);
-    });
-
-    it("preserves the verified final-answer boundary while a replayed stream resumes", async () => {
-      state.taskId = "s1";
-      const toolText = "<final_answer>\nResult body";
-      const response = {
-        events: [
-          {
-            seq: 1,
-            type: "tool_call",
-            data: JSON.stringify({
-              id: "wrapper",
-              kind: "other",
-              title: "Run task",
-            }),
-          },
-          {
-            seq: 2,
-            type: "tool_call_update",
-            data: JSON.stringify({
-              id: "wrapper",
-              status: "completed",
-              content: [
-                {
-                  type: "content",
-                  content: { type: "text", text: toolText },
-                },
-              ],
-            }),
-          },
-          {
-            seq: 3,
-            type: "assistant_message",
-            data: JSON.stringify({ text: "<final_answer>\nResult" }),
-          },
-        ],
-        streaming: { thinking: false, assistant: true },
-      };
-      globalThis.fetch = (() =>
-        Promise.resolve({
-          ok: true,
-          json: () => Promise.resolve(response),
-        })) as any;
-
-      await events.loadHistory("s1");
-      events.handleEvent({
-        type: "message_chunk",
-        taskId: "s1",
-        text: " bodyParent continuation",
-      });
-      render.flushStreamingRender();
-
-      const assistant = dom.messages.querySelector(".msg.assistant");
-      assert.ok(assistant?.querySelector(".subagent-result"));
-      assert.equal(
-        assistant?.querySelector(".assistant-continuation")?.textContent,
-        "Parent continuation",
-      );
-    });
-
-    it("primeStreamingState sets data-primed on adopted thinking element", async () => {
-      const fakeEvents = [
-        { seq: 1, type: "user_message", data: JSON.stringify({ text: "hi" }) },
-        { seq: 2, type: "thinking", data: JSON.stringify({ text: "hmm" }) },
-      ];
-      const response = {
-        events: fakeEvents,
-        streaming: { thinking: true, assistant: false },
-      };
-      globalThis.fetch = (() =>
-        Promise.resolve({
-          ok: true,
-          json: () => Promise.resolve(response),
-        })) as any;
-
-      await events.loadHistory("s1");
-      const el = dom.messages.querySelector(".thinking");
-      assert.ok(
-        el.hasAttribute("data-primed"),
-        "primed thinking should have data-primed",
-      );
-      assert.ok(state.currentThinkingEl === el);
-    });
-
-    it("primeStreamingState reads data-raw for currentAssistantText (merged content)", async () => {
-      // Two consecutive assistant_messages get merged; data-raw holds combined text
-      const fakeEvents = [
-        {
-          seq: 1,
-          type: "assistant_message",
-          data: JSON.stringify({ text: "Hello " }),
-        },
-        {
-          seq: 2,
-          type: "assistant_message",
-          data: JSON.stringify({ text: "world" }),
-        },
-      ];
-      const response = {
-        events: fakeEvents,
-        streaming: { thinking: false, assistant: true },
-      };
-      globalThis.fetch = (() =>
-        Promise.resolve({
-          ok: true,
-          json: () => Promise.resolve(response),
-        })) as any;
-
-      await events.loadHistory("s1");
-      // data-raw should be combined, and currentAssistantText should match
-      assert.equal(state.currentAssistantText, "Hello world");
-    });
-
-    it("primeStreamingState reads data-raw for currentThinkingText (merged content)", async () => {
-      const fakeEvents = [
-        {
-          seq: 1,
-          type: "thinking",
-          data: JSON.stringify({ text: "part one" }),
-        },
-        {
-          seq: 2,
-          type: "thinking",
-          data: JSON.stringify({ text: "part two" }),
-        },
-      ];
-      const response = {
-        events: fakeEvents,
-        streaming: { thinking: true, assistant: false },
-      };
-      globalThis.fetch = (() =>
-        Promise.resolve({
-          ok: true,
-          json: () => Promise.resolve(response),
-        })) as any;
-
-      await events.loadHistory("s1");
-      assert.equal(state.currentThinkingText, "part onepart two");
-    });
-
-    it("loadNewEvents reverts primed assistant element before replaying", async () => {
-      // Setup: loadHistory primes an assistant element
-      const historyEvents = [
-        {
-          seq: 1,
-          type: "assistant_message",
-          data: JSON.stringify({ text: "original" }),
-        },
-      ];
-      const histResponse = {
-        events: historyEvents,
-        streaming: { thinking: false, assistant: true },
-      };
-      globalThis.fetch = (() =>
-        Promise.resolve({
-          ok: true,
-          json: () => Promise.resolve(histResponse),
-        })) as any;
-      await events.loadHistory("s1");
-
-      // Simulate live streaming that grew the element beyond DB content
-      state.currentAssistantText = "original plus more streamed text";
-      state.currentAssistantEl.innerHTML =
-        "<p>original plus more streamed text</p>";
-
-      // Now loadNewEvents — server flushed buffer, returns tail as new event
-      const newEvents = [
-        {
-          seq: 2,
-          type: "assistant_message",
-          data: JSON.stringify({ text: " plus more streamed text" }),
-        },
-      ];
-      globalThis.fetch = (() =>
-        Promise.resolve({
-          ok: true,
-          json: () => Promise.resolve(newEvents),
-        })) as any;
-      await events.loadNewEvents("s1");
-
-      // Should have exactly ONE assistant element with merged content (no duplication)
-      const assistants = dom.messages.querySelectorAll(".msg.assistant");
-      assert.equal(
-        assistants.length,
-        1,
-        "should not duplicate assistant message",
-      );
-      assert.ok(assistants[0].textContent.includes("original"));
-      assert.ok(assistants[0].textContent.includes("plus more streamed text"));
-    });
-
-    it("loadNewEvents reverts primed thinking element before replaying", async () => {
-      const historyEvents = [
-        {
-          seq: 1,
-          type: "thinking",
-          data: JSON.stringify({ text: "initial thought" }),
-        },
-      ];
-      const histResponse = {
-        events: historyEvents,
-        streaming: { thinking: true, assistant: false },
-      };
-      globalThis.fetch = (() =>
-        Promise.resolve({
-          ok: true,
-          json: () => Promise.resolve(histResponse),
-        })) as any;
-      await events.loadHistory("s1");
-
-      // Simulate live streaming that grew the thinking element
-      state.currentThinkingText = "initial thought\nmore thinking";
-      const content =
-        state.currentThinkingEl.querySelector(".thinking-content");
-      content.textContent = "initial thought\nmore thinking";
-
-      // Server returns flushed tail
-      const newEvents = [
-        {
-          seq: 2,
-          type: "thinking",
-          data: JSON.stringify({ text: "more thinking" }),
-        },
-      ];
-      globalThis.fetch = (() =>
-        Promise.resolve({
-          ok: true,
-          json: () => Promise.resolve(newEvents),
-        })) as any;
-      await events.loadNewEvents("s1");
-
-      const thinkings = dom.messages.querySelectorAll(".thinking");
-      assert.equal(thinkings.length, 1, "should not duplicate thinking block");
-      const text = thinkings[0].querySelector(".thinking-content").textContent;
-      assert.ok(text.includes("initial thought"));
-      assert.ok(text.includes("more thinking"));
-    });
-
-    it("loadNewEvents handles primed element when boundary is not the primed element", async () => {
-      // Boundary is a tool_call, primed element is the earlier assistant
-      const historyEvents = [
-        {
-          seq: 1,
-          type: "assistant_message",
-          data: JSON.stringify({ text: "before tool" }),
-        },
-        {
-          seq: 2,
-          type: "tool_call",
-          data: JSON.stringify({
-            id: "tc1",
-            kind: "read",
-            title: "Read",
-            rawInput: {},
-          }),
-        },
-      ];
-      const histResponse = {
-        events: historyEvents,
-        streaming: { thinking: false, assistant: true },
-      };
-      globalThis.fetch = (() =>
-        Promise.resolve({
-          ok: true,
-          json: () => Promise.resolve(histResponse),
-        })) as any;
-      await events.loadHistory("s1");
-
-      // The primed element should be the assistant (not the tool_call boundary)
-      assert.ok(state.currentAssistantEl);
-      assert.ok(state.currentAssistantEl.classList.contains("assistant"));
-
-      // Simulate streaming that grew the assistant element
-      state.currentAssistantText = "before tool and more";
-      state.currentAssistantEl.innerHTML = "<p>before tool and more</p>";
-
-      // Server returns the streamed tail as a new assistant_message
-      const newEvents = [
-        {
-          seq: 3,
-          type: "assistant_message",
-          data: JSON.stringify({ text: " and more" }),
-        },
-      ];
-      globalThis.fetch = (() =>
-        Promise.resolve({
-          ok: true,
-          json: () => Promise.resolve(newEvents),
-        })) as any;
-      await events.loadNewEvents("s1");
-
-      // The primed assistant should be reverted to "before tool" (its data-raw)
-      // The new event creates a separate assistant after the tool_call (non-adjacent, M6)
-      const assistants = dom.messages.querySelectorAll(".msg.assistant");
-      assert.equal(
-        assistants.length,
-        2,
-        "non-adjacent: reverted original + new after tool_call",
-      );
-      assert.ok(assistants[0].textContent.includes("before tool"));
-      assert.ok(
-        !assistants[0].textContent.includes("and more"),
-        "reverted element should not contain streamed tail",
-      );
-      assert.ok(assistants[1].textContent.includes("and more"));
-    });
-
-    it("finishAssistant clears data-primed attribute", async () => {
-      const fakeEvents = [
-        {
-          seq: 1,
-          type: "assistant_message",
-          data: JSON.stringify({ text: "hello" }),
-        },
-      ];
-      const response = {
-        events: fakeEvents,
-        streaming: { thinking: false, assistant: true },
-      };
-      globalThis.fetch = (() =>
-        Promise.resolve({
-          ok: true,
-          json: () => Promise.resolve(response),
-        })) as any;
-      await events.loadHistory("s1");
-
-      const el = dom.messages.querySelector(".msg.assistant");
-      assert.ok(el.hasAttribute("data-primed"));
-
-      // Simulate stream finishing
-      render.finishAssistant();
-      assert.ok(
-        !el.hasAttribute("data-primed"),
-        "data-primed should be cleared on finish",
-      );
-    });
-
-    it("finishThinking clears data-primed attribute", async () => {
-      const fakeEvents = [
-        { seq: 1, type: "thinking", data: JSON.stringify({ text: "hmm" }) },
-      ];
-      const response = {
-        events: fakeEvents,
-        streaming: { thinking: true, assistant: false },
-      };
-      globalThis.fetch = (() =>
-        Promise.resolve({
-          ok: true,
-          json: () => Promise.resolve(response),
-        })) as any;
-      await events.loadHistory("s1");
-
-      const el = dom.messages.querySelector(".thinking");
-      assert.ok(el.hasAttribute("data-primed"));
-
-      render.finishThinking();
-      assert.ok(
-        !el.hasAttribute("data-primed"),
-        "data-primed should be cleared on finish",
-      );
-    });
-
-    it("loadNewEvents with empty events and streaming re-primes from boundary", async () => {
-      // Setup: loadHistory with streaming assistant
-      const historyEvents = [
-        {
-          seq: 1,
-          type: "assistant_message",
-          data: JSON.stringify({ text: "hello" }),
-        },
-      ];
-      const histResponse = {
-        events: historyEvents,
-        streaming: { thinking: false, assistant: true },
-      };
-      globalThis.fetch = (() =>
-        Promise.resolve({
-          ok: true,
-          json: () => Promise.resolve(histResponse),
-        })) as any;
-      await events.loadHistory("s1");
-      assert.ok(state.currentAssistantEl);
-
-      // Simulate streaming grew the element
-      state.currentAssistantText = "hello world";
-      state.currentAssistantEl.innerHTML = "<p>hello world</p>";
-
-      // loadNewEvents returns no new events but streaming is still true
-      const response = {
-        events: [],
-        streaming: { thinking: false, assistant: true },
-      };
-      globalThis.fetch = (() =>
-        Promise.resolve({
-          ok: true,
-          json: () => Promise.resolve(response),
-        })) as any;
-      await events.loadNewEvents("s1");
-
-      // Should still have the assistant element primed for continued streaming
-      assert.ok(
-        state.currentAssistantEl,
-        "should re-prime assistant from boundary",
-      );
-      assert.equal(dom.messages.querySelectorAll(".msg.assistant").length, 1);
-    });
-
-    it("per-task coalesce returns same promise for concurrent calls", async () => {
-      events.replayEvent("user_message", { text: "msg" }, [], 0);
-      state.lastEventSeq = 1;
-      dom.messages.lastElementChild.setAttribute("data-sync-boundary", "");
-
-      let resolveFirst: Function;
-      let fetchCount = 0;
-      globalThis.fetch = (() => {
-        fetchCount++;
-        return new Promise((r) => {
-          resolveFirst = r;
-        });
-      }) as any;
-
-      // Two concurrent calls for same task
-      const p1 = events.loadNewEvents("s1");
-      const p2 = events.loadNewEvents("s1");
-
-      // Should be the same promise (coalesced)
-      assert.equal(p1, p2, "concurrent calls for same task should coalesce");
-      assert.equal(fetchCount, 1, "should only fetch once");
-
-      resolveFirst!({ ok: true, json: () => Promise.resolve([]) });
-      await p1;
-    });
-
-    it("upgrades an in-flight empty replay to preserve optimistic DOM", async () => {
-      state.taskId = "s1";
-      state.lastEventSeq = 1;
-      events.replayEvent("assistant_message", { text: "baseline" }, [], 0);
-      (dom.messages.lastElementChild as HTMLElement).dataset.syncBoundary = "";
-      render.addMessage("user", "optimistic");
-
-      let resolveFetch!: (response: unknown) => void;
-      globalThis.fetch = (() =>
-        new Promise((resolve) => {
-          resolveFetch = resolve;
-        })) as any;
-
-      const normalLoad = events.loadNewEvents("s1");
-      const terminalLoad = events.loadNewEvents("s1", {
-        preserveLiveOnEmpty: true,
-      });
-      assert.equal(normalLoad, terminalLoad);
-      resolveFetch({
-        ok: true,
-        json: () =>
-          Promise.resolve({
-            events: [],
-            streaming: { thinking: false, assistant: false },
-          }),
-      });
-      await normalLoad;
-
-      assert.match(dom.messages.textContent ?? "", /optimistic/);
-    });
-
-    it("preserves the latest pending assistant frame on an empty replay", async () => {
-      state.taskId = "s1";
-      state.lastEventSeq = 1;
-      events.replayEvent("assistant_message", { text: "baseline " }, [], 0);
-      const assistant = dom.messages.lastElementChild as HTMLElement;
-      assistant.dataset.syncBoundary = "";
-      state.currentAssistantEl = assistant;
-      state.currentAssistantText = "baseline latest tail";
-      state.assistantRafToken = requestAnimationFrame(() => {});
-
-      globalThis.fetch = (() =>
-        Promise.resolve({
-          ok: true,
-          json: () =>
-            Promise.resolve({
-              events: [],
-              streaming: { thinking: false, assistant: true },
-            }),
-        })) as any;
-
-      await events.loadNewEvents("s1", { preserveLiveOnEmpty: true });
-
-      assert.equal(assistant.textContent, "baseline latest tail");
-      assert.equal(state.currentAssistantText, "baseline latest tail");
-      assert.equal(state.assistantRafToken, null);
-    });
-
-    it("does not let stale cleanup remove a newer same-task load", async () => {
-      state.taskId = "s1";
-      state.lastEventSeq = 1;
-      let resolveFirst!: (response: unknown) => void;
-      let resolveSecond!: (response: unknown) => void;
-      let fetches = 0;
-      globalThis.fetch = (() => {
-        fetches++;
-        return new Promise((resolve) => {
-          if (fetches === 1) resolveFirst = resolve;
-          else resolveSecond = resolve;
-        });
-      }) as any;
-
-      const first = events.loadNewEvents("s1");
-      stateMod.resetTaskUI();
-      state.taskId = "s1";
-      state.lastEventSeq = 1;
-      const second = events.loadNewEvents("s1");
-      resolveFirst({
-        ok: true,
-        json: () => Promise.resolve({ events: [] }),
-      });
-      await first;
-
-      const third = events.loadNewEvents("s1");
-      assert.equal(third, second);
-      assert.equal(fetches, 2);
-      resolveSecond({
-        ok: true,
-        json: () => Promise.resolve({ events: [] }),
-      });
-      await second;
-    });
-
-    it("per-task coalesce allows independent tasks", async () => {
-      events.replayEvent("user_message", { text: "msg" }, [], 0);
-      state.lastEventSeq = 1;
-      dom.messages.lastElementChild.setAttribute("data-sync-boundary", "");
-
-      let fetchCount = 0;
-      globalThis.fetch = (() => {
-        fetchCount++;
-        return Promise.resolve({ ok: true, json: () => Promise.resolve([]) });
-      }) as any;
-
-      // Calls for different tasks should NOT coalesce
-      const p1 = events.loadNewEvents("s1");
-      const p2 = events.loadNewEvents("s2");
-
-      assert.notEqual(p1, p2, "different tasks should not coalesce");
-      assert.equal(fetchCount, 2, "should fetch for each task");
-
-      await Promise.all([p1, p2]);
-    });
-
-    it("reverts both thinking and assistant when both are primed simultaneously", async () => {
-      const historyEvents = [
-        { seq: 1, type: "thinking", data: JSON.stringify({ text: "thought" }) },
-        {
-          seq: 2,
-          type: "assistant_message",
-          data: JSON.stringify({ text: "reply" }),
-        },
-      ];
-      const histResponse = {
-        events: historyEvents,
-        streaming: { thinking: true, assistant: true },
-      };
-      globalThis.fetch = (() =>
-        Promise.resolve({
-          ok: true,
-          json: () => Promise.resolve(histResponse),
-        })) as any;
-      await events.loadHistory("s1");
-
-      assert.ok(state.currentThinkingEl, "thinking should be primed");
-      assert.ok(state.currentAssistantEl, "assistant should be primed");
-      assert.ok(
-        dom.messages.querySelector(".thinking").hasAttribute("data-primed"),
-      );
-      assert.ok(
-        dom.messages
-          .querySelector(".msg.assistant")
-          .hasAttribute("data-primed"),
-      );
-
-      // Simulate live streaming grew both elements
-      state.currentThinkingText = "thought extended";
-      state.currentThinkingEl.querySelector(".thinking-content").textContent =
-        "thought extended";
-      state.currentAssistantText = "reply extended";
-      state.currentAssistantEl.innerHTML = "<p>reply extended</p>";
-
-      // Server returns flushed tail for assistant only (thinking → assistant → tail)
-      const newEvents = [
-        {
-          seq: 3,
-          type: "assistant_message",
-          data: JSON.stringify({ text: " extended" }),
-        },
-      ];
-      globalThis.fetch = (() =>
-        Promise.resolve({
-          ok: true,
-          json: () => Promise.resolve(newEvents),
-        })) as any;
-      state.taskId = "s1";
-      await events.loadNewEvents("s1");
-
-      // Both primed elements should have been reverted to DB content
-      const thinkings = dom.messages.querySelectorAll(".thinking");
-      const assistants = dom.messages.querySelectorAll(".msg.assistant");
-      assert.equal(thinkings.length, 1, "should not duplicate thinking");
-      assert.equal(assistants.length, 1, "should not duplicate assistant");
-      // Thinking reverted to original DB content
-      assert.equal(
-        thinkings[0].querySelector(".thinking-content").textContent,
-        "thought",
-      );
-      // Assistant merged: reverted "reply" + new " extended"
-      assert.ok(assistants[0].textContent.includes("reply"));
-      assert.ok(assistants[0].textContent.includes("extended"));
-    });
-
-    it("loadNewEvents discards results when task switched during fetch", async () => {
-      events.replayEvent("user_message", { text: "msg" }, [], 0);
-      state.lastEventSeq = 1;
-      state.taskId = "s1";
-      dom.messages.lastElementChild.setAttribute("data-sync-boundary", "");
-
-      let resolveFetch: Function;
-      globalThis.fetch = (() =>
-        new Promise((r) => {
-          resolveFetch = r;
-        })) as any;
-
-      const promise = events.loadNewEvents("s1");
-
-      // Task switches while fetch is in-flight
-      state.taskId = "s2";
-
-      resolveFetch!({
-        ok: true,
-        json: () =>
-          Promise.resolve([
-            {
-              seq: 2,
-              type: "assistant_message",
-              data: JSON.stringify({ text: "stale" }),
-            },
-          ]),
-      });
-
-      const result = await promise;
-      assert.equal(result, false, "should return false when task switched");
-      // DOM should not have the stale event
-      assert.equal(dom.messages.querySelectorAll(".msg.assistant").length, 0);
     });
   });
 
@@ -6727,84 +5829,6 @@ describe("events", () => {
   });
 
   describe("replay queue (dedup on reconnect)", () => {
-    it("reruns reconciliation when terminal output flushes during replay", async () => {
-      state.taskId = "s1";
-      state.lastEventSeq = 1;
-      const baselineEvents = [
-        {
-          seq: 1,
-          type: "assistant_message",
-          data: JSON.stringify({ text: "old" }),
-        },
-      ] as any;
-      events.replayEvent(
-        "assistant_message",
-        { text: "old" },
-        baselineEvents,
-        0,
-      );
-      (dom.messages.lastElementChild as HTMLElement).dataset.syncBoundary = "";
-      state.awaitingOwnUserEcho = true;
-      state.sentMessageForTask = "s1";
-      state.sentMessageOpId = "op-race";
-      state.reconcileAfterOwnUserEcho = true;
-
-      let resolveFirst!: (response: unknown) => void;
-      let fetches = 0;
-      globalThis.fetch = (() => {
-        fetches++;
-        if (fetches === 1) {
-          return new Promise((resolve) => {
-            resolveFirst = resolve;
-          });
-        }
-        return Promise.resolve({
-          ok: true,
-          json: () =>
-            Promise.resolve({
-              events: [
-                {
-                  seq: 3,
-                  type: "assistant_message",
-                  data: JSON.stringify({ text: "flushed after snapshot" }),
-                },
-              ],
-              streaming: { thinking: false, assistant: false },
-            }),
-        });
-      }) as any;
-
-      const firstLoad = events.loadNewEvents("s1");
-      events.handleEvent({
-        type: "prompt_done",
-        taskId: "s1",
-        stopReason: "cancelled",
-      });
-      resolveFirst({
-        ok: true,
-        json: () =>
-          Promise.resolve({
-            events: [
-              {
-                seq: 2,
-                type: "user_message",
-                task_id: "s1",
-                data: JSON.stringify({
-                  text: "new",
-                  clientOpId: "op-race",
-                }),
-              },
-            ],
-            streaming: { thinking: false, assistant: false },
-          }),
-      });
-      await firstLoad;
-      await events.waitForTerminalReconciliation();
-
-      assert.equal(fetches, 2);
-      assert.match(dom.messages.textContent ?? "", /flushed after snapshot/);
-    });
-
     it("drops live events queued under a superseded connection generation", async () => {
       const marks = await import("../public/js/task-ref-marks.ts");
       const topology = await import("../public/js/task-topology.ts");
@@ -6826,6 +5850,7 @@ describe("events", () => {
         title: "ghost",
         configOptions: [],
       });
+
       assert.equal(state.replayQueue.length, 1);
 
       // The stream dies before the replay settles: a new connection
@@ -6848,6 +5873,63 @@ describe("events", () => {
       const row = render.addSystemMessage({
         title: "Created task @ghost",
         taskRef: { kind: "task_created", taskId: "ghost", taskTitle: "ghost" },
+      });
+      assert.equal(
+        row.querySelector(".task-ref")?.getAttribute("data-ref-state"),
+        "exited",
+      );
+    });
+
+    it("learns remote existence from a live created row without switching", async () => {
+      const marks = await import("../public/js/task-ref-marks.ts");
+      marks.resetTaskRefMarks();
+      marks.applyTaskListSnapshot([{ id: "s1", title: null }]);
+      state.taskId = "s1";
+      events.handleEvent({
+        type: "system_message",
+        taskId: "s1",
+        kind: "task_created",
+        targetTaskId: "remote-child",
+        taskTitle: "Remote child",
+        title: 'Created task @"Remote child"',
+      });
+      const row = render.addSystemMessage({
+        title: 'Created task @"Remote child"',
+        taskRef: {
+          kind: "task_created",
+          taskId: "remote-child",
+          taskTitle: "Remote child",
+        },
+      });
+      assert.equal(
+        row.querySelector(".task-ref")?.getAttribute("data-ref-state"),
+        null,
+      );
+      assert.equal(state.taskId, "s1");
+    });
+
+    it("does not learn remote existence from a replayed created row", async () => {
+      const marks = await import("../public/js/task-ref-marks.ts");
+      marks.resetTaskRefMarks();
+      marks.applyTaskListSnapshot([{ id: "s1", title: null }]);
+      events.replayEvent(
+        "system_message",
+        {
+          kind: "task_created",
+          targetTaskId: "replayed-child",
+          taskTitle: "Replayed child",
+          title: 'Created task @"Replayed child"',
+        },
+        [{ taskId: "s1" } as never],
+        0,
+      );
+      const row = render.addSystemMessage({
+        title: 'Created task @"Replayed child"',
+        taskRef: {
+          kind: "task_created",
+          taskId: "replayed-child",
+          taskTitle: "Replayed child",
+        },
       });
       assert.equal(
         row.querySelector(".task-ref")?.getAttribute("data-ref-state"),
@@ -6939,7 +6021,7 @@ describe("events", () => {
       const fakeEvents = [
         {
           seq: 11,
-          task_id: "s1",
+          taskId: "s1",
           type: "user_message",
           data: JSON.stringify({
             text: "new",
@@ -7018,7 +6100,7 @@ describe("events", () => {
       const fakeEvents = [
         {
           seq: 1,
-          task_id: "s1",
+          taskId: "s1",
           type: "user_message",
           data: JSON.stringify({
             text: "new question",
@@ -7027,7 +6109,7 @@ describe("events", () => {
         },
         {
           seq: 2,
-          task_id: "s1",
+          taskId: "s1",
           type: "assistant_message",
           data: JSON.stringify({ text: "new answer" }),
         },
@@ -7064,7 +6146,7 @@ describe("events", () => {
       const fakeEvents = [
         {
           seq: 1,
-          task_id: "s1",
+          taskId: "s1",
           type: "user_message",
           data: JSON.stringify({
             text: "new question",
@@ -7112,7 +6194,7 @@ describe("events", () => {
       const fakeEvents = [
         {
           seq: 1,
-          task_id: "s1",
+          taskId: "s1",
           type: "user_message",
           data: JSON.stringify({
             text: "active question",
@@ -7150,7 +6232,7 @@ describe("events", () => {
       const fakeEvents = [
         {
           seq: 1,
-          task_id: "s1",
+          taskId: "s1",
           type: "user_message",
           data: JSON.stringify({
             text: "new question",
@@ -7199,7 +6281,7 @@ describe("events", () => {
       const fakeEvents = [
         {
           seq: 1,
-          task_id: "s1",
+          taskId: "s1",
           type: "user_message",
           data: JSON.stringify({
             text: "new question",
@@ -7366,90 +6448,6 @@ describe("events", () => {
       // Only one tc-tc2 element
       assert.equal(dom.messages.querySelectorAll("#tc-tc2").length, 1);
       assert.equal(state.replayInProgress, false);
-    });
-
-    it("deduplicates thought_chunk events when streaming.thinking is signaled", async () => {
-      // Simulate: agent is mid-thinking, events API flushed the buffer
-      const fakeEvents = [
-        { seq: 1, type: "user_message", data: JSON.stringify({ text: "hi" }) },
-        {
-          seq: 2,
-          type: "thinking",
-          data: JSON.stringify({ text: "partial thought" }),
-        },
-      ];
-      const response = {
-        events: fakeEvents,
-        streaming: { thinking: true, assistant: false },
-      };
-
-      let resolveFetch: Function;
-      globalThis.fetch = (() =>
-        new Promise((r) => {
-          resolveFetch = r;
-        })) as any;
-
-      state.taskId = "s1";
-      const historyPromise = events.loadHistory("s1");
-
-      // thought_chunk arrives via SSE while replay is in-flight (duplicate content)
-      events.handleEvent({
-        type: "thought_chunk",
-        taskId: "s1",
-        text: "partial thought",
-      });
-      assert.equal(state.replayQueue.length, 1);
-
-      resolveFetch!({ ok: true, json: () => Promise.resolve(response) });
-      await historyPromise;
-
-      // Should have exactly ONE thinking element (not two)
-      const thinkingEls = dom.messages.querySelectorAll(".thinking");
-      assert.equal(thinkingEls.length, 1);
-      // The element should be primed for continued streaming
-      assert.ok(state.currentThinkingEl, "currentThinkingEl should be primed");
-      assert.equal(state.currentThinkingText, "partial thought");
-    });
-
-    it("deduplicates message_chunk events when streaming.assistant is signaled", async () => {
-      const fakeEvents = [
-        { seq: 1, type: "user_message", data: JSON.stringify({ text: "hi" }) },
-        {
-          seq: 2,
-          type: "assistant_message",
-          data: JSON.stringify({ text: "hello" }),
-        },
-      ];
-      const response = {
-        events: fakeEvents,
-        streaming: { thinking: false, assistant: true },
-      };
-
-      let resolveFetch: Function;
-      globalThis.fetch = (() =>
-        new Promise((r) => {
-          resolveFetch = r;
-        })) as any;
-
-      state.taskId = "s1";
-      const historyPromise = events.loadHistory("s1");
-
-      events.handleEvent({
-        type: "message_chunk",
-        taskId: "s1",
-        text: "hello",
-      });
-
-      resolveFetch!({ ok: true, json: () => Promise.resolve(response) });
-      await historyPromise;
-
-      // One user message + one assistant message (not duplicated)
-      const assistantEls = dom.messages.querySelectorAll(".msg.assistant");
-      assert.equal(assistantEls.length, 1);
-      assert.ok(
-        state.currentAssistantEl,
-        "currentAssistantEl should be primed",
-      );
     });
 
     it("does not prime an assistant that precedes the latest user message", async () => {
@@ -7626,7 +6624,7 @@ describe("events", () => {
           text: async () => JSON.stringify(body),
           json: async () => body,
         });
-        if (url === `/api/v1/tasks/${taskId}`) {
+        if (url.split("?")[0] === `/api/v1/tasks/${taskId}`) {
           return response({
             id: taskId,
             rootTaskId: ROOT_ID,
@@ -7639,7 +6637,7 @@ describe("events", () => {
         if (url.startsWith(`/api/v1/tasks/${taskId}/events`)) {
           return response({ events: [], streaming: {} });
         }
-        if (url === `/api/v1/tasks/${taskId}/snapshot`) {
+        if (url.split("?")[0] === `/api/v1/tasks/${taskId}/snapshot`) {
           return response({
             version: 1,
             seq: 0,
@@ -7735,7 +6733,7 @@ describe("events", () => {
         if (url.split("?")[0] === "/api/v1/tasks") {
           return response([{ id: "t-next", agentId: "agent-b" }]);
         }
-        if (url === "/api/v1/tasks/t-next") {
+        if (url.split("?")[0] === "/api/v1/tasks/t-next") {
           return response({
             id: "t-next",
             rootTaskId: ROOT_ID,
@@ -7745,7 +6743,7 @@ describe("events", () => {
             configOptions: [],
           });
         }
-        if (url === "/api/v1/tasks/t-next/snapshot") {
+        if (url.split("?")[0] === "/api/v1/tasks/t-next/snapshot") {
           return response({
             version: 1,
             seq: 0,

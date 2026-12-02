@@ -10,7 +10,7 @@ import {
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { Store } from "../src/store.ts";
+import { Store } from "../src/store/index.ts";
 import { waitFor } from "./fixtures.ts";
 import {
   handleShareRoutes,
@@ -236,11 +236,11 @@ describe("DELETE /api/v1/tasks/:id/share — revoke", () => {
     const j = r.json() as {
       ok: boolean;
       revoked: boolean;
-      purge_status: string;
+      purgeStatus: string;
     };
     assert.equal(j.ok, true);
     assert.equal(j.revoked, true);
-    assert.equal(j.purge_status, "skipped");
+    assert.equal(j.purgeStatus, "skipped");
 
     // Public viewer JSON now 410.
     const r2 = mockRes();
@@ -327,6 +327,58 @@ describe("DELETE /api/v1/tasks/:id/share — revoke", () => {
     await waitFor(() => !existsSync(join(tmpDir, "tasks", sid)), {
       message: "reaped tombstone left its attachments directory behind",
     });
+  });
+
+  it("retries revoke after a reaper receipt failure without losing the token", async () => {
+    const token = await createPreview(deps, sid);
+    await publish(deps, sid, token);
+    store.enqueueTargetCollaboration({
+      id: "share-reap-inbound",
+      deliveryId: "share-reap-inbound-delivery",
+      sourceTaskId: "external-parent",
+      targetTaskId: sid,
+      body: "queued",
+      inbound: {
+        remoteRole: "parent",
+        remoteHost: "hub",
+        entryId: "share-reap-inbound-entry",
+        category: "message",
+      },
+    });
+    assert.equal(store.deleteTask(sid).mode, "soft");
+    store["db"].exec(`
+      CREATE TRIGGER reject_route_reap_receipt
+      BEFORE INSERT ON outbox
+      BEGIN
+        SELECT RAISE(ABORT, 'route_receipt_failed');
+      END;
+    `);
+
+    await assert.rejects(
+      handleShareRoutes(
+        ownerReq(`/api/v1/tasks/${sid}/share`, "DELETE", { token }),
+        mockRes().res,
+        deps,
+      ),
+      /route_receipt_failed/,
+    );
+    assert.ok(store.getShareByToken(token));
+    assert.ok(store.getTaskIncludingDeleted(sid));
+    assert.equal(
+      store.getCollaborationDelivery("share-reap-inbound-delivery")?.status,
+      "queued",
+    );
+
+    store["db"].exec("DROP TRIGGER reject_route_reap_receipt");
+    const retry = mockRes();
+    await handleShareRoutes(
+      ownerReq(`/api/v1/tasks/${sid}/share`, "DELETE", { token }),
+      retry.res,
+      deps,
+    );
+    assert.equal(retry.status(), 200);
+    assert.equal((retry.json() as { revoked: boolean }).revoked, true);
+    assert.equal(store.getTaskIncludingDeleted(sid), undefined);
   });
 
   it("404 for a hard-deleted task (widening the gate never resurrects one)", async () => {
@@ -417,10 +469,7 @@ describe("PATCH /api/v1/tasks/:id/share — label/display_name", () => {
       deps,
     );
     assert.equal(r.status(), 200);
-    assert.equal(
-      (r.json() as { owner_label: string }).owner_label,
-      "demo-share",
-    );
+    assert.equal((r.json() as { ownerLabel: string }).ownerLabel, "demo-share");
     assert.equal(store.getShareByToken(token)?.owner_label, "demo-share");
   });
 
@@ -582,9 +631,9 @@ describe("GET /api/v1/shares — owner list", () => {
     const { shares } = r.json() as {
       shares: Array<{
         token: string;
-        shared_at: string | null;
-        created_at: string;
-        last_accessed_at: string | null;
+        sharedAt: string | null;
+        createdAt: string;
+        lastAccessedAt: string | null;
       }>;
     };
     const tokens = shares.map((s) => s.token).sort();
@@ -595,19 +644,19 @@ describe("GET /api/v1/shares — owner list", () => {
       false,
       "revoked share should NOT be listed",
     );
-    // preview row has shared_at null; active has ISO, and every timestamp in
+    // preview row has sharedAt null; active has ISO, and every timestamp in
     // the owner list is rendered ISO-8601.
     const rowA = shares.find((s) => s.token === tA)!;
     const rowB = shares.find((s) => s.token === tB)!;
     const iso = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
-    assert.equal(rowA.shared_at, null);
-    assert.match(rowA.created_at, iso);
-    assert.match(String(rowB.shared_at), iso);
-    assert.match(rowB.created_at, iso);
+    assert.equal(rowA.sharedAt, null);
+    assert.match(rowA.createdAt, iso);
+    assert.match(String(rowB.sharedAt), iso);
+    assert.match(rowB.createdAt, iso);
     for (const row of shares) {
       assert.ok(
-        row.last_accessed_at === null || iso.test(row.last_accessed_at),
-        `last_accessed_at not ISO: ${String(row.last_accessed_at)}`,
+        row.lastAccessedAt === null || iso.test(row.lastAccessedAt),
+        `lastAccessedAt not ISO: ${String(row.lastAccessedAt)}`,
       );
     }
   });
@@ -706,9 +755,6 @@ describe("GET/PUT /api/v1/share/by — default display_name", () => {
       deps,
     );
     assert.equal(r.status(), 201);
-    assert.equal(
-      (r.json() as { display_name: string }).display_name,
-      "Charlie",
-    );
+    assert.equal((r.json() as { displayName: string }).displayName, "Charlie");
   });
 });

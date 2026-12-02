@@ -6,11 +6,12 @@ import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { AgentBridge } from "../src/bridge.ts";
 import { AgentRegistry } from "../src/agent-registry.ts";
-import { CapabilityStore } from "../src/mcp/capability.ts";
+import { CapabilityStore } from "../src/mcp/index.ts";
+import { createMcpSessionCapabilities } from "../src/mcp/index.ts";
 import { ExecutionAuthority } from "../src/execution-authority.ts";
-import { emptyExecutionSlot, Store } from "../src/store.ts";
+import { emptyExecutionSlot, Store } from "../src/store/index.ts";
 import { TaskStateManager } from "../src/task-state.ts";
-import { TaskManager } from "../src/task-manager.ts";
+import { TaskManager } from "../src/task/index.ts";
 
 /**
  * Multi-agent runtime behaviour.
@@ -89,8 +90,10 @@ function createHarness(
     store,
     defaultCwd: dir,
     dataDir: dir,
-    capabilities,
-    mcpBaseUrl: "http://127.0.0.1:6800",
+    sessionCapabilities: createMcpSessionCapabilities(
+      capabilities,
+      "http://127.0.0.1:6800",
+    ),
     state: new TaskStateManager(),
     authority,
     agents: registry,
@@ -601,6 +604,7 @@ describe("retirement follows the recorded binding", () => {
         retireExecution: async (sessionId: string) => {
           retired.push({ agentId, sessionId });
         },
+        probeConfigOptions: async () => [],
       });
     }
     const tasks = new TaskManager({
@@ -628,6 +632,7 @@ describe("retirement follows the recorded binding", () => {
       async retireExecution(sessionId: string) {
         retired.push({ agentId: "agent-a", sessionId });
       },
+      probeConfigOptions: async () => [],
     };
     try {
       // B holds one execution with sid "same-sid" and A holds another with the

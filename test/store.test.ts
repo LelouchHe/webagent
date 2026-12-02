@@ -3,12 +3,11 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import Database from "better-sqlite3";
 import {
   emptyExecutionSlot,
   isEmptyExecutionSlot,
   Store,
-} from "../src/store.ts";
+} from "../src/store/index.ts";
 import { generateShareToken } from "../src/tokens.ts";
 
 describe("Store", () => {
@@ -171,62 +170,22 @@ describe("Store", () => {
       store = new Store(tmpDir);
     });
 
-    it("refuses a database whose workflow_status CHECK predates waiting", () => {
-      const legacyDir = mkdtempSync(join(tmpdir(), "webagent-old-check-"));
-      const db = new Database(join(legacyDir, "webagent.db"));
-      db.exec(`CREATE TABLE tasks (
-        id TEXT PRIMARY KEY,
-        cwd TEXT NOT NULL,
-        title TEXT,
-        workflow_status TEXT NOT NULL DEFAULT 'idle'
-          CHECK (workflow_status IN ('running', 'idle', 'blocked', 'done')),
-        parent_id TEXT,
-        pending_compact_summary TEXT,
-        model TEXT,
-        mode TEXT,
-        reasoning_effort TEXT,
-        source TEXT NOT NULL DEFAULT 'auto',
-        deleted_at INTEGER,
-        created_at INTEGER NOT NULL DEFAULT 0,
-        last_active_at INTEGER NOT NULL DEFAULT 0
-      )`);
-      db.close();
-      try {
-        assert.throws(
-          () => new Store(legacyDir),
-          /Pre-1\.0 data directory detected .*CHECK does not include waiting/,
-        );
-      } finally {
-        rmSync(legacyDir, { recursive: true, force: true });
-      }
-    });
-
-    it("refuses a deliveries table whose status CHECK still has draining", () => {
-      const legacyDir = mkdtempSync(join(tmpdir(), "webagent-old-delivery-"));
-      new Store(legacyDir).close();
-      const db = new Database(join(legacyDir, "webagent.db"));
-      db.exec(`DROP TABLE deliveries;
-        CREATE TABLE deliveries (
-          id TEXT PRIMARY KEY,
-          message_id TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
-          recipient_task_id TEXT NOT NULL,
-          idempotency_key TEXT NOT NULL UNIQUE,
-          status TEXT NOT NULL
-            CHECK (status IN ('queued', 'draining', 'delivered', 'failed')),
-          queued_at INTEGER NOT NULL,
-          delivered_at INTEGER,
-          failed_at INTEGER,
-          failure_reason TEXT
-        )`);
-      db.close();
-      try {
-        assert.throws(
-          () => new Store(legacyDir),
-          /Pre-1\.0 data directory detected .*CHECK still includes draining/,
-        );
-      } finally {
-        rmSync(legacyDir, { recursive: true, force: true });
-      }
+    it("derives workflow and delivery CHECK literals from shared lists", () => {
+      const sqlite = store["db"];
+      const tasksSql = sqlite
+        .prepare("SELECT sql FROM sqlite_master WHERE name = 'tasks'")
+        .get() as { sql: string };
+      const deliveriesSql = sqlite
+        .prepare("SELECT sql FROM sqlite_master WHERE name = 'deliveries'")
+        .get() as { sql: string };
+      assert.match(
+        tasksSql.sql,
+        /workflow_status IN \('running', 'idle', 'waiting', 'blocked', 'done'\)/,
+      );
+      assert.match(
+        deliveriesSql.sql,
+        /status IN \('queued', 'delivered', 'failed'\)/,
+      );
     });
 
     it("refuses a second agent's attach to the shared Root", () => {
@@ -1317,7 +1276,6 @@ describe("Store", () => {
         { from_ref: "user" },
       );
       store.saveCompactSummary(root.id, "compact sentinel");
-      store.saveClientOp(root.id, "op-a", { status: 200, body: { a: true } });
       store.insertAttachment({
         id: "attachment-a",
         taskId: root.id,
@@ -1360,7 +1318,6 @@ describe("Store", () => {
       assert.equal(store.getTaskIncludingDeleted(root.id), undefined);
       assert.equal(store.getTaskIncludingDeleted("a-task"), undefined);
       assert.equal(store.getEvents(root.id).length, 0);
-      assert.equal(store.getClientOp(root.id, "op-a"), null);
       assert.deepEqual(store.listAttachmentRealpaths(root.id), []);
       assert.equal(store.getShareByToken(preview), undefined);
 
@@ -1775,38 +1732,22 @@ describe("Store", () => {
     });
   });
 
-  describe("schema reset policy", () => {
-    it("rejects a pre-1.0 sessions database and asks for a data reset", () => {
-      store.close();
-      rmSync(join(tmpDir, "webagent.db"), { force: true });
-      const legacy = new Database(join(tmpDir, "webagent.db"));
-      legacy.exec(`
-        CREATE TABLE sessions (
-          id TEXT PRIMARY KEY,
-          cwd TEXT NOT NULL,
-          created_at TEXT NOT NULL
-        );
-      `);
-      legacy.close();
-
-      assert.throws(() => new Store(tmpDir), /pre-1\.0.*delete.*data/i);
-
-      rmSync(join(tmpDir, "webagent.db"), { force: true });
-      store = new Store(tmpDir);
-    });
-
+  describe("schema initialization", () => {
     it("is idempotent — opening the current DB twice works", () => {
-      store.createTask("s1", "/x", "auto", "test-agent");
+      const rootId = store.ensureRootTask("/x").id;
+      store.createTask("root-2f3a9c", "/x", "auto", "test-agent");
+      store.createTask("retired-task", "/x", "auto", "retired-agent");
       store.close();
 
-      // Re-open same current-format DB
-      const store2 = new Store(tmpDir);
-      const task = store2.getTask("s1");
-      assert.equal(task!.id, "s1");
-      store2.close();
-
-      // Replace store so afterEach doesn't double-close
       store = new Store(tmpDir);
+      assert.equal(store.rootTaskId, rootId);
+      assert.deepEqual(
+        store
+          .listTasks()
+          .map(({ id }) => id)
+          .sort(),
+        [rootId, "root-2f3a9c", "retired-task"].sort(),
+      );
     });
   });
 
@@ -1966,26 +1907,6 @@ describe("Store", () => {
       assert.equal(paths[0].cwd, "/projects/a");
     });
 
-    it("merges legacy non-canonical keys when the store opens", () => {
-      const raw = (store as any).db.prepare(
-        "INSERT INTO recent_paths (cwd, last_used_at) VALUES (?, ?)",
-      );
-      raw.run("/projects/a", 1_000);
-      raw.run("/projects/a/", 2_000);
-      raw.run("/projects/b/./", 500);
-
-      store.close();
-      store = new Store(tmpDir);
-
-      const paths = store.listRecentPaths();
-      assert.deepEqual(
-        paths.map((p) => p.cwd),
-        ["/projects/a", "/projects/b"],
-      );
-      // The merged row keeps the newest use of either spelling.
-      assert.equal(paths[0].last_used_at, 2_000);
-    });
-
     it("stores a cwd with no `.` or `..`, folded the way a shell folds it", () => {
       // `a/link/..` is `a` however `link` is spelled, so no filesystem is
       // consulted: the typed path is what the user meant.
@@ -2013,42 +1934,6 @@ describe("Store", () => {
       store = new Store(tmpDir);
 
       assert.equal(store.getTask(store.rootTaskId)!.cwd, "./~/repo");
-    });
-
-    it("leaves a legacy `..` cwd alone so a running task cannot move", () => {
-      // Before this build, `+t ../foo` stored the raw `..` path and the task
-      // ran where the kernel resolved it. Folding it now would name another
-      // directory, so the row keeps its bytes.
-      store.createTask("legacy-dots", "/w/a", "auto", "test-agent", "a-1");
-      (store as any).db
-        .prepare("UPDATE tasks SET cwd = ? WHERE id = ?")
-        .run("/w/a/link/..", "legacy-dots");
-      (store as any).db
-        .prepare("INSERT INTO recent_paths (cwd, last_used_at) VALUES (?, ?)")
-        .run("/w/a/link/..", 1_000);
-
-      store.close();
-      store = new Store(tmpDir);
-
-      assert.equal(store.getTask("legacy-dots")!.cwd, "/w/a/link/..");
-    });
-
-    it("rewrites a legacy task cwd so it still matches its recent row", () => {
-      // A historical task could carry `/projects/a/` while the recent-path row
-      // written from it is keyed `/projects/a`; the pickers compare the two, so
-      // the task row is canonicalized too.
-      store.createTask("legacy-task", "/work", "auto", "test-agent", "agent-1");
-      (store as any).db
-        .prepare("UPDATE tasks SET cwd = ? WHERE id = ?")
-        .run("/projects/a/", "legacy-task");
-      (store as any).db
-        .prepare("INSERT INTO recent_paths (cwd, last_used_at) VALUES (?, ?)")
-        .run("/projects/a", 1_000);
-
-      store.close();
-      store = new Store(tmpDir);
-
-      assert.equal(store.getTask("legacy-task")!.cwd, "/projects/a");
     });
 
     it("listRecentPaths returns paths sorted by last_used_at DESC", () => {
@@ -2115,69 +2000,6 @@ describe("Store", () => {
       store.touchRecentPath("/a");
       store.deleteRecentPath("/nonexistent");
       assert.equal(store.listRecentPaths().length, 1);
-    });
-  });
-
-  describe("client_ops (idempotency)", () => {
-    beforeEach(() => {
-      store.createTask("s1", "/tmp", "auto", "test-agent");
-    });
-
-    it("getClientOp returns null for unseen op", () => {
-      assert.equal(store.getClientOp("s1", "op-xyz"), null);
-    });
-
-    it("saveClientOp + getClientOp round-trips the cached result", () => {
-      store.saveClientOp("s1", "op-1", { status: 200, body: { ok: true } });
-      const cached = store.getClientOp("s1", "op-1");
-      assert.deepEqual(cached, { status: 200, body: { ok: true } });
-    });
-
-    it("saveClientOp is idempotent (INSERT OR IGNORE)", () => {
-      store.saveClientOp("s1", "op-1", { status: 200, body: { a: 1 } });
-      store.saveClientOp("s1", "op-1", { status: 500, body: { a: 2 } });
-      assert.deepEqual(store.getClientOp("s1", "op-1"), {
-        status: 200,
-        body: { a: 1 },
-      });
-    });
-
-    it("scopes op ids per task", () => {
-      store.createTask("s2", "/tmp", "auto", "test-agent");
-      store.saveClientOp("s1", "op-shared", { status: 200, body: "a" });
-      store.saveClientOp("s2", "op-shared", { status: 200, body: "b" });
-      assert.equal(
-        (store.getClientOp("s1", "op-shared") as { body: string }).body,
-        "a",
-      );
-      assert.equal(
-        (store.getClientOp("s2", "op-shared") as { body: string }).body,
-        "b",
-      );
-    });
-
-    it("pruneClientOps removes rows older than cutoff", () => {
-      store.saveClientOp("s1", "stale", { status: 200, body: {} });
-      // Force stale row's created_at back by 10 days
-      (
-        store as unknown as {
-          db: { prepare: (s: string) => { run: (...args: unknown[]) => void } };
-        }
-      ).db
-        .prepare(
-          "UPDATE client_ops SET created_at = ? WHERE client_op_id = 'stale'",
-        )
-        .run(Date.now() - 10 * 86_400_000);
-      store.saveClientOp("s1", "fresh", { status: 200, body: {} });
-      store.pruneClientOps(7 * 24 * 3600 * 1000);
-      assert.equal(store.getClientOp("s1", "stale"), null);
-      assert.ok(store.getClientOp("s1", "fresh"));
-    });
-
-    it("deleteTask cascades to client_ops", () => {
-      store.saveClientOp("s1", "op-1", { status: 200, body: {} });
-      store.deleteTask("s1");
-      assert.equal(store.getClientOp("s1", "op-1"), null);
     });
   });
 });

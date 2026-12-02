@@ -4,8 +4,8 @@ import http from "node:http";
 import { mkdtempSync, rmSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { Store } from "../src/store.ts";
-import { createRequestHandler } from "../src/routes.ts";
+import { Store } from "../src/store/index.ts";
+import { createTestRequestHandler as createRequestHandler } from "./fixtures.ts";
 import { SseManager } from "../src/sse-manager.ts";
 import type { AgentEvent } from "../src/types.ts";
 
@@ -66,13 +66,8 @@ describe("POST /api/v1/messages — ingress", () => {
       broadcasts.push(ev);
       origBroadcast(ev);
     };
-    const origBroadcastGlobal = sseManager.broadcastGlobal.bind(sseManager);
-    sseManager.broadcastGlobal = (ev: AgentEvent) => {
-      broadcasts.push(ev);
-      origBroadcastGlobal(ev);
-    };
-
     const handler = createRequestHandler({
+      attachmentSecret: Buffer.alloc(32, 7),
       sseManager,
       store,
       publicDir,
@@ -218,7 +213,7 @@ describe("POST /api/v1/messages — ingress", () => {
     assert.equal(msgEvent.from_ref, "cron:nightly");
   });
 
-  it("idempotent via X-Client-Op-Id: second call returns identical id without duplicating the row", async () => {
+  it("replays via X-Client-Op-Id: second call returns identical id without duplicating the row", async () => {
     const opId = "op-abc";
     const r1 = await post(port, "/api/v1/messages", baseBody(), {
       "X-Client-Op-Id": opId,

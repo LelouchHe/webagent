@@ -68,10 +68,20 @@ describe("agent hint", () => {
     globalThis.fetch = (async (input: any, init?: any) => {
       const url = typeof input === "string" ? input : String(input);
       calls.push({ url, init });
+      if (url.split("?")[0] === "/api/v1/agents") {
+        return json({
+          defaultAgentId: directory.getDefaultAgentId(),
+          agents: directory
+            .configuredAgentIds()
+            .map((id: string) => ({ id, info: null })),
+        });
+      }
+      if (url.split("?")[0] === "/api/v1/hosts") {
+        return json([]);
+      }
       if (url.startsWith("/api/v1/files/info?")) {
-        const path = decodeURIComponent(
-          url.slice("/api/v1/files/info?path=".length),
-        );
+        const path =
+          new URL(url, "http://localhost").searchParams.get("path") ?? "";
         return json({ path, name: "x", kind: "dir", size: 0, mtime: 1 });
       }
       if (url.startsWith("/api/v1/files/list?")) {
@@ -345,8 +355,8 @@ describe("agent hint", () => {
     assert.equal(dom.input.value, "+api-fix copilot:~/work");
   });
 
-  it("filters `/clear` and `/new` rows by the suffix and keeps the agent", async () => {
-    await open("/clear copilot:~/wo");
+  it("completes `/clear` and `/new` rows from live directories and keeps the agent", async () => {
+    await open("/clear copilot:");
     await click("copilot:~/work/rel");
     assert.deepEqual(bodyOf("POST", "/clear"), {
       cwd: "/work/rel",
@@ -354,7 +364,17 @@ describe("agent hint", () => {
     });
 
     calls = [];
-    await open("/new copilot:~/wo");
+    await open("/clear copilot:pu");
+    await click("public");
+    assert.equal(dom.input.value, "/clear copilot:public/");
+    assert.equal(
+      calls.some((c) => c.init?.method === "POST"),
+      false,
+      "clicking a live directory drills in without posting",
+    );
+
+    calls = [];
+    await open("/new copilot:");
     await click("copilot:~/work/rel");
     assert.equal(bodyOf("POST", "/tasks").agentId, "copilot");
     assert.equal(bodyOf("POST", "/tasks").cwd, "/work/rel");
@@ -366,45 +386,50 @@ describe("agent hint", () => {
   });
 
   it("filters on the suffix's exact bytes, not a flattened form", async () => {
-    // Four candidates that differ only in the *kind* of internal whitespace.
+    // Four directories that differ only in the *kind* of internal whitespace.
     // A completion layer that normalizes its filter word would show all of them
     // for any one query, and the user would act on the wrong directory.
-    recents = [
-      { cwd: "/work/a  b", cwdDisplay: "~/a  b", last_used_at: "2026-01-01" },
-      { cwd: "/work/a b", cwdDisplay: "~/a b", last_used_at: "2026-01-01" },
-      { cwd: "/work/a\tb", cwdDisplay: "~/a\tb", last_used_at: "2026-01-01" },
-      {
-        cwd: "/work/a\u3000b",
-        cwdDisplay: "~/a\u3000b",
-        last_used_at: "2026-01-01",
-      },
-      {
-        cwd: "/work/rel",
-        cwdDisplay: "~/work/rel",
-        last_used_at: "2026-01-01",
-      },
-    ];
+    const prevFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: any, init?: any) => {
+      const url = typeof input === "string" ? input : String(input);
+      if (url.startsWith("/api/v1/files/list?")) {
+        calls.push({ url, init });
+        return json({
+          path: "~",
+          pathDisplay: "~",
+          parent: "/",
+          truncated: false,
+          entries: [
+            { name: "a  b", kind: "dir", size: null, mtime: 1 },
+            { name: "a b", kind: "dir", size: null, mtime: 1 },
+            { name: "a\tb", kind: "dir", size: null, mtime: 1 },
+            { name: "a\u3000b", kind: "dir", size: null, mtime: 1 },
+          ],
+        });
+      }
+      return prevFetch(input, init);
+    }) as typeof fetch;
+
     const cases = [
-      { suffix: "~/a  b", cwd: "/work/a  b" },
-      { suffix: "~/a b", cwd: "/work/a b" },
-      { suffix: "~/a\tb", cwd: "/work/a\tb" },
-      { suffix: "~/a\u3000b", cwd: "/work/a\u3000b" },
+      { suffix: "~/a  b", name: "a  b" },
+      { suffix: "~/a b", name: "a b" },
+      { suffix: "~/a\tb", name: "a\tb" },
+      { suffix: "~/a\u3000b", name: "a\u3000b" },
     ];
     for (const testCase of cases) {
       calls = [];
       const list = await open(`/clear copilot:${testCase.suffix}`);
-      const rowsWithPrefix = labels(list).filter((primary) =>
-        primary.startsWith("copilot:"),
+      const dirRows = labels(list).filter(
+        (primary) => !primary.startsWith("clear and start at "),
       );
       assert.deepEqual(
-        rowsWithPrefix,
-        [`copilot:${testCase.suffix}`],
+        dirRows,
+        [testCase.name],
         `exactly one candidate for ${JSON.stringify(testCase.suffix)}`,
       );
-      await click(`copilot:${testCase.suffix}`, list);
-      // ...and the request carries the bytes that row showed.
+      await click(`clear and start at 'copilot:${testCase.suffix}'`, list);
       assert.deepEqual(bodyOf("POST", "/clear"), {
-        cwd: testCase.cwd,
+        cwd: testCase.suffix,
         agentId: "copilot",
       });
     }

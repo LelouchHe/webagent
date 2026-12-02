@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { Store } from "../src/store.ts";
+import { Store } from "../src/store/index.ts";
 import { handleShareRoutes, type ShareRouteDeps } from "../src/share/routes.ts";
 import type { Config } from "../src/config.ts";
 import { attachmentDescriptor } from "../src/agent-image.ts";
@@ -194,17 +194,17 @@ describe("share publish route — POST /api/v1/tasks/:id/share/publish", () => {
     assert.equal(r2.status(), 200);
     const body = r2.json() as {
       token: string;
-      shared_at: string;
-      display_name: string;
-      public_url: string;
+      sharedAt: string;
+      displayName: string;
+      publicUrl: string;
     };
     assert.equal(body.token, token);
     assert.match(
-      body.shared_at,
+      body.sharedAt,
       /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/,
     );
-    assert.equal(body.display_name, "alice");
-    assert.match(body.public_url, new RegExp(`/s/${token}$`));
+    assert.equal(body.displayName, "alice");
+    assert.match(body.publicUrl, new RegExp(`/s/${token}$`));
 
     // Verify row moved.
     const row = store.getShareByToken(token);
@@ -559,16 +559,27 @@ describe("share public viewer — GET /s/:token + /api/v1/shared/:token/events",
       share: Record<string, unknown>;
       events: unknown[];
     };
-    // task_id MUST NOT be in the public JSON.
+    // taskId / task_id / ownerLabel MUST NOT be in the public JSON.
+    assert.equal((body as { schemaVersion?: string }).schemaVersion, "1.0");
     assert.ok(!("task_id" in body.share), "task_id leaked to public viewer");
+    assert.ok(!("taskId" in body.share), "taskId leaked to public viewer");
+    assert.ok(
+      !("ownerLabel" in body.share),
+      "ownerLabel leaked to public viewer",
+    );
     assert.ok(Array.isArray(body.events));
     assert.ok(body.events.length >= 2);
-    // Same object, same shape: `shared_at` renders ISO next to the ISO
-    // `created_at` instead of mixing an integer into the bundle.
+    for (const ev of body.events as Array<Record<string, unknown>>) {
+      assert.ok(!("taskId" in ev), "taskId leaked on shared event");
+      assert.ok(!("fromRef" in ev), "fromRef leaked on shared event");
+      assert.equal(typeof ev.createdAt, "number");
+    }
+    // Same object, same shape: `sharedAt` renders ISO next to the ISO
+    // `createdAt` instead of mixing an integer into the bundle.
     const iso = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
-    assert.equal(typeof body.share.shared_at, "string");
-    assert.match(String(body.share.shared_at), iso);
-    assert.match(String(body.share.created_at), iso);
+    assert.equal(typeof body.share.sharedAt, "string");
+    assert.match(String(body.share.sharedAt), iso);
+    assert.match(String(body.share.createdAt), iso);
     assert.match(r.headers()["Content-Type"] ?? "", /application\/json/);
     assert.match(r.headers()["Cache-Control"] ?? "", /no-store/);
   });

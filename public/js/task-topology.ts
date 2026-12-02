@@ -30,10 +30,12 @@ import { HTTP_STATUS } from "../../src/http-status.ts";
 import { applyTaskListSnapshot, resetTaskRefMarks } from "./task-ref-marks.ts";
 import type { LiveSource, LiveState } from "./live-source.ts";
 
-/** The confirmed parent of a task, with its binding when known. */
+/** The confirmed parent of a task, with its binding and relative host when known. */
 export interface ParentBinding {
   parentId: string;
   agentId: string | null;
+  /** Non-null only when the viewed task is its parent's remote child edge. */
+  host: string | null;
 }
 
 /** The current task's parent, in every state it can be in. */
@@ -46,14 +48,24 @@ type ParentRef =
       status: "known";
       parentId: string;
       agentId: string | null;
+      host: string | null;
     };
+
+/** Active or archived hub task list together with remote child placeholder rows. */
+export interface TaskTreeData {
+  readonly tasks: TaskSummary[];
+  readonly remote: api.RemoteTaskSummary[];
+}
 
 /** What an activation payload knows about the task's parent. */
 export interface ParentHint {
   /** The parent task, or null when the activated task has none. */
   parentId: string | null;
-  /** The parent's confirmed binding; only meaningful with a parent id. */
-  agentId: string | null;
+  /**
+   * The parent's confirmed binding; omitted when the parent is external and
+   * its binding is unknown to the responding instance.
+   */
+  agentId?: string | null;
 }
 
 let generation = 0;
@@ -62,7 +74,7 @@ let viewedTaskId: string | null = null;
 /** The server's archived fact for the viewed task, refreshed by its detail. */
 let viewedTaskArchived = false;
 let parentRef: ParentRef | null = null;
-let pending: { generation: number; promise: Promise<TaskSummary[]> } | null =
+let pending: { generation: number; promise: Promise<TaskTreeData> } | null =
   null;
 /**
  * Read order within one generation. Two reads can be in flight — the startup
@@ -95,6 +107,7 @@ let listRequiredSeq = 0;
  *   can never overwrite a newer one.
  */
 let displayList: TaskSummary[] | null = null;
+let displayRemote: api.RemoteTaskSummary[] = [];
 let displaySeq = 0;
 /** Why the last read failed, shown only while there is no list at all. */
 let displayError: string | null = null;
@@ -134,6 +147,14 @@ export function beginTaskTopologyGeneration(): void {
   notifyChange();
 }
 
+export function currentParentId(taskId: string | null): string | null {
+  if (taskId === null || parentRef?.taskId !== taskId) return null;
+  if (parentRef.status === "known" || parentRef.status === "pending") {
+    return parentRef.parentId;
+  }
+  return null;
+}
+
 /**
  * Tell the module which task the client is now viewing.
  *
@@ -156,6 +177,10 @@ export function setCurrentTask(taskId: string | null, hint?: ParentHint): void {
     return;
   }
   if (hint !== undefined) {
+    if (hint.parentId !== null && hint.agentId === undefined) {
+      beginParentLookup(taskId, hint.parentId);
+      return;
+    }
     parentRef = settleHint(taskId, hint);
     notifyChange();
     return;
@@ -214,7 +239,8 @@ function settleHint(taskId: string, hint: ParentHint): ParentRef {
         taskId,
         status: "known",
         parentId: hint.parentId,
-        agentId: hint.agentId,
+        agentId: hint.agentId ?? null,
+        host: null,
       };
 }
 
@@ -238,7 +264,24 @@ export function parentOf(taskId: string | null): ParentBinding | null {
   if (taskId === null || parentRef === null) return null;
   if (parentRef.taskId !== taskId) return null;
   if (parentRef.status !== "known") return null;
-  return { parentId: parentRef.parentId, agentId: parentRef.agentId };
+  return {
+    parentId: parentRef.parentId,
+    agentId: parentRef.agentId,
+    host: parentRef.host,
+  };
+}
+
+/** Re-resolve the viewed task's parent via the existing detail lookup. */
+export function refreshCurrentTaskParent(taskId: string): void {
+  if (viewedTaskId !== taskId) return;
+  const knownParentId = currentParentId(taskId);
+  if (knownParentId !== null) {
+    beginParentLookup(taskId, knownParentId);
+    return;
+  }
+  parentRef = { taskId, status: "unknown" };
+  notifyChange();
+  void resolveParentFromTaskDetail(generation, taskId);
 }
 
 /**
@@ -270,7 +313,8 @@ function observeFact(taskId: string, agentId: string | null): void {
   if (ref?.taskId !== viewedTaskId) return;
   if (ref.status === "unknown" || ref.status === "none") return;
   if (taskId !== ref.parentId) return;
-  parentRef = { ...ref, status: "known", agentId };
+  const host = ref.status === "known" ? ref.host : null;
+  parentRef = { ...ref, status: "known", agentId, host };
   notifyChange();
 }
 
@@ -297,11 +341,41 @@ export function entryAgentLabel(
   return entryAgentId === currentAgentId ? null : entryAgentId;
 }
 
+/**
+ * Row coordinate for `/switch` rows (`agent@host:cwd`, matching create
+ * coordinate syntax):
+ * - agent: `entryAgentLabel` (baseline = current task's agent).
+ * - host: hub-relative — remote placeholder rows always show `@host`; local
+ *   rows never do.
+ * - cwd: always shown when present.
+ */
+export function switchRowCoordinate(input: {
+  agentId: string | null;
+  host?: string | null;
+  cwd: string;
+  currentTaskId: string | null;
+  currentAgentId: string | null;
+}): string {
+  const agentLabel = entryAgentLabel(
+    input.agentId,
+    input.currentTaskId,
+    input.currentAgentId,
+  );
+  const hostPart = input.host ? `@${input.host}` : "";
+  const prefix = `${agentLabel ?? ""}${hostPart}`;
+  if (!prefix) return input.cwd;
+  return input.cwd ? `${prefix}:${input.cwd}` : prefix;
+}
+
 /** A hint can complete an unresolved reference on a re-announced task. */
 function applyParentHint(taskId: string, hint: ParentHint): void {
   const ref = parentRef;
   if (ref?.taskId !== taskId) return;
   if (ref.status !== "unknown") return;
+  if (hint.parentId !== null && hint.agentId === undefined) {
+    beginParentLookup(taskId, hint.parentId);
+    return;
+  }
   parentRef = settleHint(taskId, hint);
   notifyChange();
 }
@@ -343,6 +417,19 @@ async function resolveParentFromTaskDetail(
   }
 }
 
+function resolveChildHost(
+  ownerTaskId: string,
+  parentId: string,
+  children?: readonly { id: string; host?: string }[],
+): string | null {
+  const childEntry = children?.find((c) => c.id === ownerTaskId);
+  if (childEntry?.host) return childEntry.host;
+  return (
+    displayRemote.find((r) => r.id === ownerTaskId && r.parentId === parentId)
+      ?.host ?? null
+  );
+}
+
 /** Owned detail read for one parent's binding. */
 async function resolveParentFromDetail(
   ownerGeneration: number,
@@ -365,6 +452,7 @@ async function resolveParentFromDetail(
       status: "known",
       parentId,
       agentId: task.agentId ?? null,
+      host: resolveChildHost(ownerTaskId, parentId, task.children),
     };
     notifyChange();
   } catch (err) {
@@ -385,6 +473,7 @@ async function resolveParentFromDetail(
         status: "known",
         parentId,
         agentId: null,
+        host: resolveChildHost(ownerTaskId, parentId),
       };
       notifyChange();
     }
@@ -401,11 +490,11 @@ async function resolveParentFromDetail(
  */
 function startTaskListRequest(): {
   generation: number;
-  promise: Promise<TaskSummary[]>;
+  promise: Promise<TaskTreeData>;
 } {
   const requestGeneration = generation;
   const seq = ++listRequestSeq;
-  const promise = api.listTasks().then((tasks) => {
+  const promise = api.listTaskTree().then(({ tasks, remote }) => {
     // The shown list is under its own guard: it is fed by every read
     // (including one whose generation has already been replaced), and only a
     // read issued later may replace it.
@@ -413,6 +502,7 @@ function startTaskListRequest(): {
     if (shown) {
       displaySeq = seq;
       displayList = tasks;
+      displayRemote = remote;
       displayError = null;
     }
     if (
@@ -422,13 +512,13 @@ function startTaskListRequest(): {
     ) {
       listAppliedSeq = seq;
       listLoaded = true;
-      applyTaskListSnapshot(tasks);
+      applyTaskListSnapshot([...tasks, ...remote]);
       notifyChange();
     }
     // Display watchers last, so a repaint can never stand between a read and
     // its baseline.
     if (shown) notifyListWatchers();
-    return tasks;
+    return { tasks, remote };
   });
   // A failure only matters to watchers when there is nothing to show; a list
   // that is already there stays up. Callers still see the rejection.
@@ -465,12 +555,29 @@ export const taskListSource: LiveSource<TaskSummary[]> = {
 };
 
 /**
- * Fetch the task list and apply it to this generation. Concurrent callers in
- * one generation share the request; a result that resolves after a newer
- * generation started is returned to its caller but never applied. The list
- * only feeds the row-label flag here; the parent reference never comes from it.
+ * Same shared display cache as `taskListSource`, including remote child
+ * placeholder rows for `@` navigation from local hub tasks.
  */
-export async function loadTaskList(): Promise<TaskSummary[]> {
+export const taskTreeSource: LiveSource<TaskTreeData> = {
+  read(): LiveState<TaskTreeData> {
+    if (displayList !== null) {
+      return { tasks: displayList, remote: displayRemote };
+    }
+    return displayError !== null ? { error: displayError } : "loading";
+  },
+  watch(onChange) {
+    listWatchers.add(onChange);
+    loadTaskTree().catch(() => undefined);
+    return () => {
+      listWatchers.delete(onChange);
+    };
+  },
+};
+
+/**
+ * Fetch the active hub task list plus remote child placeholder rows.
+ */
+export async function loadTaskTree(): Promise<TaskTreeData> {
   if (pending?.generation === generation) {
     return pending.promise;
   }
@@ -481,6 +588,16 @@ export async function loadTaskList(): Promise<TaskSummary[]> {
   } finally {
     if (pending === request) pending = null;
   }
+}
+
+/**
+ * Fetch the task list and apply it to this generation. Concurrent callers in
+ * one generation share the request; a result that resolves after a newer
+ * generation started is returned to its caller but never applied. The list
+ * only feeds the row-label flag here; the parent reference never comes from it.
+ */
+export async function loadTaskList(): Promise<TaskSummary[]> {
+  return (await loadTaskTree()).tasks;
 }
 
 /**
@@ -520,7 +637,7 @@ async function readBaseline(): Promise<TaskSummary[]> {
   const request = startTaskListRequest();
   pending = request;
   try {
-    return await request.promise;
+    return (await request.promise).tasks;
   } finally {
     if (pending === request) pending = null;
   }
@@ -571,6 +688,7 @@ export function resetTaskTopologyForTest(): void {
   listAppliedSeq = 0;
   listRequiredSeq = 0;
   displayList = null;
+  displayRemote = [];
   displaySeq = 0;
   displayError = null;
   listWatchers.clear();

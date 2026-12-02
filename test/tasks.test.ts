@@ -10,12 +10,15 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { Store } from "../src/store.ts";
-import type { TaskManager } from "../src/task-manager.ts";
-import { createTaskManager } from "../src/task-manager.ts";
-import { createRequestHandler } from "../src/routes.ts";
+import { Store } from "../src/store/index.ts";
+import type { TaskManager } from "../src/task/index.ts";
+import { createTaskManager } from "../src/task/index.ts";
+import {
+  createLocalTaskOps,
+  createTestRequestHandler as createRequestHandler,
+  mockBridgeStubs,
+} from "./fixtures.ts";
 import type { ConfigOption, AgentEvent } from "../src/types.ts";
-import { mockBridgeStubs } from "./fixtures.ts";
 
 function makeRequest(
   port: number,
@@ -108,6 +111,7 @@ function createMockBridge(nextId = "mock-task-1") {
         return opt;
       });
     },
+    probeConfigOptions: async () => [],
   };
 }
 
@@ -141,10 +145,30 @@ describe("Task REST API", () => {
     bodyReadStarted = new Promise<string>((resolve) => {
       markBodyReadStarted = resolve;
     });
-
-    const handler = createRequestHandler({
+    const attachmentSecret = Buffer.alloc(32, 7);
+    const taskOps = createLocalTaskOps({
       store,
       tasks,
+      attachmentSecret,
+      bashOutputLimit: 1_048_576,
+      broadcast: (event) => {
+        broadcastEvents.push(event);
+      },
+      remote: {
+        async create() {
+          throw new Error("unexpected remote create");
+        },
+      },
+      broadcastConfigUpdate: (event) => {
+        broadcastEvents.push(event);
+      },
+    });
+
+    const handler = createRequestHandler({
+      attachmentSecret,
+      store,
+      tasks,
+      taskOps,
       onRequestBodyReadStart: (url) => {
         markBodyReadStarted(url);
       },
@@ -494,7 +518,39 @@ describe("Task REST API", () => {
       assert.equal(body.parentId, rootId);
     });
 
-    it("rejects an unknown parent task with 400", async () => {
+    it("rejects an agent@host string at the REST create boundary", async () => {
+      const rootId = store.ensureRootTask(tmpDir).id;
+      const res = await makeRequest(
+        port,
+        "POST",
+        "/api/v1/tasks",
+        JSON.stringify({
+          parentId: rootId,
+          agentId: "test-agent@owner",
+        }),
+      );
+      assert.equal(res.status, 400);
+      assert.match(res.body, /bare agent id/);
+    });
+
+    it("validates create agent and host as strings at REST entry", async () => {
+      const rootId = store.ensureRootTask(tmpDir).id;
+      for (const [field, value] of [
+        ["agentId", 42],
+        ["host", 42],
+      ] as const) {
+        const res = await makeRequest(
+          port,
+          "POST",
+          "/api/v1/tasks",
+          JSON.stringify({ parentId: rootId, [field]: value }),
+        );
+        assert.equal(res.status, 400);
+        assert.match(res.body, new RegExp(`${field} must be a string`));
+      }
+    });
+
+    it("rejects an unknown parent task with 404 task_not_routed", async () => {
       const res = await makeRequest(
         port,
         "POST",
@@ -502,8 +558,11 @@ describe("Task REST API", () => {
         JSON.stringify({ parentId: "no-such-task" }),
       );
 
-      assert.equal(res.status, 400);
-      assert.match(res.body, /Parent task not found/);
+      assert.equal(res.status, 404);
+      assert.deepEqual(JSON.parse(res.body), {
+        error: "Task not found",
+        code: "task_not_routed",
+      });
       assert.deepEqual(store.listTasks(), []);
     });
 
@@ -556,8 +615,7 @@ describe("Task REST API", () => {
       assert.equal(body.cwd, tmpDir);
     });
 
-    it("creates a task inheriting from another", async () => {
-      // Create first task to inherit from
+    it("rejects retired inheritFromTaskId field on create", async () => {
       const res1 = await makeRequest(port, "POST", "/api/v1/tasks", "{}");
       const s1 = JSON.parse(res1.body);
 
@@ -567,9 +625,8 @@ describe("Task REST API", () => {
         "/api/v1/tasks",
         JSON.stringify({ inheritFromTaskId: s1.id }),
       );
-      assert.equal(res2.status, 201);
-      const s2 = JSON.parse(res2.body);
-      assert.notEqual(s2.id, s1.id);
+      assert.equal(res2.status, 400);
+      assert.match(res2.body, /inheritFromTaskId/);
     });
 
     it("creates a task with source field", async () => {
@@ -682,6 +739,7 @@ describe("Task REST API", () => {
     it("returns 503 when bridge is not ready", async () => {
       // Create handler with no bridge
       const handler = createRequestHandler({
+        attachmentSecret: Buffer.alloc(32, 7),
         store,
         tasks: createTaskManager(store, tmpDir, tmpDir),
         publicDir,
@@ -834,10 +892,7 @@ describe("Task REST API", () => {
       assert.deepEqual(mockBridge.retireCalls, ["agent-old"]);
     });
 
-    it("rotates a legacy cwd in place instead of folding it", async () => {
-      // A task stored with `..` before this build ran in the directory the old
-      // rule named; compaction and bare `/clear` name no new directory, so the
-      // stored spelling must survive them.
+    it("folds a stored cwd through resolveTaskCwd on rotation", async () => {
       mkdirSync(join(tmpDir, "y"), { recursive: true });
       mkdirSync(join(tmpDir, "x"), { recursive: true });
       symlinkSync(join("..", "y"), join(tmpDir, "x", "link"));
@@ -855,13 +910,10 @@ describe("Task REST API", () => {
       );
 
       assert.equal(res.status, 200);
-      assert.equal(store.getTask("s1")?.cwd, legacy);
+      assert.equal(store.getTask("s1")?.cwd, `${tmpDir}/x`);
     });
 
-    it("rotates a legacy relative cwd without refusing the request", async () => {
-      // The old `/clear <relative>` pass-through could store a relative row. It
-      // is not a reason to make that task impossible to compact. `test/` exists
-      // relative to the process cwd, which is how such a row resolves at all.
+    it("refuses a stored relative cwd instead of silently resolving it", async () => {
       store.createTask("s1", tmpDir, "auto", "test-agent", "agent-old");
       (store as any).db
         .prepare("UPDATE tasks SET cwd = ? WHERE id = ?")
@@ -874,7 +926,7 @@ describe("Task REST API", () => {
         JSON.stringify({}),
       );
 
-      assert.equal(res.status, 200);
+      assert.equal(res.status, 400);
       assert.equal(store.getTask("s1")?.cwd, "test");
     });
 
@@ -1016,10 +1068,10 @@ describe("Task REST API", () => {
       assert.equal(store.getAgentSessionId("s1"), "mock-task-1");
       assert.ok(
         broadcastEvents.some(
-          (event) =>
-            event.type === "assistant_message" &&
-            event.taskId === "s1" &&
-            event.text === "summary of the current work",
+          (event: any) =>
+            event.feed === "s1" &&
+            event.data?.type === "assistant_message" &&
+            JSON.parse(event.data.data).text === "summary of the current work",
         ),
       );
       assert.ok(broadcastEvents.some((event) => event.type === "task_created"));
@@ -1257,6 +1309,19 @@ describe("Task REST API", () => {
       assert.ok(Array.isArray(body.configOptions));
     });
 
+    it("does not warm or write config on a default detail read", async () => {
+      store.createTask("stored-only", tmpDir, "auto", "test-agent");
+      store["db"]
+        .prepare("UPDATE tasks SET model = ? WHERE id = ?")
+        .run('["provider","model"]', "stored-only");
+
+      const res = await makeRequest(port, "GET", "/api/v1/tasks/stored-only");
+
+      assert.equal(res.status, 200);
+      assert.equal(tasks.liveTasks.has("stored-only"), false);
+      assert.equal(store.getTask("stored-only")?.model, '["provider","model"]');
+    });
+
     it("resolves the Root by its id and 404s unknown/legacy ids", async () => {
       const rootId = store.ensureRootTask(tmpDir).id;
       store.attachAgentSession(rootId, "test-agent", "agent-root");
@@ -1289,11 +1354,15 @@ describe("Task REST API", () => {
       assert.equal(JSON.parse(res.body).parentId, store.rootTaskId);
     });
 
-    it("auto-resumes a non-live task", async () => {
+    it("explicitly warms a non-live task", async () => {
       // Create a task directly in store (not in liveTasks)
       store.createTask("stored-only", tmpDir, "auto", "test-agent");
 
-      const res = await makeRequest(port, "GET", "/api/v1/tasks/stored-only");
+      const res = await makeRequest(
+        port,
+        "GET",
+        "/api/v1/tasks/stored-only?warm=1",
+      );
       assert.equal(res.status, 200);
       const body = JSON.parse(res.body);
       assert.equal(body.id, "stored-only");
@@ -1314,7 +1383,11 @@ describe("Task REST API", () => {
         promptCalls++;
       };
 
-      const res = await makeRequest(port, "GET", "/api/v1/tasks/interrupted");
+      const res = await makeRequest(
+        port,
+        "GET",
+        "/api/v1/tasks/interrupted?warm=1",
+      );
       assert.equal(res.status, 200);
       await new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -1343,7 +1416,7 @@ describe("Task REST API", () => {
       const detail = await makeRequest(
         port,
         "GET",
-        "/api/v1/tasks/stored-only",
+        "/api/v1/tasks/stored-only?warm=1",
       );
       assert.equal(detail.status, 200);
       // A read does not wait for the restore: the response is immediate and
@@ -1352,7 +1425,7 @@ describe("Task REST API", () => {
       const first = await makeRequest(
         port,
         "GET",
-        "/api/v1/tasks/stored-only/snapshot",
+        "/api/v1/tasks/stored-only/snapshot?warm=1",
       );
       assert.deepEqual(
         JSON.parse(first.body).agentCommands.commands,
@@ -1367,7 +1440,7 @@ describe("Task REST API", () => {
         const next = await makeRequest(
           port,
           "GET",
-          "/api/v1/tasks/stored-only/snapshot",
+          "/api/v1/tasks/stored-only/snapshot?warm=1",
         );
         commands = JSON.parse(next.body).agentCommands.commands;
         if (commands.length > 0) break;
@@ -1529,6 +1602,7 @@ describe("Task REST API", () => {
       );
       // No bridge is attached, so Root cannot be rebuilt.
       const handler = createRequestHandler({
+        attachmentSecret: Buffer.alloc(32, 7),
         store,
         tasks: createTaskManager(store, tmpDir, tmpDir),
         publicDir,
@@ -1593,6 +1667,7 @@ describe("Task REST API", () => {
         async loadSession() {
           throw new Error("loadSession should not be called");
         },
+        probeConfigOptions: async () => [],
       });
 
       const res = await makeRequest(port, "DELETE", `/api/v1/tasks/${rootId}`);
@@ -1716,7 +1791,7 @@ describe("Task REST API", () => {
       const res = await makeRequest(
         port,
         "PUT",
-        `/api/v1/tasks/${id}/model`,
+        `/api/v1/tasks/${id}/config/model`,
         JSON.stringify({ value: "claude-haiku" }),
       );
       assert.equal(res.status, 200);
@@ -1731,7 +1806,7 @@ describe("Task REST API", () => {
       const res = await makeRequest(
         port,
         "PUT",
-        `/api/v1/tasks/${id}/mode`,
+        `/api/v1/tasks/${id}/config/mode`,
         JSON.stringify({ value: "agent#autopilot" }),
       );
       assert.equal(res.status, 200);
@@ -1769,7 +1844,7 @@ describe("Task REST API", () => {
       await makeRequest(
         port,
         "PUT",
-        `/api/v1/tasks/${id}/model`,
+        `/api/v1/tasks/${id}/config/model`,
         JSON.stringify({ value: "claude-haiku" }),
       );
       const update = broadcastEvents.find(
@@ -1782,7 +1857,7 @@ describe("Task REST API", () => {
       const res = await makeRequest(
         port,
         "PUT",
-        "/api/v1/tasks/nonexistent/model",
+        "/api/v1/tasks/nonexistent/config/model",
         JSON.stringify({ value: "x" }),
       );
       assert.equal(res.status, 404);
@@ -1795,7 +1870,7 @@ describe("Task REST API", () => {
       const res = await makeRequest(
         port,
         "PUT",
-        `/api/v1/tasks/${id}/model`,
+        `/api/v1/tasks/${id}/config/model`,
         "{}",
       );
       assert.equal(res.status, 400);
@@ -1808,7 +1883,7 @@ describe("Task REST API", () => {
       const res = await makeRequest(
         port,
         "PUT",
-        `/api/v1/tasks/${id}/model`,
+        `/api/v1/tasks/${id}/config/model`,
         "not-json",
       );
       assert.equal(res.status, 400);
@@ -1817,6 +1892,7 @@ describe("Task REST API", () => {
     it("returns 503 when bridge is not ready", async () => {
       store.createTask("no-bridge", tmpDir, "auto", "test-agent");
       const handler = createRequestHandler({
+        attachmentSecret: Buffer.alloc(32, 7),
         store,
         tasks: createTaskManager(store, tmpDir, tmpDir),
         publicDir,
@@ -1835,7 +1911,7 @@ describe("Task REST API", () => {
       const res = await makeRequest(
         p2,
         "PUT",
-        "/api/v1/tasks/no-bridge/model",
+        "/api/v1/tasks/no-bridge/config/model",
         JSON.stringify({ value: "x" }),
       );
       assert.equal(res.status, 503);
@@ -2040,35 +2116,12 @@ describe("Task REST API", () => {
   });
 
   describe("streaming buffer flush on events endpoint", () => {
-    it("flushes pending thinking buffer and signals streaming", async () => {
-      const createRes = await makeRequest(port, "POST", "/api/v1/tasks", "{}");
-      const taskId = JSON.parse(createRes.body).id;
-      // Simulate agent mid-thinking: buffer has unflushed content
-      tasks.appendThinking(taskId, "partial thought");
-
-      const res = await makeRequest(
-        port,
-        "GET",
-        `/api/v1/tasks/${taskId}/events`,
-      );
-      const body = JSON.parse(res.body);
-      assert.equal(body.streaming.thinking, true);
-      assert.equal(body.streaming.assistant, false);
-      // The flushed thinking event should be in the events list
-      const thinkingEvt = body.events.find(
-        (e: { type: string }) => e.type === "thinking",
-      );
-      assert.ok(thinkingEvt, "should include flushed thinking event");
-      const data = JSON.parse(thinkingEvt.data);
-      assert.equal(data.text, "partial thought");
-      // Buffer should be empty after flush
-      assert.equal(tasks.thinkingBuffers.has(taskId), false);
-    });
-
-    it("flushes pending assistant buffer and signals streaming", async () => {
+    it("leaves pending buffers and seq untouched by default", async () => {
       const createRes = await makeRequest(port, "POST", "/api/v1/tasks", "{}");
       const taskId = JSON.parse(createRes.body).id;
       tasks.appendAssistant(taskId, "partial reply");
+      const beforeEvents = store.getEvents(taskId).length;
+      const beforeSeq = store.getLastEventSeq(taskId);
 
       const res = await makeRequest(
         port,
@@ -2076,90 +2129,76 @@ describe("Task REST API", () => {
         `/api/v1/tasks/${taskId}/events`,
       );
       const body = JSON.parse(res.body);
-      assert.equal(body.streaming.thinking, false);
-      assert.equal(body.streaming.assistant, true);
-      const msgEvt = body.events.find(
-        (e: { type: string }) => e.type === "assistant_message",
+
+      assert.equal(res.status, 200);
+      assert.equal(store.getEvents(taskId).length, beforeEvents);
+      assert.equal(store.getLastEventSeq(taskId), beforeSeq);
+      assert.equal(
+        tasks.getStreamingSnapshot(taskId).assistant?.text,
+        "partial reply",
       );
-      assert.ok(msgEvt, "should include flushed assistant_message event");
-      assert.equal(tasks.assistantBuffers.has(taskId), false);
+      assert.equal(body.streaming, undefined);
     });
 
-    it("returns streaming false when no buffers are pending", async () => {
+    it("GET /events?flush=1 is a pure read and does not flush buffers or advance seq", async () => {
       const createRes = await makeRequest(port, "POST", "/api/v1/tasks", "{}");
       const taskId = JSON.parse(createRes.body).id;
-      store.saveEvent(
-        taskId,
-        "user_message",
-        { text: "hi" },
-        { from_ref: "user" },
-      );
+      tasks.appendThinking(taskId, "partial thought");
+      tasks.appendAssistant(taskId, "partial reply");
+      const beforeSeq = store.getLastEventSeq(taskId);
 
       const res = await makeRequest(
         port,
         "GET",
-        `/api/v1/tasks/${taskId}/events`,
+        `/api/v1/tasks/${taskId}/events?flush=1`,
       );
       const body = JSON.parse(res.body);
-      assert.equal(body.streaming.thinking, false);
-      assert.equal(body.streaming.assistant, false);
+      assert.equal(res.status, 200);
+      assert.equal(store.getLastEventSeq(taskId), beforeSeq);
+      assert.equal(body.streaming, undefined);
+      assert.equal(
+        tasks.getStreamingSnapshot(taskId).thinking?.text,
+        "partial thought",
+      );
+      assert.equal(
+        tasks.getStreamingSnapshot(taskId).assistant?.text,
+        "partial reply",
+      );
     });
 
-    it("does not signal streaming for empty buffers", async () => {
+    it("GET /snapshot returns streaming watermark and active buffers without flushing", async () => {
       const createRes = await makeRequest(port, "POST", "/api/v1/tasks", "{}");
       const taskId = JSON.parse(createRes.body).id;
-      tasks.assistantBuffers.set(taskId, "");
-      tasks.thinkingBuffers.set(taskId, "");
+      const beforeSeq = store.getLastEventSeq(taskId);
 
-      const res = await makeRequest(
-        port,
-        "GET",
-        `/api/v1/tasks/${taskId}/events`,
+      const emptySnap = JSON.parse(
+        (await makeRequest(port, "GET", `/api/v1/tasks/${taskId}/snapshot`))
+          .body,
       );
-      const body = JSON.parse(res.body);
+      assert.equal(typeof emptySnap.streaming.epoch, "string");
+      assert.equal(emptySnap.streaming.lastSegmentId, 0);
+      assert.equal(emptySnap.streaming.thinking, undefined);
+      assert.equal(emptySnap.streaming.assistant, undefined);
 
-      assert.deepEqual(body.streaming, {
-        thinking: false,
-        assistant: false,
+      tasks.appendThinking(taskId, "partial thought");
+      tasks.appendAssistant(taskId, "partial reply");
+      const snap = JSON.parse(
+        (await makeRequest(port, "GET", `/api/v1/tasks/${taskId}/snapshot`))
+          .body,
+      );
+      assert.equal(store.getLastEventSeq(taskId), beforeSeq);
+      assert.equal(snap.streaming.epoch, emptySnap.streaming.epoch);
+      assert.equal(snap.streaming.lastSegmentId, 2);
+      assert.deepEqual(snap.streaming.thinking, {
+        segmentId: 1,
+        endOffset: "partial thought".length,
+        text: "partial thought",
       });
-      assert.equal(tasks.assistantBuffers.has(taskId), false);
-      assert.equal(tasks.thinkingBuffers.has(taskId), false);
-    });
-
-    it("keeps an active stream open when its pending buffer is empty", async () => {
-      const createRes = await makeRequest(port, "POST", "/api/v1/tasks", "{}");
-      const taskId = JSON.parse(createRes.body).id;
-      store.saveEvent(
-        taskId,
-        "user_message",
-        { text: "question" },
-        { from_ref: "user" },
-      );
-      store.saveEvent(
-        taskId,
-        "assistant_message",
-        { text: "partial reply" },
-        { from_ref: "agent" },
-      );
-      tasks.assistantBuffers.set(taskId, "");
-      tasks.state.patch(taskId, {
-        runtime: {
-          streaming: { thinking: false, assistant: true },
-        },
+      assert.deepEqual(snap.streaming.assistant, {
+        segmentId: 2,
+        endOffset: "partial reply".length,
+        text: "partial reply",
       });
-
-      const res = await makeRequest(
-        port,
-        "GET",
-        `/api/v1/tasks/${taskId}/events`,
-      );
-      const body = JSON.parse(res.body);
-
-      assert.deepEqual(body.streaming, {
-        thinking: false,
-        assistant: true,
-      });
-      assert.equal(tasks.assistantBuffers.has(taskId), false);
     });
   });
 });

@@ -54,7 +54,7 @@ describe("shared task navigation", () => {
       if (url === "/api/v1/messages/retry/consume") {
         return response({ error: "Unavailable" }, 500);
       }
-      if (url === "/api/v1/tasks/message-task") {
+      if (url === "/api/v1/tasks/message-task?warm=1") {
         return response({
           id: "message-task",
           cwd: "/tmp",
@@ -64,7 +64,7 @@ describe("shared task navigation", () => {
       }
       if (url.startsWith("/api/v1/tasks/message-task/events?limit=")) {
         if (delayedHistory) return delayedHistory;
-        return response({ events: [], streaming: {} });
+        return response({ events: [] });
       }
       if (url === "/api/v1/tasks/message-task/snapshot") {
         if (delayedSnapshot) {
@@ -78,7 +78,7 @@ describe("shared task navigation", () => {
           runtime: { busy: null },
         });
       }
-      if (url === "/api/v1/tasks/back-task") {
+      if (url === "/api/v1/tasks/back-task?warm=1") {
         return response({
           id: "back-task",
           cwd: "/tmp",
@@ -87,7 +87,7 @@ describe("shared task navigation", () => {
         });
       }
       if (url.startsWith("/api/v1/tasks/back-task/events?limit=")) {
-        return response({ events: [], streaming: {} });
+        return response({ events: [] });
       }
       if (url === "/api/v1/tasks/back-task/snapshot") {
         return response({
@@ -115,7 +115,7 @@ describe("shared task navigation", () => {
     assert.equal(location.hash, "#back-task");
     assert.equal(state.pendingNavigationTaskId, null);
     assert.ok(
-      fetchCalls.some((c) => c.url === "/api/v1/tasks/back-task"),
+      fetchCalls.some((c) => c.url === "/api/v1/tasks/back-task?warm=1"),
       "the previous task is reloaded",
     );
   });
@@ -148,7 +148,7 @@ describe("shared task navigation", () => {
         text: async () => JSON.stringify(body),
         json: async () => body,
       });
-      if (url === `/api/v1/tasks/${rootId}`) {
+      if (url === `/api/v1/tasks/${rootId}?warm=1`) {
         observations.push(location.hash);
         return response({
           id: rootId,
@@ -307,7 +307,7 @@ describe("shared task navigation", () => {
       if (url === "/api/v1/messages/fast/consume") {
         return response({ taskId: "fast-task", alreadyConsumed: false });
       }
-      if (url === "/api/v1/tasks/fast-task") {
+      if (url === "/api/v1/tasks/fast-task?warm=1") {
         return response({
           id: "fast-task",
           cwd: "/fast",
@@ -315,7 +315,7 @@ describe("shared task navigation", () => {
           configOptions: [],
         });
       }
-      if (url === "/api/v1/tasks/fast-task/events?limit=500") {
+      if (url === "/api/v1/tasks/fast-task/events?flush=1&limit=500") {
         return response({ events: [], streaming: {} });
       }
       if (url === "/api/v1/tasks/fast-task/snapshot") {
@@ -326,7 +326,7 @@ describe("shared task navigation", () => {
           runtime: { busy: null },
         });
       }
-      if (url.startsWith("/api/beta/clients/")) return response({});
+      if (url.startsWith("/api/v1/clients/")) return response({});
       throw new Error(`Unexpected fetch: ${url}`);
     }) as typeof fetch;
 
@@ -520,7 +520,7 @@ describe("shared task navigation", () => {
     const response = (body: unknown) =>
       new Response(JSON.stringify(body), { status: 200 });
     globalThis.fetch = (async (url: string, init?: RequestInit) => {
-      if (url === "/api/v1/tasks/message-task") {
+      if (url === "/api/v1/tasks/message-task?warm=1") {
         return response({
           id: "message-task",
           cwd: "/old",
@@ -528,7 +528,7 @@ describe("shared task navigation", () => {
           configOptions: [],
         });
       }
-      if (url === "/api/v1/tasks/message-task/events?limit=500") {
+      if (url === "/api/v1/tasks/message-task/events?flush=1&limit=500") {
         return historyResponse;
       }
       if (url.split("?")[0] === "/api/v1/tasks" && init?.method === "POST") {
@@ -622,15 +622,21 @@ describe("shared task navigation", () => {
     history.replaceState(null, "", "/?message=retry");
 
     const first = await navigation.processStartupMessageIntent();
+    const afterFirstCount = fetchCalls.filter(
+      (call) => call.url === "/api/v1/messages/retry/consume",
+    ).length;
     const second = await navigation.processStartupMessageIntent();
 
     assert.equal(first, "retryable-error");
     assert.equal(second, "ignored");
     assert.equal(location.search, "?message=retry");
+    // sendSyncRequest retries 503 with built-in write preset (1 + 2 retries),
+    // and the second processStartupMessageIntent call does not issue any more.
+    assert.equal(afterFirstCount, 3);
     assert.equal(
       fetchCalls.filter((call) => call.url === "/api/v1/messages/retry/consume")
         .length,
-      1,
+      afterFirstCount,
     );
   });
 });

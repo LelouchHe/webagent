@@ -325,7 +325,8 @@ describe("state", () => {
       assert.equal(calls[0].url, "/api/v1/tasks");
       assert.equal(calls[0].init!.method, "POST");
       const body = JSON.parse(calls[0].init!.body as string);
-      assert.equal(body.inheritFromTaskId, "existing-id");
+      assert.equal(body.parentId, "existing-id");
+      assert.equal(body.inheritFromTaskId, undefined);
     });
 
     it("creates a task with custom cwd", async () => {

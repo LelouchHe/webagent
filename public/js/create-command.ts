@@ -12,8 +12,140 @@ import * as api from "./api.ts";
 import { HTTP_STATUS } from "../../src/http-status.ts";
 import { getDefaultAgentId } from "./agent-directory.ts";
 
+const AGENT_ID_PATTERN = /^[a-z0-9][a-z0-9-]*$/;
+
 export type ParsedCoordinate =
-  { agentId: null; cwd: string } | { agentId: string; cwd: string };
+  | { agentId: null; host: null; cwd: string }
+  | { agentId: string; host: null; cwd: string }
+  | { agentId: string | null; host: string; cwd: string };
+
+function isAbsoluteOrHomePath(raw: string): boolean {
+  return (
+    raw.startsWith("/") ||
+    /^[A-Za-z]:[\\/]/.test(raw) ||
+    raw === "~" ||
+    raw.startsWith("~/") ||
+    raw.startsWith("~\\")
+  );
+}
+
+function isUnsupportedTildeUser(raw: string): boolean {
+  return (
+    raw.startsWith("~") &&
+    raw !== "~" &&
+    !raw.startsWith("~/") &&
+    !raw.startsWith("~\\")
+  );
+}
+
+export type CrossHostPathVerdict =
+  { ok: true; folded: string } | { ok: false; error: string; hint: string };
+
+/**
+ * Validate and fold a non-empty path addressed to another host. Shared by
+ * directory completion, menu warnings, and submit precheck.
+ */
+export function validateCrossHostPath(
+  rawPath: string,
+  host: string,
+): CrossHostPathVerdict {
+  const trimmed = rawPath.trim();
+  if (isUnsupportedTildeUser(trimmed)) {
+    return {
+      ok: false,
+      error: "Unsupported ~user expansion",
+      hint: "Unsupported ~user expansion",
+    };
+  }
+  if (!isAbsoluteOrHomePath(trimmed)) {
+    return {
+      ok: false,
+      error: `Use an absolute path (/…) or home path (~/…) on @${host}`,
+      hint: `use /… or ~/… on @${host}`,
+    };
+  }
+  return { ok: true, folded: foldCwdPath(trimmed) };
+}
+
+export const TASK_NOT_ROUTED_MESSAGE = "source task is no longer reachable";
+
+export function isTaskNotRoutedError(err: unknown): boolean {
+  return (
+    err instanceof api.ApiError &&
+    err.status === HTTP_STATUS.NOT_FOUND &&
+    err.code === "task_not_routed"
+  );
+}
+
+/**
+ * Detect a partially typed host coordinate before `:` (e.g. `@`, `@web`,
+ * `pi@`, `pi@web`) so `/new` and `+` can offer host completion.
+ */
+export function parsePartialHostCoordinate(
+  rawRemainder: string,
+): { agentId: string | null; hostQuery: string } | null {
+  const trimmed = rawRemainder.trim();
+  if (
+    !trimmed ||
+    /\s/u.test(trimmed) ||
+    trimmed.startsWith("./") ||
+    trimmed.startsWith("/") ||
+    trimmed.startsWith("~") ||
+    trimmed.includes(":")
+  ) {
+    return null;
+  }
+  const atIdx = trimmed.indexOf("@");
+  if (atIdx === -1) return null;
+  const agentPart = trimmed.slice(0, atIdx);
+  const hostQuery = trimmed.slice(atIdx + 1);
+  if (hostQuery.includes("@")) return null;
+  if (agentPart !== "" && !AGENT_ID_PATTERN.test(agentPart)) return null;
+  return { agentId: agentPart || null, hostQuery };
+}
+
+/**
+ * Whether a raw coordinate field has a plausible `<agent>:` or `<agent>@<host>:`
+ * prefix that requires N's agents or hosts to disambiguate from a plain path.
+ * Plain paths like `/work/release:old` or `C:/repo` return `"none"`.
+ */
+export function coordinateLookupNeed(
+  rawRemainder: string,
+): "none" | "agents" | "hosts" {
+  const token = firstToken(rawRemainder);
+  if (!token || token.text.startsWith("./")) return "none";
+  const colon = token.text.indexOf(":");
+  if (colon === -1) return "none";
+  const prefix = token.text.slice(0, colon);
+  const atIdx = prefix.indexOf("@");
+  if (atIdx !== -1) {
+    const agentPart = prefix.slice(0, atIdx);
+    const hostPart = prefix.slice(atIdx + 1);
+    if (
+      hostPart.length > 0 &&
+      !hostPart.includes("@") &&
+      !hostPart.includes("/") &&
+      (agentPart === "" || AGENT_ID_PATTERN.test(agentPart))
+    ) {
+      return "hosts";
+    }
+    return "none";
+  }
+  return AGENT_ID_PATTERN.test(prefix) ? "agents" : "none";
+}
+
+/**
+ * Whether a raw `/clear` argument begins with `@<host>` host syntax, with or
+ * without a following `:`. `<host>` must be a valid host id, so a relative
+ * path such as `@scope/pkg` stays a path; `./@name` is always a local path.
+ */
+export function startsWithBareHostSyntax(rawRemainder: string): boolean {
+  const token = firstToken(rawRemainder);
+  if (!token?.text.startsWith("@")) return false;
+  const colon = token.text.indexOf(":");
+  const host = token.text.slice(1, colon === -1 ? undefined : colon);
+  return AGENT_ID_PATTERN.test(host);
+}
 
 /**
  * Locate the first token of a raw remainder without touching anything after
@@ -32,61 +164,56 @@ function firstToken(
 }
 
 /**
- * Read a raw cwd remainder as `<agent>:<cwd>`.
+ * Read a raw cwd remainder as `<agent>:<cwd>`, `<agent>@<host>:<cwd>`, or
+ * `@<host>:<cwd>`.
  *
- * A colon is the only marker: with one the prefix must name a configured agent
- * exactly (lowercase, no folding) and everything after it is the cwd, byte for
- * byte; without one the whole remainder is a path. An unknown prefix is a
- * path, never a "not configured agent" error — paths are unbounded and the
- * disambiguation for a real directory that looks like a coordinate is `./`.
+ * A colon is the only marker:
+ * - `./` always parses as a path.
+ * - With `@` before `:`, `<host>` must be in `hosts` and `<agent>` (if
+ *   present) must match the agent id format; existence on the target host is
+ *   checked against that host's directory.
+ * - Without `@`, `<agent>` must name a configured agent in `agents`.
+ * - Anything else is a plain path.
  */
 export function parseCoordinate(
   rawRemainder: string,
   agents: readonly string[],
+  hosts: readonly string[] = [],
 ): ParsedCoordinate {
   const token = firstToken(rawRemainder);
-  if (!token) return { agentId: null, cwd: rawRemainder };
-  if (token.text.startsWith("./")) return { agentId: null, cwd: rawRemainder };
+  if (!token) return { agentId: null, host: null, cwd: rawRemainder };
+  if (token.text.startsWith("./")) {
+    return { agentId: null, host: null, cwd: rawRemainder };
+  }
   const colon = token.text.indexOf(":");
-  if (colon === -1) return { agentId: null, cwd: rawRemainder };
+  if (colon === -1) return { agentId: null, host: null, cwd: rawRemainder };
   const candidate = token.text.slice(0, colon);
+  const cwd = rawRemainder.slice(token.start + colon + 1);
+  const atIdx = candidate.indexOf("@");
+  if (atIdx !== -1) {
+    const agentPart = candidate.slice(0, atIdx);
+    const hostPart = candidate.slice(atIdx + 1);
+    if (
+      !hostPart.includes("@") &&
+      hosts.includes(hostPart) &&
+      (agentPart === "" || AGENT_ID_PATTERN.test(agentPart))
+    ) {
+      return {
+        agentId: agentPart || null,
+        host: hostPart,
+        cwd,
+      };
+    }
+    return { agentId: null, host: null, cwd: rawRemainder };
+  }
   if (!agents.includes(candidate)) {
-    return { agentId: null, cwd: rawRemainder };
+    return { agentId: null, host: null, cwd: rawRemainder };
   }
   return {
     agentId: candidate,
-    cwd: rawRemainder.slice(token.start + colon + 1),
+    host: null,
+    cwd,
   };
-}
-
-/** A settled coordinate resolved to the wire shape. Both entries state the
- *  directory, so the server never has to infer it from the request shape. */
-export interface CoordinateTarget {
-  agentId: string;
-  cwd: string;
-}
-
-/**
- * Resolve a settled coordinate's suffix for a request.
- *
- * Fidelity boundary: interior bytes are the path and travel verbatim, while
- * leading/trailing whitespace is only the separator the user typed. The empty
- * suffix test runs on the trimmed value, so `copilot: ` and `copilot:` are the
- * same request. The parser itself still reports the raw text; trimming happens
- * here, after parsing and before the request.
- *
- * An empty suffix is the directory the submitting task runs in, the same thing a
- * create with no path at all does, so the agent is the only thing a bare
- * `copilot:` changes. `resolveCreateCwd("")` also probes that directory, like
- * any other path.
- */
-export async function resolveCoordinateTarget(coordinate: {
-  agentId: string;
-  rawSuffix: string;
-}): Promise<CoordinateTarget | { error: string }> {
-  const resolved = await resolveCreateCwd(coordinate.rawSuffix.trim());
-  if ("error" in resolved) return resolved;
-  return { agentId: coordinate.agentId, cwd: resolved.cwd };
 }
 
 /**
@@ -101,8 +228,15 @@ export async function resolveCoordinateTarget(coordinate: {
 export function previewCreateCwd(
   rawRemainder: string,
   agents: readonly string[],
+  hosts: readonly string[] = [],
 ): string {
-  const coordinate = parseCoordinate(rawRemainder, agents);
+  const coordinate = parseCoordinate(rawRemainder, agents, hosts);
+  if (coordinate.host !== null) {
+    const prefix = `${coordinate.agentId ?? ""}@${coordinate.host}:`;
+    const trimmed = coordinate.cwd.trim();
+    if (trimmed === "") return prefix;
+    return `${prefix}${foldCwdPath(trimmed)}`;
+  }
   if (coordinate.agentId === null) return previewCwdDisplay(rawRemainder);
   return `${coordinate.agentId}:${previewCwdDisplay(coordinate.cwd)}`;
 }
@@ -181,41 +315,57 @@ export function previewCwdDisplay(rawCwd: string): string {
   }
 }
 
+export interface ResolveCreateCwdOptions {
+  base?: string | null;
+  address?: api.MachineAddress;
+  crossHost?: string | null;
+}
+
+function formatCwdProbeError(rawCwd: string, err: unknown): string {
+  if (isTaskNotRoutedError(err)) return TASK_NOT_ROUTED_MESSAGE;
+  if (err instanceof api.ApiError) {
+    if (err.status === HTTP_STATUS.NOT_FOUND) {
+      return `directory not found: '${rawCwd}'`;
+    }
+    return err.message;
+  }
+  const detail = err instanceof Error ? err.message : String(err);
+  return `could not check directory '${rawCwd}': ${detail}`;
+}
+
 /**
- * Resolve a create cwd — the `+` cwd remainder or the `/new` argument — to the
- * path that must actually be sent. A relative path resolves against the current
- * Task cwd, `~` passes through for the server to expand, and the directory must
- * already exist. Shared so `+` and both `/new` entry points cannot diverge.
+ * Resolve a create/clear cwd to the path that must actually be sent, and
+ * precheck that it exists as a directory on the target machine.
  */
 export async function resolveCreateCwd(
   rawCwd: string,
+  opts?: ResolveCreateCwdOptions,
 ): Promise<{ cwd: string } | { error: string }> {
-  const base = state.taskCwd ?? "";
+  const base =
+    opts?.base !== undefined ? (opts.base ?? "") : (state.taskCwd ?? "");
   let resolved: string;
-  try {
-    resolved =
-      rawCwd === "" ? base : foldCwdPath(resolveViewPath(rawCwd, base || null));
-  } catch (err) {
-    return { error: err instanceof Error ? err.message : String(err) };
+  if (opts?.crossHost) {
+    const verdict = validateCrossHostPath(rawCwd, opts.crossHost);
+    if (!verdict.ok) return { error: verdict.error };
+    resolved = verdict.folded;
+  } else {
+    try {
+      resolved =
+        rawCwd === ""
+          ? base
+          : foldCwdPath(resolveViewPath(rawCwd, base || null));
+    } catch (err) {
+      return { error: err instanceof Error ? err.message : String(err) };
+    }
   }
   if (resolved === "") return { error: "No active task cwd" };
   try {
-    const info = await api.getFileInfo(resolved);
+    const info = await api.getFileInfo(resolved, opts?.address);
     if (info.kind !== "dir") {
       return { error: `not a directory: '${rawCwd}'` };
     }
   } catch (err) {
-    // Only a definite 404 is "missing". A permission denial, a 5xx, a network
-    // failure, or the request timeout must not be reported as a missing
-    // directory: surface the real reason so the user can act on it.
-    if (err instanceof api.ApiError) {
-      if (err.status === HTTP_STATUS.NOT_FOUND) {
-        return { error: `directory not found: '${rawCwd}'` };
-      }
-      return { error: err.message };
-    }
-    const detail = err instanceof Error ? err.message : String(err);
-    return { error: `could not check directory '${rawCwd}': ${detail}` };
+    return { error: formatCwdProbeError(rawCwd, err) };
   }
   return { cwd: resolved };
 }

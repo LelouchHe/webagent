@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { SseManager } from "../../src/sse-manager.ts";
-import { Store } from "../../src/store.ts";
+import { Store } from "../../src/store/index.ts";
 import { TaskStateManager } from "../../src/task-state.ts";
 import { ExecutionAuthority } from "../../src/execution-authority.ts";
 
@@ -14,8 +14,8 @@ import {
   AgentUnavailableError,
   StaticAgentEnvironment,
 } from "../../src/agent-registry.ts";
-import { TaskManager } from "../../src/task-manager.ts";
-import { createRequestHandler } from "../../src/routes.ts";
+import { TaskManager } from "../../src/task/index.ts";
+import { createTestRequestHandler as createRequestHandler } from "../fixtures.ts";
 import type { ConfigOption } from "../../src/types.ts";
 import {
   createProfiledAgent,
@@ -185,6 +185,7 @@ export async function startHarness(
 
   const makeHandler = (): ReturnType<typeof createRequestHandler> =>
     createRequestHandler({
+      attachmentSecret: Buffer.alloc(32, 7),
       store,
       tasks: tasks!,
       sseManager: Object.assign(new SseManager(), { broadcast() {} }),

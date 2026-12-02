@@ -4,10 +4,10 @@ import http from "node:http";
 import { mkdtempSync, rmSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { Store } from "../src/store.ts";
-import { createTaskManager } from "../src/task-manager.ts";
-import type { TaskManager } from "../src/task-manager.ts";
-import { createRequestHandler } from "../src/routes.ts";
+import { Store } from "../src/store/index.ts";
+import { createTaskManager } from "../src/task/index.ts";
+import type { TaskManager } from "../src/task/index.ts";
+import { createTestRequestHandler as createRequestHandler } from "./fixtures.ts";
 import { PushService } from "../src/push-service.ts";
 import { ClientRegistry } from "../src/client-registry.ts";
 import { jpeg } from "./image-bytes.ts";
@@ -80,6 +80,7 @@ describe("HTTP routes", () => {
 
     store = new Store(tmpDir);
     const handler = createRequestHandler({
+      attachmentSecret: Buffer.alloc(32, 7),
       store,
       publicDir,
       dataDir: tmpDir,
@@ -312,14 +313,18 @@ describe("HTTP routes", () => {
     assert.equal(res.status, 404);
   });
 
-  it("GET /api/v1/tasks/:id/events returns events", async () => {
+  it("GET /api/v1/tasks/:id/events returns feed entries", async () => {
     store.createTask("s1", "/x", "auto", "test-agent");
     store.saveEvent("s1", "user_message", { text: "hi" }, { from_ref: "user" });
     const res = await makeRequest(port, "GET", "/api/v1/tasks/s1/events");
     assert.equal(res.status, 200);
     const body = JSON.parse(res.body);
     assert.equal(body.events.length, 1);
-    assert.deepEqual(body.streaming, { thinking: false, assistant: false });
+    assert.equal(body.events[0].feed, "s1");
+    assert.equal(body.events[0].pos, 1);
+    assert.equal(body.events[0].prev, 0);
+    assert.equal(body.events[0].data.type, "user_message");
+    assert.equal(body.streaming, undefined);
   });
 
   it("GET /api/v1/tasks/:id/events?after=N returns only new events", async () => {
@@ -341,7 +346,9 @@ describe("HTTP routes", () => {
     assert.equal(res.status, 200);
     const body = JSON.parse(res.body);
     assert.equal(body.events.length, 2);
-    assert.equal(body.events[0].seq, 2);
+    assert.equal(body.events[0].pos, 2);
+    assert.equal(body.events[0].prev, 1);
+    assert.equal(body.events[0].data.seq, 2);
   });
 
   it("GET /api/v1/tasks/:id/events?limit=N returns latest N events in ASC order", async () => {
@@ -363,9 +370,9 @@ describe("HTTP routes", () => {
     const body = JSON.parse(res.body);
     assert.equal(body.events.length, 3);
     // Should be the last 3, in ascending order
-    assert.equal(body.events[0].seq, 3);
-    assert.equal(body.events[1].seq, 4);
-    assert.equal(body.events[2].seq, 5);
+    assert.equal(body.events[0].pos, 3);
+    assert.equal(body.events[1].pos, 4);
+    assert.equal(body.events[2].pos, 5);
     assert.equal(body.total, 5);
     assert.equal(body.hasMore, true);
   });
@@ -387,7 +394,7 @@ describe("HTTP routes", () => {
       "/api/v1/tasks/s1/events?limit=3",
     );
     const body1 = JSON.parse(res1.body);
-    assert.equal(body1.events[0].seq, 8);
+    assert.equal(body1.events[0].pos, 8);
     assert.equal(body1.hasMore, true);
 
     // Get 3 before seq 8
@@ -398,8 +405,8 @@ describe("HTTP routes", () => {
     );
     const body2 = JSON.parse(res2.body);
     assert.equal(body2.events.length, 3);
-    assert.equal(body2.events[0].seq, 5);
-    assert.equal(body2.events[2].seq, 7);
+    assert.equal(body2.events[0].pos, 5);
+    assert.equal(body2.events[2].pos, 7);
     assert.equal(body2.hasMore, true);
 
     // Get 3 before seq 5
@@ -410,8 +417,8 @@ describe("HTTP routes", () => {
     );
     const body3 = JSON.parse(res3.body);
     assert.equal(body3.events.length, 3);
-    assert.equal(body3.events[0].seq, 2);
-    assert.equal(body3.events[2].seq, 4);
+    assert.equal(body3.events[0].pos, 2);
+    assert.equal(body3.events[2].pos, 4);
     assert.equal(body3.hasMore, true);
 
     // Get remaining before seq 2
@@ -422,7 +429,7 @@ describe("HTTP routes", () => {
     );
     const body4 = JSON.parse(res4.body);
     assert.equal(body4.events.length, 1);
-    assert.equal(body4.events[0].seq, 1);
+    assert.equal(body4.events[0].pos, 1);
     assert.equal(body4.hasMore, false);
   });
 
@@ -516,6 +523,7 @@ describe("Image upload", () => {
       store.createTask(sid, "/tmp", "auto", "test-agent");
     }
     const handler = createRequestHandler({
+      attachmentSecret: Buffer.alloc(32, 7),
       store,
       publicDir,
       dataDir: tmpDir,
@@ -756,6 +764,7 @@ describe("Push API routes", () => {
       clientRegistry: registry,
     });
     const handler = createRequestHandler({
+      attachmentSecret: Buffer.alloc(32, 7),
       store,
       publicDir,
       dataDir: tmpDir,
@@ -878,6 +887,7 @@ describe("Push API routes", () => {
   it("GET /api/beta/push/vapid-key returns 404 when no push service", async () => {
     // Create handler without pushService
     const handler2 = createRequestHandler({
+      attachmentSecret: Buffer.alloc(32, 7),
       store,
       publicDir,
       dataDir: tmpDir,
@@ -905,7 +915,7 @@ describe("Push API routes", () => {
   });
 });
 
-describe("POST /api/v1/bridge/reload", () => {
+describe("POST /api/v1/agents/reload", () => {
   let store: Store;
   let tmpDir: string;
   let publicDir: string;
@@ -938,6 +948,7 @@ describe("POST /api/v1/bridge/reload", () => {
     tasks = createTaskManager(store, tmpDir, tmpDir);
     tasks.attachExecutionBridge(mockBridge as never);
     const handler = createRequestHandler({
+      attachmentSecret: Buffer.alloc(32, 7),
       store,
       tasks,
       publicDir,
@@ -970,7 +981,7 @@ describe("POST /api/v1/bridge/reload", () => {
       restartCalled = true;
     };
 
-    const res = await makeRequest(port, "POST", "/api/v1/bridge/reload");
+    const res = await makeRequest(port, "POST", "/api/v1/agents/reload");
     assert.equal(res.status, 200);
     const body = JSON.parse(res.body);
     assert.equal(body.ok, true);
@@ -982,7 +993,7 @@ describe("POST /api/v1/bridge/reload", () => {
       throw new Error("agent crashed");
     };
 
-    const res = await makeRequest(port, "POST", "/api/v1/bridge/reload");
+    const res = await makeRequest(port, "POST", "/api/v1/agents/reload");
     assert.equal(res.status, 500);
     const body = JSON.parse(res.body);
     assert.ok(body.error.includes("agent crashed"));
@@ -998,7 +1009,7 @@ describe("POST /api/v1/bridge/reload", () => {
     const res = await makeRequest(
       port,
       "POST",
-      "/api/v1/bridge/reload",
+      "/api/v1/agents/reload",
       JSON.stringify({ taskId: "task-a" }),
     );
     assert.equal(res.status, 200);
@@ -1023,7 +1034,7 @@ describe("POST /api/v1/bridge/reload", () => {
     const res = await makeRequest(
       port,
       "POST",
-      "/api/v1/bridge/reload",
+      "/api/v1/agents/reload",
       JSON.stringify({ taskId: "retired-task" }),
     );
     // A removed owner is replaced implicitly, so the reload targets the agent
@@ -1043,7 +1054,7 @@ describe("POST /api/v1/bridge/reload", () => {
     const res = await makeRequest(
       port,
       "POST",
-      "/api/v1/bridge/reload",
+      "/api/v1/agents/reload",
       JSON.stringify({ taskId: "unbound-task" }),
     );
     assert.equal(res.status, 409);
@@ -1053,12 +1064,13 @@ describe("POST /api/v1/bridge/reload", () => {
   it("returns 409 when already reloading", async () => {
     mockBridge.reloading = true;
 
-    const res = await makeRequest(port, "POST", "/api/v1/bridge/reload");
+    const res = await makeRequest(port, "POST", "/api/v1/agents/reload");
     assert.equal(res.status, 409);
   });
 
   it("returns 503 when bridge is not available", async () => {
     const handler = createRequestHandler({
+      attachmentSecret: Buffer.alloc(32, 7),
       store,
       tasks: createTaskManager(store, tmpDir, tmpDir),
       publicDir,
@@ -1072,7 +1084,7 @@ describe("POST /api/v1/bridge/reload", () => {
     );
     const port2 = (server2.address() as { port: number }).port;
 
-    const res = await makeRequest(port2, "POST", "/api/v1/bridge/reload");
+    const res = await makeRequest(port2, "POST", "/api/v1/agents/reload");
     assert.equal(res.status, 503);
 
     await new Promise<void>((resolve) =>

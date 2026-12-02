@@ -4,6 +4,18 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### ⚠️ BREAKING
+
+- **Back up and reset storage before upgrading.** This release changes the SQLite schema. Stop WebAgent, back up the configured `data_dir`, and move the old database out of the way before starting the new version. Startup neither detects nor migrates old schemas and can modify an old database before failing. See the [pre-1.0 reset policy](docs/schema.md#pre-10-reset-policy).
+- **Replace `host`-scope peer tokens and remove `read`-scope tokens.** The supported token scopes are `admin` and `api`; unknown stored scopes are rejected during startup. Upgrade connected instances together and follow the [peer credential cutover](docs/architecture/multi-host.md#credential-cutover).
+
+### Changed
+
+- **REST task reads no longer infer warm or flush side effects.** `GET /api/v1/tasks/:id` and `/snapshot` warm only with `warm=1`; `GET /api/v1/tasks/:id/events` flushes only with `flush=1`. Update external integrations that relied on implicit warming, buffer persistence, event-sequence advances, or detail-read model canonicalization. The browser sends the flags itself where they are consumed, so its visible behavior is unchanged.
+- **Unified HTTP `X-Client-Op-Id` idempotency (`ops` table) replacing `client_ops`.** The new `ops` table retains HTTP entries for 24 hours and covers all `/api/**` writes (`POST`/`PUT`/`PATCH`/`DELETE`) except three fact-based routes (`POST /api/v1/tasks`, `POST /api/v1/tasks/:id/messages`, `POST /api/v1/link/entries`) and three explicitly unsupported routes (`POST /api/v1/tokens`, `POST /api/v1/sse-ticket`, `POST /api/v1/tasks/:id/attachments`, which now return `400 op_id_not_supported` if the header is sent). Malformed or duplicate physical `X-Client-Op-Id` headers return `400 invalid_op_id`, mismatched request fingerprints return `409 op_conflict`, crash-orphaned `pending` entries return `409 op_aborted`, and `HostConnection` now performs bounded single-hop retries with per-send fencing on cross-host `cancel` and `delete`. Deterministic `POST /api/v1/tasks` creation derives ids from a fixed `TASK_CREATE_NAMESPACE` instead of the Root id, so a Root exit no longer changes the derived id.
+
 ## [0.13.1] - 2026-11-17
 
 ### Added

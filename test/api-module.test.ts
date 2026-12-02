@@ -52,7 +52,6 @@ describe("api module", () => {
     };
     const result = await api.createTask({
       cwd: "/tmp",
-      inheritFromTaskId: "s0",
       parentId: "s-parent",
     });
     assert.equal(fetchCalls.length, 1);
@@ -60,7 +59,6 @@ describe("api module", () => {
     assert.equal(fetchCalls[0].init!.method, "POST");
     const body = JSON.parse(fetchCalls[0].init!.body as string);
     assert.equal(body.cwd, "/tmp");
-    assert.equal(body.inheritFromTaskId, "s0");
     assert.equal(body.parentId, "s-parent");
     assert.equal(result.id, "s1");
   });
@@ -138,6 +136,20 @@ describe("api module", () => {
     assert.equal(fetchCalls.length, 0, "no request may leave the client");
   });
 
+  it("createTask splits an agent@host UI coordinate at the HTTP boundary", async () => {
+    fetchResponse = {
+      status: 201,
+      ok: true,
+      json: () => Promise.resolve({ id: "s1" }),
+      text: () => Promise.resolve('{"id":"s1"}'),
+    };
+    await api.createTask({ agentId: "pi@owner" });
+    assert.deepEqual(JSON.parse(fetchCalls[0].init!.body as string), {
+      agentId: "pi",
+      host: "owner",
+    });
+  });
+
   it("clearTask sends a named agent, omits an inherited one, and refuses an empty one", async () => {
     fetchResponse = {
       status: 200,
@@ -197,33 +209,206 @@ describe("api module", () => {
     );
   });
 
-  it("sendCollaborationMessage posts a structured target and body", async () => {
+  it("sendCollaborationMessage posts a structured target, body, and X-Client-Op-Id", async () => {
+    const acceptedBody = {
+      messageId: "message-1",
+      deliveryId: "delivery-1",
+      status: "queued",
+      clientOpId: "op-1",
+    };
     fetchResponse = {
       status: 202,
       ok: true,
-      json: () =>
-        Promise.resolve({
-          messageId: "message-1",
-          deliveryId: "delivery-1",
-          status: "queued",
-        }),
-      text: () =>
-        Promise.resolve(
-          '{"messageId":"message-1","deliveryId":"delivery-1","status":"queued"}',
-        ),
+      json: () => Promise.resolve(acceptedBody),
+      text: () => Promise.resolve(JSON.stringify(acceptedBody)),
     };
-    await api.sendCollaborationMessage(
+    const result = await api.sendCollaborationMessage(
       "source id",
       "target id",
       "please review",
       "op-1",
     );
+    assert.equal(fetchCalls.length, 1);
     assert.equal(fetchCalls[0].url, "/api/v1/tasks/source%20id/messages");
     assert.equal(fetchCalls[0].init!.method, "POST");
+    assert.equal(
+      (fetchCalls[0].init!.headers as Record<string, string>)["X-Client-Op-Id"],
+      "op-1",
+    );
     assert.deepEqual(JSON.parse(fetchCalls[0].init!.body as string), {
       targetTaskId: "target id",
       body: "please review",
     });
+    assert.deepEqual(result, { kind: "accepted", response: acceptedBody });
+  });
+
+  it("sendCollaborationMessage does not retry first-attempt 4xx rejection", async () => {
+    fetchResponse = {
+      status: 404,
+      ok: false,
+      json: () => Promise.resolve({ error: "Target task not found" }),
+      text: () => Promise.resolve('{"error":"Target task not found"}'),
+    };
+    const result = await api.sendCollaborationMessage(
+      "s1",
+      "t1",
+      "hello",
+      "op-reject",
+    );
+    assert.equal(fetchCalls.length, 1);
+    assert.deepEqual(result, {
+      kind: "rejected",
+      status: 404,
+      message: "Target task not found",
+    });
+  });
+
+  it("sendCollaborationMessage retries unknown outcomes with the same opId and skips retries when opId is null", async () => {
+    let attempt = 0;
+    (globalThis as any).fetch = (
+      url: string | URL | Request,
+      init?: RequestInit,
+    ) => {
+      // eslint-disable-next-line @typescript-eslint/no-base-to-string
+      fetchCalls.push({ url: String(url), init });
+      attempt += 1;
+      if (attempt === 1) {
+        return Promise.reject(new TypeError("Failed to fetch"));
+      }
+      if (attempt === 2) {
+        return Promise.resolve({
+          status: 503,
+          ok: false,
+          json: () => Promise.resolve({ error: "unavailable" }),
+          text: () => Promise.resolve('{"error":"unavailable"}'),
+        });
+      }
+      return Promise.resolve({
+        status: 202,
+        ok: true,
+        json: () =>
+          Promise.resolve({
+            messageId: "m1",
+            deliveryId: "d1",
+            status: "delivered",
+            clientOpId: "op-retry",
+          }),
+        text: () =>
+          Promise.resolve(
+            JSON.stringify({
+              messageId: "m1",
+              deliveryId: "d1",
+              status: "delivered",
+              clientOpId: "op-retry",
+            }),
+          ),
+      });
+    };
+
+    const result = await api.sendCollaborationMessage(
+      "s1",
+      "t1",
+      "hello",
+      "op-retry",
+    );
+    assert.equal(fetchCalls.length, 3);
+    for (const call of fetchCalls) {
+      assert.equal(
+        (call.init!.headers as Record<string, string>)["X-Client-Op-Id"],
+        "op-retry",
+      );
+    }
+    assert.deepEqual(result, {
+      kind: "accepted",
+      response: {
+        messageId: "m1",
+        deliveryId: "d1",
+        status: "delivered",
+        clientOpId: "op-retry",
+      },
+    });
+
+    // With clientOpId === null, unknown outcomes are not retried and no header is sent.
+    fetchCalls = [];
+    (globalThis as any).fetch = (
+      url: string | URL | Request,
+      init?: RequestInit,
+    ) => {
+      // eslint-disable-next-line @typescript-eslint/no-base-to-string
+      fetchCalls.push({ url: String(url), init });
+      return Promise.reject(new TypeError("Failed to fetch"));
+    };
+    const nullResult = await api.sendCollaborationMessage(
+      "s1",
+      "t1",
+      "hello",
+      null,
+    );
+    assert.equal(fetchCalls.length, 1);
+    assert.equal(
+      (fetchCalls[0].init!.headers as Record<string, string>)["X-Client-Op-Id"],
+      undefined,
+    );
+    assert.equal(nullResult.kind, "unknown");
+  });
+
+  it("sendCollaborationMessage returns unknown when a 4xx follows an unknown attempt or retries are exhausted", async () => {
+    let attempt = 0;
+    (globalThis as any).fetch = (
+      url: string | URL | Request,
+      init?: RequestInit,
+    ) => {
+      // eslint-disable-next-line @typescript-eslint/no-base-to-string
+      fetchCalls.push({ url: String(url), init });
+      attempt += 1;
+      if (attempt === 1) {
+        return Promise.resolve({
+          status: 503,
+          ok: false,
+          json: () => Promise.resolve({ error: "unavailable" }),
+          text: () => Promise.resolve('{"error":"unavailable"}'),
+        });
+      }
+      return Promise.resolve({
+        status: 409,
+        ok: false,
+        json: () => Promise.resolve({ error: "conflict" }),
+        text: () => Promise.resolve('{"error":"conflict"}'),
+      });
+    };
+
+    const result = await api.sendCollaborationMessage(
+      "s1",
+      "t1",
+      "hello",
+      "op-ambig",
+    );
+    assert.equal(fetchCalls.length, 2);
+    assert.equal(result.kind, "unknown");
+
+    // Exhausting retries on persistent 5xx also returns unknown.
+    fetchCalls = [];
+    (globalThis as any).fetch = (
+      url: string | URL | Request,
+      init?: RequestInit,
+    ) => {
+      // eslint-disable-next-line @typescript-eslint/no-base-to-string
+      fetchCalls.push({ url: String(url), init });
+      return Promise.resolve({
+        status: 502,
+        ok: false,
+        json: () => Promise.resolve({}),
+        text: () => Promise.resolve(""),
+      });
+    };
+    const exhausted = await api.sendCollaborationMessage(
+      "s1",
+      "t1",
+      "hello",
+      "op-exhaust",
+    );
+    assert.equal(fetchCalls.length, 3);
+    assert.equal(exhausted.kind, "unknown");
   });
 
   it("listTasks returns the agent-scoped task array", async () => {
@@ -286,6 +471,39 @@ describe("api module", () => {
     };
     await api.getTask("s1");
     assert.equal(fetchCalls[0].url, "/api/v1/tasks/s1");
+  });
+
+  it("getTask explicitly requests a warm when needed", async () => {
+    fetchResponse = {
+      status: 200,
+      ok: true,
+      json: () => Promise.resolve({ id: "s1" }),
+      text: () => Promise.resolve('{"id":"s1"}'),
+    };
+    await api.getTask("s1", { warm: true });
+    assert.equal(fetchCalls[0].url, "/api/v1/tasks/s1?warm=1");
+  });
+
+  it("getSnapshot is cold by default", async () => {
+    fetchResponse = {
+      status: 200,
+      ok: true,
+      json: () => Promise.resolve({}),
+      text: () => Promise.resolve("{}"),
+    };
+    await api.getSnapshot("s1");
+    assert.equal(fetchCalls[0].url, "/api/v1/tasks/s1/snapshot");
+  });
+
+  it("getSnapshot explicitly requests a warm when needed", async () => {
+    fetchResponse = {
+      status: 200,
+      ok: true,
+      json: () => Promise.resolve({}),
+      text: () => Promise.resolve("{}"),
+    };
+    await api.getSnapshot("s1", { warm: true });
+    assert.equal(fetchCalls[0].url, "/api/v1/tasks/s1/snapshot?warm=1");
   });
 
   it("consumeMessage forwards the task inheritance source", async () => {
@@ -442,7 +660,7 @@ describe("api module", () => {
 
   it("setConfig sends PUT /api/v1/tasks/:id/:configId", async () => {
     await api.setConfig("s1", "model", "gpt-4");
-    assert.equal(fetchCalls[0].url, "/api/v1/tasks/s1/model");
+    assert.equal(fetchCalls[0].url, "/api/v1/tasks/s1/config/model");
     assert.equal(fetchCalls[0].init!.method, "PUT");
     const body = JSON.parse(fetchCalls[0].init!.body as string);
     assert.equal(body.value, "gpt-4");
@@ -466,26 +684,20 @@ describe("api module", () => {
 
   // --- Visibility ---
 
-  it("postVisibility sends POST /api/beta/clients/:clientId/visibility", async () => {
-    await api.postVisibility("cl-abc", true);
-    assert.equal(fetchCalls[0].url, "/api/beta/clients/cl-abc/visibility");
+  it("postVisibility sends POST /api/v1/clients/:clientId/visibility with taskIds", async () => {
+    await api.postVisibility("cl-abc", ["task-123"], 2);
+    assert.equal(fetchCalls[0].url, "/api/v1/clients/cl-abc/visibility");
     assert.equal(fetchCalls[0].init!.method, "POST");
     const body = JSON.parse(fetchCalls[0].init!.body as string);
-    assert.equal(body.visible, true);
+    assert.deepEqual(body, { taskIds: ["task-123"] });
+    const headers = fetchCalls[0].init!.headers as Record<string, string>;
+    assert.equal(headers["X-Visibility-Rev"], "2");
   });
 
-  it("postVisibility includes taskId when provided", async () => {
-    await api.postVisibility("cl-abc", true, "task-123");
+  it("postVisibility sends empty taskIds array when hidden", async () => {
+    await api.postVisibility("cl-abc", []);
     const body = JSON.parse(fetchCalls[0].init!.body as string);
-    assert.equal(body.visible, true);
-    assert.equal(body.taskId, "task-123");
-  });
-
-  it("postVisibility omits taskId when undefined", async () => {
-    await api.postVisibility("cl-abc", false);
-    const body = JSON.parse(fetchCalls[0].init!.body as string);
-    assert.equal(body.visible, false);
-    assert.equal(body.taskId, undefined);
+    assert.deepEqual(body, { taskIds: [] });
   });
 
   // --- Status ---

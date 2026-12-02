@@ -4,12 +4,9 @@ import http from "node:http";
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import {
-  createRequestHandler,
-  HTML_ENTRYPOINTS,
-  CSP_POLICY,
-} from "../src/routes.ts";
-import { Store } from "../src/store.ts";
+import { HTML_ENTRYPOINTS, CSP_POLICY } from "../src/http/index.ts";
+import { createTestRequestHandler as createRequestHandler } from "./fixtures.ts";
+import { Store } from "../src/store/index.ts";
 
 /**
  * Security invariant: Every HTML entrypoint registered in HTML_ENTRYPOINTS
@@ -60,6 +57,7 @@ describe("CSP header on HTML entrypoints", () => {
     }
     store = new Store(join(tmpDir, "test.db"));
     const handler = createRequestHandler({
+      attachmentSecret: Buffer.alloc(32, 7),
       store,
       sseManager: { broadcast: () => {} } as any,
       publicDir,
@@ -139,6 +137,36 @@ describe("CSP header on HTML entrypoints", () => {
     assert.ok(
       !/[\s']unsafe-eval'/.test(CSP_POLICY),
       "CSP_POLICY must not include the generic 'unsafe-eval' (would allow eval/Function); 'wasm-unsafe-eval' is OK",
+    );
+  });
+
+  it("CSP does NOT allow blob: in script-src or worker-src (keeps img-src blob: for upload previews)", () => {
+    const directives = new Map<string, string>();
+    for (const part of CSP_POLICY.split(";")) {
+      const trimmed = part.trim();
+      if (!trimmed) continue;
+      const space = trimmed.indexOf(" ");
+      if (space === -1) continue;
+      directives.set(trimmed.slice(0, space), trimmed.slice(space + 1));
+    }
+    assert.equal(
+      (directives.get("script-src") ?? "").includes("blob:"),
+      false,
+      "script-src must not allow blob:",
+    );
+    assert.equal(
+      (
+        directives.get("worker-src") ??
+        directives.get("default-src") ??
+        ""
+      ).includes("blob:"),
+      false,
+      "worker-src/default-src must not allow blob:",
+    );
+    assert.equal(
+      (directives.get("img-src") ?? "").includes("blob:"),
+      true,
+      "img-src keeps blob: for upload previews",
     );
   });
 

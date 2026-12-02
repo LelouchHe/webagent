@@ -52,7 +52,7 @@ import { attachmentDescriptor, storeImageBytes } from "../agent-image.ts";
 import { readImageInfo } from "../image-info.ts";
 import { log } from "../log.ts";
 import { classifyToolContentItem } from "../shared/tool-content.ts";
-import type { Store } from "../store.ts";
+import type { Store } from "../store/index.ts";
 import type { AgentImageAttachment, ToolContentItem } from "../types.ts";
 
 const plog = log.scope("agent-compatibility");

@@ -6,17 +6,18 @@ import http from "node:http";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { Store } from "../src/store.ts";
-import type { TaskManager } from "../src/task-manager.ts";
-import { TaskManager as TaskManagerClass } from "../src/task-manager.ts";
-import { turnOriginForDeliveryBatch } from "../src/task-manager.ts";
+import { Store } from "../src/store/index.ts";
+import type { TaskManager } from "../src/task/index.ts";
+import { TaskManager as TaskManagerClass } from "../src/task/index.ts";
+import { turnOriginForDeliveryBatch } from "../src/task/index.ts";
 import { TaskStateManager } from "../src/task-state.ts";
 import { ExecutionAuthority } from "../src/execution-authority.ts";
 import type { AgentEnvironment } from "../src/agent-registry.ts";
 import { StaticAgentEnvironment } from "../src/agent-registry.ts";
 import type { ExecutionAdapter } from "../src/execution-adapter.ts";
 import type { AgentBridge } from "../src/bridge.ts";
-import { createRequestHandler } from "../src/routes.ts";
+import { createTestRequestHandler as createRequestHandler } from "./fixtures.ts";
+import { createLocalTaskOps } from "./fixtures.ts";
 import { handleAgentEvent } from "../src/event-handler.ts";
 import { SseManager } from "../src/sse-manager.ts";
 import type { AgentEvent } from "../src/types.ts";
@@ -268,8 +269,10 @@ describe("turn slot", () => {
     writeFileSync(join(publicDir, "index.html"), "<h1>Test</h1>");
     server = http.createServer(
       createRequestHandler({
+        attachmentSecret: Buffer.alloc(32, 7),
         store,
         tasks,
+        taskOps: createLocalTaskOps({ store, tasks }),
         publicDir,
         dataDir: tmpDir,
         limits: {
@@ -412,25 +415,6 @@ describe("turn slot", () => {
       releaseSummary();
       await waitFor(() => tasks.compactingTasks.size === 0);
       await waitFor(() => tasks.getTurn(id) === null);
-    });
-
-    it("opens a beta quick prompt's turn as interactive", async () => {
-      const pending = deferred();
-      openPrompts.push(pending);
-
-      const res = await makeRequest(
-        port,
-        "POST",
-        "/api/beta/prompt",
-        JSON.stringify({ text: "quick question" }),
-      );
-      assert.equal(res.status, 202);
-      const taskId = bodyOf(res).taskId;
-      assert.ok(taskId, "the beta route answers with the task it created");
-      assert.equal(tasks.getTurn(taskId)?.origin, "interactive");
-
-      pending.resolve();
-      await waitFor(() => tasks.getTurn(taskId) === null);
     });
   });
 
@@ -1221,5 +1205,23 @@ describe("turn slot", () => {
       );
       assert.equal(tasks.liveTasks.has(swept), false);
     });
+  });
+
+  it("already-live ensureResumed runs its continuation before a subsequently queued microtask", async () => {
+    const id = createTask("live-microtask");
+    assert.equal(tasks.liveTasks.has(id), true);
+
+    const order: string[] = [];
+    const done = tasks.ensureResumed(bridge, id).then(() => {
+      order.push("resumed");
+    });
+    queueMicrotask(() => {
+      order.push("queued");
+    });
+    await done;
+    await new Promise<void>((resolve) => {
+      queueMicrotask(resolve);
+    });
+    assert.deepEqual(order, ["resumed", "queued"]);
   });
 });

@@ -3,10 +3,10 @@ import { extname, join } from "node:path";
 import { homedir } from "node:os";
 import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import type { EventRow, Store } from "../store.ts";
-import type { TaskManager } from "../task-manager.ts";
+import type { EventRow, Store } from "../store/index.ts";
+import type { TaskManager } from "../task/index.ts";
 import type { Config } from "../config.ts";
-import type { ShareRow } from "../store.ts";
+import type { ShareRow } from "../store/index.ts";
 import { generateShareToken } from "../tokens.ts";
 import { SanitizeError, sanitizeEventsForShare } from "./sanitize.ts";
 import { buildContentDisposition, isInlineMime } from "../attachments.ts";
@@ -36,6 +36,7 @@ export interface ShareRouteDeps {
   config: Config["share"];
   dataDir?: string;
   publicDir?: string;
+  readBody?: (req: IncomingMessage) => Promise<string>;
 }
 
 const MAX_TTL_HOURS = 168;
@@ -72,24 +73,22 @@ function viewerCsp(enforce: boolean): { name: string; value: string } {
   return { name, value };
 }
 
-function readJson(req: IncomingMessage): Promise<unknown> {
-  return new Promise((resolve, reject) => {
-    const chunks: Buffer[] = [];
-    req.on("data", (c: Buffer) => chunks.push(c));
-    req.on("end", () => {
-      const s = Buffer.concat(chunks).toString();
-      if (!s) {
-        resolve({});
-        return;
-      }
-      try {
-        resolve(JSON.parse(s));
-      } catch (e) {
-        reject(e instanceof Error ? e : new Error(String(e)));
-      }
-    });
-    req.on("error", reject);
-  });
+async function readJson(
+  req: IncomingMessage,
+  readBody?: (req: IncomingMessage) => Promise<string>,
+): Promise<unknown> {
+  const s = readBody
+    ? await readBody(req)
+    : await new Promise<string>((resolve, reject) => {
+        const chunks: Buffer[] = [];
+        req.on("data", (c: Buffer) => chunks.push(c));
+        req.on("end", () => {
+          resolve(Buffer.concat(chunks).toString());
+        });
+        req.on("error", reject);
+      });
+  if (!s) return {};
+  return JSON.parse(s) as unknown;
 }
 
 function json(res: ServerResponse, status: number, body: unknown): void {
@@ -312,7 +311,7 @@ async function handlePreviewCreate(
     owner_label?: string | null;
   };
   try {
-    body = (await readJson(req)) as typeof body;
+    body = (await readJson(req, deps.readBody)) as typeof body;
     // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- runtime defense; cast above lies to TS
     if (body === null || typeof body !== "object") body = {};
   } catch {
@@ -387,19 +386,19 @@ async function handlePreviewCreate(
 
     json(res, result.reused ? HTTP_STATUS.OK : HTTP_STATUS.CREATED, {
       token: result.row.token,
-      task_id: taskId,
-      snapshot_seq: result.row.share_snapshot_seq,
-      ttl_hours: result.row.ttl_hours,
-      display_name: result.row.display_name,
-      owner_label: result.row.owner_label,
-      shared_at: isoFromMillisOrNull(result.row.shared_at),
+      taskId,
+      shareSnapshotSeq: result.row.share_snapshot_seq,
+      ttlHours: result.row.ttl_hours,
+      displayName: result.row.display_name,
+      ownerLabel: result.row.owner_label,
+      sharedAt: isoFromMillisOrNull(result.row.shared_at),
       reused: result.reused,
     });
   } catch (err: unknown) {
     if (err instanceof SanitizeError) {
       json(res, HTTP_STATUS.BAD_REQUEST, {
         error: "sanitize rejected",
-        event_id: err.event_id,
+        eventId: err.event_id,
         rule: err.rule,
         detail: err.message,
       });
@@ -409,7 +408,7 @@ async function handlePreviewCreate(
     slog.error("preview_create", { error_id: errorId, error: err });
     json(res, HTTP_STATUS.INTERNAL_SERVER_ERROR, {
       error: "internal error",
-      error_id: errorId,
+      errorId,
     });
   }
 }
@@ -503,19 +502,19 @@ async function handlePreviewRead(
     );
 
     json(res, HTTP_STATUS.OK, {
-      schema_version: "1.0",
+      schemaVersion: "1.0",
       share: {
         token: row.token,
-        task_id: taskId,
-        task_title: task.title,
-        shared_at: isoFromMillisOrNull(row.shared_at),
-        snapshot_seq: row.share_snapshot_seq,
-        current_last_seq: currentLastSeq,
-        events_since_snapshot: eventsSinceSnapshot,
-        created_at: isoFromMillis(row.created_at),
-        display_name: row.display_name,
-        owner_label: row.owner_label,
-        ttl_hours: row.ttl_hours,
+        taskId,
+        taskTitle: task.title,
+        sharedAt: isoFromMillisOrNull(row.shared_at),
+        shareSnapshotSeq: row.share_snapshot_seq,
+        currentLastSeq,
+        eventsSinceSnapshot,
+        createdAt: isoFromMillis(row.created_at),
+        displayName: row.display_name,
+        ownerLabel: row.owner_label,
+        ttlHours: row.ttl_hours,
       },
       events,
       imageReferences,
@@ -524,7 +523,7 @@ async function handlePreviewRead(
     if (err instanceof SanitizeError) {
       json(res, HTTP_STATUS.BAD_REQUEST, {
         error: "sanitize rejected",
-        event_id: err.event_id,
+        eventId: err.event_id,
         rule: err.rule,
       });
       return;
@@ -533,7 +532,7 @@ async function handlePreviewRead(
     slog.error("preview_read", { error_id: errorId, error: err });
     json(res, HTTP_STATUS.INTERNAL_SERVER_ERROR, {
       error: "internal error",
-      error_id: errorId,
+      errorId,
     });
   }
 }
@@ -563,7 +562,7 @@ async function handlePublish(
     owner_label?: string | null;
   };
   try {
-    body = (await readJson(req)) as typeof body;
+    body = (await readJson(req, deps.readBody)) as typeof body;
     // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- runtime defense; cast above lies to TS
     if (body === null || typeof body !== "object") body = {};
   } catch {
@@ -596,7 +595,7 @@ async function handlePublish(
     json(res, HTTP_STATUS.CONFLICT, {
       error: "share already active",
       token: row.token,
-      shared_at: isoFromMillis(row.shared_at),
+      sharedAt: isoFromMillis(row.shared_at),
     });
     return;
   }
@@ -638,7 +637,7 @@ async function handlePublish(
       json(res, HTTP_STATUS.CONFLICT, {
         error: "share already active",
         token: fresh.token,
-        shared_at: isoFromMillisOrNull(fresh.shared_at),
+        sharedAt: isoFromMillisOrNull(fresh.shared_at),
       });
       return;
     }
@@ -666,11 +665,11 @@ async function handlePublish(
       : "";
   json(res, HTTP_STATUS.OK, {
     token: after.token,
-    task_id: taskId,
-    shared_at: isoFromMillisOrNull(after.shared_at),
-    display_name: after.display_name,
-    owner_label: after.owner_label,
-    public_url: `${origin}/s/${after.token}`,
+    taskId,
+    sharedAt: isoFromMillisOrNull(after.shared_at),
+    displayName: after.display_name,
+    ownerLabel: after.owner_label,
+    publicUrl: `${origin}/s/${after.token}`,
   });
 }
 
@@ -684,8 +683,14 @@ async function handleViewerHtml(
   token: string,
 ): Promise<void> {
   const row = deps.store.getShareByToken(token);
-  if (row?.shared_at == null) {
-    // Preview tokens (shared_at IS NULL) MUST NOT resolve publicly.
+  const goneMessage =
+    row?.shared_at == null
+      ? "此链接已撤销或过期。"
+      : isExpired(row)
+        ? "此链接已过期。"
+        : null;
+  if (goneMessage !== null) {
+    // Preview tokens (shared_at IS NULL) and expired shares MUST NOT resolve publicly.
     const csp = viewerCsp(deps.config.csp_enforce);
     res.writeHead(HTTP_STATUS.GONE, {
       "Content-Type": "text/html; charset=utf-8",
@@ -694,21 +699,7 @@ async function handleViewerHtml(
       "X-Robots-Tag": "noindex, nofollow",
     });
     res.end(
-      "<!doctype html><html><body><h1>410</h1><p>此链接已撤销或过期。</p></body></html>",
-    );
-    return;
-  }
-
-  if (isExpired(row)) {
-    const csp = viewerCsp(deps.config.csp_enforce);
-    res.writeHead(HTTP_STATUS.GONE, {
-      "Content-Type": "text/html; charset=utf-8",
-      [csp.name]: csp.value,
-      "Cache-Control": "no-store",
-      "X-Robots-Tag": "noindex, nofollow",
-    });
-    res.end(
-      "<!doctype html><html><body><h1>410</h1><p>此链接已过期。</p></body></html>",
+      `<!doctype html><html><body><h1>410</h1><p>${goneMessage}</p></body></html>`,
     );
     return;
   }
@@ -797,7 +788,7 @@ async function handleSharedEvents(
       internalHosts: deps.config.internal_hosts,
     });
 
-    // Public response: DOES NOT expose task_id. Only title + display_name + meta.
+    // Public response: DOES NOT expose taskId, fromRef, or ownerLabel.
     res.writeHead(HTTP_STATUS.OK, {
       "Content-Type": "application/json",
       "Cache-Control": "no-store",
@@ -805,15 +796,15 @@ async function handleSharedEvents(
     });
     res.end(
       JSON.stringify({
-        schema_version: "1.0",
+        schemaVersion: "1.0",
         share: {
           token: row.token,
-          task_title: task.title,
-          shared_at: isoFromMillisOrNull(row.shared_at),
-          snapshot_seq: row.share_snapshot_seq,
-          display_name: row.display_name,
-          created_at: isoFromMillis(row.created_at),
-          ttl_hours: row.ttl_hours,
+          taskTitle: task.title,
+          sharedAt: isoFromMillisOrNull(row.shared_at),
+          shareSnapshotSeq: row.share_snapshot_seq,
+          displayName: row.display_name,
+          createdAt: isoFromMillis(row.created_at),
+          ttlHours: row.ttl_hours,
         },
         events,
         imageReferences,
@@ -835,7 +826,7 @@ async function handleSharedEvents(
     slog.error("shared_events", { error_id: errorId, error: err });
     json(res, HTTP_STATUS.INTERNAL_SERVER_ERROR, {
       error: "internal error",
-      error_id: errorId,
+      errorId,
     });
   }
 }
@@ -1070,7 +1061,7 @@ async function handleRevoke(
 ): Promise<void> {
   let body: { token?: string };
   try {
-    body = (await readJson(req)) as typeof body;
+    body = (await readJson(req, deps.readBody)) as typeof body;
     // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- runtime defense; cast above lies to TS
     if (body === null || typeof body !== "object") body = {};
   } catch {
@@ -1096,7 +1087,7 @@ async function handleRevoke(
       ok: true,
       token: body.token,
       revoked: false,
-      purge_status: "skipped",
+      purgeStatus: "skipped",
     });
     return;
   }
@@ -1105,24 +1096,18 @@ async function handleRevoke(
     return;
   }
 
-  const revoked = deps.store.revokeShare(body.token);
-  // If this was the last share on a soft-deleted task, finish the
-  // hard-delete (events + tasks row) so we don't leak orphans.
-  if (revoked) {
-    const reaped = deps.store.reapTombstoneIfOrphaned(row.task_id);
-    if (reaped && deps.dataDir) {
-      // Tombstoned task is fully gone; sweep its attachments directory too.
-      rm(join(deps.dataDir, "tasks", row.task_id), {
-        recursive: true,
-        force: true,
-      }).catch(() => {});
-    }
+  const result = deps.store.revokeShareAndReap(body.token);
+  if (result.reaped && result.taskId && deps.dataDir) {
+    rm(join(deps.dataDir, "tasks", result.taskId), {
+      recursive: true,
+      force: true,
+    }).catch(() => {});
   }
   json(res, HTTP_STATUS.OK, {
     ok: true,
     token: body.token,
-    revoked,
-    purge_status: "skipped",
+    revoked: result.revoked,
+    purgeStatus: "skipped",
   });
 }
 
@@ -1142,7 +1127,7 @@ async function handlePatchLabel(
 ): Promise<void> {
   let body: { token?: string; owner_label?: unknown; display_name?: unknown };
   try {
-    body = (await readJson(req)) as typeof body;
+    body = (await readJson(req, deps.readBody)) as typeof body;
     // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- runtime defense; cast above lies to TS
     if (body === null || typeof body !== "object") body = {};
   } catch {
@@ -1203,16 +1188,16 @@ async function handlePatchLabel(
   }
   json(res, HTTP_STATUS.OK, {
     token: after.token,
-    task_id: taskId,
-    owner_label: after.owner_label,
-    display_name: after.display_name,
+    taskId,
+    ownerLabel: after.owner_label,
+    displayName: after.display_name,
   });
 }
 
 /**
  * GET /api/v1/shares — owner-only list of live (non-revoked) shares.
  * Returns { shares: [...] } with preview + active rows separated by
- * shared_at (null = preview).
+ * sharedAt (null = preview).
  */
 async function handleOwnerList(
   req: IncomingMessage,
@@ -1222,10 +1207,16 @@ async function handleOwnerList(
   const rows = deps.store.listOwnerShares();
   json(res, HTTP_STATUS.OK, {
     shares: rows.map((row) => ({
-      ...row,
-      shared_at: isoFromMillisOrNull(row.shared_at),
-      created_at: isoFromMillis(row.created_at),
-      last_accessed_at: isoFromMillisOrNull(row.last_accessed_at),
+      token: row.token,
+      taskId: row.task_id,
+      taskTitle: row.task_title,
+      sharedAt: isoFromMillisOrNull(row.shared_at),
+      createdAt: isoFromMillis(row.created_at),
+      displayName: row.display_name,
+      ownerLabel: row.owner_label,
+      shareSnapshotSeq: row.share_snapshot_seq,
+      ttlHours: row.ttl_hours,
+      lastAccessedAt: isoFromMillisOrNull(row.last_accessed_at),
     })),
   });
 }
@@ -1256,7 +1247,7 @@ async function handleByPut(
 ): Promise<void> {
   let body: { value?: unknown };
   try {
-    body = (await readJson(req)) as typeof body;
+    body = (await readJson(req, deps.readBody)) as typeof body;
     // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- runtime defense; cast above lies to TS
     if (body === null || typeof body !== "object") body = {};
   } catch {

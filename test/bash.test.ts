@@ -4,12 +4,14 @@ import http from "node:http";
 import { mkdtempSync, rmSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { Store } from "../src/store.ts";
-import type { TaskManager } from "../src/task-manager.ts";
-import { createTaskManager } from "../src/task-manager.ts";
-import { createRequestHandler } from "../src/routes.ts";
+import { Store } from "../src/store/index.ts";
+import type { TaskManager } from "../src/task/index.ts";
+import { createTaskManager } from "../src/task/index.ts";
+import {
+  createTestRequestHandler as createRequestHandler,
+  mockBridgeStubs,
+} from "./fixtures.ts";
 import type { AgentEvent, ConfigOption } from "../src/types.ts";
-import { mockBridgeStubs } from "./fixtures.ts";
 
 function makeRequest(
   port: number,
@@ -98,6 +100,7 @@ describe("Bash REST API", () => {
     };
 
     const handler = createRequestHandler({
+      attachmentSecret: Buffer.alloc(32, 7),
       store,
       tasks,
       sseManager: mockSseManager as any,
@@ -182,10 +185,11 @@ describe("Bash REST API", () => {
       );
 
       const cmdEvt = broadcastEvents.find(
-        (e: any) => e.type === "bash_command",
-      );
+        (e: any) => e.data?.type === "bash_command",
+      ) as any;
       assert.ok(cmdEvt);
-      assert.equal((cmdEvt as any).command, "echo bc");
+      assert.equal(cmdEvt.feed, id);
+      assert.equal(JSON.parse(cmdEvt.data.data).command, "echo bc");
       await waitFor(() => !tasks.runningBashProcs.has(id));
     });
 

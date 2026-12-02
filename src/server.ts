@@ -5,20 +5,39 @@ import { fileURLToPath } from "node:url";
 import { loadConfig } from "./config.ts";
 import { setLogLevel, log } from "./log.ts";
 import { AgentBridge } from "./bridge.ts";
-import { Store } from "./store.ts";
-import { TaskManager, createObligationController } from "./task-manager.ts";
+import { Store } from "./store/index.ts";
+import { TaskManager, createObligationController } from "./task/index.ts";
 import { TaskStateManager } from "./task-state.ts";
 import { AgentRegistry } from "./agent-registry.ts";
 import { ExecutionAuthority } from "./execution-authority.ts";
-import { CapabilityStore } from "./mcp/capability.ts";
-import { createMcpEndpoint } from "./mcp/server.ts";
-import { createMcpTaskToolHost } from "./mcp/task-host.ts";
-import { buildTaskCreatedBroadcast } from "./task-created-message.ts";
+import { CapabilityStore } from "./mcp/index.ts";
 import {
-  buildCollaborationBroadcast,
-  type CollaborationBroadcastRequest,
-} from "./collaboration-message.ts";
-import { createRequestHandler } from "./routes.ts";
+  createMcpEndpoint,
+  createMcpSessionCapabilities,
+} from "./mcp/index.ts";
+import {
+  createDirectoryHost,
+  createLocalAgentDirectory,
+  createLocalSseFacts,
+  createLocalTaskHost,
+  createLocalTaskRouting,
+  createTaskRouter,
+} from "./host/index.ts";
+import { createTaskHost } from "./host/index.ts";
+import {
+  LinkSyncHubConsumer,
+  LinkSyncHubPusher,
+  LinkSyncOwner,
+} from "./host/index.ts";
+import { HostConnection, RemoteSseRelay } from "./host/index.ts";
+import { retryDelay } from "./host/index.ts";
+import {
+  SSE_HEARTBEAT_INTERVAL_MS,
+  STREAM_STALL_TIMEOUT_MS,
+} from "./shared/stream-supervisor.ts";
+import { createDirectoryOps, createTaskOps } from "./commands/index.ts";
+import { createCoreServices } from "./core-services.ts";
+import { createRequestHandler } from "./http/index.ts";
 import { withRequestErrorBoundary } from "./request-boundary.ts";
 import { handleAgentEvent } from "./event-handler.ts";
 import { PushService } from "./push-service.ts";
@@ -43,6 +62,8 @@ import {
   type InterceptorCounters,
 } from "./attachment-interceptor.ts";
 import type { AgentEvent } from "./types.ts";
+import { HostRegistry } from "./host/index.ts";
+import type { DirectoryOps, TaskOps } from "./api/index.ts";
 
 // Prefix all console output with ISO-ish timestamps (YYYY-MM-DD HH:MM:SS)
 for (const method of ["log", "error", "warn"] as const) {
@@ -83,6 +104,11 @@ const PKG_VERSION = (() => {
 
 const store = new Store(config.data_dir);
 store.ensureRootTask(config.default_cwd);
+try {
+  store.ops.sweep(Date.now());
+} catch (err) {
+  log.scope("ops").error("initial sweep failed", { error: err });
+}
 console.log(`[store] using ${config.data_dir}/`);
 
 // Pin <data_dir>/tasks realpath at boot so all later anchor checks
@@ -101,12 +127,7 @@ const attachmentInterceptorCounters: InterceptorCounters =
   createAttachmentInterceptorCounters();
 let lastSchemaDriftAt = 0;
 const SCHEMA_DRIFT_THROTTLE_MS = 24 * 60 * 60 * 1000;
-const ATTACHMENT_INTERCEPTOR_DUMP_MS = 60 * 60 * 1000;
-setInterval(() => {
-  log
-    .scope("attachment-interceptor")
-    .info("counters", { ...attachmentInterceptorCounters });
-}, ATTACHMENT_INTERCEPTOR_DUMP_MS).unref();
+const HOURLY_MAINTENANCE_MS = 60 * 60 * 1000;
 
 // Per-task MCP capability store; minted/revoked by TaskManager. The
 // MCP endpoint authenticates against it. Tokens are in-memory
@@ -149,8 +170,7 @@ const tasks = new TaskManager({
   store,
   defaultCwd: config.default_cwd,
   dataDir: config.data_dir,
-  capabilities,
-  mcpBaseUrl,
+  sessionCapabilities: createMcpSessionCapabilities(capabilities, mcpBaseUrl),
   state: taskState,
   authority: executionAuthority,
   agents: agentRegistry,
@@ -178,6 +198,95 @@ sseManager.startHeartbeat();
 
 const authStore = new AuthStore(pathJoin(config.data_dir, "auth.json"));
 const ticketStore = new TicketStore();
+const linkSyncOwner = new LinkSyncOwner(store, {
+  drainTask: (taskId) => {
+    void tasks.drainCollaborationDeliveries(taskId);
+  },
+});
+const linkHeartbeat = setInterval(() => {
+  linkSyncOwner.heartbeat();
+}, SSE_HEARTBEAT_INTERVAL_MS);
+linkHeartbeat.unref();
+const hostRegistry = new HostRegistry(config.hosts, {
+  listLinks: () =>
+    store.listRemoteChildren().map((link) => ({
+      localTaskId: link.local_task_id,
+      remoteTaskId: link.remote_task_id,
+      host: link.remote_host,
+    })),
+  createLinkWorker: ({ host, connection, onState }) => {
+    const pusher = new LinkSyncHubPusher({
+      host,
+      store,
+      transport: connection.pushTransport(),
+      handoffTimeoutMs: config.limits.remote_delivery_timeout * 60_000,
+      retryDelay: (attempt) => retryDelay(attempt),
+      effects: {
+        drainTask: (taskId) => {
+          void tasks.drainCollaborationDeliveries(taskId);
+        },
+      },
+    });
+    const consumer = new LinkSyncHubConsumer({
+      host,
+      store,
+      transport: connection.feedTransport(),
+      retryDelay: (attempt) => retryDelay(attempt),
+      handshakeTimeoutMs: STREAM_STALL_TIMEOUT_MS,
+      clock: { now: () => performance.now() },
+      onConnecting: () => {
+        onState("connecting");
+        pusher.setWatchOnline(false);
+      },
+      onConnected: () => {
+        onState("connected");
+        pusher.setWatchOnline(true);
+        pusher.wake();
+      },
+      onFailure: ({ kind, error }) => {
+        pusher.setWatchOnline(false);
+        onState(
+          "unreachable",
+          kind === "stalled" ? "network" : HostConnection.failureReason(error),
+        );
+      },
+      onProtocolError: () => {
+        pusher.setWatchOnline(false);
+        onState("unreachable", "invalid_response");
+      },
+      effects: {
+        drainTask: (taskId) => {
+          void tasks.drainCollaborationDeliveries(taskId);
+        },
+        pushed: (position) => {
+          pusher.handedOffPosition(position);
+        },
+      },
+    });
+    return {
+      start: () => {
+        consumer.start();
+        pusher.start();
+      },
+      stop: () => {
+        consumer.stop();
+        pusher.stop();
+      },
+      wakeOutbox: () => {
+        pusher.wake();
+      },
+    };
+  },
+});
+store.onOutboxCommitted((entries) => {
+  for (const entry of entries) {
+    if (entry.remote_role === "parent") {
+      linkSyncOwner.publish(entry.entry_id);
+    } else {
+      hostRegistry.wakeOutbox(entry.remote_host);
+    }
+  }
+});
 // In-memory image signing secret; regenerated on every restart so previously
 // leaked URLs become invalid the moment the server is bounced.
 const attachmentSecret = randomBytes(32);
@@ -186,6 +295,21 @@ const attachmentSecret = randomBytes(32);
 sseManager.setRevocationCheck(
   (tokenName) => !authStore.hasTokenName(tokenName),
 );
+const localSseFacts = createLocalSseFacts({ store });
+sseManager.setScopeFacts(localSseFacts);
+const remoteSseRelay = new RemoteSseRelay({
+  openStream: (host, remoteTaskId, signal) =>
+    hostRegistry.openTaskEventStream(host, remoteTaskId, signal),
+  listEdges: () => localSseFacts.listRemoteChildEdges(),
+  onEdgesChanged: (observer) =>
+    localSseFacts.onRemoteChildEdgesCommitted(observer),
+  onReconnected: (edge) => {
+    sseManager.disconnectSubscribersForParent(edge.localParentTaskId);
+  },
+  onFrame: (edge, rawFrame) => {
+    sseManager.relayRawFrame(rawFrame, edge.localParentTaskId);
+  },
+});
 sseManager.setAttachmentSecret(attachmentSecret);
 sseManager.setLabelMapProvider((taskId) => tasks.getLabelMap(taskId));
 
@@ -194,10 +318,6 @@ tasks.state.onPatch((event) => {
   sseManager.broadcast(event);
 });
 
-const broadcastCollaboration = (input: CollaborationBroadcastRequest): void => {
-  sseManager.broadcast(buildCollaborationBroadcast(input));
-};
-tasks.setCollaborationBroadcast(broadcastCollaboration);
 tasks.setDeliveryStatusBroadcast((event) => {
   sseManager.broadcast(event);
 });
@@ -206,64 +326,106 @@ tasks.setDeliveryStatusBroadcast((event) => {
 tasks.setRuntimeWarmBroadcast((event) => {
   sseManager.broadcast({ type: "task_runtime_warmed", ...event });
 });
-// Creation itself announces the new task: HTTP create, the quick prompt, and
-// the agent's `task_create` all pass through the same manager entry point.
+// Creation itself announces the new task: every manager entry point passes
+// through this hook.
 tasks.setTaskCreatedBroadcast((event) => {
   sseManager.broadcast(event);
 });
-const mcpTaskTools = createMcpTaskToolHost({
-  store,
-  tasks,
-  cancelTimeoutMs: config.limits.cancel_timeout,
-  broadcastCollaboration,
-  broadcastTaskCreated: (event) => {
-    sseManager.broadcast(buildTaskCreatedBroadcast(event));
-  },
-  broadcastTaskCancelNotice: (event) => {
-    // One record, one frame: the transcript row is the whole cancellation and
-    // rides the generic system-message path.
-    sseManager.broadcast(event);
-  },
+const localAgentDirectory = createLocalAgentDirectory({
+  agentIds: Object.keys(config.agents),
+  agents: agentRegistry,
 });
+const taskHost = createTaskHost({
+  local: createLocalTaskHost({
+    store,
+    tasks,
+    attachmentSecret,
+    bashOutputLimit: config.limits.bash_output,
+    agentIds: Object.keys(config.agents),
+    pushService,
+    broadcast: (event) => {
+      sseManager.broadcast(event);
+    },
+    cancelTimeoutMs: config.limits.cancel_timeout,
+  }),
+  remote: hostRegistry,
+  store,
+});
+const taskOps: TaskOps = createTaskOps(taskHost);
+const taskRouter = createTaskRouter({
+  local: createLocalTaskRouting({ store }),
+  remote: hostRegistry,
+});
+const directoryHost = createDirectoryHost({
+  local: localAgentDirectory,
+  remote: hostRegistry,
+  authority: tasks.authority,
+});
+const directoryOps: DirectoryOps = createDirectoryOps(directoryHost);
+tasks.setRemoteChildWakeSource((taskId) => hostRegistry.hasRemoteChild(taskId));
+tasks.setRemoteTaskDeleter(taskHost.deleteRemote);
 const messageCleanup: CleanupHandle = startMessageCleanup(
   store,
   config.messages.unprocessed_ttl_days,
   (pendingCount) => {
-    sseManager.broadcastGlobal({ type: "inbox_count_changed", pendingCount });
+    sseManager.broadcast({ type: "inbox_count_changed", pendingCount });
   },
 );
 let sharePreviewCleanup: SharePreviewCleanupHandle | null = null;
 
 // --- HTTP server ---
 
-const requestHandler = createRequestHandler({
+const coreServices = createCoreServices({
   store,
   tasks,
+  taskOps,
+  linkSyncOwner,
   sseManager,
   clientRegistry,
   publicDir: PUBLIC_DIR,
   dataDir: config.data_dir,
   limits: config.limits,
-  agentIds: Object.keys(config.agents),
+  agentDirectory: localAgentDirectory,
   pushService,
   serverVersion: PKG_VERSION,
+  hostRegistry,
+  attachmentSecret,
+  shareConfig: config.share,
+});
+
+const requestHandler = createRequestHandler({
+  ...coreServices,
+  taskRouter,
+  sseManager,
+  publicDir: PUBLIC_DIR,
+  dataDir: config.data_dir,
+  limits: config.limits,
   debugLevel: config.debug.level,
   authStore,
   ticketStore,
   attachmentSecret,
-  shareConfig: config.share,
   mcpEndpoint: createMcpEndpoint({
     capabilities,
     isTaskActive: (taskId) => tasks.isMcpSessionActive(taskId),
-    taskTools: mcpTaskTools,
-    // Discovery for `task_create(agent: …)` comes from the running
-    // configuration, not from a static schema that would have to be rebuilt by
-    // hand whenever an agent is added.
-    configuredAgentIds: Object.keys(config.agents),
+    taskTools: taskOps,
+    directoryTools: directoryOps,
+    configuredHostIds: Object.keys(config.hosts),
   }),
 });
 
 const server = createServer(withRequestErrorBoundary(requestHandler));
+
+const hourlyMaintenanceTimer = setInterval(() => {
+  log
+    .scope("attachment-interceptor")
+    .info("counters", { ...attachmentInterceptorCounters });
+  try {
+    store.ops.sweep(Date.now(), requestHandler.activeOpKeys);
+  } catch (err) {
+    log.scope("ops").error("sweep failed", { error: err });
+  }
+}, HOURLY_MAINTENANCE_MS);
+hourlyMaintenanceTimer.unref();
 
 const eventHandlerConfig = _buildBridgeEventHandlerConfig({
   cancelTimeout: config.limits.cancel_timeout,
@@ -312,6 +474,10 @@ function createAgentTransport(agentId: string): AgentBridge {
 
 async function shutdown() {
   console.log("\n[server] shutting down...");
+  clearInterval(hourlyMaintenanceTimer);
+  clearInterval(linkHeartbeat);
+  remoteSseRelay.stop();
+  hostRegistry.stopAll();
   sseManager.stopHeartbeat();
   messageCleanup.stop();
   sharePreviewCleanup?.stop();
@@ -381,6 +547,10 @@ server.listen(config.port, config.host, () => {
     // demand. A missing or broken agent binary is therefore a runtime
     // condition, never a boot gate or a daemon restart.
     tasks.hydrate();
+    hostRegistry.start();
+    if (Object.keys(config.hosts).length > 0) {
+      remoteSseRelay.start();
+    }
     console.log(
       `[agents] ${Object.keys(config.agents).join(", ")} start on demand`,
     );

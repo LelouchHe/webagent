@@ -10,7 +10,6 @@ const STATUS_ARGUMENT_INDEX = new Map([
   ["json", 1],
   ["finish", 0],
   ["writeHead", 0],
-  ["saveClientOpResult", 3],
 ]);
 
 function runtimeTypeScriptFiles(root: string): string[] {
@@ -79,7 +78,9 @@ describe("HTTP_STATUS", () => {
       UNPROCESSABLE_CONTENT: 422,
       INTERNAL_SERVER_ERROR: 500,
       NOT_IMPLEMENTED: 501,
+      BAD_GATEWAY: 502,
       SERVICE_UNAVAILABLE: 503,
+      GATEWAY_TIMEOUT: 504,
     });
   });
 

@@ -29,7 +29,7 @@ import {
 import { readImageInfo } from "./image-info.ts";
 import type { ImageInfo } from "./image-info.ts";
 import { log } from "./log.ts";
-import type { AttachmentRow, Store } from "./store.ts";
+import type { AttachmentRow, Store } from "./store/index.ts";
 import type { AgentImageAttachment } from "./types.ts";
 
 const ilog = log.scope("agent-image");

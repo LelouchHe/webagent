@@ -18,13 +18,11 @@ import "./attachments.ts"; // attach/paste listeners
 import "./lightbox.ts"; // click-to-enlarge image viewer
 import "./input.ts"; // keyboard/send listeners
 import { connect } from "./connection.ts";
+import * as api from "./api.ts";
 import { state, dom } from "./state.ts";
-import { addSystem, onThemeChange } from "./render.ts";
+import { addSystem } from "./render.ts";
 import { installInputFocusRecovery } from "./input-focus-recovery.ts";
-import {
-  handleCopyClick,
-  onThemeChange as hljsThemeChange,
-} from "./highlight.ts";
+import { handleCopyClick } from "./highlight.ts";
 import { setLogRenderer } from "./log.ts";
 import {
   navigateFromNotification,
@@ -40,22 +38,13 @@ installInboxIndicator();
 
 // Code block copy button (event delegation)
 dom.messages.addEventListener("click", handleCopyClick);
-// Swap hljs theme CSS when app theme changes
-onThemeChange(hljsThemeChange);
-
 connect();
 
 // Fetch version info (non-blocking)
-void fetch("/api/v1/version")
-  .then((r) => r.json())
-  .then((v: Record<string, unknown>) => {
+void api
+  .getVersion()
+  .then((v) => {
     if (typeof v.server === "string") state.serverVersion = v.server;
-    const agent = v.agent as Record<string, string> | null;
-    if (agent) {
-      state.agentName = typeof agent.name === "string" ? agent.name : null;
-      state.agentVersion =
-        typeof agent.version === "string" ? agent.version : null;
-    }
   })
   .catch(() => {});
 

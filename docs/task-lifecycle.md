@@ -57,6 +57,11 @@ the SQL mechanics, and the debt state machine live in their own documents (see
 
 ## Archived Trees
 
+For cross-host trees, [remote delete](architecture/multi-host.md#remote-delete)
+finishes remote children before committing locally. Archiving a hub parent
+keeps its remote child links and accepted inbound deliveries; unarchiving a
+task with an external parent [detaches that link](architecture/multi-host.md#when-a-remote-child-leaves).
+
 An **archived tree** is a live, parentless, non-Root task and its whole
 subtree. There is no `archived_at`, no table, and no state flag: a task is
 archived exactly when it is live, `parent_id IS NULL`, and not Root. Any
@@ -83,7 +88,8 @@ falls under the same definition and is therefore reachable from `/archive`.
   works as before. A human send over REST may cross trees.
 - **List visibility is a read filter.** `GET /api/v1/tasks` excludes archived
   trees by default and can select them with `archived=true`.
-  No read depends on execution, and a `read`-scope token never warms one.
+  No read depends on execution. Task detail and snapshot warm only when the
+  caller explicitly sends `warm=1`; event buffers flush only with `flush=1`.
 
 ## Three operations that look alike
 

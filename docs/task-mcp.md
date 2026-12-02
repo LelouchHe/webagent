@@ -6,14 +6,19 @@ session. The name is a client-visible label (some clients namespace tools as
 lets an agent inspect and coordinate with tasks in its local task family without
 granting access to unrelated tasks.
 
+This document is the reference for the task tools. Where MCP sits in the
+server as a whole — the agent entry and what lies behind it — is in
+[MCP in the architecture](architecture/mcp.md).
+
 This document is the reference for what the code does not say to the agent:
 authentication, transport, result shapes, limits, errors, and the rows each
 call records. Each fact has one home:
 
 | Fact | Home |
 | --- | --- |
-| What each tool and parameter does, as the agent sees it | tool and parameter descriptions in [`src/mcp/tools.ts`](../src/mcp/tools.ts) and [`src/mcp/task-create-description.ts`](../src/mcp/task-create-description.ts) |
+| What each tool and parameter does, as the agent sees it | tool and parameter descriptions in [`src/mcp/tools.ts`](../src/mcp/tools.ts) |
 | The cross-tool model advertised at `initialize` | `MCP_SERVER_INSTRUCTIONS` in [`src/mcp/server.ts`](../src/mcp/server.ts) |
+| Host ownership and the implementation boundary behind task commands | [Multi-host task operations](architecture/multi-host.md) |
 | Accounts, reminders, notices, and settlement | [Task Obligations](task-obligations.md) |
 | How to use Tasks well | [Task Manual](task-manual.md) and [Task Examples](task-examples.md) |
 
@@ -107,16 +112,26 @@ status-sorted, so the caller reads the statuses instead of inheriting a second
 prioritization policy. A sibling is not visible.
 
 ```ts
-type McpTaskListItem = {
+type TaskListItem = {
   id: string;
-  title: string;
+  title?: string | null;
   relation: "self" | "parent" | "child";
-  workflowStatus: "running" | "idle" | "waiting" | "blocked" | "done";
-  executionState: "idle" | "agent" | "bash";
-  lastEventAt: string | null;
-  lastAgentActivityAt: string | null;
+  host?: string | null;
+  unreachable?: true;
+  workflowStatus?: "running" | "idle" | "waiting" | "blocked" | "done";
+  executionState?: "idle" | "agent" | "bash";
+  lastEventAt?: string | null;
+  lastAgentActivityAt?: string | null;
 };
 ```
+
+Remote entries carry `host`; local entries omit it. Each remote child's fields
+are read in parallel from its owner's `GET /api/v1/tasks/:id/status` within a
+short (~2 s) deadline covering credential resolution and response parsing. A
+failed or timed-out status read produces `{id, relation: "child", host,
+unreachable: true}` with no invented Task fields; when the status read succeeds
+while the link watch is offline, the returned status fields are preserved
+alongside `unreachable: true`.
 
 `workflowStatus` uses the same vocabulary as `task_list`: `running` while a turn runs, `idle` after it ended without a typed report, `waiting` when the Task says its work continues without the requester, and `blocked`/`done` when it handed the ball back. `task_query` returns only `task_id`, `max_seq`, and flat event rows.
 It is **per turn, not a lifecycle terminal**: a `done` Task can be woken by a
@@ -142,6 +157,10 @@ agent-runtime event (assistant or thinking chunks, tool calls, plans, or
 permission requests), or `null` when none has been observed. Unlike
 `lastEventAt`, it ignores user and system events, so a running turn with no
 agent activity is a silence signal rather than an activity claim.
+
+`task_list` keeps its live remote `/status` reads (parallel per direct remote
+child with `unreachable` when a read fails or the watch is down), distinct from
+REST `GET /api/v1/tasks`, which reads local storage only.
 
 ### `task_query`
 
@@ -204,6 +223,10 @@ letters are case-folded. The search term is limited to 128 code points so the
 centered window always retains the complete match before allocating context.
 An unprojected search hit carries `unprojected: true` so the reason for the hit
 remains visible.
+
+For a remote visible child, the hub obtains the complete owner event history
+through the existing task events route and applies this same projector locally.
+The read does not start ACP on the owner.
 
 The serialized `{task_id, max_seq, rows}` response is subject to a 24 KiB
 implementation limit — one index page is a decision aid, not a corpus, so the
@@ -280,13 +303,28 @@ keeps its normal contrast.
 `@X` is the Task's title, falling back to its short id, exactly like a
 collaboration row. A user-initiated cancel writes neither row.
 
+For a linked remote child, `task_cancel` issues a synchronous
+`POST /api/v1/tasks/:id/cancel` to the owner (using an owner-issued `api`
+credential, with a per-call
+single-hop `X-Client-Op-Id` and up to 2 bounded retries on unknown outcomes)
+and checks the caller's execution generation before every HTTP send and after
+the round trip. If the generation rotates after an initial unknown attempt, the
+hub stops retrying and reports `unknown`; if the owner returns `409 op_aborted`
+or any `4xx` after a prior unknown attempt, the hub also treats the outcome as
+terminal `unknown` instead of `rejected`. The owner derives `sourceTaskId` from
+the matched external parent link and writes the `target` row using the hub's
+title snapshot as `sourceLabel`; the hub writes the `source` row once the call
+succeeds. Timeouts,
+`5xx`, or malformed responses fail as `result is unknown` without retrying or
+writing a hub `source` row.
+
 How a cancelled turn affects an open account is defined in
 [Task Obligations](task-obligations.md#turn-end-check).
 
 ### `task_create`
 
 Create a direct child Task immediately. The request includes a required `title`
-plus optional `agent`, `cwd`, `model`, and `thinking`.
+plus optional `agent`, `host`, `cwd`, `model`, and `thinking`.
 
 `agent` names the execution agent for the child. It is a free string, validated
 against the configured `[agents.*]` ids when the call runs: adding an agent is a
@@ -298,6 +336,21 @@ would look legal while naming nothing). Omitting `agent` keeps the existing
 behaviour: the child inherits the current Task's agent. A deployment with a
 single configured agent advertises no list, because there is nothing to choose
 between.
+
+`agent` is always a bare id; a value containing `@` is invalid. When the
+deployment has configured hosts, the schema adds a separate `host` field whose
+description lists those host names. Omit `host` or pass `null` to create
+locally (on the current/parent Task's host — meaning "do not select a remote
+host", distinct from REST `POST /api/v1/tasks` where `host: null` means
+"suppress addressing and create directly on the receiving service").
+Naming a remote `host` requires an explicit bare `agent` id; there is no
+inheritance across the host boundary.
+With no configured hosts, the field is absent from the schema. The target
+remains `parentId`-authorized on the local instance, while cwd and agent
+selection are evaluated by the peer. Explicit `model` or `thinking`
+overrides are refused for this first remote slice; local inheritance ids and
+saved execution configuration are not sent to the peer. Omitted cwd uses the
+peer's own default.
 
 The target agent is started on demand. Creating a child on another agent is a
 declared divergence, not a write through the wrong process: the caller's own
@@ -318,25 +371,43 @@ quotes a partial id:
 
 | Case | Reported |
 | --- | --- |
-| `agent` not configured | that the id is not configured, plus "Omit `agent` to create the Task on this Task's agent". No agent list: the description already carries it. |
+| `agent` not configured | that the id is not configured, plus "Omit `agent` to create the Task on this Task's agent". Use `agent_list` to discover configured agents. |
 | configured but unstartable | the transport's real reason, plus the same omission hint. |
 | target refuses `model` / `thinking` | `unsupported_config:<id>` when that session did not report the option — no values offered, and **no** fallback to the cached agent-level schema, which can be an older session's list; `invalid_config_value:<id>` otherwise, listing up to five candidates with the target's current value. A wider list (the `model` normal case) becomes its count, the current value, and a "omit it or ask the user" instruction. Candidates always come from the session that rejected the value. |
 | caller's own execution replaced | the existing authority refusal (`execution_replaced`), independent of `agent`. |
 
 **Result and record.** The result contains the new Task ID. The parent's
-transcript gets exactly one `task_created` row with five fields — `Task ID`,
-`agent`, `cwd`, `model`, `thinking`. `model` and `thinking` show the values that
+transcript gets exactly one `task_created` row with fields — `Task ID`,
+`agent`, `cwd`, `model`, `thinking`, plus separate machine fields `agentId` and,
+for remote targets, `host`; readable output shows a separate `host:` line.
+`model` and `thinking` show the values that
 took effect: the explicit value, the value inherited from a same-agent source,
 or the target session's own current value. `inherited` appears only when a value
 genuinely cannot be determined, so a cross-agent child shows the target's
 defaults instead of claiming an inheritance that did not happen.
 
+For a remote target, the result still contains only the new Task id. A local
+`remote_tasks` row records it after the peer's `201`. Rejections are
+definite tool errors; an ambiguous transport result is reported as
+`result is unknown`, and a remote success followed by a local link failure is
+reported as partial success. These calls are not retried.
+
 
 ### `task_send`
 
-The message is stored before the call returns, so it survives a restart, and is
-delivered in order with any other queued items. Whether it opens an account is
-defined in [Task Obligations](task-obligations.md#opening-an-account).
+The message is stored durably before the call returns, so it survives a restart.
+For a local target, it is queued and delivered in order with any other queued
+items. For a linked remote child, `{ "accepted": true }` means the message, its
+sender-side `deliveries` row (`queued`), and its `outbox` entry have been
+durably committed on the hub; the hub's link outbox pump delivers it to the
+owner over `POST /api/v1/link/entries`, and owner-side delivery outcomes return
+as receipts that update the hub delivery to `delivered` or `failed`. A remotely
+created Task can also send an ordinary message to its own external parent
+through the parent link outbox (pulled by the hub watch); it does not open an
+account, and `task_list`, `task_query`, and `task_read` still do not expose the
+external parent.
+Whether delivery opens an account is defined in
+[Task Obligations](task-obligations.md#opening-an-account).
 
 ### `task_update`
 
@@ -345,6 +416,84 @@ task_update(status: "waiting" | "blocked" | "done", body: string)
 ```
 
 The call records one `task_update` event on the current Task and sets its
-`workflowStatus`. Routing, settlement, the `waiting` precondition, and the
-turn-end check are defined in [Task Obligations](task-obligations.md). A
-refused `waiting` is an MCP tool error and records nothing.
+`workflowStatus`. For a remotely created Task, `done`/`blocked` report through
+the external-parent link (appending a `report` entry and sender-side delivery to
+the link outbox in the same transaction as the update), including across owner
+restart when the in-memory account was lost. Routing, settlement, the `waiting`
+precondition, and the turn-end check are defined in
+[Task Obligations](task-obligations.md). A refused `waiting` is an MCP tool
+error and records nothing.
+
+### `agent_list`
+
+```ts
+agent_list({ host?: string | null })
+
+{
+  host: string | null;
+  default_agent_id: string | null;
+  agents: Array<{
+    agent_id: string;
+    name: string | null;
+    version: string | null;
+  }>;
+}
+```
+
+List configured execution agents on the local instance (when `host` is omitted
+or `null`) or on one configured remote Host. Read-only: never starts an agent
+process. `name` and `version` are `null` while an agent is cold. An
+unconfigured `host` fails with an explicit error; remote failures surface as
+host authorization or host errors rather than an empty list.
+
+### `agent_get`
+
+```ts
+agent_get({ agent_id: string, host?: string | null })
+
+{
+  host: string | null;
+  agent_id: string;
+  name: string | null;
+  version: string | null;
+  options: Array<{
+    id: string;
+    name: string;
+    values: Array<{ value: string; name: string }>;
+  }>;
+}
+```
+
+Inspect one configured agent and its selectable configuration options (such as
+`model` and thinking) on the local instance or a configured remote Host. Only
+`select`-type options are projected, with flattened `{ value, name }` choices.
+A probe seeds the in-memory cache only when unobserved; reads return that
+process's in-memory snapshot, which real sessions may update, without any
+freshness guarantee.
+
+Side effects: `agent_get` is the only directory tool that may start an agent
+process. When the target process has not yet observed config options
+(`configOptions: null`), `agent_get` triggers a single-flight internal probe
+session (`POST /api/v1/agents/:agentId/probe`), which may spawn the agent and
+take several seconds; subsequent calls reuse the in-memory cache without
+opening another session.
+
+### `host_list`
+
+```ts
+host_list()
+
+{
+  hosts: Array<{
+    name: string;
+    state: string;
+    reason?: string;
+    since: string; // ISO-8601 UTC with Z
+  }>;
+}
+```
+
+List remote Hosts configured on this instance with their current connection
+state. Read-only: never starts an agent process, never queries peers' host
+lists, and never projects `url`.
+

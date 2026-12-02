@@ -4,23 +4,20 @@ import http from "node:http";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { Store } from "../src/store.ts";
-import { createRequestHandler } from "../src/routes.ts";
+import { Store } from "../src/store/index.ts";
+import { createTestRequestHandler as createRequestHandler } from "./fixtures.ts";
 import { SseManager } from "../src/sse-manager.ts";
-import type { TaskManager } from "../src/task-manager.ts";
-import { createTaskManager } from "../src/task-manager.ts";
-import { createMcpTaskToolHost } from "../src/mcp/task-host.ts";
-import { buildCollaborationBroadcast } from "../src/collaboration-message.ts";
-import {
-  buildTaskCreatedBroadcast,
-  buildTaskCreatedSystemMessage,
-} from "../src/task-created-message.ts";
+import type { TaskManager } from "../src/task/index.ts";
+import { createTaskManager } from "../src/task/index.ts";
+import { createLocalTaskOps } from "./fixtures.ts";
+import { buildTaskCreatedSystemMessage } from "../src/task-created-message.ts";
 import { mockBridgeStubs, waitFor } from "./fixtures.ts";
+import type { ConfigOption } from "../src/types.ts";
 
 function request(
   port: number,
   path: string,
-  body: Record<string, unknown>,
+  body: unknown,
   method = "POST",
 ): Promise<{ status: number; body: Record<string, unknown> }> {
   return new Promise((resolve, reject) => {
@@ -78,7 +75,10 @@ describe("S3 collaboration write routes", () => {
   let tmpDir: string;
   let port: number;
   let bridge: ReturnType<typeof mockBridgeStubs> & {
-    newSession(): Promise<{ sessionId: string; configOptions: never[] }>;
+    newSession(): Promise<{
+      sessionId: string;
+      configOptions: ConfigOption[];
+    }>;
     prompt(taskId: string, text: string): Promise<void>;
   };
   const broadcasts: Array<Record<string, unknown>> = [];
@@ -93,9 +93,6 @@ describe("S3 collaboration write routes", () => {
     promptCalls.length = 0;
     store = new Store(tmpDir);
     tasks = createTaskManager(store, tmpDir, tmpDir);
-    tasks.setCollaborationBroadcast((event) => {
-      broadcasts.push(buildCollaborationBroadcast(event));
-    });
     tasks.setDeliveryStatusBroadcast((event) => {
       broadcasts.push(event);
     });
@@ -111,14 +108,31 @@ describe("S3 collaboration write routes", () => {
       },
     };
     tasks.attachExecutionBridge(bridge);
+    const taskOps = createLocalTaskOps({
+      store,
+      tasks,
+      remote: {
+        create: async () => {
+          throw new Error("unexpected remote create");
+        },
+      },
+      broadcastConfigUpdate: (event) => {
+        broadcasts.push(event);
+      },
+    });
     const handler = createRequestHandler({
+      attachmentSecret: Buffer.alloc(32, 7),
       sseManager: Object.assign(new SseManager(), {
         broadcast(event: { type: string; taskId?: string }) {
           broadcasts.push(event);
         },
+        broadcastFeedEntry(entry: Record<string, unknown>) {
+          broadcasts.push(entry);
+        },
       }),
       store,
       tasks,
+      taskOps,
       publicDir,
       dataDir: tmpDir,
       limits: { bash_output: 1_048_576, image_upload: 10_485_760 },
@@ -190,6 +204,20 @@ describe("S3 collaboration write routes", () => {
   });
 
   it("records the created child on the source task the same way the agent tool does", async () => {
+    let configuredSession = 0;
+    bridge.newSession = async () => ({
+      sessionId: `configured-session-${++configuredSession}`,
+      configOptions: [
+        {
+          type: "select" as const,
+          id: "model",
+          name: "Model",
+          category: "model",
+          currentValue: "inherited",
+          options: [{ value: "inherited", name: "inherited" }],
+        },
+      ],
+    });
     const response = await request(port, "/api/v1/tasks", {
       parentId: "parent",
       cwd: tmpDir,
@@ -211,30 +239,61 @@ describe("S3 collaboration write routes", () => {
     assert.match(String(userData.body), /^Task ID: /);
     assert.match(String(userData.body), /model: inherited/);
     assert.match(String(userData.body), /thinking: inherited/);
-    assert.equal(
-      broadcasts.filter((event) => event.type === "system_message").length,
-      1,
-      "the created row must be announced live, not only stored",
+    const createdFeedIndex = broadcasts.findIndex((event: any) => {
+      if (event.data?.type !== "system_message") return false;
+      return JSON.parse(event.data.data).kind === "task_created";
+    });
+    assert.notEqual(
+      createdFeedIndex,
+      -1,
+      "the created row must reach the feed",
     );
+    const configIndex = broadcasts.findIndex(
+      (event) =>
+        event.type === "config_option_update" && event.taskId === userTaskId,
+    );
+    assert.ok(
+      configIndex > createdFeedIndex,
+      "the row broadcasts before config",
+    );
+    assert.equal(userData.cwd, tmpDir);
 
     // The agent path writes into the same stream through the same builder, so
     // both initiators produce one identical row shape.
-    const host = createMcpTaskToolHost({
+    const host = createLocalTaskOps({
       store,
       tasks,
-      broadcastTaskCreated: (event) =>
-        broadcasts.push({ ...buildTaskCreatedBroadcast(event) }),
+      remote: {
+        create: async () => ({
+          task: {
+            id: "unexpected",
+            title: null,
+            agentId: "unexpected",
+            cwd: tmpDir,
+            model: null,
+            thinking: null,
+            parentId: null,
+            workflowStatus: "idle" as const,
+            source: "agent",
+          },
+        }),
+      },
     });
     const parentLease = tasks.authority.leaseFor("parent");
     assert.ok(parentLease, "the parent task must have a generation");
     await host.create(
       {
+        kind: "agent",
         taskId: "parent",
         agentId: "test-agent",
         generation: parentLease.generation,
-        initializing: false,
       },
-      { title: "agent-child" },
+      {
+        title: "agent-child",
+        parentId: "parent",
+        source: "agent",
+        opId: null,
+      },
     );
 
     const agentRow = systemRows().find((row) => row.from_ref === "agent");
@@ -247,6 +306,7 @@ describe("S3 collaboration write routes", () => {
         taskTitle: "agent-child",
         agentId: "test-agent",
         cwd: tmpDir,
+        model: "inherited",
       }).data,
       "the agent row must be exactly what the shared builder produces",
     );
@@ -257,6 +317,7 @@ describe("S3 collaboration write routes", () => {
         taskTitle: "usr-child",
         agentId: "test-agent",
         cwd: tmpDir,
+        model: "inherited",
       }).data,
       "the user row must be exactly what the shared builder produces",
     );
@@ -269,43 +330,18 @@ describe("S3 collaboration write routes", () => {
     assert.match(String(agentData.title), /^Created task @agent-child$/);
     assert.match(String(agentData.body), /model: inherited/);
 
-    // Each path broadcasts the wire envelope for its own row, so a live row
-    // cannot drift from its persisted twin. The protocol fields are spelled out
-    // here rather than produced by the builder under test, or the assertion
-    // would only compare the builder with itself.
-    const envelopes = broadcasts.filter(
-      (event) => event.kind === "task_created",
-    );
-    assert.equal(envelopes.length, 2);
-    const [userEnvelope, agentEnvelope] = envelopes;
-    assert.deepEqual(userEnvelope, {
-      type: "system_message",
-      taskId: "parent",
-      kind: "task_created",
-      messageId: String(userEnvelope.messageId),
-      sourceTaskId: "parent",
-      targetTaskId: userTaskId,
-      taskTitle: "usr-child",
-      role: "source",
-      title: "Created task @usr-child",
-      body: String(userData.body),
-    });
-    assert.deepEqual(agentEnvelope, {
-      type: "system_message",
-      taskId: "parent",
-      kind: "task_created",
-      messageId: String(agentEnvelope.messageId),
-      sourceTaskId: "parent",
-      targetTaskId: String(agentData.taskId),
-      taskTitle: "agent-child",
-      role: "source",
-      title: "Created task @agent-child",
-      body: String(agentData.body),
-    });
+    const feedPayloads = broadcasts
+      .filter(
+        (event: any) =>
+          event.data?.type === "system_message" &&
+          JSON.parse(event.data.data).kind === "task_created",
+      )
+      .map((event: any) => JSON.parse(event.data.data));
+    assert.deepEqual(feedPayloads, [userData, agentData]);
     assert.deepEqual(
-      Object.keys(userEnvelope).sort(),
-      Object.keys(agentEnvelope).sort(),
-      "both initiators must announce the same envelope shape",
+      Object.keys(feedPayloads[0]).sort(),
+      Object.keys(feedPayloads[1]).sort(),
+      "both initiators must publish the same row shape",
     );
   });
 
@@ -364,13 +400,14 @@ describe("S3 collaboration write routes", () => {
     );
   });
 
-  it("rejects a title-only child without a parent", async () => {
+  it("creates a titled task under Root when parentId is omitted [behavior proof]", async () => {
     const response = await request(port, "/api/v1/tasks", {
       cwd: tmpDir,
       title: "无父任务",
     });
 
-    assert.equal(response.status, 400);
+    assert.equal(response.status, 201);
+    assert.equal(response.body.parentId, store.rootTaskId);
   });
 
   it("creates a local collaboration delivery without trusting a client LCA", async () => {
@@ -397,20 +434,35 @@ describe("S3 collaboration write routes", () => {
     assert.ok(delivery);
     assert.equal(delivery.recipient_task_id, "sibling");
     assert.equal(delivery.status, "delivered");
+    const feedEvents = broadcasts
+      .filter((event: any) => event.data?.type === "system_message")
+      .map((event: any) => ({
+        taskId: event.feed,
+        ...JSON.parse(event.data.data),
+      }));
+    assert.deepEqual(feedEvents.map((event) => event.taskId).sort(), [
+      "parent",
+      "sibling",
+    ]);
     assert.deepEqual(
-      broadcasts
-        .filter((event) => event.type === "system_message")
-        .map((event) => event.taskId)
-        .sort(),
-      ["parent", "sibling"],
-    );
-    // The live envelope is built by the shared builder, so it carries the raw
-    // labels a client needs to place the reference. A hand-rolled envelope here
-    // would drop them and silently lose the live mark.
-    assert.deepEqual(
-      broadcasts
+      feedEvents
         .filter((event) => event.kind === "collaboration")
-        .map((event) => ({ ...event, messageId: "<message>" })),
+        .map((event) => ({
+          type: "system_message",
+          taskId: event.taskId,
+          kind: event.kind,
+          messageId: "<message>",
+          sourceTaskId: event.sourceTaskId,
+          sourceLabel: event.sourceLabel,
+          targetTaskId: event.targetTaskId,
+          targetLabel: event.targetLabel,
+          role: event.role,
+          title: event.title,
+          body: event.body,
+          ...(event.deliveryStatus !== undefined
+            ? { deliveryStatus: event.deliveryStatus }
+            : {}),
+        })),
       [
         {
           type: "system_message",
@@ -442,6 +494,20 @@ describe("S3 collaboration write routes", () => {
       ],
       "both projections must announce the labels their title was built from",
     );
+  });
+
+  it("rejects a null collaboration body without a server error", async () => {
+    const response = await request(port, "/api/v1/tasks/parent/messages", null);
+    assert.equal(response.status, 400);
+  });
+
+  it("does not reject a maximum-length task title used as a source label", async () => {
+    const response = await request(port, "/api/v1/tasks/parent/messages", {
+      targetTaskId: "sibling",
+      body: "valid title label",
+      sourceLabel: "x".repeat(256),
+    });
+    assert.equal(response.status, 202);
   });
 
   it("rejects renaming a task to a live sibling title", async () => {
@@ -493,7 +559,7 @@ describe("S3 collaboration write routes", () => {
   it("maps a collaboration store failure to a 500 without crashing", async () => {
     const flakyStore = new Proxy(store, {
       get(target, prop, receiver) {
-        if (prop === "createCollaborationMessage") {
+        if (prop === "createOrReplayCollaborationMessage") {
           return () => {
             throw new Error("injected store failure");
           };
@@ -502,6 +568,7 @@ describe("S3 collaboration write routes", () => {
       },
     });
     const flakyHandler = createRequestHandler({
+      attachmentSecret: Buffer.alloc(32, 7),
       sseManager: Object.assign(new SseManager(), {
         broadcast() {},
       }),
@@ -540,6 +607,154 @@ describe("S3 collaboration write routes", () => {
           resolve();
         }),
       );
+    }
+  });
+
+  it("returns 503 before reading body when tasks manager is absent on collaboration message and bridge/reload", async () => {
+    const bodyReads: string[] = [];
+    const headlessHandler = createRequestHandler({
+      attachmentSecret: Buffer.alloc(32, 7),
+      sseManager: Object.assign(new SseManager(), { broadcast() {} }),
+      store,
+      publicDir: join(tmpDir, "public"),
+      dataDir: tmpDir,
+      limits: { bash_output: 1_048_576, image_upload: 10_485_760 },
+      onRequestBodyReadStart: (url) => bodyReads.push(url),
+    });
+    const headlessServer = http.createServer(headlessHandler);
+    await new Promise<void>((resolve) =>
+      headlessServer.listen(0, "127.0.0.1", resolve),
+    );
+    const headlessPort = (headlessServer.address() as { port: number }).port;
+    const postRaw = (path: string, raw: string) =>
+      new Promise<{ status: number; body: Record<string, unknown> }>(
+        (resolve, reject) => {
+          const req = http.request(
+            {
+              hostname: "127.0.0.1",
+              port: headlessPort,
+              path,
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+            },
+            (res) => {
+              let data = "";
+              res.on("data", (c) => (data += c));
+              res.on("end", () => {
+                resolve({
+                  status: res.statusCode ?? 0,
+                  body: JSON.parse(data) as Record<string, unknown>,
+                });
+              });
+            },
+          );
+          req.on("error", reject);
+          req.write(raw);
+          req.end();
+        },
+      );
+    try {
+      const collabRes = await postRaw(
+        "/api/v1/tasks/parent/messages",
+        "{invalid json",
+      );
+      assert.equal(collabRes.status, 503);
+      const reloadRes = await postRaw("/api/v1/agents/reload", "{invalid json");
+      assert.equal(reloadRes.status, 503);
+      assert.deepEqual(bodyReads, []);
+    } finally {
+      await new Promise<void>((resolve) =>
+        headlessServer.close(() => {
+          resolve();
+        }),
+      );
+    }
+  });
+
+  it("keeps commit -> 202 -> drain atomic per ready body across concurrent collaboration requests", async () => {
+    const { EventEmitter } = await import("node:events");
+    const order: string[] = [];
+    const origCreate = store.createOrReplayCollaborationMessage.bind(store);
+    const origDrain = tasks.drainCollaborationDeliveries.bind(tasks);
+    let drainSeq = 0;
+    store.createOrReplayCollaborationMessage = (input) => {
+      order.push(`commit:${input.body}`);
+      return origCreate(input);
+    };
+    tasks.drainCollaborationDeliveries = (targetTaskId, providedBridge) => {
+      drainSeq += 1;
+      order.push(`drain:${drainSeq}`);
+      return origDrain(targetTaskId, providedBridge);
+    };
+    let readStartCount = 0;
+    let resolveBothReading!: () => void;
+    const bothReading = new Promise<void>((resolve) => {
+      resolveBothReading = resolve;
+    });
+    try {
+      const handler = createRequestHandler({
+        attachmentSecret: Buffer.alloc(32, 7),
+        sseManager: Object.assign(new SseManager(), { broadcast() {} }),
+        store,
+        tasks,
+        publicDir: join(tmpDir, "public"),
+        dataDir: tmpDir,
+        limits: { bash_output: 1_048_576, image_upload: 10_485_760 },
+        onRequestBodyReadStart: () => {
+          readStartCount += 1;
+          if (readStartCount === 2) resolveBothReading();
+        },
+      });
+      const makeReqRes = (label: string) => {
+        const req = Object.assign(new EventEmitter(), {
+          method: "POST",
+          url: "/api/v1/tasks/parent/messages",
+          headers: {},
+          headersDistinct: {},
+        }) as any;
+        let status = 0;
+        const res = Object.assign(new EventEmitter(), {
+          writableEnded: false,
+          setHeader() {},
+          writeHead(s: number) {
+            status = s;
+          },
+          end() {
+            this.writableEnded = true;
+            order.push(`202:${label}:${status}`);
+          },
+        }) as any;
+        return { req, res };
+      };
+      const a = makeReqRes("A");
+      const b = makeReqRes("B");
+      const pA = handler(a.req, a.res);
+      const pB = handler(b.req, b.res);
+      await bothReading;
+
+      a.req.emit(
+        "data",
+        Buffer.from(JSON.stringify({ targetTaskId: "sibling", body: "A" })),
+      );
+      a.req.emit("end");
+      b.req.emit(
+        "data",
+        Buffer.from(JSON.stringify({ targetTaskId: "sibling", body: "B" })),
+      );
+      b.req.emit("end");
+
+      await Promise.all([pA, pB]);
+      assert.deepEqual(order, [
+        "commit:A",
+        "202:A:202",
+        "drain:1",
+        "commit:B",
+        "202:B:202",
+        "drain:2",
+      ]);
+    } finally {
+      store.createOrReplayCollaborationMessage = origCreate;
+      tasks.drainCollaborationDeliveries = origDrain;
     }
   });
 
@@ -606,16 +821,18 @@ describe("S3 collaboration write routes", () => {
       const response = await get(port, "/api/v1/tasks/parent/events");
       assert.equal(response.status, 200);
       const events = response.body.events as Array<{
-        type: string;
-        data: string;
+        data: {
+          type: string;
+          data: string;
+        };
       }>;
       const row = events.find((event) => {
-        if (event.type !== "system_message") return false;
+        if (event.data.type !== "system_message") return false;
         return (
-          (JSON.parse(event.data) as { messageId?: string }).messageId ===
+          (JSON.parse(event.data.data) as { messageId?: string }).messageId ===
           "egress-message"
         );
-      });
+      })?.data;
       assert.ok(row);
       return JSON.parse(row.data) as {
         deliveryStatus?: string;
