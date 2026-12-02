@@ -604,9 +604,6 @@ export function createLocalTaskHost(deps: {
       };
 
       if (deterministicId) {
-        const existing = store.getTaskIncludingDeleted(deterministicId);
-        if (existing) return verifyCommittedReplay(existing);
-
         const inFlight = inFlightCreates.get(deterministicId);
         if (inFlight) {
           const sameRelation =
@@ -624,6 +621,9 @@ export function createLocalTaskHost(deps: {
           const result = await inFlight.promise;
           return { replayed: true, result };
         }
+
+        const existing = store.getTaskIncludingDeleted(deterministicId);
+        if (existing) return verifyCommittedReplay(existing);
       }
 
       if (

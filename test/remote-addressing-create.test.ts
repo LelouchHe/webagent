@@ -1100,4 +1100,105 @@ describe("PR ② create tri-state host, round-trip delegation, rings/chains, inh
       await owner.close();
     }
   });
+
+  it("same-op-id local retry during config inheritance joins in-flight instead of replaying an early committed row [behavior proof]", async () => {
+    const node = await createAddressingNode({
+      name: "pr4-inflight-config",
+      agentIds: ["a1"],
+    });
+    try {
+      // Create parent P on a1 and configure a non-default model so child creation awaits setConfigOption.
+      const parentRes = await apiRequest(node.origin, "POST", "/api/v1/tasks", {
+        token: node.userToken,
+        body: {
+          parentId: node.store.rootTaskId,
+          agentId: "a1",
+          title: "Parent P",
+        },
+      });
+      assert.equal(parentRes.status, 201);
+      const parentId = String(asObj(parentRes.body).id);
+      const setModel = await apiRequest(
+        node.origin,
+        "PUT",
+        `/api/v1/tasks/${parentId}/config/model`,
+        {
+          token: node.userToken,
+          body: { value: "a1-pro" },
+        },
+      );
+      assert.equal(setModel.status, 200);
+
+      let releaseConfig!: () => void;
+      const configGate = new Promise<void>((r) => {
+        releaseConfig = r;
+      });
+      let enteredConfig!: () => void;
+      const enteredConfigPromise = new Promise<void>((r) => {
+        enteredConfig = r;
+      });
+      node.setSetConfigOptionHook(async (id) => {
+        if (id === "model") {
+          enteredConfig();
+          await configGate;
+        }
+      });
+
+      const sharedOp = `op-local-config-race-${randomUUID()}`;
+      const p1 = apiRequest(node.origin, "POST", "/api/v1/tasks", {
+        token: node.userToken,
+        opId: sharedOp,
+        body: {
+          parentId,
+          agentId: "a1",
+          title: "Child With Inherited Model",
+        },
+      });
+      // Wait until the local child row is already persisted and config inheritance is paused.
+      await enteredConfigPromise;
+      const persistedChildren = node.store
+        .listTasks()
+        .filter((t) => t.parent_id === parentId);
+      assert.equal(
+        persistedChildren.length,
+        1,
+        "child row must already be persisted before config inheritance finishes",
+      );
+
+      let p2SettledEarly = false;
+      const p2 = apiRequest(node.origin, "POST", "/api/v1/tasks", {
+        token: node.userToken,
+        opId: sharedOp,
+        body: {
+          parentId,
+          agentId: "a1",
+          title: "Child With Inherited Model",
+        },
+      }).then((res) => {
+        p2SettledEarly = true;
+        return res;
+      });
+
+      // Give the server a tick to process p2 while the barrier is still held.
+      await new Promise((r) => setTimeout(r, 30));
+      assert.equal(
+        p2SettledEarly,
+        false,
+        "same-op-id retry must join in-flight instead of returning an early committed replay",
+      );
+
+      releaseConfig();
+      const [r1, r2] = await Promise.all([p1, p2]);
+      assert.equal(r1.status, 201);
+      assert.equal(r2.status, 201);
+      assert.equal(asObj(r1.body).model, "a1-pro");
+      assert.deepEqual(
+        r2.body,
+        r1.body,
+        "joined retry must return the exact same full response with finished config",
+      );
+    } finally {
+      await node.close();
+    }
+  });
 });
