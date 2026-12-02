@@ -307,8 +307,10 @@ export class Store {
     return this.remoteRelations.getExternalParentLink(taskId);
   }
 
-  getLatestInboundSourceLabel(taskId: string) {
-    return this.remoteRelations.getLatestInboundSourceLabel(taskId);
+  getLatestInboundSourceLabel(
+    ...args: Parameters<RemoteRelationsStore["getLatestInboundSourceLabel"]>
+  ) {
+    return this.remoteRelations.getLatestInboundSourceLabel(...args);
   }
   getRemoteChildTitle(p: string, r: string) {
     return this.remoteRelations.getRemoteChildTitle(p, r);
@@ -316,8 +318,10 @@ export class Store {
   getRemoteChildCreationInfo(p: string, r: string) {
     return this.remoteRelations.getRemoteChildCreationInfo(p, r);
   }
-  recordRemoteChild(p: string, r: string, host: string) {
-    return this.remoteRelations.recordRemoteChild(p, r, host);
+  recordRemoteChild(
+    ...args: Parameters<RemoteRelationsStore["recordRemoteChild"]>
+  ) {
+    return this.remoteRelations.recordRemoteChild(...args);
   }
 
   listTasks(...args: Parameters<TasksStore["listTasks"]>) {
