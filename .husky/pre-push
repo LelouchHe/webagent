@@ -4,9 +4,10 @@
 # before reaching the remote.
 #
 # Fast checks run first, in order, so a format or type error fails early.
-# The slow suites then run in parallel, like the CI jobs: unit tests,
-# regression goldens, and e2e split into shards. Each e2e run mints its own
-# port and data directory, so shards cannot collide.
+# Regression goldens run alone next: two multi-host scenarios are timing
+# sensitive and their A/A comparison differs under CPU contention (see
+# docs/known-issues.md). Unit tests and e2e shards then run in parallel, like
+# the CI jobs; each e2e run mints its own port and data directory.
 #
 # Skip with: git push --no-verify
 # Rationale: pre-commit (lint-staged) only formats/lints STAGED files with
@@ -32,10 +33,13 @@ npm run typecheck
 echo "▶ pre-push: build"
 npm run build
 
+echo "▶ pre-push: regression goldens"
+npm run test:regression
+
 E2E_SHARDS=3
 logs="$(mktemp -d "${TMPDIR:-/tmp}/webagent-pre-push.XXXXXX")"
 
-echo "▶ pre-push: unit, regression, and e2e (${E2E_SHARDS} shards) in parallel — logs in $logs"
+echo "▶ pre-push: unit and e2e (${E2E_SHARDS} shards) in parallel — logs in $logs"
 pids=""
 names=""
 start() {
@@ -47,7 +51,6 @@ start() {
 }
 
 start unit npm test
-start regression npm run test:regression
 i=1
 while [ "$i" -le "$E2E_SHARDS" ]; do
   start "e2e-$i" npm run test:e2e -- "--shard=$i/$E2E_SHARDS"

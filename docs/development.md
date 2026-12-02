@@ -113,7 +113,7 @@ instead.
 
 Published to npm as `@lelouchhe/webagent`. CI and release are handled by GitHub Actions:
 
-- **CI** (`.github/workflows/ci.yml`): On pushes to `main` / `multi-hosts` and on PRs, runs parallel jobs — static checks (format, codegen, lint, typecheck), unit + regression, and Playwright E2E split into three shards — aggregated into the single required `test` check. The local pre-push hook mirrors it: fast checks in order, then unit, regression, and the three e2e shards in parallel.
+- **CI** (`.github/workflows/ci.yml`): On pushes to `main` / `multi-hosts` and on PRs, runs parallel jobs — static checks (format, codegen, lint, typecheck), unit + regression, and Playwright E2E split into three shards — aggregated into the single required `test` check. The local pre-push hook mirrors it: fast checks and regression in order, then unit and the three e2e shards in parallel.
 - **Publish** (`.github/workflows/publish.yml`): Triggers on a pushed `v*` tag, reuses CI, publishes to npm with provenance, and creates a GitHub Release whose body is the matching `CHANGELOG.md` section plus its compare link.
 
 Release from the `main` worktree and `origin` remote. Before changing release files, require a clean worktree, choose the SemVer bump, and prepare the matching Keep a Changelog entry (including the `[<version>]:` compare link, which the publish workflow uses in the GitHub Release body).

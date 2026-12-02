@@ -146,6 +146,13 @@ time. An entry without a "closing condition" is a wish, not an issue.
   terminates the process, and otherwise it leaves the pump idle until a
   subsequent wake. *Closing:* the adapter catches
   head-read errors and schedules a pump retry.
+- **Two regression scenarios are not A/A stable under CPU contention.**
+  `multi-host-cancel` and `multi-host-link-transport` pass alone but their two
+  runs can differ when e2e shards run concurrently on the same machine, so the
+  pre-push hook runs regression on its own before the parallel stage. CI runs
+  regression in its own job. *Closing:* find the timing dependency in those
+  scenarios (likely the source of earlier intermittent pre-push failures) and
+  make them deterministic under load.
 - **Round-trip delegation duplicates ephemeral SSE frames on revisiting machines.**
   If a machine appears `N` times on a task's ancestor path (round-trip
   delegation), it receives that task's ephemeral SSE frames `N` times; durable
