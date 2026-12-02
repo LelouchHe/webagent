@@ -106,13 +106,12 @@ describe("contract-15 unified coordinate input component", () => {
       releaseProbe = r;
     });
     let releaseClear!: () => void;
-    const clearGate = new Promise<void>((r) => {
+    let clearGate = new Promise<void>((r) => {
       releaseClear = r;
     });
+    let snapshotStarted: () => void = () => {};
     let releaseSnap!: () => void;
-    const snapGate = new Promise<void>((r) => {
-      releaseSnap = r;
-    });
+    let snapGate: Promise<void> = Promise.resolve();
 
     globalThis.fetch = (async (input: any, init?: any) => {
       const url = typeof input === "string" ? input : String(input);
@@ -138,18 +137,20 @@ describe("contract-15 unified coordinate input component", () => {
         });
       }
       if (/\/api\/v1\/tasks\/[^/]+\/snapshot/.test(url)) {
+        snapshotStarted();
         await snapGate;
         return json({
-          version: 1,
-          stateSeq: 1,
+          seq: 1,
           task: {
             id: "task-a",
             cwd: "/cleared-a",
             cwdDisplay: "/cleared-a",
             title: "Cleared A",
+            model: null,
+            mode: null,
           },
-          configOptions: [],
-          busy: null,
+          runtime: { busy: null, plan: null, contextUsage: null },
+          agentCommands: { epoch: "", revision: 0, commands: [] },
         });
       }
       return json({});
@@ -172,10 +173,11 @@ describe("contract-15 unified coordinate input component", () => {
     );
     assert.equal(state.taskCwd, "/task-b");
 
-    // 2. /clear delayed during POST /clear response -> navigating to B must not apply A's clear result
+    // 2. Stale clear response: nav-gen bumps while POST /clear is in flight -> NO reset and NO snapshot request
     calls = [];
     state.taskId = "task-a";
     state.taskCwd = "/hub/work";
+    state.pendingToolCallIds.add("tc-active");
     const clearDuringResp = slashCommands.submitClearField("");
     await settle(5);
     state.taskSwitchGen++;
@@ -183,14 +185,53 @@ describe("contract-15 unified coordinate input component", () => {
     state.taskCwd = "/task-b";
     state.taskTitle = "Task B";
     releaseClear();
-    releaseSnap();
     await clearDuringResp;
+    assert.equal(
+      state.pendingToolCallIds.has("tc-active"),
+      true,
+      "stale clear response must not run resetClearedExecution",
+    );
+    assert.equal(
+      calls.some((c) => c.url.includes("/snapshot")),
+      false,
+      "stale clear response must not start hydrateTaskRuntime snapshot request",
+    );
+    assert.equal(state.taskCwd, "/task-b");
+    assert.equal(state.taskTitle, "Task B");
+
+    // 3. Hydration fence: switch tasks only AFTER a valid snapshot request has started
+    calls = [];
+    clearGate = Promise.resolve();
+    const snapshotStartedPromise = new Promise<void>((r) => {
+      snapshotStarted = r;
+    });
+    snapGate = new Promise<void>((r) => {
+      releaseSnap = r;
+    });
+    state.taskId = "task-a";
+    state.taskCwd = "/hub/work";
+    const clearDuringHydrate = slashCommands.submitClearField("");
+    await snapshotStartedPromise;
+    assert.ok(
+      calls.some((c) => c.url.includes("/api/v1/tasks/task-a/snapshot")),
+      "snapshot request must have started before navigation",
+    );
+    state.taskSwitchGen++;
+    state.taskId = "task-b";
+    state.taskCwd = "/task-b";
+    state.taskTitle = "Task B";
+    releaseSnap();
+    await clearDuringHydrate;
     assert.equal(
       state.taskCwd,
       "/task-b",
-      "task B cwd must not be overwritten by late clear of task A",
+      "task B cwd must not be overwritten after hydration fence",
     );
-    assert.equal(state.taskTitle, "Task B");
+    assert.equal(
+      state.taskTitle,
+      "Task B",
+      "task B title must not be overwritten after hydration fence",
+    );
   });
 
   it("+ survives ordinary navigation within the same connection but aborts when connectionEpoch changes [behavior proof][regression guard]", async () => {
@@ -623,5 +664,229 @@ describe("contract-15 unified coordinate input component", () => {
     );
     await settle();
     assert.ok(menuRows().some((r) => r.primary === "/r1/only"));
+  });
+
+  it("rejects /clear @peer before probing even when <cwd>/@peer exists, while keeping ./@peer local [behavior proof][regression guard]", async () => {
+    globalThis.fetch = (async (input: any, init?: any) => {
+      const url = typeof input === "string" ? input : String(input);
+      calls.push({ url, init });
+      if (url.startsWith("/api/v1/files/info?")) {
+        const p = new URL(url, "http://localhost").searchParams.get("path");
+        return json({ path: p, kind: "dir", name: "@peer", size: 0, mtime: 1 });
+      }
+      if (/\/api\/v1\/tasks\/[^/]+\/clear$/.test(url)) {
+        const body = JSON.parse(init.body);
+        return json({
+          id: state.taskId,
+          cwd: body.cwd,
+          title: "T",
+          configOptions: [],
+        });
+      }
+      if (/\/api\/v1\/tasks\/[^/]+\/snapshot/.test(url)) {
+        return json({
+          seq: 1,
+          task: {
+            id: state.taskId,
+            cwd: "/hub/work/@peer",
+            title: "T",
+            model: null,
+            mode: null,
+          },
+          runtime: { busy: null, plan: null, contextUsage: null },
+          agentCommands: { epoch: "", revision: 0, commands: [] },
+        });
+      }
+      return json({});
+    }) as typeof fetch;
+
+    // 1. `/clear @peer` is rejected before any files/info or POST /clear
+    await slashCommands.submitClearField("@peer");
+    assert.ok(
+      messages().some((m) => m.includes("/new agent@host:")),
+      `expected /new hint, got: ${JSON.stringify(messages())}`,
+    );
+    assert.equal(
+      calls.some((c) => c.url.startsWith("/api/v1/files/info")),
+      false,
+      "/clear @peer must not probe files/info",
+    );
+    assert.equal(
+      calls.some((c) => c.init?.method === "POST"),
+      false,
+      "/clear @peer must not send POST",
+    );
+
+    // 2. `/clear ./@peer` stays an explicit local path and rotates into /hub/work/@peer
+    calls = [];
+    await slashCommands.submitClearField("./@peer");
+    const clearCall = calls.find((c) => c.url.endsWith("/clear"));
+    assert.ok(clearCall, "/clear ./@peer must POST /clear");
+    assert.equal(JSON.parse(clearCall.init.body).cwd, "/hub/work/@peer");
+  });
+
+  it("waits for cold metadata before listing files, releases old path watcher on target switch, shows missing-agent warning while loading, narrows xxx: disambiguation, and preserves recentPathsLimit=0 [behavior proof][regression guard]", async () => {
+    let releaseHosts!: () => void;
+    let hostsGate = new Promise<void>((r) => {
+      releaseHosts = r;
+    });
+    let releasePeerRecents!: () => void;
+    const peerRecentsGate = new Promise<void>((r) => {
+      releasePeerRecents = r;
+    });
+    let releaseOwnerRecents!: () => void;
+    const ownerRecentsGate = new Promise<void>((r) => {
+      releaseOwnerRecents = r;
+    });
+
+    globalThis.fetch = (async (input: any, init?: any) => {
+      const url = typeof input === "string" ? input : String(input);
+      calls.push({ url, init });
+      const path = url.split("?")[0];
+      const sp = new URL(url, "http://localhost").searchParams;
+      if (path === "/api/v1/hosts") {
+        await hostsGate;
+        return json([
+          {
+            name: "peer",
+            url: "http://peer",
+            state: "connected",
+            since: "2026-01-01T00:00:00Z",
+          },
+        ]);
+      }
+      if (path === "/api/v1/agents") {
+        if (sp.get("host") === "peer") {
+          return json({
+            defaultAgentId: "peer-pi",
+            agents: [{ id: "peer-pi", info: null }],
+          });
+        }
+        return json({
+          defaultAgentId: "hub-pi",
+          agents: [
+            { id: "hub-pi", info: null },
+            { id: "hub-copilot", info: null },
+          ],
+        });
+      }
+      if (path === "/api/v1/files/list") {
+        return json({
+          path: "/repo",
+          pathDisplay: "/repo",
+          parent: "/",
+          truncated: false,
+          entries: [{ name: "peer-dir", kind: "dir", size: null, mtime: 1 }],
+        });
+      }
+      if (path === "/api/v1/files/info") {
+        return json({
+          path: sp.get("path"),
+          kind: "dir",
+          name: "x",
+          size: 0,
+          mtime: 1,
+        });
+      }
+      if (path === "/api/v1/recent-paths") {
+        if (sp.get("host") === "peer") {
+          await peerRecentsGate;
+          return json([
+            {
+              cwd: "/peer/only",
+              cwdDisplay: "/peer/only",
+              lastUsedAt: "2026-01-01T00:00:00Z",
+            },
+          ]);
+        }
+        await ownerRecentsGate;
+        return json([
+          {
+            cwd: "/owner/late",
+            cwdDisplay: "/owner/late",
+            lastUsedAt: "2026-01-01T00:00:00Z",
+          },
+        ]);
+      }
+      return json({});
+    }) as typeof fetch;
+
+    // 1. Cold pasted `/new @peer:/repo/` must NOT list files on the owner before hosts resolves
+    dom.input.value = "/new @peer:/repo/";
+    commands.updateSlashMenu();
+    await settle(10);
+    assert.equal(
+      calls.some((c) => c.url.startsWith("/api/v1/files/list")),
+      false,
+      "must not call files/list while hosts metadata is still loading",
+    );
+    releaseHosts();
+    await settle();
+    const listCalls = calls.filter((c) =>
+      c.url.startsWith("/api/v1/files/list"),
+    );
+    assert.equal(listCalls.length, 1);
+    assert.equal(
+      new URL(listCalls[0].url, "http://localhost").searchParams.get("host"),
+      "peer",
+      "files/list must target peer only after hosts resolves",
+    );
+
+    // 2. Settled missing-agent warning renders independently while peer recents are still loading
+    hostsGate = Promise.resolve();
+    dom.input.value = "/new hub-copilot@peer:";
+    commands.updateSlashMenu();
+    await settle();
+    const loadingRows = menuRows().map((r) => r.primary);
+    assert.ok(
+      loadingRows.includes("(loading...)"),
+      `expected (loading...), got: ${JSON.stringify(loadingRows)}`,
+    );
+    assert.ok(
+      loadingRows.some((p) =>
+        p.includes('host "peer" has no agent "hub-copilot"'),
+      ),
+      `expected missing-agent warning while loading, got: ${JSON.stringify(loadingRows)}`,
+    );
+    releasePeerRecents();
+
+    // 3. Old path watcher is released when switching from owner recents to `@peer:`
+    commands.hideSlashMenu();
+    calls = [];
+    state.recentPathsLimit = 0;
+    dom.input.value = "/new ";
+    commands.updateSlashMenu();
+    await settle(10);
+    // recentPathsLimit=0 must NOT be rewritten to limit=10
+    const recentCall = calls.find((c) =>
+      c.url.startsWith("/api/v1/recent-paths"),
+    );
+    assert.ok(recentCall);
+    assert.equal(
+      new URL(recentCall.url, "http://localhost").searchParams.get("limit"),
+      null,
+      "recentPathsLimit=0 must pass through without limit=10",
+    );
+    // Now switch target to @peer: while owner recents is still held, then release owner recents
+    dom.input.value = "/new @peer:";
+    commands.updateSlashMenu();
+    await settle();
+    releaseOwnerRecents();
+    await settle();
+    assert.equal(
+      menuRows().some((r) => r.primary.includes("/owner/late")),
+      false,
+      "released old owner recents must not repaint after target switched to @peer:",
+    );
+
+    // 4. Plain paths with colons (`/work/release:old`, `C:/repo`) do NOT block on /api/v1/agents at submit
+    calls = [];
+    await slashCommands.submitCreateField("/work/release:old");
+    await slashCommands.submitCreateField("C:/repo");
+    assert.equal(
+      calls.some((c) => c.url.startsWith("/api/v1/agents")),
+      false,
+      "plain paths with colons must not fetch /api/v1/agents",
+    );
   });
 });

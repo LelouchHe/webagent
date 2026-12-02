@@ -716,6 +716,7 @@ export async function createAddressingNode(
         store,
         tasks,
         taskOps,
+        agentIds: [...agentIds],
         hostRegistry,
         sseManager,
         ticketStore,

@@ -49,7 +49,7 @@ async function createRemoteChild(
 }
 
 describe("two-stage machine addressing (?at=&host=)", () => {
-  it("routes all five endpoints across local, 1-hop R1, 2-hop R2, host-only, and R1->hub round-trip", async () => {
+  it("routes all five endpoints across local, 1-hop R1, 2-hop R2, host-only, and real R1->hub round-trip", async () => {
     const r2 = await createAddressingNode({
       name: "r2",
       agentIds: ["r2-agent"],
@@ -59,43 +59,37 @@ describe("two-stage machine addressing (?at=&host=)", () => {
       name: "r1",
       agentIds: ["r1-agent"],
       defaultAgentId: "r1-agent",
-      peers: [{ alias: "peer-r2", target: r2 }],
     });
     const hub = await createAddressingNode({
       name: "hub",
       agentIds: ["hub-agent", "hub-alt"],
       defaultAgentId: "hub-agent",
-      peers: [{ alias: "peer-r1", target: r1 }],
     });
-    // Also create a reverse peer node (r1Back) that points back to hub so we can test at+host round-trip to entry hub
-    const r1Back = await createAddressingNode({
-      name: "r1-back",
-      agentIds: ["r1b-agent"],
-      defaultAgentId: "r1b-agent",
-      peers: [{ alias: "back-to-hub", target: hub }],
-    });
-    const hub2 = await createAddressingNode({
-      name: "hub2",
-      agentIds: ["hub2-agent"],
-      defaultAgentId: "hub2-agent",
-      peers: [{ alias: "to-r1b", target: r1Back }],
-    });
+    await hub.wirePeers([{ alias: "peer-r1", target: r1 }]);
+    await r1.wirePeers([
+      { alias: "peer-r2", target: r2 },
+      { alias: "back-to-hub", target: hub },
+    ]);
 
-    const nodes: AddressingNode[] = [hub2, r1Back, hub, r1, r2];
+    const nodes: AddressingNode[] = [hub, r1, r2];
     try {
       // Distinct directories and hidden files per node so hitting the wrong node fails
       const hubDir = join(hub.dir, "hub-only");
       const r1Dir = join(r1.dir, "r1-only");
+      const r1Dir2 = join(r1.dir, "r1-only-2");
       const r2Dir = join(r2.dir, "r2-only");
       mkdirSync(join(hubDir, "sub-hub"), { recursive: true });
       mkdirSync(join(hubDir, ".secret-hub"), { recursive: true });
       mkdirSync(join(r1Dir, "sub-r1"), { recursive: true });
       mkdirSync(join(r1Dir, ".secret-r1"), { recursive: true });
+      mkdirSync(r1Dir2, { recursive: true });
       mkdirSync(join(r2Dir, "sub-r2"), { recursive: true });
       mkdirSync(join(r2Dir, ".secret-r2"), { recursive: true });
       writeFileSync(join(r1Dir, "note.txt"), "hello r1");
 
       hub.store.touchRecentPath(hubDir);
+      // Touch two distinct recents on R1 so `limit=1` genuinely truncates 2 -> 1
+      r1.store.touchRecentPath(r1Dir2);
       r1.store.touchRecentPath(r1Dir);
       r2.store.touchRecentPath(r2Dir);
 
@@ -192,9 +186,18 @@ describe("two-stage machine addressing (?at=&host=)", () => {
       );
       assert.equal(r1Hosts.status, 200);
       assert.deepEqual(
-        (r1Hosts.body as Array<{ name: string }>).map((h) => h.name),
-        ["peer-r2"],
+        (r1Hosts.body as Array<{ name: string }>).map((h) => h.name).sort(),
+        ["back-to-hub", "peer-r2"],
       );
+
+      const r1RecentsAll = await apiRequest(
+        hub.origin,
+        "GET",
+        `/api/v1/recent-paths?at=${encodeURIComponent(r1TaskId)}`,
+        { token: hub.userToken },
+      );
+      assert.equal(r1RecentsAll.status, 200);
+      assert.equal((r1RecentsAll.body as Array<{ cwd: string }>).length, 2);
 
       const r1Recents = await apiRequest(
         hub.origin,
@@ -205,7 +208,7 @@ describe("two-stage machine addressing (?at=&host=)", () => {
       assert.equal(r1Recents.status, 200);
       const r1Paths = r1Recents.body as Array<{ cwd: string }>;
       assert.equal(r1Paths.length, 1);
-      assert.equal(r1Paths[0]?.cwd, r1Dir);
+      assert.ok([r1Dir, r1Dir2].includes(r1Paths[0].cwd));
 
       const r1Info = await fetchJsonWithHeaders(
         hub.origin,
@@ -293,22 +296,14 @@ describe("two-stage machine addressing (?at=&host=)", () => {
       assert.ok(!r1.outbound[0]?.path.includes("at="));
       assert.ok(!r1.outbound[0]?.path.includes("host="));
 
-      // 7. Round-trip back to hub without loop: hub2 -> r1Back (at) -> hub (host=back-to-hub)
-      const hub2RootId = hub2.store.rootTaskId;
-      const r1bTaskId = await createRemoteChild(
-        hub2.origin,
-        hub2.userToken,
-        hub2RootId,
-        "to-r1b",
-        "r1b-agent",
-        r1Back.dir,
-      );
-      r1Back.outbound.length = 0;
+      // 7. Real round-trip back to the entry machine itself without loop: hub -> r1 (at) -> hub (host=back-to-hub)
+      hub.outbound.length = 0;
+      r1.outbound.length = 0;
       const roundTrip = await apiRequest(
-        hub2.origin,
+        hub.origin,
         "GET",
-        `/api/v1/agents?at=${encodeURIComponent(r1bTaskId)}&host=back-to-hub`,
-        { token: hub2.userToken },
+        `/api/v1/agents?at=${encodeURIComponent(r1TaskId)}&host=back-to-hub`,
+        { token: hub.userToken },
       );
       assert.equal(roundTrip.status, 200);
       assert.deepEqual(
@@ -317,9 +312,12 @@ describe("two-stage machine addressing (?at=&host=)", () => {
         ),
         ["hub-agent", "hub-alt"],
       );
-      assert.equal(r1Back.outbound.length, 1);
-      assert.equal(r1Back.outbound[0]?.parentsScope, null);
-      assert.equal(r1Back.outbound[0]?.path, "/api/v1/agents");
+      assert.equal(hub.outbound.length, 1);
+      assert.equal(hub.outbound[0]?.toHost, "peer-r1");
+      assert.equal(r1.outbound.length, 1);
+      assert.equal(r1.outbound[0]?.toHost, "back-to-hub");
+      assert.equal(r1.outbound[0]?.parentsScope, null);
+      assert.equal(r1.outbound[0]?.path, "/api/v1/agents");
     } finally {
       await Promise.all(nodes.map((n) => n.close()));
     }

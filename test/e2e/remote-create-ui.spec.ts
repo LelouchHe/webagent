@@ -138,6 +138,14 @@ test("contract-15: cross-host /new, +, /clear, completion, validation, status ba
       { key: "wa_token", value: E2E_TOKEN },
     );
 
+    // Record `/api/v1/files/list` requests so we assert which host served each read
+    const fileListUrls: string[] = [];
+    page.on("request", (req) => {
+      if (req.url().includes("/api/v1/files/list")) {
+        fileListUrls.push(req.url());
+      }
+    });
+
     await gotoOriginConnected(page, hub.origin);
     const hubRootId = await currentTaskId(page);
     expect(hubRootId).toBeTruthy();
@@ -169,18 +177,63 @@ test("contract-15: cross-host /new, +, /clear, completion, validation, status ba
       timeout: 15_000,
     });
     expect(await currentTaskId(page)).toBe(hubRootId);
+    // Verify the child was actually placed on `peer` (not locally on `hub`)
+    const hubRootDetailRes = await fetch(
+      `${hub.origin}/api/v1/tasks/${hubRootId}`,
+      { headers: { Authorization: `Bearer ${E2E_TOKEN}` } },
+    );
+    const hubRootDetail = (await hubRootDetailRes.json()) as {
+      children?: Array<{
+        id: string;
+        title: string | null;
+        host?: string | null;
+      }>;
+    };
+    const workerEdge = hubRootDetail.children?.find(
+      (c) => c.title === "worker",
+    );
+    expect(workerEdge).toBeTruthy();
+    expect(workerEdge?.host).toBe("peer");
+    const peerWorkerRes = await fetch(
+      `${peer.origin}/api/v1/tasks/${workerEdge!.id}`,
+      { headers: { Authorization: `Bearer ${E2E_TOKEN}` } },
+    );
+    expect(peerWorkerRes.status).toBe(200);
+    const peerWorker = (await peerWorkerRes.json()) as {
+      id: string;
+      title: string | null;
+      agentId: string | null;
+      cwd: string;
+    };
+    expect(peerWorker.title).toBe("worker");
+    expect(peerWorker.agentId).toBe("pi");
+    expect(peerWorker.cwd).toBe(peerCwd);
 
-    // D0. `/new pi@peer:` with explicit agent creates & opens on peer
-    await submitCommand(page, `/new pi@peer:${peerCwd}`);
+    // D0. Same-agent parent->remote child: create local `pi` task on hub, then `/new pi@peer:`
+    //     Status bar must STILL write `pi@peer:` even though parent also runs `pi`.
+    await submitCommand(page, `/new pi:${hubCwd}`);
     await expect
       .poll(() => currentTaskId(page), { timeout: 15_000 })
       .not.toBe(hubRootId);
+    const hubPiParentId = await currentTaskId(page);
+    await submitCommand(page, `/new pi@peer:${peerCwd}`);
+    await expect
+      .poll(() => currentTaskId(page), { timeout: 15_000 })
+      .not.toBe(hubPiParentId);
     await expect(page.locator("#status-bar .status-cwd")).toContainText(
       `pi@peer:`,
       { timeout: 10_000 },
     );
+    await expect(page.locator("#status-bar .status-cwd")).toHaveAttribute(
+      "title",
+      "This task runs on pi@peer",
+    );
 
-    // Return to hubRootId and test `/new @peer:` (peer's default agent `pi`)
+    // Return to hubRootId (`@..` to hubPiParentId, then `@..` to hubRootId) and test `/new @peer:`
+    await submitCommand(page, "@..");
+    await expect
+      .poll(() => currentTaskId(page), { timeout: 10_000 })
+      .toBe(hubPiParentId);
     await submitCommand(page, "@..");
     await expect
       .poll(() => currentTaskId(page), { timeout: 10_000 })
@@ -200,10 +253,17 @@ test("contract-15: cross-host /new, +, /clear, completion, validation, status ba
     );
 
     // E. On remote task R1, `/new ` live directory completion comes from peer (shows `peer-sub`)
+    fileListUrls.length = 0;
     await page.locator("#input").fill("/new peer-s");
     await expect(page.locator("#slash-menu")).toContainText("peer-sub", {
       timeout: 10_000,
     });
+    expect(
+      fileListUrls.some((u) => {
+        const sp = new URL(u).searchParams;
+        return sp.get("at") === r1Id && sp.get("host") === null;
+      }),
+    ).toBe(true);
     await page.locator("#input").fill("");
 
     // F. On remote task R1, `/clear peer-alt:` uses owner-only agent and keeps same task id
@@ -223,10 +283,17 @@ test("contract-15: cross-host /new, +, /clear, completion, validation, status ba
     expect(await currentTaskId(page)).toBe(r1Id);
 
     // H. True two-stage addressing from R1: `leaf` exists on `peer` but NOT on `hub`!
+    fileListUrls.length = 0;
     await page.locator("#input").fill(`/new @leaf:${leafCwd}/leaf-s`);
     await expect(page.locator("#slash-menu")).toContainText("leaf-sub", {
       timeout: 10_000,
     });
+    expect(
+      fileListUrls.some((u) => {
+        const sp = new URL(u).searchParams;
+        return sp.get("at") === r1Id && sp.get("host") === "leaf";
+      }),
+    ).toBe(true);
     await submitCommand(page, `/new @leaf:${leafCwd}`);
     await expect
       .poll(() => currentTaskId(page), { timeout: 15_000 })
