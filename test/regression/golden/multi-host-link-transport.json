@@ -17,7 +17,7 @@
           "mock": [],
           "sql": {
             "writes": [],
-            "reads": 1
+            "reads": 0
           }
         },
         {
@@ -125,7 +125,7 @@
                 }
               ]
             ],
-            "reads": 28
+            "reads": 27
           }
         }
       ]
@@ -1283,12 +1283,6 @@
                     "00000000-0000-4000-8000-000000000007",
                     "queued"
                   ]
-                },
-                {
-                  "kind": "write",
-                  "method": "get",
-                  "sql": "INSERT INTO outbox_cursors\n           (remote_role, remote_host, applied_pos, pushed_pos)\n         VALUES (?, ?, 0, ?)\n         ON CONFLICT (remote_role, remote_host)\n         DO UPDATE SET pushed_pos = MAX(pushed_pos, excluded.pushed_pos)\n         RETURNING pushed_pos",
-                  "args": ["parent", "hub-connection", 2]
                 }
               ],
               [
@@ -1408,7 +1402,7 @@
                 }
               ]
             ],
-            "reads": 58
+            "reads": 49
           }
         },
         {
@@ -1632,22 +1626,6 @@
           ],
           "sql": {
             "writes": [
-              [
-                {
-                  "kind": "write",
-                  "method": "get",
-                  "sql": "INSERT INTO outbox_cursors\n           (remote_role, remote_host, applied_pos, pushed_pos)\n         VALUES (?, ?, 0, ?)\n         ON CONFLICT (remote_role, remote_host)\n         DO UPDATE SET pushed_pos = MAX(pushed_pos, excluded.pushed_pos)\n         RETURNING pushed_pos",
-                  "args": ["child", "owner", 1]
-                }
-              ],
-              [
-                {
-                  "kind": "write",
-                  "method": "get",
-                  "sql": "INSERT INTO outbox_cursors\n           (remote_role, remote_host, applied_pos, pushed_pos)\n         VALUES (?, ?, 0, ?)\n         ON CONFLICT (remote_role, remote_host)\n         DO UPDATE SET pushed_pos = MAX(pushed_pos, excluded.pushed_pos)\n         RETURNING pushed_pos",
-                  "args": ["child", "owner", 2]
-                }
-              ],
               [
                 {
                   "kind": "write",
@@ -1962,7 +1940,7 @@
                 }
               ]
             ],
-            "reads": 89
+            "reads": 74
           }
         }
       ]
@@ -2249,12 +2227,6 @@
                     "00000000-0000-4000-8000-00000000000a",
                     "queued"
                   ]
-                },
-                {
-                  "kind": "write",
-                  "method": "get",
-                  "sql": "INSERT INTO outbox_cursors\n           (remote_role, remote_host, applied_pos, pushed_pos)\n         VALUES (?, ?, 0, ?)\n         ON CONFLICT (remote_role, remote_host)\n         DO UPDATE SET pushed_pos = MAX(pushed_pos, excluded.pushed_pos)\n         RETURNING pushed_pos",
-                  "args": ["parent", "hub-connection", 4]
                 }
               ],
               [
@@ -2374,7 +2346,7 @@
                 }
               ]
             ],
-            "reads": 56
+            "reads": 49
           }
         },
         {
@@ -2598,22 +2570,6 @@
           ],
           "sql": {
             "writes": [
-              [
-                {
-                  "kind": "write",
-                  "method": "get",
-                  "sql": "INSERT INTO outbox_cursors\n           (remote_role, remote_host, applied_pos, pushed_pos)\n         VALUES (?, ?, 0, ?)\n         ON CONFLICT (remote_role, remote_host)\n         DO UPDATE SET pushed_pos = MAX(pushed_pos, excluded.pushed_pos)\n         RETURNING pushed_pos",
-                  "args": ["child", "owner", 3]
-                }
-              ],
-              [
-                {
-                  "kind": "write",
-                  "method": "get",
-                  "sql": "INSERT INTO outbox_cursors\n           (remote_role, remote_host, applied_pos, pushed_pos)\n         VALUES (?, ?, 0, ?)\n         ON CONFLICT (remote_role, remote_host)\n         DO UPDATE SET pushed_pos = MAX(pushed_pos, excluded.pushed_pos)\n         RETURNING pushed_pos",
-                  "args": ["child", "owner", 4]
-                }
-              ],
               [
                 {
                   "kind": "write",
@@ -2928,7 +2884,7 @@
                 }
               ]
             ],
-            "reads": 92
+            "reads": 73
           }
         }
       ]
@@ -3340,12 +3296,6 @@
                     "00000000-0000-4000-8000-00000000000d",
                     "queued"
                   ]
-                },
-                {
-                  "kind": "write",
-                  "method": "get",
-                  "sql": "INSERT INTO outbox_cursors\n           (remote_role, remote_host, applied_pos, pushed_pos)\n         VALUES (?, ?, 0, ?)\n         ON CONFLICT (remote_role, remote_host)\n         DO UPDATE SET pushed_pos = MAX(pushed_pos, excluded.pushed_pos)\n         RETURNING pushed_pos",
-                  "args": ["parent", "hub-connection", 5]
                 }
               ],
               [
@@ -3358,12 +3308,6 @@
                     "00000000-0000-4000-8000-000000000010",
                     "queued"
                   ]
-                },
-                {
-                  "kind": "write",
-                  "method": "get",
-                  "sql": "INSERT INTO outbox_cursors\n           (remote_role, remote_host, applied_pos, pushed_pos)\n         VALUES (?, ?, 0, ?)\n         ON CONFLICT (remote_role, remote_host)\n         DO UPDATE SET pushed_pos = MAX(pushed_pos, excluded.pushed_pos)\n         RETURNING pushed_pos",
-                  "args": ["parent", "hub-connection", 6]
                 }
               ],
               [
@@ -3551,7 +3495,7 @@
                 }
               ]
             ],
-            "reads": 84
+            "reads": 74
           }
         },
         {
@@ -3728,22 +3672,6 @@
           ],
           "sql": {
             "writes": [
-              [
-                {
-                  "kind": "write",
-                  "method": "get",
-                  "sql": "INSERT INTO outbox_cursors\n           (remote_role, remote_host, applied_pos, pushed_pos)\n         VALUES (?, ?, 0, ?)\n         ON CONFLICT (remote_role, remote_host)\n         DO UPDATE SET pushed_pos = MAX(pushed_pos, excluded.pushed_pos)\n         RETURNING pushed_pos",
-                  "args": ["child", "owner", 5]
-                }
-              ],
-              [
-                {
-                  "kind": "write",
-                  "method": "get",
-                  "sql": "INSERT INTO outbox_cursors\n           (remote_role, remote_host, applied_pos, pushed_pos)\n         VALUES (?, ?, 0, ?)\n         ON CONFLICT (remote_role, remote_host)\n         DO UPDATE SET pushed_pos = MAX(pushed_pos, excluded.pushed_pos)\n         RETURNING pushed_pos",
-                  "args": ["child", "owner", 6]
-                }
-              ],
               [
                 {
                   "kind": "write",
@@ -4057,7 +3985,7 @@
                 }
               ]
             ],
-            "reads": 85
+            "reads": 72
           }
         }
       ]
@@ -4576,12 +4504,6 @@
                     "00000000-0000-4000-8000-000000000014",
                     "queued"
                   ]
-                },
-                {
-                  "kind": "write",
-                  "method": "get",
-                  "sql": "INSERT INTO outbox_cursors\n           (remote_role, remote_host, applied_pos, pushed_pos)\n         VALUES (?, ?, 0, ?)\n         ON CONFLICT (remote_role, remote_host)\n         DO UPDATE SET pushed_pos = MAX(pushed_pos, excluded.pushed_pos)\n         RETURNING pushed_pos",
-                  "args": ["parent", "hub-connection", 9]
                 }
               ],
               [
@@ -4757,7 +4679,7 @@
                 }
               ]
             ],
-            "reads": 100
+            "reads": 88
           }
         },
         {
@@ -5106,22 +5028,6 @@
           ],
           "sql": {
             "writes": [
-              [
-                {
-                  "kind": "write",
-                  "method": "get",
-                  "sql": "INSERT INTO outbox_cursors\n           (remote_role, remote_host, applied_pos, pushed_pos)\n         VALUES (?, ?, 0, ?)\n         ON CONFLICT (remote_role, remote_host)\n         DO UPDATE SET pushed_pos = MAX(pushed_pos, excluded.pushed_pos)\n         RETURNING pushed_pos",
-                  "args": ["child", "owner", 8]
-                }
-              ],
-              [
-                {
-                  "kind": "write",
-                  "method": "get",
-                  "sql": "INSERT INTO outbox_cursors\n           (remote_role, remote_host, applied_pos, pushed_pos)\n         VALUES (?, ?, 0, ?)\n         ON CONFLICT (remote_role, remote_host)\n         DO UPDATE SET pushed_pos = MAX(pushed_pos, excluded.pushed_pos)\n         RETURNING pushed_pos",
-                  "args": ["child", "owner", 9]
-                }
-              ],
               [
                 {
                   "kind": "write",
@@ -5531,12 +5437,6 @@
                 },
                 {
                   "kind": "write",
-                  "method": "get",
-                  "sql": "INSERT INTO outbox_cursors\n           (remote_role, remote_host, applied_pos, pushed_pos)\n         VALUES (?, ?, 0, ?)\n         ON CONFLICT (remote_role, remote_host)\n         DO UPDATE SET pushed_pos = MAX(pushed_pos, excluded.pushed_pos)\n         RETURNING pushed_pos",
-                  "args": ["child", "owner", 7]
-                },
-                {
-                  "kind": "write",
                   "method": "run",
                   "sql": "INSERT INTO outbox_cursors (remote_role, remote_host, applied_pos, pushed_pos)\n           VALUES (?, ?, ?, 0)\n           ON CONFLICT (remote_role, remote_host)\n           DO UPDATE SET applied_pos = excluded.applied_pos",
                   "args": ["child", "owner", 7]
@@ -5599,7 +5499,7 @@
                 }
               ]
             ],
-            "reads": 131
+            "reads": 111
           }
         }
       ]
@@ -5616,7 +5516,7 @@
           "mock": [],
           "sql": {
             "writes": [],
-            "reads": 1
+            "reads": 0
           }
         },
         {
@@ -5841,7 +5741,7 @@
                 }
               ]
             ],
-            "reads": 31
+            "reads": 29
           }
         }
       ]

@@ -18,7 +18,7 @@
           "mock": [],
           "sql": {
             "writes": [],
-            "reads": 2
+            "reads": 0
           }
         },
         {
@@ -126,7 +126,7 @@
                 }
               ]
             ],
-            "reads": 29
+            "reads": 27
           }
         }
       ]
@@ -837,7 +837,7 @@
                 }
               ]
             ],
-            "reads": 102
+            "reads": 96
           }
         },
         {
@@ -1289,14 +1289,6 @@
               [
                 {
                   "kind": "write",
-                  "method": "get",
-                  "sql": "INSERT INTO outbox_cursors\n           (remote_role, remote_host, applied_pos, pushed_pos)\n         VALUES (?, ?, 0, ?)\n         ON CONFLICT (remote_role, remote_host)\n         DO UPDATE SET pushed_pos = MAX(pushed_pos, excluded.pushed_pos)\n         RETURNING pushed_pos",
-                  "args": ["child", "owner", 1]
-                }
-              ],
-              [
-                {
-                  "kind": "write",
                   "method": "run",
                   "sql": "DELETE FROM shares WHERE task_id = ? AND shared_at IS NULL",
                   "args": ["00000000-0000-4000-8001-000000000005"]
@@ -1637,7 +1629,7 @@
                 }
               ]
             ],
-            "reads": 143
+            "reads": 134
           }
         }
       ]
@@ -2845,12 +2837,6 @@
                     "00000000-0000-4000-8000-000000000009",
                     "queued"
                   ]
-                },
-                {
-                  "kind": "write",
-                  "method": "get",
-                  "sql": "INSERT INTO outbox_cursors\n           (remote_role, remote_host, applied_pos, pushed_pos)\n         VALUES (?, ?, 0, ?)\n         ON CONFLICT (remote_role, remote_host)\n         DO UPDATE SET pushed_pos = MAX(pushed_pos, excluded.pushed_pos)\n         RETURNING pushed_pos",
-                  "args": ["parent", "hub-connection", 4]
                 }
               ],
               [
@@ -3086,7 +3072,7 @@
                 }
               ]
             ],
-            "reads": 205
+            "reads": 193
           }
         },
         {
@@ -3827,30 +3813,6 @@
           ],
           "sql": {
             "writes": [
-              [
-                {
-                  "kind": "write",
-                  "method": "get",
-                  "sql": "INSERT INTO outbox_cursors\n           (remote_role, remote_host, applied_pos, pushed_pos)\n         VALUES (?, ?, 0, ?)\n         ON CONFLICT (remote_role, remote_host)\n         DO UPDATE SET pushed_pos = MAX(pushed_pos, excluded.pushed_pos)\n         RETURNING pushed_pos",
-                  "args": ["child", "owner", 2]
-                }
-              ],
-              [
-                {
-                  "kind": "write",
-                  "method": "get",
-                  "sql": "INSERT INTO outbox_cursors\n           (remote_role, remote_host, applied_pos, pushed_pos)\n         VALUES (?, ?, 0, ?)\n         ON CONFLICT (remote_role, remote_host)\n         DO UPDATE SET pushed_pos = MAX(pushed_pos, excluded.pushed_pos)\n         RETURNING pushed_pos",
-                  "args": ["child", "owner", 3]
-                }
-              ],
-              [
-                {
-                  "kind": "write",
-                  "method": "get",
-                  "sql": "INSERT INTO outbox_cursors\n           (remote_role, remote_host, applied_pos, pushed_pos)\n         VALUES (?, ?, 0, ?)\n         ON CONFLICT (remote_role, remote_host)\n         DO UPDATE SET pushed_pos = MAX(pushed_pos, excluded.pushed_pos)\n         RETURNING pushed_pos",
-                  "args": ["child", "owner", 4]
-                }
-              ],
               [
                 {
                   "kind": "write",
@@ -4697,7 +4659,7 @@
                 }
               ]
             ],
-            "reads": 288
+            "reads": 258
           }
         }
       ]
@@ -5176,14 +5138,6 @@
               [
                 {
                   "kind": "write",
-                  "method": "get",
-                  "sql": "INSERT INTO outbox_cursors\n           (remote_role, remote_host, applied_pos, pushed_pos)\n         VALUES (?, ?, 0, ?)\n         ON CONFLICT (remote_role, remote_host)\n         DO UPDATE SET pushed_pos = MAX(pushed_pos, excluded.pushed_pos)\n         RETURNING pushed_pos",
-                  "args": ["child", "hub", 8]
-                }
-              ],
-              [
-                {
-                  "kind": "write",
                   "method": "run",
                   "sql": "DELETE FROM shares WHERE task_id = ? AND shared_at IS NULL",
                   "args": ["23350856-2a84-54e7-ad97-1df5732dc0f2"]
@@ -5647,7 +5601,7 @@
                 }
               ]
             ],
-            "reads": 148
+            "reads": 136
           }
         },
         {
@@ -6800,7 +6754,7 @@
                 }
               ]
             ],
-            "reads": 202
+            "reads": 196
           }
         }
       ]
@@ -7129,7 +7083,7 @@
                 }
               ]
             ],
-            "reads": 42
+            "reads": 39
           }
         },
         {

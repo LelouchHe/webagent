@@ -17,7 +17,7 @@
           "mock": [],
           "sql": {
             "writes": [],
-            "reads": 1
+            "reads": 0
           }
         },
         {
@@ -26,7 +26,7 @@
           "mock": [],
           "sql": {
             "writes": [],
-            "reads": 1
+            "reads": 0
           }
         }
       ]
@@ -94,7 +94,7 @@
                 }
               ]
             ],
-            "reads": 63
+            "reads": 62
           }
         },
         {
@@ -103,7 +103,7 @@
           "mock": [],
           "sql": {
             "writes": [],
-            "reads": 2
+            "reads": 0
           }
         }
       ]
