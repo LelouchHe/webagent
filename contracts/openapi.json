@@ -134,6 +134,43 @@
             }
           }
         }
+      },
+      "MachineBadRequest": {
+        "description": "Invalid request parameters or routing headers (including code: host_not_configured when host is not in N's [hosts.*], and code: invalid_parents_scope for malformed X-WebAgent-Parents)",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "./schemas/common.json#/$defs/ErrorResponse"
+            }
+          }
+        }
+      },
+      "FileOrRouteNotFound": {
+        "description": "Target path does not exist on the owning instance (ErrorResponse) or addressed task was not found within scope (TaskNotRoutedError with code: task_not_routed)",
+        "content": {
+          "application/json": {
+            "schema": {
+              "oneOf": [
+                {
+                  "$ref": "./schemas/tasks.json#/$defs/TaskNotRoutedError"
+                },
+                {
+                  "$ref": "./schemas/common.json#/$defs/ErrorResponse"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "FilePermissionDenied": {
+        "description": "Filesystem permission denied on the target path",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "./schemas/common.json#/$defs/ErrorResponse"
+            }
+          }
+        }
       }
     }
   },
@@ -197,7 +234,7 @@
             }
           },
           "400": {
-            "$ref": "#/components/responses/BadRequest"
+            "$ref": "#/components/responses/MachineBadRequest"
           },
           "404": {
             "$ref": "#/components/responses/TaskNotRouted"
@@ -399,7 +436,7 @@
             }
           },
           "400": {
-            "$ref": "#/components/responses/BadRequest"
+            "$ref": "#/components/responses/MachineBadRequest"
           },
           "404": {
             "$ref": "#/components/responses/TaskNotRouted"
@@ -478,7 +515,7 @@
             }
           },
           "400": {
-            "$ref": "#/components/responses/BadRequest"
+            "$ref": "#/components/responses/MachineBadRequest"
           },
           "404": {
             "$ref": "#/components/responses/TaskNotRouted"
@@ -2309,10 +2346,13 @@
             }
           },
           "400": {
-            "$ref": "#/components/responses/BadRequest"
+            "$ref": "#/components/responses/MachineBadRequest"
+          },
+          "403": {
+            "$ref": "#/components/responses/FilePermissionDenied"
           },
           "404": {
-            "$ref": "#/components/responses/TaskNotRouted"
+            "$ref": "#/components/responses/FileOrRouteNotFound"
           },
           "502": {
             "$ref": "#/components/responses/BadGateway"
@@ -2366,10 +2406,13 @@
             }
           },
           "400": {
-            "$ref": "#/components/responses/BadRequest"
+            "$ref": "#/components/responses/MachineBadRequest"
+          },
+          "403": {
+            "$ref": "#/components/responses/FilePermissionDenied"
           },
           "404": {
-            "$ref": "#/components/responses/TaskNotRouted"
+            "$ref": "#/components/responses/FileOrRouteNotFound"
           },
           "502": {
             "$ref": "#/components/responses/BadGateway"
