@@ -285,10 +285,10 @@ export class Store {
     return this.tasks.createTask(...args);
   }
 
-  createDeferredRemoteTask(
-    ...args: Parameters<RemoteRelationsStore["createDeferredRemoteTask"]>
+  createExternalParentTask(
+    ...args: Parameters<RemoteRelationsStore["createExternalParentTask"]>
   ) {
-    return this.remoteRelations.createDeferredRemoteTask(...args);
+    return this.remoteRelations.createExternalParentTask(...args);
   }
 
   listRemoteChildren() {
@@ -312,13 +312,12 @@ export class Store {
   ) {
     return this.remoteRelations.getLatestInboundSourceLabel(...args);
   }
-
-  getRemoteChildTitle(
-    ...args: Parameters<RemoteRelationsStore["getRemoteChildTitle"]>
-  ) {
-    return this.remoteRelations.getRemoteChildTitle(...args);
+  getRemoteChildTitle(p: string, r: string) {
+    return this.remoteRelations.getRemoteChildTitle(p, r);
   }
-
+  getRemoteChildCreationInfo(p: string, r: string) {
+    return this.remoteRelations.getRemoteChildCreationInfo(p, r);
+  }
   recordRemoteChild(
     ...args: Parameters<RemoteRelationsStore["recordRemoteChild"]>
   ) {
@@ -540,7 +539,7 @@ export class Store {
   }
 
   updateTaskTitle(id: string, title: string) {
-    this.tasks.updateTaskTitle(id, title);
+    this.taskLifecycle.updateTaskTitle(id, title);
   }
 
   updateTaskWorkflowStatus(id: string, status: WorkflowStatus) {

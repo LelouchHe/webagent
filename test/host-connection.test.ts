@@ -3,15 +3,18 @@ import assert from "node:assert/strict";
 import { resolveHostToken, TokenCommandError } from "../src/host/index.ts";
 import { retryDelay } from "../src/host/index.ts";
 import {
+  FORWARD_REQUEST_TIMEOUT_MS,
   HostConnection,
   HostConnectionFailure,
   HostRequestError,
   decodeOwnerTaskEvents,
+  executeForwardHttpAttempt,
 } from "../src/host/index.ts";
 import { HostRegistry } from "../src/host/index.ts";
 import {
   SyncFeedConsumer,
   type SyncFeedEntry,
+  type SyncTimer,
 } from "../src/shared/sync/index.ts";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
@@ -760,5 +763,77 @@ describe("host connection helpers", () => {
       [0, 1, 2, 3, 20].map((attempt) => retryDelay(attempt)),
       [500, 1_000, 2_000, 4_000, 30_000],
     );
+  });
+
+  it("forwarded hop timeout includes credential preparation (timer starts before resolveToken) [regression guard]", async () => {
+    // Virtual clock driver for deterministic timeout testing without wall-clock sleeps.
+    const createVirtualClock = () => {
+      let now = 0;
+      let nextId = 1;
+      const timers = new Map<number, { at: number; cb: () => void }>();
+      const timer: SyncTimer = {
+        setTimeout: (cb, ms) => {
+          const id = nextId++;
+          timers.set(id, { at: now + ms, cb });
+          return id;
+        },
+        clearTimeout: (handle) => {
+          timers.delete(handle as number);
+        },
+      };
+      const flushMicrotasks = () =>
+        new Promise<void>((resolve) => setImmediate(resolve));
+      const advance = async (ms: number) => {
+        await flushMicrotasks();
+        const target = now + ms;
+        for (;;) {
+          let nextEntry: [number, { at: number; cb: () => void }] | undefined;
+          for (const entry of timers.entries()) {
+            if (
+              entry[1].at <= target &&
+              (!nextEntry || entry[1].at < nextEntry[1].at)
+            ) {
+              nextEntry = entry;
+            }
+          }
+          if (!nextEntry) break;
+          timers.delete(nextEntry[0]);
+          now = nextEntry[1].at;
+          nextEntry[1].cb();
+          await flushMicrotasks();
+        }
+        now = target;
+      };
+      return { timer, advance, now: () => now };
+    };
+
+    // Case 4: Credential prep stalling past timeoutMs inside executeForwardHttpAttempt
+    // must time out (proves timer starts before resolveToken).
+    const clock4 = createVirtualClock();
+    const stalledCredPromise = executeForwardHttpAttempt(
+      {
+        baseUrl: "http://n.example",
+        defaultTimeoutMs: FORWARD_REQUEST_TIMEOUT_MS,
+        timer: clock4.timer,
+        resolveToken: (signal) =>
+          new Promise((_resolve, reject) => {
+            signal?.addEventListener("abort", () => {
+              reject(new Error("aborted"));
+            });
+          }),
+        fetchImpl: async () => {
+          throw new Error("fetch must not run after credential timeout");
+        },
+      },
+      {
+        method: "POST",
+        path: "/api/v1/tasks/t/prompt",
+        parentsScope: "r-on-n",
+        clientOpId: "op-cred-timeout",
+      },
+    );
+    await clock4.advance(FORWARD_REQUEST_TIMEOUT_MS + 10);
+    const stalledCredResult = await stalledCredPromise;
+    assert.equal(stalledCredResult.kind, "timeout");
   });
 });

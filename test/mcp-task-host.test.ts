@@ -230,6 +230,13 @@ describe("MCP Task tool host", () => {
   });
 
   it("does not redispatch a Host-authenticated owner request", async () => {
+    tasks.attachExecutionBridge({
+      ...mockBridgeStubs(),
+      newSession: async () => ({
+        sessionId: "owner-sess-1",
+        configOptions: [],
+      }),
+    });
     let remoteCalls = 0;
     const routed = createLocalTaskOps({
       store,
@@ -290,13 +297,13 @@ describe("MCP Task tool host", () => {
     assert.equal(res.code, "invalid_agent");
   });
 
-  it("creates a deferred host task and external-parent link without ACP", async () => {
+  it("creates an eager host task and external-parent link with real ACP binding", async () => {
     let sessionsStarted = 0;
     tasks.attachExecutionBridge({
       ...mockBridgeStubs(),
       newSession: async () => {
         sessionsStarted += 1;
-        return { sessionId: "unexpected", configOptions: [] };
+        return { sessionId: "eager-host-session", configOptions: [] };
       },
     });
     const host = createLocalTaskOps({ store, tasks });
@@ -319,12 +326,12 @@ describe("MCP Task tool host", () => {
     const task = store.getTask(created.task.id);
     assert.ok(task);
     assert.equal(task.parent_id, null);
-    assert.equal(sessionsStarted, 0);
+    assert.equal(sessionsStarted, 1);
     const binding = store.getCurrentExecutionBinding(created.task.id);
     assert.ok(binding);
     assert.equal(
       isEmptyExecutionSlot(created.task.id, binding.agent_session_id),
-      true,
+      false,
     );
     assert.equal(store.getExternalParentId(created.task.id), "external-parent");
   });
@@ -363,6 +370,10 @@ describe("MCP Task tool host", () => {
   });
 
   it("validates the executor agent and cwd before committing", async () => {
+    tasks.attachExecutionBridge({
+      ...mockBridgeStubs(),
+      newSession: async () => ({ sessionId: "unused", configOptions: [] }),
+    });
     const host = createLocalTaskOps({ store, tasks });
     assert.deepEqual(
       await host.create(
@@ -422,7 +433,14 @@ describe("MCP Task tool host", () => {
     assert.equal(store.getExternalParentId("alpha"), null);
   });
 
-  it("keeps deferred remote tasks after empty-task cleanup", async () => {
+  it("keeps external-parent remote tasks after empty-task cleanup", async () => {
+    tasks.attachExecutionBridge({
+      ...mockBridgeStubs(),
+      newSession: async () => ({
+        sessionId: "anchored-remote-session",
+        configOptions: [],
+      }),
+    });
     const host = createLocalTaskOps({ store, tasks });
     const remoteRes = await host.create(
       { kind: "user", tokenName: "peer" },
@@ -458,11 +476,12 @@ describe("MCP Task tool host", () => {
   });
 
   it("settles an external account after owner-local unarchive", () => {
-    store.createDeferredRemoteTask({
+    store.createExternalParentTask({
       id: "attached-remote-child",
       cwd: dir,
       source: "host",
       agentId: "test-agent",
+      agentSessionId: "s-attached-remote-child",
       externalParentId: "external-parent",
       remoteHost: "peer",
       title: "Attached remote child",
@@ -591,22 +610,24 @@ describe("MCP Task tool host", () => {
 
   it("routes R1->P ordinary send over the parent link with latest inbound sourceLabel and enforces authorization", async () => {
     const extParentId = "external-parent-12345678";
-    store.createDeferredRemoteTask({
+    store.createExternalParentTask({
       id: "r1",
       cwd: dir,
       source: "host",
       agentId: "test-agent",
+      agentSessionId: "s-r1",
       externalParentId: extParentId,
       remoteHost: "hub-a",
       title: "Worker R1",
       creationAnchor: { kind: "task_created", title: "Worker R1" },
     });
     store.replaceAgentSession("r1", "test-agent", "session-r1");
-    store.createDeferredRemoteTask({
+    store.createExternalParentTask({
       id: "r2",
       cwd: dir,
       source: "host",
       agentId: "test-agent",
+      agentSessionId: "s-r2",
       externalParentId: "other-ext-parent",
       remoteHost: "hub-a",
       title: "Worker R2",
@@ -763,11 +784,12 @@ describe("MCP Task tool host", () => {
     assert.equal(tasks.hasOpenObligation("remote-child", "alpha"), false);
 
     // Owner side: the linked external parent dispatches to its child.
-    store.createDeferredRemoteTask({
+    store.createExternalParentTask({
       id: "owned-remote-child",
       cwd: dir,
       source: "host",
       agentId: "test-agent",
+      agentSessionId: "s-owned-remote-child",
       externalParentId: "external-parent",
       remoteHost: "peer",
       title: "Owned remote child",

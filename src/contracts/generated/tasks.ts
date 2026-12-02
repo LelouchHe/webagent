@@ -48,6 +48,8 @@ export const RemoteChildTaskSummarySchema = z.strictObject({
   host: z.string(),
   parentId: z.string(),
   title: z.string().nullable(),
+  agentId: z.string().nullable().optional(),
+  cwd: z.string().nullable().optional(),
   workflowStatus: WorkflowStatusSchema.optional(),
   unreachable: z.literal(true).optional(),
 });

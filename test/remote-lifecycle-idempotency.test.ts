@@ -217,11 +217,12 @@ describe("Remote lifecycle idempotency: HostConnection single-hop retries, befor
     await hub.tasks.resolveTaskExecution("p1");
 
     for (const rid of ["r1", "r2"]) {
-      owner.store.createDeferredRemoteTask({
+      owner.store.createExternalParentTask({
         id: rid,
         cwd: owner.dir,
         source: "agent",
         agentId: "mock",
+        agentSessionId: `s-${rid}`,
         externalParentId: "p1",
         remoteHost: "hub-a",
         title: `Remote ${rid}`,

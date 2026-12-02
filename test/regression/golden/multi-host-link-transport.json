@@ -17,7 +17,7 @@
           "mock": [],
           "sql": {
             "writes": [],
-            "reads": 1
+            "reads": 0
           }
         },
         {
@@ -125,7 +125,7 @@
                 }
               ]
             ],
-            "reads": 28
+            "reads": 27
           }
         }
       ]
@@ -141,8 +141,413 @@
       "instances": [
         {
           "name": "owner",
-          "sse": [],
-          "mock": [],
+          "sse": [
+            {
+              "taskId": "*",
+              "events": [
+                {
+                  "type": "connected",
+                  "agent": {
+                    "name": "mock-agent",
+                    "version": "0.1.0"
+                  },
+                  "agentId": "mock",
+                  "configOptions": [],
+                  "cancelTimeout": 10000,
+                  "recentPathsLimit": 10
+                }
+              ]
+            },
+            {
+              "taskId": "65be5181-7353-5694-9a12-8ab9ca31e613",
+              "events": [
+                {
+                  "type": "available_commands_update",
+                  "taskId": "65be5181-7353-5694-9a12-8ab9ca31e613",
+                  "commands": [
+                    {
+                      "name": "context",
+                      "description": "Show context usage"
+                    },
+                    {
+                      "name": "compact",
+                      "description": "Compact conversation",
+                      "input": {
+                        "hint": "focus instructions"
+                      }
+                    }
+                  ],
+                  "epoch": "00000000-0000-4000-8000-000000000004",
+                  "revision": 1
+                },
+                {
+                  "type": "task_created",
+                  "taskId": "65be5181-7353-5694-9a12-8ab9ca31e613",
+                  "agentId": "mock",
+                  "cwd": "/",
+                  "cwdDisplay": "/",
+                  "title": "Child One",
+                  "parentId": null,
+                  "parentAgentId": null,
+                  "configOptions": [
+                    {
+                      "type": "select",
+                      "id": "model",
+                      "name": "Model",
+                      "category": "model",
+                      "currentValue": "mock-model",
+                      "options": [
+                        {
+                          "value": "mock-model",
+                          "name": "Mock Model"
+                        },
+                        {
+                          "value": "mock-model-2",
+                          "name": "Mock Model 2"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "select",
+                      "id": "mode",
+                      "name": "Mode",
+                      "category": "mode",
+                      "currentValue": "agent",
+                      "options": [
+                        {
+                          "value": "agent",
+                          "name": "Agent"
+                        },
+                        {
+                          "value": "chat#plan",
+                          "name": "Plan"
+                        },
+                        {
+                          "value": "chat#autopilot",
+                          "name": "Autopilot"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "select",
+                      "id": "reasoning_effort",
+                      "name": "Reasoning",
+                      "category": "thought_level",
+                      "currentValue": "medium",
+                      "options": [
+                        {
+                          "value": "low",
+                          "name": "Low"
+                        },
+                        {
+                          "value": "medium",
+                          "name": "Medium"
+                        },
+                        {
+                          "value": "high",
+                          "name": "High"
+                        }
+                      ]
+                    }
+                  ],
+                  "agentCommands": {
+                    "epoch": "00000000-0000-4000-8000-000000000004",
+                    "revision": 1,
+                    "commands": [
+                      {
+                        "name": "context",
+                        "description": "Show context usage"
+                      },
+                      {
+                        "name": "compact",
+                        "description": "Compact conversation",
+                        "input": {
+                          "hint": "focus instructions"
+                        }
+                      }
+                    ]
+                  },
+                  "clientOpId": "00000000-0000-4000-8001-000000000006"
+                },
+                {
+                  "type": "config_option_update",
+                  "taskId": "65be5181-7353-5694-9a12-8ab9ca31e613",
+                  "configOptions": [
+                    {
+                      "type": "select",
+                      "id": "model",
+                      "name": "Model",
+                      "category": "model",
+                      "currentValue": "mock-model",
+                      "options": [
+                        {
+                          "value": "mock-model",
+                          "name": "Mock Model"
+                        },
+                        {
+                          "value": "mock-model-2",
+                          "name": "Mock Model 2"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "select",
+                      "id": "mode",
+                      "name": "Mode",
+                      "category": "mode",
+                      "currentValue": "agent",
+                      "options": [
+                        {
+                          "value": "agent",
+                          "name": "Agent"
+                        },
+                        {
+                          "value": "chat#plan",
+                          "name": "Plan"
+                        },
+                        {
+                          "value": "chat#autopilot",
+                          "name": "Autopilot"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "select",
+                      "id": "reasoning_effort",
+                      "name": "Reasoning",
+                      "category": "thought_level",
+                      "currentValue": "medium",
+                      "options": [
+                        {
+                          "value": "low",
+                          "name": "Low"
+                        },
+                        {
+                          "value": "medium",
+                          "name": "Medium"
+                        },
+                        {
+                          "value": "high",
+                          "name": "High"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "taskId": "e0df3962-40eb-5b39-9063-f3b9ffbaccf2",
+              "events": [
+                {
+                  "type": "available_commands_update",
+                  "taskId": "e0df3962-40eb-5b39-9063-f3b9ffbaccf2",
+                  "commands": [
+                    {
+                      "name": "context",
+                      "description": "Show context usage"
+                    },
+                    {
+                      "name": "compact",
+                      "description": "Compact conversation",
+                      "input": {
+                        "hint": "focus instructions"
+                      }
+                    }
+                  ],
+                  "epoch": "00000000-0000-4000-8000-000000000004",
+                  "revision": 1
+                },
+                {
+                  "type": "task_created",
+                  "taskId": "e0df3962-40eb-5b39-9063-f3b9ffbaccf2",
+                  "agentId": "mock",
+                  "cwd": "/",
+                  "cwdDisplay": "/",
+                  "title": "Child Two",
+                  "parentId": null,
+                  "parentAgentId": null,
+                  "configOptions": [
+                    {
+                      "type": "select",
+                      "id": "model",
+                      "name": "Model",
+                      "category": "model",
+                      "currentValue": "mock-model",
+                      "options": [
+                        {
+                          "value": "mock-model",
+                          "name": "Mock Model"
+                        },
+                        {
+                          "value": "mock-model-2",
+                          "name": "Mock Model 2"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "select",
+                      "id": "mode",
+                      "name": "Mode",
+                      "category": "mode",
+                      "currentValue": "agent",
+                      "options": [
+                        {
+                          "value": "agent",
+                          "name": "Agent"
+                        },
+                        {
+                          "value": "chat#plan",
+                          "name": "Plan"
+                        },
+                        {
+                          "value": "chat#autopilot",
+                          "name": "Autopilot"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "select",
+                      "id": "reasoning_effort",
+                      "name": "Reasoning",
+                      "category": "thought_level",
+                      "currentValue": "medium",
+                      "options": [
+                        {
+                          "value": "low",
+                          "name": "Low"
+                        },
+                        {
+                          "value": "medium",
+                          "name": "Medium"
+                        },
+                        {
+                          "value": "high",
+                          "name": "High"
+                        }
+                      ]
+                    }
+                  ],
+                  "agentCommands": {
+                    "epoch": "00000000-0000-4000-8000-000000000004",
+                    "revision": 1,
+                    "commands": [
+                      {
+                        "name": "context",
+                        "description": "Show context usage"
+                      },
+                      {
+                        "name": "compact",
+                        "description": "Compact conversation",
+                        "input": {
+                          "hint": "focus instructions"
+                        }
+                      }
+                    ]
+                  },
+                  "clientOpId": "00000000-0000-4000-8001-000000000007"
+                },
+                {
+                  "type": "config_option_update",
+                  "taskId": "e0df3962-40eb-5b39-9063-f3b9ffbaccf2",
+                  "configOptions": [
+                    {
+                      "type": "select",
+                      "id": "model",
+                      "name": "Model",
+                      "category": "model",
+                      "currentValue": "mock-model",
+                      "options": [
+                        {
+                          "value": "mock-model",
+                          "name": "Mock Model"
+                        },
+                        {
+                          "value": "mock-model-2",
+                          "name": "Mock Model 2"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "select",
+                      "id": "mode",
+                      "name": "Mode",
+                      "category": "mode",
+                      "currentValue": "agent",
+                      "options": [
+                        {
+                          "value": "agent",
+                          "name": "Agent"
+                        },
+                        {
+                          "value": "chat#plan",
+                          "name": "Plan"
+                        },
+                        {
+                          "value": "chat#autopilot",
+                          "name": "Autopilot"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "select",
+                      "id": "reasoning_effort",
+                      "name": "Reasoning",
+                      "category": "thought_level",
+                      "currentValue": "medium",
+                      "options": [
+                        {
+                          "value": "low",
+                          "name": "Low"
+                        },
+                        {
+                          "value": "medium",
+                          "name": "Medium"
+                        },
+                        {
+                          "value": "high",
+                          "name": "High"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "mock": [
+            {
+              "sessionId": "*",
+              "calls": [
+                {
+                  "kind": "acp",
+                  "method": "initialize"
+                }
+              ]
+            },
+            {
+              "sessionId": "00000000-0000-4000-8000-000000000001",
+              "calls": [
+                {
+                  "kind": "acp",
+                  "method": "session/new",
+                  "sessionId": "00000000-0000-4000-8000-000000000001",
+                  "cwd": "/"
+                }
+              ]
+            },
+            {
+              "sessionId": "00000000-0000-4000-8000-000000000002",
+              "calls": [
+                {
+                  "kind": "acp",
+                  "method": "session/new",
+                  "sessionId": "00000000-0000-4000-8000-000000000002",
+                  "cwd": "/"
+                }
+              ]
+            }
+          ],
           "sql": {
             "writes": [
               [
@@ -166,7 +571,7 @@
                   "sql": "INSERT INTO agent_sessions (agent_key, agent_session_id, task_id, created_at) VALUES (?, ?, ?, ?)",
                   "args": [
                     "mock",
-                    "no-execution:65be5181-7353-5694-9a12-8ab9ca31e613",
+                    "00000000-0000-4000-8000-000000000001",
                     "65be5181-7353-5694-9a12-8ab9ca31e613",
                     1789333200000
                   ]
@@ -189,7 +594,7 @@
                     "65be5181-7353-5694-9a12-8ab9ca31e613",
                     1,
                     "system_message",
-                    "{\"kind\":\"task_created\",\"taskId\":\"65be5181-7353-5694-9a12-8ab9ca31e613\",\"taskTitle\":\"Child One\",\"agentId\":\"mock\",\"cwd\":\"/\",\"model\":null,\"thinking\":null,\"title\":\"Created task @\\\"Child One\\\"\",\"body\":\"Task ID: 65be5181-7353-5694-9a12-8ab9ca31e613\\nagent: mock\\ncwd: /\\nmodel: inherited\\nthinking: inherited\"}",
+                    "{\"kind\":\"task_created\",\"taskId\":\"65be5181-7353-5694-9a12-8ab9ca31e613\",\"taskTitle\":\"Child One\",\"agentId\":\"mock\",\"cwd\":\"/\",\"model\":\"mock-model\",\"thinking\":\"medium\",\"title\":\"Created task @\\\"Child One\\\"\",\"body\":\"Task ID: 65be5181-7353-5694-9a12-8ab9ca31e613\\nagent: mock\\ncwd: /\\nmodel: mock-model\\nthinking: medium\"}",
                     "system",
                     1789333200000
                   ]
@@ -216,7 +621,7 @@
                   "sql": "INSERT INTO agent_sessions (agent_key, agent_session_id, task_id, created_at) VALUES (?, ?, ?, ?)",
                   "args": [
                     "mock",
-                    "no-execution:e0df3962-40eb-5b39-9063-f3b9ffbaccf2",
+                    "00000000-0000-4000-8000-000000000002",
                     "e0df3962-40eb-5b39-9063-f3b9ffbaccf2",
                     1789333200000
                   ]
@@ -239,14 +644,62 @@
                     "e0df3962-40eb-5b39-9063-f3b9ffbaccf2",
                     1,
                     "system_message",
-                    "{\"kind\":\"task_created\",\"taskId\":\"e0df3962-40eb-5b39-9063-f3b9ffbaccf2\",\"taskTitle\":\"Child Two\",\"agentId\":\"mock\",\"cwd\":\"/\",\"model\":null,\"thinking\":null,\"title\":\"Created task @\\\"Child Two\\\"\",\"body\":\"Task ID: e0df3962-40eb-5b39-9063-f3b9ffbaccf2\\nagent: mock\\ncwd: /\\nmodel: inherited\\nthinking: inherited\"}",
+                    "{\"kind\":\"task_created\",\"taskId\":\"e0df3962-40eb-5b39-9063-f3b9ffbaccf2\",\"taskTitle\":\"Child Two\",\"agentId\":\"mock\",\"cwd\":\"/\",\"model\":\"mock-model\",\"thinking\":\"medium\",\"title\":\"Created task @\\\"Child Two\\\"\",\"body\":\"Task ID: e0df3962-40eb-5b39-9063-f3b9ffbaccf2\\nagent: mock\\ncwd: /\\nmodel: mock-model\\nthinking: medium\"}",
                     "system",
                     1789333200000
                   ]
                 }
+              ],
+              [
+                {
+                  "kind": "write",
+                  "method": "run",
+                  "sql": "UPDATE tasks SET mode = ? WHERE id = ?",
+                  "args": ["agent", "65be5181-7353-5694-9a12-8ab9ca31e613"]
+                }
+              ],
+              [
+                {
+                  "kind": "write",
+                  "method": "run",
+                  "sql": "UPDATE tasks SET mode = ? WHERE id = ?",
+                  "args": ["agent", "e0df3962-40eb-5b39-9063-f3b9ffbaccf2"]
+                }
+              ],
+              [
+                {
+                  "kind": "write",
+                  "method": "run",
+                  "sql": "UPDATE tasks SET model = ? WHERE id = ?",
+                  "args": ["mock-model", "65be5181-7353-5694-9a12-8ab9ca31e613"]
+                }
+              ],
+              [
+                {
+                  "kind": "write",
+                  "method": "run",
+                  "sql": "UPDATE tasks SET model = ? WHERE id = ?",
+                  "args": ["mock-model", "e0df3962-40eb-5b39-9063-f3b9ffbaccf2"]
+                }
+              ],
+              [
+                {
+                  "kind": "write",
+                  "method": "run",
+                  "sql": "UPDATE tasks SET reasoning_effort = ? WHERE id = ?",
+                  "args": ["medium", "65be5181-7353-5694-9a12-8ab9ca31e613"]
+                }
+              ],
+              [
+                {
+                  "kind": "write",
+                  "method": "run",
+                  "sql": "UPDATE tasks SET reasoning_effort = ? WHERE id = ?",
+                  "args": ["medium", "e0df3962-40eb-5b39-9063-f3b9ffbaccf2"]
+                }
               ]
             ],
-            "reads": 22
+            "reads": 38
           }
         },
         {
@@ -466,11 +919,12 @@
                 {
                   "kind": "write",
                   "method": "run",
-                  "sql": "INSERT INTO remote_tasks\n           (local_task_id, remote_task_id, remote_role, remote_host)\n           VALUES (?, ?, 'child', ?)",
+                  "sql": "INSERT INTO remote_tasks\n           (local_task_id, remote_task_id, remote_role, remote_host, title)\n           VALUES (?, ?, 'child', ?, ?)",
                   "args": [
                     "00000000-0000-4000-8001-000000000001",
                     "65be5181-7353-5694-9a12-8ab9ca31e613",
-                    "owner"
+                    "owner",
+                    "Child One"
                   ]
                 },
                 {
@@ -481,7 +935,7 @@
                     "00000000-0000-4000-8001-000000000001",
                     2,
                     "system_message",
-                    "{\"kind\":\"task_created\",\"taskId\":\"65be5181-7353-5694-9a12-8ab9ca31e613\",\"taskTitle\":\"Child One\",\"agentId\":\"mock\",\"host\":\"owner\",\"cwd\":\"/\",\"model\":null,\"thinking\":null,\"title\":\"Created task @\\\"Child One\\\"\",\"body\":\"Task ID: 65be5181-7353-5694-9a12-8ab9ca31e613\\nagent: mock\\nhost: owner\\ncwd: /\\nmodel: inherited\\nthinking: inherited\"}",
+                    "{\"kind\":\"task_created\",\"taskId\":\"65be5181-7353-5694-9a12-8ab9ca31e613\",\"taskTitle\":\"Child One\",\"agentId\":\"mock\",\"host\":\"owner\",\"cwd\":\"/\",\"model\":\"mock-model\",\"thinking\":\"medium\",\"title\":\"Created task @\\\"Child One\\\"\",\"body\":\"Task ID: 65be5181-7353-5694-9a12-8ab9ca31e613\\nagent: mock\\nhost: owner\\ncwd: /\\nmodel: mock-model\\nthinking: medium\"}",
                     "agent",
                     1789333200000
                   ]
@@ -491,11 +945,12 @@
                 {
                   "kind": "write",
                   "method": "run",
-                  "sql": "INSERT INTO remote_tasks\n           (local_task_id, remote_task_id, remote_role, remote_host)\n           VALUES (?, ?, 'child', ?)",
+                  "sql": "INSERT INTO remote_tasks\n           (local_task_id, remote_task_id, remote_role, remote_host, title)\n           VALUES (?, ?, 'child', ?, ?)",
                   "args": [
                     "00000000-0000-4000-8001-000000000001",
                     "e0df3962-40eb-5b39-9063-f3b9ffbaccf2",
-                    "owner"
+                    "owner",
+                    "Child Two"
                   ]
                 },
                 {
@@ -506,7 +961,7 @@
                     "00000000-0000-4000-8001-000000000001",
                     3,
                     "system_message",
-                    "{\"kind\":\"task_created\",\"taskId\":\"e0df3962-40eb-5b39-9063-f3b9ffbaccf2\",\"taskTitle\":\"Child Two\",\"agentId\":\"mock\",\"host\":\"owner\",\"cwd\":\"/\",\"model\":null,\"thinking\":null,\"title\":\"Created task @\\\"Child Two\\\"\",\"body\":\"Task ID: e0df3962-40eb-5b39-9063-f3b9ffbaccf2\\nagent: mock\\nhost: owner\\ncwd: /\\nmodel: inherited\\nthinking: inherited\"}",
+                    "{\"kind\":\"task_created\",\"taskId\":\"e0df3962-40eb-5b39-9063-f3b9ffbaccf2\",\"taskTitle\":\"Child Two\",\"agentId\":\"mock\",\"host\":\"owner\",\"cwd\":\"/\",\"model\":\"mock-model\",\"thinking\":\"medium\",\"title\":\"Created task @\\\"Child Two\\\"\",\"body\":\"Task ID: e0df3962-40eb-5b39-9063-f3b9ffbaccf2\\nagent: mock\\nhost: owner\\ncwd: /\\nmodel: mock-model\\nthinking: medium\"}",
                     "agent",
                     1789333200000
                   ]
@@ -554,22 +1009,6 @@
         {
           "name": "owner",
           "sse": [
-            {
-              "taskId": "*",
-              "events": [
-                {
-                  "type": "connected",
-                  "agent": {
-                    "name": "mock-agent",
-                    "version": "0.1.0"
-                  },
-                  "agentId": "mock",
-                  "configOptions": [],
-                  "cancelTimeout": 10000,
-                  "recentPathsLimit": 10
-                }
-              ]
-            },
             {
               "taskId": "00000000-0000-4000-8001-000000000001",
               "events": [
@@ -662,23 +1101,8 @@
           ],
           "mock": [
             {
-              "sessionId": "*",
-              "calls": [
-                {
-                  "kind": "acp",
-                  "method": "initialize"
-                }
-              ]
-            },
-            {
               "sessionId": "00000000-0000-4000-8000-000000000001",
               "calls": [
-                {
-                  "kind": "acp",
-                  "method": "session/new",
-                  "sessionId": "00000000-0000-4000-8000-000000000001",
-                  "cwd": "/"
-                },
                 {
                   "kind": "acp",
                   "method": "session/prompt",
@@ -859,12 +1283,6 @@
                     "00000000-0000-4000-8000-000000000007",
                     "queued"
                   ]
-                },
-                {
-                  "kind": "write",
-                  "method": "get",
-                  "sql": "INSERT INTO outbox_cursors\n           (remote_role, remote_host, applied_pos, pushed_pos)\n         VALUES (?, ?, 0, ?)\n         ON CONFLICT (remote_role, remote_host)\n         DO UPDATE SET pushed_pos = MAX(pushed_pos, excluded.pushed_pos)\n         RETURNING pushed_pos",
-                  "args": ["parent", "hub-connection", 2]
                 }
               ],
               [
@@ -892,55 +1310,6 @@
                     null,
                     1789333200000
                   ]
-                }
-              ],
-              [
-                {
-                  "kind": "write",
-                  "method": "run",
-                  "sql": "UPDATE tasks SET cwd = ? WHERE id = ?",
-                  "args": ["/", "65be5181-7353-5694-9a12-8ab9ca31e613"]
-                },
-                {
-                  "kind": "write",
-                  "method": "run",
-                  "sql": "DELETE FROM agent_sessions WHERE task_id = ?",
-                  "args": ["65be5181-7353-5694-9a12-8ab9ca31e613"]
-                },
-                {
-                  "kind": "write",
-                  "method": "run",
-                  "sql": "INSERT INTO agent_sessions (agent_key, agent_session_id, task_id, created_at) VALUES (?, ?, ?, ?)",
-                  "args": [
-                    "mock",
-                    "00000000-0000-4000-8000-000000000001",
-                    "65be5181-7353-5694-9a12-8ab9ca31e613",
-                    1789333200000
-                  ]
-                }
-              ],
-              [
-                {
-                  "kind": "write",
-                  "method": "run",
-                  "sql": "UPDATE tasks SET mode = ? WHERE id = ?",
-                  "args": ["agent", "65be5181-7353-5694-9a12-8ab9ca31e613"]
-                }
-              ],
-              [
-                {
-                  "kind": "write",
-                  "method": "run",
-                  "sql": "UPDATE tasks SET model = ? WHERE id = ?",
-                  "args": ["mock-model", "65be5181-7353-5694-9a12-8ab9ca31e613"]
-                }
-              ],
-              [
-                {
-                  "kind": "write",
-                  "method": "run",
-                  "sql": "UPDATE tasks SET reasoning_effort = ? WHERE id = ?",
-                  "args": ["medium", "65be5181-7353-5694-9a12-8ab9ca31e613"]
                 }
               ],
               [
@@ -1033,7 +1402,7 @@
                 }
               ]
             ],
-            "reads": 76
+            "reads": 49
           }
         },
         {
@@ -1257,22 +1626,6 @@
           ],
           "sql": {
             "writes": [
-              [
-                {
-                  "kind": "write",
-                  "method": "get",
-                  "sql": "INSERT INTO outbox_cursors\n           (remote_role, remote_host, applied_pos, pushed_pos)\n         VALUES (?, ?, 0, ?)\n         ON CONFLICT (remote_role, remote_host)\n         DO UPDATE SET pushed_pos = MAX(pushed_pos, excluded.pushed_pos)\n         RETURNING pushed_pos",
-                  "args": ["child", "owner", 1]
-                }
-              ],
-              [
-                {
-                  "kind": "write",
-                  "method": "get",
-                  "sql": "INSERT INTO outbox_cursors\n           (remote_role, remote_host, applied_pos, pushed_pos)\n         VALUES (?, ?, 0, ?)\n         ON CONFLICT (remote_role, remote_host)\n         DO UPDATE SET pushed_pos = MAX(pushed_pos, excluded.pushed_pos)\n         RETURNING pushed_pos",
-                  "args": ["child", "owner", 2]
-                }
-              ],
               [
                 {
                   "kind": "write",
@@ -1587,7 +1940,7 @@
                 }
               ]
             ],
-            "reads": 89
+            "reads": 74
           }
         }
       ]
@@ -1874,12 +2227,6 @@
                     "00000000-0000-4000-8000-00000000000a",
                     "queued"
                   ]
-                },
-                {
-                  "kind": "write",
-                  "method": "get",
-                  "sql": "INSERT INTO outbox_cursors\n           (remote_role, remote_host, applied_pos, pushed_pos)\n         VALUES (?, ?, 0, ?)\n         ON CONFLICT (remote_role, remote_host)\n         DO UPDATE SET pushed_pos = MAX(pushed_pos, excluded.pushed_pos)\n         RETURNING pushed_pos",
-                  "args": ["parent", "hub-connection", 4]
                 }
               ],
               [
@@ -1999,7 +2346,7 @@
                 }
               ]
             ],
-            "reads": 56
+            "reads": 49
           }
         },
         {
@@ -2223,22 +2570,6 @@
           ],
           "sql": {
             "writes": [
-              [
-                {
-                  "kind": "write",
-                  "method": "get",
-                  "sql": "INSERT INTO outbox_cursors\n           (remote_role, remote_host, applied_pos, pushed_pos)\n         VALUES (?, ?, 0, ?)\n         ON CONFLICT (remote_role, remote_host)\n         DO UPDATE SET pushed_pos = MAX(pushed_pos, excluded.pushed_pos)\n         RETURNING pushed_pos",
-                  "args": ["child", "owner", 3]
-                }
-              ],
-              [
-                {
-                  "kind": "write",
-                  "method": "get",
-                  "sql": "INSERT INTO outbox_cursors\n           (remote_role, remote_host, applied_pos, pushed_pos)\n         VALUES (?, ?, 0, ?)\n         ON CONFLICT (remote_role, remote_host)\n         DO UPDATE SET pushed_pos = MAX(pushed_pos, excluded.pushed_pos)\n         RETURNING pushed_pos",
-                  "args": ["child", "owner", 4]
-                }
-              ],
               [
                 {
                   "kind": "write",
@@ -2553,7 +2884,7 @@
                 }
               ]
             ],
-            "reads": 92
+            "reads": 73
           }
         }
       ]
@@ -2788,12 +3119,6 @@
               "calls": [
                 {
                   "kind": "acp",
-                  "method": "session/new",
-                  "sessionId": "00000000-0000-4000-8000-000000000002",
-                  "cwd": "/"
-                },
-                {
-                  "kind": "acp",
                   "method": "session/prompt",
                   "sessionId": "00000000-0000-4000-8000-000000000002",
                   "text": "finish offline watch two"
@@ -2971,12 +3296,6 @@
                     "00000000-0000-4000-8000-00000000000d",
                     "queued"
                   ]
-                },
-                {
-                  "kind": "write",
-                  "method": "get",
-                  "sql": "INSERT INTO outbox_cursors\n           (remote_role, remote_host, applied_pos, pushed_pos)\n         VALUES (?, ?, 0, ?)\n         ON CONFLICT (remote_role, remote_host)\n         DO UPDATE SET pushed_pos = MAX(pushed_pos, excluded.pushed_pos)\n         RETURNING pushed_pos",
-                  "args": ["parent", "hub-connection", 5]
                 }
               ],
               [
@@ -2988,37 +3307,6 @@
                     1789333200000,
                     "00000000-0000-4000-8000-000000000010",
                     "queued"
-                  ]
-                },
-                {
-                  "kind": "write",
-                  "method": "get",
-                  "sql": "INSERT INTO outbox_cursors\n           (remote_role, remote_host, applied_pos, pushed_pos)\n         VALUES (?, ?, 0, ?)\n         ON CONFLICT (remote_role, remote_host)\n         DO UPDATE SET pushed_pos = MAX(pushed_pos, excluded.pushed_pos)\n         RETURNING pushed_pos",
-                  "args": ["parent", "hub-connection", 6]
-                }
-              ],
-              [
-                {
-                  "kind": "write",
-                  "method": "run",
-                  "sql": "UPDATE tasks SET cwd = ? WHERE id = ?",
-                  "args": ["/", "e0df3962-40eb-5b39-9063-f3b9ffbaccf2"]
-                },
-                {
-                  "kind": "write",
-                  "method": "run",
-                  "sql": "DELETE FROM agent_sessions WHERE task_id = ?",
-                  "args": ["e0df3962-40eb-5b39-9063-f3b9ffbaccf2"]
-                },
-                {
-                  "kind": "write",
-                  "method": "run",
-                  "sql": "INSERT INTO agent_sessions (agent_key, agent_session_id, task_id, created_at) VALUES (?, ?, ?, ?)",
-                  "args": [
-                    "mock",
-                    "00000000-0000-4000-8000-000000000002",
-                    "e0df3962-40eb-5b39-9063-f3b9ffbaccf2",
-                    1789333200000
                   ]
                 }
               ],
@@ -3042,30 +3330,6 @@
                     1789333200000,
                     "e0df3962-40eb-5b39-9063-f3b9ffbaccf2"
                   ]
-                }
-              ],
-              [
-                {
-                  "kind": "write",
-                  "method": "run",
-                  "sql": "UPDATE tasks SET mode = ? WHERE id = ?",
-                  "args": ["agent", "e0df3962-40eb-5b39-9063-f3b9ffbaccf2"]
-                }
-              ],
-              [
-                {
-                  "kind": "write",
-                  "method": "run",
-                  "sql": "UPDATE tasks SET model = ? WHERE id = ?",
-                  "args": ["mock-model", "e0df3962-40eb-5b39-9063-f3b9ffbaccf2"]
-                }
-              ],
-              [
-                {
-                  "kind": "write",
-                  "method": "run",
-                  "sql": "UPDATE tasks SET reasoning_effort = ? WHERE id = ?",
-                  "args": ["medium", "e0df3962-40eb-5b39-9063-f3b9ffbaccf2"]
                 }
               ],
               [
@@ -3231,7 +3495,7 @@
                 }
               ]
             ],
-            "reads": 99
+            "reads": 74
           }
         },
         {
@@ -3408,22 +3672,6 @@
           ],
           "sql": {
             "writes": [
-              [
-                {
-                  "kind": "write",
-                  "method": "get",
-                  "sql": "INSERT INTO outbox_cursors\n           (remote_role, remote_host, applied_pos, pushed_pos)\n         VALUES (?, ?, 0, ?)\n         ON CONFLICT (remote_role, remote_host)\n         DO UPDATE SET pushed_pos = MAX(pushed_pos, excluded.pushed_pos)\n         RETURNING pushed_pos",
-                  "args": ["child", "owner", 5]
-                }
-              ],
-              [
-                {
-                  "kind": "write",
-                  "method": "get",
-                  "sql": "INSERT INTO outbox_cursors\n           (remote_role, remote_host, applied_pos, pushed_pos)\n         VALUES (?, ?, 0, ?)\n         ON CONFLICT (remote_role, remote_host)\n         DO UPDATE SET pushed_pos = MAX(pushed_pos, excluded.pushed_pos)\n         RETURNING pushed_pos",
-                  "args": ["child", "owner", 6]
-                }
-              ],
               [
                 {
                   "kind": "write",
@@ -3737,7 +3985,7 @@
                 }
               ]
             ],
-            "reads": 85
+            "reads": 72
           }
         }
       ]
@@ -4256,12 +4504,6 @@
                     "00000000-0000-4000-8000-000000000014",
                     "queued"
                   ]
-                },
-                {
-                  "kind": "write",
-                  "method": "get",
-                  "sql": "INSERT INTO outbox_cursors\n           (remote_role, remote_host, applied_pos, pushed_pos)\n         VALUES (?, ?, 0, ?)\n         ON CONFLICT (remote_role, remote_host)\n         DO UPDATE SET pushed_pos = MAX(pushed_pos, excluded.pushed_pos)\n         RETURNING pushed_pos",
-                  "args": ["parent", "hub-connection", 9]
                 }
               ],
               [
@@ -4437,7 +4679,7 @@
                 }
               ]
             ],
-            "reads": 100
+            "reads": 88
           }
         },
         {
@@ -4786,22 +5028,6 @@
           ],
           "sql": {
             "writes": [
-              [
-                {
-                  "kind": "write",
-                  "method": "get",
-                  "sql": "INSERT INTO outbox_cursors\n           (remote_role, remote_host, applied_pos, pushed_pos)\n         VALUES (?, ?, 0, ?)\n         ON CONFLICT (remote_role, remote_host)\n         DO UPDATE SET pushed_pos = MAX(pushed_pos, excluded.pushed_pos)\n         RETURNING pushed_pos",
-                  "args": ["child", "owner", 8]
-                }
-              ],
-              [
-                {
-                  "kind": "write",
-                  "method": "get",
-                  "sql": "INSERT INTO outbox_cursors\n           (remote_role, remote_host, applied_pos, pushed_pos)\n         VALUES (?, ?, 0, ?)\n         ON CONFLICT (remote_role, remote_host)\n         DO UPDATE SET pushed_pos = MAX(pushed_pos, excluded.pushed_pos)\n         RETURNING pushed_pos",
-                  "args": ["child", "owner", 9]
-                }
-              ],
               [
                 {
                   "kind": "write",
@@ -5211,12 +5437,6 @@
                 },
                 {
                   "kind": "write",
-                  "method": "get",
-                  "sql": "INSERT INTO outbox_cursors\n           (remote_role, remote_host, applied_pos, pushed_pos)\n         VALUES (?, ?, 0, ?)\n         ON CONFLICT (remote_role, remote_host)\n         DO UPDATE SET pushed_pos = MAX(pushed_pos, excluded.pushed_pos)\n         RETURNING pushed_pos",
-                  "args": ["child", "owner", 7]
-                },
-                {
-                  "kind": "write",
                   "method": "run",
                   "sql": "INSERT INTO outbox_cursors (remote_role, remote_host, applied_pos, pushed_pos)\n           VALUES (?, ?, ?, 0)\n           ON CONFLICT (remote_role, remote_host)\n           DO UPDATE SET applied_pos = excluded.applied_pos",
                   "args": ["child", "owner", 7]
@@ -5279,7 +5499,7 @@
                 }
               ]
             ],
-            "reads": 131
+            "reads": 111
           }
         }
       ]
@@ -5296,7 +5516,7 @@
           "mock": [],
           "sql": {
             "writes": [],
-            "reads": 1
+            "reads": 0
           }
         },
         {
@@ -5521,7 +5741,7 @@
                 }
               ]
             ],
-            "reads": 31
+            "reads": 29
           }
         }
       ]
@@ -5928,7 +6148,7 @@
             "task_id": "65be5181-7353-5694-9a12-8ab9ca31e613",
             "seq": 1,
             "type": "system_message",
-            "data": "{\"kind\":\"task_created\",\"taskId\":\"65be5181-7353-5694-9a12-8ab9ca31e613\",\"taskTitle\":\"Child One\",\"agentId\":\"mock\",\"cwd\":\"/\",\"model\":null,\"thinking\":null,\"title\":\"Created task @\\\"Child One\\\"\",\"body\":\"Task ID: 65be5181-7353-5694-9a12-8ab9ca31e613\\nagent: mock\\ncwd: /\\nmodel: inherited\\nthinking: inherited\"}",
+            "data": "{\"kind\":\"task_created\",\"taskId\":\"65be5181-7353-5694-9a12-8ab9ca31e613\",\"taskTitle\":\"Child One\",\"agentId\":\"mock\",\"cwd\":\"/\",\"model\":\"mock-model\",\"thinking\":\"medium\",\"title\":\"Created task @\\\"Child One\\\"\",\"body\":\"Task ID: 65be5181-7353-5694-9a12-8ab9ca31e613\\nagent: mock\\ncwd: /\\nmodel: mock-model\\nthinking: medium\"}",
             "created_at": 1789333200000,
             "from_ref": "system"
           },
@@ -5937,7 +6157,7 @@
             "task_id": "e0df3962-40eb-5b39-9063-f3b9ffbaccf2",
             "seq": 1,
             "type": "system_message",
-            "data": "{\"kind\":\"task_created\",\"taskId\":\"e0df3962-40eb-5b39-9063-f3b9ffbaccf2\",\"taskTitle\":\"Child Two\",\"agentId\":\"mock\",\"cwd\":\"/\",\"model\":null,\"thinking\":null,\"title\":\"Created task @\\\"Child Two\\\"\",\"body\":\"Task ID: e0df3962-40eb-5b39-9063-f3b9ffbaccf2\\nagent: mock\\ncwd: /\\nmodel: inherited\\nthinking: inherited\"}",
+            "data": "{\"kind\":\"task_created\",\"taskId\":\"e0df3962-40eb-5b39-9063-f3b9ffbaccf2\",\"taskTitle\":\"Child Two\",\"agentId\":\"mock\",\"cwd\":\"/\",\"model\":\"mock-model\",\"thinking\":\"medium\",\"title\":\"Created task @\\\"Child Two\\\"\",\"body\":\"Task ID: e0df3962-40eb-5b39-9063-f3b9ffbaccf2\\nagent: mock\\ncwd: /\\nmodel: mock-model\\nthinking: medium\"}",
             "created_at": 1789333200000,
             "from_ref": "system"
           },
@@ -6626,7 +6846,7 @@
             "task_id": "00000000-0000-4000-8001-000000000001",
             "seq": 2,
             "type": "system_message",
-            "data": "{\"kind\":\"task_created\",\"taskId\":\"65be5181-7353-5694-9a12-8ab9ca31e613\",\"taskTitle\":\"Child One\",\"agentId\":\"mock\",\"host\":\"owner\",\"cwd\":\"/\",\"model\":null,\"thinking\":null,\"title\":\"Created task @\\\"Child One\\\"\",\"body\":\"Task ID: 65be5181-7353-5694-9a12-8ab9ca31e613\\nagent: mock\\nhost: owner\\ncwd: /\\nmodel: inherited\\nthinking: inherited\"}",
+            "data": "{\"kind\":\"task_created\",\"taskId\":\"65be5181-7353-5694-9a12-8ab9ca31e613\",\"taskTitle\":\"Child One\",\"agentId\":\"mock\",\"host\":\"owner\",\"cwd\":\"/\",\"model\":\"mock-model\",\"thinking\":\"medium\",\"title\":\"Created task @\\\"Child One\\\"\",\"body\":\"Task ID: 65be5181-7353-5694-9a12-8ab9ca31e613\\nagent: mock\\nhost: owner\\ncwd: /\\nmodel: mock-model\\nthinking: medium\"}",
             "created_at": 1789333200000,
             "from_ref": "agent"
           },
@@ -6635,7 +6855,7 @@
             "task_id": "00000000-0000-4000-8001-000000000001",
             "seq": 3,
             "type": "system_message",
-            "data": "{\"kind\":\"task_created\",\"taskId\":\"e0df3962-40eb-5b39-9063-f3b9ffbaccf2\",\"taskTitle\":\"Child Two\",\"agentId\":\"mock\",\"host\":\"owner\",\"cwd\":\"/\",\"model\":null,\"thinking\":null,\"title\":\"Created task @\\\"Child Two\\\"\",\"body\":\"Task ID: e0df3962-40eb-5b39-9063-f3b9ffbaccf2\\nagent: mock\\nhost: owner\\ncwd: /\\nmodel: inherited\\nthinking: inherited\"}",
+            "data": "{\"kind\":\"task_created\",\"taskId\":\"e0df3962-40eb-5b39-9063-f3b9ffbaccf2\",\"taskTitle\":\"Child Two\",\"agentId\":\"mock\",\"host\":\"owner\",\"cwd\":\"/\",\"model\":\"mock-model\",\"thinking\":\"medium\",\"title\":\"Created task @\\\"Child Two\\\"\",\"body\":\"Task ID: e0df3962-40eb-5b39-9063-f3b9ffbaccf2\\nagent: mock\\nhost: owner\\ncwd: /\\nmodel: mock-model\\nthinking: medium\"}",
             "created_at": 1789333200000,
             "from_ref": "agent"
           },

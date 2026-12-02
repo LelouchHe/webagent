@@ -122,8 +122,7 @@ function matchAddressedTaskRoute(
     return { kind: "collaboration", sourceTaskId: taskId };
   }
   const deferred =
-    (method === "DELETE" && subPath === "") ||
-    (method === "POST" && (subPath === "archive" || subPath === "unarchive"));
+    method === "POST" && (subPath === "archive" || subPath === "unarchive");
   const checkPromptAttachments = method === "POST" && subPath === "prompt";
   return { kind: "single", taskId, deferred, checkPromptAttachments };
 }

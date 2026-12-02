@@ -37,7 +37,11 @@ import { configuredAgentIds } from "./agent-directory.ts";
 import { agentHintRow } from "./agent-hint.ts";
 import type { TaskSummary } from "../../src/types.ts";
 import { HTTP_STATUS } from "../../src/http-status.ts";
-import { entryAgentLabel, taskListSource } from "./task-topology.ts";
+import {
+  entryAgentLabel,
+  switchRowCoordinate,
+  taskTreeSource,
+} from "./task-topology.ts";
 import { taskDisplayPath } from "./path-display.ts";
 import { TOKEN_STORAGE_KEY } from "./login-core.ts";
 import { resetLocalFrontendState } from "./local-reset.ts";
@@ -948,34 +952,43 @@ export const ROOT: CmdNode = {
     {
       name: "/switch",
       desc: "Switch task",
-      // Display only: rows show the active list at once and follow newer reads.
+      // Display only: rows show the active list (plus hub remote child
+      // placeholders) at once and follow newer reads. External-parent
+      // placeholders (`host: null`) are not routable downward and are excluded.
       // Archived tasks are reached via /archive.
-      fetch: () => deriveLive(taskListSource, (tasks) => tasks),
+      fetch: () =>
+        deriveLive(taskTreeSource, (tree) => [
+          ...tree.tasks,
+          ...tree.remote.filter((r) => r.host !== null),
+        ]),
       matches: (item: unknown, q: string) => {
-        const s = item as TaskSummary;
+        const s = item as TaskSummary | api.RemoteTaskSummary;
         const title = (s.title ?? "").toLowerCase();
         return title.includes(q) || s.id.startsWith(q);
       },
       toSpec: (item: unknown) => {
-        const s = item as TaskSummary;
-        const label = s.title ?? s.id;
-        const time = formatLocalTime(s.lastActiveAt);
-        // List rows use the current task's binding as their baseline: only a
-        // row carried by another agent states that agent. A row with no
-        // confirmed binding states none, and a collection that is not loaded
-        // claims nothing either way.
-        const agentLabel = entryAgentLabel(
-          s.agentId ?? null,
-          state.taskId,
-          state.taskAgentId,
-        );
-        const displayPath = taskDisplayPath(s);
+        const s = item as TaskSummary | api.RemoteTaskSummary;
+        const isRemote = "host" in s;
+        const path = switchRowCoordinate({
+          agentId: isRemote
+            ? "agentId" in s
+              ? (s.agentId ?? null)
+              : null
+            : (s.agentId ?? null),
+          host: isRemote ? s.host : null,
+          cwd: isRemote
+            ? "cwd" in s
+              ? (s.cwd ?? "")
+              : ""
+            : taskDisplayPath(s),
+          currentTaskId: state.taskId,
+          currentAgentId: state.taskAgentId,
+        });
         return {
-          primary: label,
+          primary: s.title ?? s.id,
           key: s.id,
-          secondary: time,
-          path:
-            agentLabel === null ? displayPath : `${agentLabel}:${displayPath}`,
+          secondary: isRemote ? "" : formatLocalTime(s.lastActiveAt),
+          path,
           current: s.id === state.taskId,
           onSelect: async () => {
             try {

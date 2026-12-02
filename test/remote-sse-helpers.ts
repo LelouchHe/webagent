@@ -97,11 +97,12 @@ export function seedRemoteChildEdge(input: {
   remoteTaskId: string;
   title: string;
 }): { id: string } {
-  const created = input.owner.store.createDeferredRemoteTask({
+  const created = input.owner.store.createExternalParentTask({
     id: input.remoteTaskId,
     cwd: input.owner.dir,
     source: "host",
     agentId: "mock",
+    agentSessionId: `s-${input.remoteTaskId}`,
     externalParentId: input.localParentId,
     remoteHost: input.hubAliasOnOwner,
     title: input.title,

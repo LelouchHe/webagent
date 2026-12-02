@@ -110,6 +110,7 @@ describe("parent reference", () => {
       assert.deepEqual(parentOf("child"), {
         parentId: "parent",
         agentId: "pi",
+        host: null,
       });
     } finally {
       fetchStub.restore();
@@ -143,6 +144,7 @@ describe("parent reference", () => {
       assert.deepEqual(parentOf("child"), {
         parentId: "parent",
         agentId: "pi",
+        host: null,
       });
       noteTaskArchived("child");
       assert.equal(parentOf("child"), null);
@@ -171,6 +173,7 @@ describe("parent reference", () => {
       assert.deepEqual(parentOf("child"), {
         parentId: "parent",
         agentId: "pi",
+        host: null,
       });
     } finally {
       fetchStub.restore();
@@ -233,11 +236,13 @@ describe("parent reference", () => {
       assert.deepEqual(parentOf("child"), {
         parentId: "parent",
         agentId: "mock3",
+        host: null,
       });
       observeTaskDeleted("parent");
       assert.deepEqual(parentOf("child"), {
         parentId: "parent",
         agentId: null,
+        host: null,
       });
       observeTaskCreated("unrelated", "copilot");
       assert.equal(parentOf("child")?.agentId, null);

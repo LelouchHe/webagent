@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { describe, it } from "node:test";
+import { isEmptyExecutionSlot } from "../src/store/index.ts";
+import { waitFor } from "./fixtures.ts";
 import {
   apiRequest,
   createAddressingNode,
@@ -692,8 +694,8 @@ describe("PR ② create tri-state host, round-trip delegation, rings/chains, inh
       });
       assert.equal(extChild.status, 201);
       const extId = String(asObj(extChild.body).id);
-      assert.equal(node.store.getTask(extId)?.model, null);
-      assert.equal(node.store.getTask(extId)?.reasoning_effort, null);
+      assert.equal(node.store.getTask(extId)?.model, "agent-a-default-model");
+      assert.equal(node.store.getTask(extId)?.reasoning_effort, "medium");
 
       // 5. Retired inheritFromTaskId field -> rejected with 400 and zero writes!
       const countBefore = node.store.listTasks().length;
@@ -834,6 +836,369 @@ describe("PR ② create tri-state host, round-trip delegation, rings/chains, inh
     } finally {
       await hub.close();
       await owner.close();
+    }
+  });
+
+  it("eager external-parent create starts ACP, returns configOptions, writes real binding, and accepts immediate prompt without 409 [behavior proof]", async () => {
+    const owner = await createAddressingNode({
+      name: "pr4-eager-owner",
+      agentIds: ["owner-agent"],
+    });
+    const hub = await createAddressingNode({
+      name: "pr4-eager-hub",
+      agentIds: ["hub-agent"],
+      peers: [{ alias: "owner", target: owner }],
+    });
+    try {
+      const r1 = await apiRequest(hub.origin, "POST", "/api/v1/tasks", {
+        token: hub.userToken,
+        body: {
+          parentId: hub.store.rootTaskId,
+          host: "owner",
+          agentId: "owner-agent",
+          title: "Eager R1",
+        },
+      });
+      assert.equal(r1.status, 201);
+      const body = asObj(r1.body);
+      const r1Id = String(body.id);
+      assert.equal(
+        owner.counters.sessionsCreated,
+        1,
+        "eager external-parent create must start ACP immediately",
+      );
+      assert.ok(
+        Array.isArray(body.configOptions) && body.configOptions.length > 0,
+        "remote create must return non-empty configOptions from agent that reports them",
+      );
+      const binding = owner.store.getCurrentExecutionBinding(r1Id);
+      assert.ok(binding, "owner must have a binding row");
+      assert.equal(
+        isEmptyExecutionSlot(r1Id, binding.agent_session_id),
+        false,
+        "owner binding must be a real session, not an empty slot",
+      );
+
+      // Immediate prompt succeeds (no 409 busy from cold deferred materialization) and runs first turn.
+      const promptRes = await apiRequest(
+        hub.origin,
+        "POST",
+        `/api/v1/tasks/${r1Id}/prompt`,
+        {
+          token: hub.userToken,
+          body: { text: "hello eager" },
+        },
+      );
+      assert.equal(promptRes.status, 202);
+      await waitFor(
+        () =>
+          owner.store
+            .getEvents(r1Id)
+            .some((e) => e.type === "prompt_done" || e.type === "user_message"),
+        { message: "first turn must run on owner" },
+      );
+    } finally {
+      await hub.close();
+      await owner.close();
+    }
+  });
+
+  it("same-id concurrent external-parent creates share one session/new and reject mismatched parent/agent with 409 [behavior proof][regression guard]", async () => {
+    const owner = await createAddressingNode({
+      name: "pr4-conc-owner",
+      agentIds: ["a1", "a2"],
+    });
+    const hub = await createAddressingNode({
+      name: "pr4-conc-hub",
+      agentIds: ["hub-agent"],
+      peers: [{ alias: "owner", target: owner }],
+    });
+    try {
+      let releaseSession!: () => void;
+      const sessionGate = new Promise<void>((r) => {
+        releaseSession = r;
+      });
+      let entered!: () => void;
+      const enteredPromise = new Promise<void>((r) => {
+        entered = r;
+      });
+      owner.setNewSessionHook(async () => {
+        entered();
+        await sessionGate;
+      });
+
+      const peerToken = owner.userToken;
+      const sharedOp = `op-conc-ext-${randomUUID()}`;
+      const p1 = apiRequest(owner.origin, "POST", "/api/v1/tasks", {
+        token: peerToken,
+        opId: sharedOp,
+        body: {
+          parentId: hub.store.rootTaskId,
+          host: null,
+          agentId: "a1",
+          title: "Concurrent R1",
+        },
+      });
+      await enteredPromise;
+
+      // Second identical create joins in-flight occupation.
+      const p2 = apiRequest(owner.origin, "POST", "/api/v1/tasks", {
+        token: peerToken,
+        opId: sharedOp,
+        body: {
+          parentId: hub.store.rootTaskId,
+          host: null,
+          agentId: "a1",
+          title: "Concurrent R1",
+        },
+      });
+      // Mismatched agent on same op id -> 409 conflict immediately.
+      const diffAgent = await apiRequest(
+        owner.origin,
+        "POST",
+        "/api/v1/tasks",
+        {
+          token: peerToken,
+          opId: sharedOp,
+          body: {
+            parentId: hub.store.rootTaskId,
+            host: null,
+            agentId: "a2",
+            title: "Concurrent R1",
+          },
+        },
+      );
+      assert.equal(diffAgent.status, 409);
+
+      // Mismatched parent on same op id -> 409 conflict immediately.
+      const diffParent = await apiRequest(
+        owner.origin,
+        "POST",
+        "/api/v1/tasks",
+        {
+          token: peerToken,
+          opId: sharedOp,
+          body: {
+            parentId: "other-ext-parent",
+            host: null,
+            agentId: "a1",
+            title: "Concurrent R1",
+          },
+        },
+      );
+      assert.equal(diffParent.status, 409);
+
+      // Mismatched local-parent create racing on same deterministic id -> 409 conflict.
+      const localRace = await apiRequest(
+        owner.origin,
+        "POST",
+        "/api/v1/tasks",
+        {
+          token: peerToken,
+          opId: sharedOp,
+          body: {
+            parentId: owner.store.rootTaskId,
+            host: null,
+            agentId: "a1",
+            title: "Local Race",
+          },
+        },
+      );
+      assert.equal(localRace.status, 409);
+
+      owner.setNewSessionHook(undefined);
+      releaseSession();
+
+      const [r1, r2] = await Promise.all([p1, p2]);
+      assert.equal(r1.status, 201);
+      assert.equal(r2.status, 201);
+      assert.equal(asObj(r1.body).id, asObj(r2.body).id);
+      assert.equal(
+        owner.counters.sessionsCreated,
+        1,
+        "concurrent same-id creates must run exactly one session/new",
+      );
+    } finally {
+      await hub.close();
+      await owner.close();
+    }
+  });
+
+  it("failed session/new matches local error shape, writes no task or edge, and can be retried with the same op id [behavior proof]", async () => {
+    const owner = await createAddressingNode({
+      name: "pr4-fail-owner",
+      agentIds: ["a1"],
+    });
+    const hub = await createAddressingNode({
+      name: "pr4-fail-hub",
+      agentIds: ["hub-agent"],
+      peers: [{ alias: "owner", target: owner }],
+    });
+    try {
+      const peerToken = owner.userToken;
+      const failOp = `op-fail-retry-${randomUUID()}`;
+      owner.setNewSessionHook(async () => {
+        throw new Error("simulated session/new failure");
+      });
+      const failedExt = await apiRequest(
+        owner.origin,
+        "POST",
+        "/api/v1/tasks",
+        {
+          token: peerToken,
+          opId: failOp,
+          body: {
+            parentId: hub.store.rootTaskId,
+            host: null,
+            agentId: "a1",
+            title: "Fail Then Retry",
+          },
+        },
+      );
+      const failedLocal = await apiRequest(
+        owner.origin,
+        "POST",
+        "/api/v1/tasks",
+        {
+          token: owner.userToken,
+          body: {
+            parentId: owner.store.rootTaskId,
+            agentId: "a1",
+            title: "Local Fail",
+          },
+        },
+      );
+      assert.equal(failedExt.status, failedLocal.status);
+      assert.equal(
+        owner.store.listTasks().length,
+        1,
+        "failed external create must write no task row (only Root exists)",
+      );
+      assert.equal(
+        owner.store.listTasks({ archived: true }).length,
+        0,
+        "failed external create must write no external-parent task",
+      );
+
+      // Same op id can be retried cleanly once session/new recovers.
+      owner.setNewSessionHook(undefined);
+      const retried = await apiRequest(owner.origin, "POST", "/api/v1/tasks", {
+        token: peerToken,
+        opId: failOp,
+        body: {
+          parentId: hub.store.rootTaskId,
+          host: null,
+          agentId: "a1",
+          title: "Fail Then Retry",
+        },
+      });
+      assert.equal(retried.status, 201);
+      const retriedId = String(asObj(retried.body).id);
+      assert.ok(owner.store.getExternalParentLink(retriedId));
+    } finally {
+      await hub.close();
+      await owner.close();
+    }
+  });
+
+  it("same-op-id local retry during config inheritance joins in-flight instead of replaying an early committed row [behavior proof]", async () => {
+    const node = await createAddressingNode({
+      name: "pr4-inflight-config",
+      agentIds: ["a1"],
+    });
+    try {
+      // Create parent P on a1 and configure a non-default model so child creation awaits setConfigOption.
+      const parentRes = await apiRequest(node.origin, "POST", "/api/v1/tasks", {
+        token: node.userToken,
+        body: {
+          parentId: node.store.rootTaskId,
+          agentId: "a1",
+          title: "Parent P",
+        },
+      });
+      assert.equal(parentRes.status, 201);
+      const parentId = String(asObj(parentRes.body).id);
+      const setModel = await apiRequest(
+        node.origin,
+        "PUT",
+        `/api/v1/tasks/${parentId}/config/model`,
+        {
+          token: node.userToken,
+          body: { value: "a1-pro" },
+        },
+      );
+      assert.equal(setModel.status, 200);
+
+      let releaseConfig!: () => void;
+      const configGate = new Promise<void>((r) => {
+        releaseConfig = r;
+      });
+      let enteredConfig!: () => void;
+      const enteredConfigPromise = new Promise<void>((r) => {
+        enteredConfig = r;
+      });
+      node.setSetConfigOptionHook(async (id) => {
+        if (id === "model") {
+          enteredConfig();
+          await configGate;
+        }
+      });
+
+      const sharedOp = `op-local-config-race-${randomUUID()}`;
+      const p1 = apiRequest(node.origin, "POST", "/api/v1/tasks", {
+        token: node.userToken,
+        opId: sharedOp,
+        body: {
+          parentId,
+          agentId: "a1",
+          title: "Child With Inherited Model",
+        },
+      });
+      // Wait until the local child row is already persisted and config inheritance is paused.
+      await enteredConfigPromise;
+      const persistedChildren = node.store
+        .listTasks()
+        .filter((t) => t.parent_id === parentId);
+      assert.equal(
+        persistedChildren.length,
+        1,
+        "child row must already be persisted before config inheritance finishes",
+      );
+
+      let p2SettledEarly = false;
+      const p2 = apiRequest(node.origin, "POST", "/api/v1/tasks", {
+        token: node.userToken,
+        opId: sharedOp,
+        body: {
+          parentId,
+          agentId: "a1",
+          title: "Child With Inherited Model",
+        },
+      }).then((res) => {
+        p2SettledEarly = true;
+        return res;
+      });
+
+      // Give the server a tick to process p2 while the barrier is still held.
+      await new Promise((r) => setTimeout(r, 30));
+      assert.equal(
+        p2SettledEarly,
+        false,
+        "same-op-id retry must join in-flight instead of returning an early committed replay",
+      );
+
+      releaseConfig();
+      const [r1, r2] = await Promise.all([p1, p2]);
+      assert.equal(r1.status, 201);
+      assert.equal(r2.status, 201);
+      assert.equal(asObj(r1.body).model, "a1-pro");
+      assert.deepEqual(
+        r2.body,
+        r1.body,
+        "joined retry must return the exact same full response with finished config",
+      );
+    } finally {
+      await node.close();
     }
   });
 });

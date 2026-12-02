@@ -36,6 +36,10 @@ const slog = log.scope("task");
 export interface CreateTaskOptions {
   id?: string;
   parentId?: string | null;
+  externalParent?: {
+    parentId: string;
+    remoteHost: string;
+  };
   title?: string;
   model?: string;
   thinking?: string;
@@ -205,7 +209,13 @@ export class TaskCreateController {
         `Agent ${opts.agentId} was requested but the transport is ${agentId}`,
       );
     }
-    const parentId = this.resolveParentId(opts?.parentId);
+    const externalParent = opts?.externalParent;
+    if (externalParent && !externalParent.parentId.trim()) {
+      throw new Error("external_parent_required");
+    }
+    const parentId = externalParent
+      ? null
+      : this.resolveParentId(opts?.parentId);
     if (parentId) {
       if (!this.deps.store.getParentTask(parentId)) {
         throw new TaskNotFoundError(parentId);
@@ -222,9 +232,9 @@ export class TaskCreateController {
     const result = await this.createTaskImpl(
       bridge,
       cwd,
-      inheritFromTaskId,
+      externalParent ? undefined : inheritFromTaskId,
       source,
-      { ...opts, parentId },
+      { ...opts, parentId, externalParent },
     );
     // A task created through the manager announces itself here, not in each
     // caller's route. `createTaskImpl` throws before this point when the task
@@ -242,56 +252,6 @@ export class TaskCreateController {
     // If another branch is active, skip this pass and let a later create retry.
     this.deps.tryCleanupEmptyTasks();
     return result;
-  }
-
-  /**
-   * Persist a remotely requested task without starting ACP. The normal resume
-   * path materializes its empty owner slot on first use.
-   */
-  async createDeferredRemoteTask(input: {
-    id?: string;
-    agentId: string;
-    cwd?: string;
-    source: string;
-    externalParentId: string;
-    remoteHost: string;
-    title?: string;
-    workflowStatus?: WorkflowStatus;
-  }): Promise<{ taskId: string; configOptions: ConfigOption[] }> {
-    if (!input.externalParentId.trim()) {
-      throw new Error("external_parent_required");
-    }
-    if (!this.deps.isAgentConfigured(input.agentId)) {
-      throw new Error(`Agent ${input.agentId} is not configured`);
-    }
-    const taskCwd = this.resolveTaskCwd(input.cwd, this.deps.defaultCwd);
-    try {
-      const info = await stat(taskCwd);
-      if (!info.isDirectory()) throw new Error("not a directory");
-    } catch {
-      throw new InvalidTaskDirectoryError(taskCwd);
-    }
-    const taskId = input.id ?? randomUUID();
-    const creationAnchor = buildTaskCreatedSystemMessage({
-      taskId,
-      taskTitle: input.title ?? taskId,
-      agentId: input.agentId,
-      cwd: taskCwd,
-      model: null,
-      thinking: null,
-    }).data;
-    this.deps.store.createDeferredRemoteTask({
-      id: taskId,
-      cwd: taskCwd,
-      source: input.source,
-      agentId: input.agentId,
-      externalParentId: input.externalParentId,
-      remoteHost: input.remoteHost,
-      title: input.title,
-      workflowStatus: input.workflowStatus,
-      creationAnchor,
-    });
-    return { taskId, configOptions: [] };
   }
 
   /**
@@ -333,8 +293,36 @@ export class TaskCreateController {
       title?: string;
       workflowStatus?: WorkflowStatus;
       assertCaller?: () => void;
+      externalParent?: { parentId: string; remoteHost: string };
+      createdConfigOptions?: ConfigOption[];
     },
   ): Promise<void> {
+    if (metadata.externalParent) {
+      const reported = reportedExecutionConfig(
+        metadata.createdConfigOptions ?? [],
+      );
+      const creationAnchor = buildTaskCreatedSystemMessage({
+        taskId,
+        taskTitle: metadata.title ?? taskId,
+        agentId,
+        cwd: taskCwd,
+        model: reported.model ?? null,
+        thinking: reported.reasoning_effort ?? null,
+      }).data;
+      this.deps.store.createExternalParentTask({
+        id: taskId,
+        cwd: taskCwd,
+        source,
+        agentId,
+        agentSessionId,
+        externalParentId: metadata.externalParent.parentId,
+        remoteHost: metadata.externalParent.remoteHost,
+        title: metadata.title,
+        workflowStatus: metadata.workflowStatus,
+        creationAnchor,
+      });
+      return;
+    }
     const release = parentId
       ? await this.deps.acquireTaskTreeMutationLock(parentId)
       : null;
@@ -407,6 +395,7 @@ export class TaskCreateController {
     opts?: {
       id?: string;
       parentId?: string | null;
+      externalParent?: { parentId: string; remoteHost: string };
       title?: string;
       model?: string;
       thinking?: string;
@@ -473,6 +462,8 @@ export class TaskCreateController {
           title: opts?.title,
           workflowStatus: opts?.workflowStatus,
           assertCaller: opts?.assertCaller,
+          externalParent: opts?.externalParent,
+          createdConfigOptions,
         },
       );
     } catch (err) {

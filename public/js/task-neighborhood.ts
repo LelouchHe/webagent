@@ -234,7 +234,7 @@ function taskNodeSegment(node: TaskNode, map: Map<string, TaskNode>): string {
 }
 
 export function statusLabel(node: TaskNode): string {
-  return node.workflowStatus ?? node.host ?? "unknown";
+  return node.workflowStatus ?? "";
 }
 
 export function taskNodePath(

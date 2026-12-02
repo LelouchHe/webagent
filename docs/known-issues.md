@@ -277,6 +277,23 @@ time. An entry without a "closing condition" is a wish, not an issue.
   continuation); a concurrent binding replacement queued in that window
   linearizes after them (baseline linearized it before). *Closing:* an observed
   wrong caller-side record or delivery attempt traced to this window.
+- **Cross-host user `@` messages and remote archive/unarchive stay deferred.**
+  `POST /api/v1/tasks/:id/archive`, `POST /api/v1/tasks/:id/unarchive`, and
+  cross-instance `POST /api/v1/tasks/:id/messages` still return
+  `409 remote_unsupported`. *Closing:* contract-13e (remote archive/unarchive)
+  and contract-14 (sender-actor field on link messages and deterministic source
+  replay).
+- **Rename-before-edge window on remote children.** An owner-side rename of a
+  newly created remote child that happens before the hub has recorded its
+  `remote_tasks` child edge produces a `child_title` fact that the hub ignores
+  as an unknown edge, so that early rename is not synced. *Closing:*
+  lifecycle-safe link creation or edge-registration reconciliation.
+- **Lost remote `DELETE` response is not replayed as `200`.** If the owner
+  commits a forwarded `DELETE /api/v1/tasks/:id` and the `200` response is lost
+  in transit, a routed retry becomes a lookup miss (`404`) rather than replaying
+  the original `200`; the browser confirms the task is gone via `GET /tasks/:id`
+  (`404`) and leaves the page to its recorded logical parent. *Closing:*
+  accepted boundary (no scoped-ops widening or hub tombstone).
 
 ## Permission and turn lifecycle
 

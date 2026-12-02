@@ -335,6 +335,15 @@ export class LinkApplyStore {
     if (existing?.local_task_id !== relation.parentTaskId) {
       return effects;
     }
+    if (relation.kind === "child_title") {
+      this.remoteRelations.updateRemoteChildTitleInTransaction(
+        remoteHost,
+        relation.parentTaskId,
+        relation.childTaskId,
+        relation.title,
+      );
+      return effects;
+    }
     const recordedTitle = this.remoteRelations.getRemoteChildTitle(
       relation.parentTaskId,
       relation.childTaskId,

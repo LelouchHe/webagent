@@ -192,12 +192,12 @@ describe("core neutrality baseline: addressed routes forward to direct child pee
       ["POST", `/api/v1/tasks/${remoteChildId}/compact`, {}],
       ["POST", `/api/v1/tasks/${remoteChildId}/bash`, { command: "echo 1" }],
       ["POST", `/api/v1/tasks/${remoteChildId}/bash/cancel`],
+      ["DELETE", `/api/v1/tasks/${remoteChildId}`],
     ];
 
     const deferredDirectCases: Array<[string, string, unknown?]> = [
       ["POST", `/api/v1/tasks/${remoteChildId}/archive`],
       ["POST", `/api/v1/tasks/${remoteChildId}/unarchive`],
-      ["DELETE", `/api/v1/tasks/${remoteChildId}`],
       [
         "POST",
         `/api/v1/tasks/${remoteChildId}/messages`,
@@ -292,13 +292,24 @@ describe("core neutrality baseline: caller-separated list, read, and send semant
     archivedChildId = "child-arch";
 
     externalParentId = "ext-parent-1";
-    await tasks.createDeferredRemoteTask({
+    store.createExternalParentTask({
+      id: "ext-child-1",
       agentId: "test-agent",
+      agentSessionId: "s-ext-child-1",
       cwd: dir,
       source: "host",
       externalParentId,
       remoteHost: "hub-a",
       title: "External Child",
+      creationAnchor: {
+        kind: "task_created",
+        taskId: "ext-child-1",
+        taskTitle: "External Child",
+        agentId: "test-agent",
+        cwd: dir,
+        model: null,
+        thinking: null,
+      },
     });
 
     store.saveEvent(
@@ -520,11 +531,12 @@ describe("core neutrality baseline: no-manager (store-only) fallback and pre-bod
       title: "Store Child",
     });
     externalChildId = "store-only-ext";
-    store.createDeferredRemoteTask({
+    store.createExternalParentTask({
       id: externalChildId,
       cwd: dir,
       source: "host",
       agentId: "mock",
+      agentSessionId: `s-${externalChildId}`,
       externalParentId: "remote-p-1",
       remoteHost: "hub-host",
       title: "Ext Child",

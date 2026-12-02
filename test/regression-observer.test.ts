@@ -111,4 +111,110 @@ db.close();
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it("excludes link-sync transport reads, pushed_pos writes, and clearAgentCommands reads while keeping durable writes and ordinary reads", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "webagent-observer-link-"));
+    const observerLog = join(dir, "observer.jsonl");
+    const scriptPath = join(dir, "link-outbox.ts");
+    writeFileSync(observerLog, "");
+    const pkgPath = resolve("package.json");
+    writeFileSync(
+      scriptPath,
+      `
+import { createRequire } from "node:module";
+
+const require = createRequire(${JSON.stringify(pkgPath)});
+const Database = require("better-sqlite3");
+
+const db = new Database(":memory:");
+db.exec(\`
+  CREATE TABLE outbox (pos INTEGER PRIMARY KEY, remote_role TEXT, remote_host TEXT, entry_id TEXT);
+  CREATE TABLE outbox_cursors (remote_role TEXT, remote_host TEXT, applied_pos INTEGER, pushed_pos INTEGER, PRIMARY KEY (remote_role, remote_host));
+  CREATE TABLE agent_sessions (task_id TEXT, created_at INTEGER);
+\`);
+
+function advanceOutboxPushCursor() {
+  db.prepare("SELECT pos FROM outbox WHERE remote_role = ? AND remote_host = ? AND entry_id = ?").get("child", "owner", "e1");
+  db.prepare("SELECT pushed_pos FROM outbox_cursors WHERE remote_role = ? AND remote_host = ?").get("child", "owner");
+  db.prepare(\`INSERT INTO outbox_cursors
+           (remote_role, remote_host, applied_pos, pushed_pos)
+         VALUES (?, ?, 0, ?)
+         ON CONFLICT (remote_role, remote_host)
+         DO UPDATE SET pushed_pos = MAX(pushed_pos, excluded.pushed_pos)
+         RETURNING pushed_pos\`).get("child", "owner", 1);
+}
+
+function clearAgentCommands() {
+  db.prepare("SELECT * FROM agent_sessions WHERE task_id = ? ORDER BY created_at DESC LIMIT 1").get("t1");
+}
+
+function ordinaryBindingRead() {
+  db.prepare("SELECT * FROM agent_sessions WHERE task_id = ? ORDER BY created_at DESC LIMIT 1").get("t1");
+}
+
+// Excluded: push cursor reads + write, and clearAgentCommands read.
+advanceOutboxPushCursor();
+clearAgentCommands();
+
+// Kept: ordinary agent_sessions read, outbox insert, and applied_pos update.
+ordinaryBindingRead();
+db.prepare("INSERT INTO outbox (pos, remote_role, remote_host, entry_id) VALUES (?, ?, ?, ?)").run(1, "child", "owner", "e1");
+db.prepare(\`INSERT INTO outbox_cursors (remote_role, remote_host, applied_pos, pushed_pos)
+           VALUES (?, ?, ?, 0)
+           ON CONFLICT (remote_role, remote_host)
+           DO UPDATE SET applied_pos = excluded.applied_pos\`).run("child", "owner", 1);
+
+db.close();
+`,
+    );
+
+    try {
+      const observerUrl = pathToFileURL(
+        resolve("test/regression/observer.ts"),
+      ).href;
+      await execFileAsync(
+        process.execPath,
+        ["--experimental-strip-types", "--import", observerUrl, scriptPath],
+        {
+          env: {
+            ...process.env,
+            WEBAGENT_REGRESSION_OBSERVER: observerLog,
+            WEBAGENT_REGRESSION_SQL: "1",
+          },
+        },
+      );
+
+      const entries = readFileSync(observerLog, "utf8")
+        .trim()
+        .split("\n")
+        .filter(Boolean)
+        .map((line) => JSON.parse(line) as Record<string, unknown>);
+
+      const reads = entries.filter((e) => e.kind === "read");
+      const writes = entries.filter((e) => e.kind === "write");
+
+      assert.equal(
+        reads.length,
+        1,
+        `expected only ordinaryBindingRead to be counted, got ${reads.length}`,
+      );
+      assert.equal(
+        writes.length,
+        2,
+        `expected outbox insert + applied_pos update (excluding pushed_pos), got ${writes.length}`,
+      );
+      assert.ok(
+        String(writes[0].sql).startsWith("INSERT INTO outbox ("),
+        "outbox insert must remain recorded",
+      );
+      assert.ok(
+        String(writes[1].sql).includes(
+          "DO UPDATE SET applied_pos = excluded.applied_pos",
+        ),
+        "applied_pos update must remain recorded",
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

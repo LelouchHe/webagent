@@ -1,4 +1,5 @@
 import { PARENTS_SCOPE_HEADER } from "../../api/index.ts";
+import type { SyncTimer } from "../../shared/sync/index.ts";
 import { errorMessage } from "../../types.ts";
 
 /** Default timeout for a single forwarded task HTTP hop. */
@@ -31,6 +32,60 @@ export interface ForwardHttpDeps {
   readonly fetchImpl: typeof globalThis.fetch;
   readonly resolveToken: (signal?: AbortSignal) => Promise<string>;
   readonly defaultTimeoutMs: number;
+  readonly timer?: SyncTimer;
+}
+
+function createTimeoutSignal(
+  timeoutMs: number,
+  timer?: SyncTimer,
+): { signal: AbortSignal; dispose: () => void } {
+  if (!timer) {
+    return { signal: AbortSignal.timeout(timeoutMs), dispose: () => {} };
+  }
+  const controller = new AbortController();
+  const handle = timer.setTimeout(() => {
+    controller.abort();
+  }, timeoutMs);
+  return {
+    signal: controller.signal,
+    dispose: () => {
+      timer.clearTimeout(handle);
+    },
+  };
+}
+
+async function resolveForwardToken(
+  deps: ForwardHttpDeps,
+  input: ForwardHttpAttemptInput,
+  timeoutSignal: AbortSignal,
+  timeoutMs: number,
+): Promise<{ token: string } | ForwardHttpAttemptResult> {
+  const resolveSignal = input.signal
+    ? AbortSignal.any([input.signal, timeoutSignal])
+    : timeoutSignal;
+  try {
+    const token = await deps.resolveToken(resolveSignal);
+    if (input.signal?.aborted) return { kind: "aborted" };
+    if (timeoutSignal.aborted) {
+      return {
+        kind: "timeout",
+        reason: `Request timed out after ${timeoutMs}ms`,
+      };
+    }
+    return { token };
+  } catch (error) {
+    if (input.signal?.aborted) return { kind: "aborted" };
+    if (timeoutSignal.aborted) {
+      return {
+        kind: "timeout",
+        reason: `Request timed out after ${timeoutMs}ms`,
+      };
+    }
+    return {
+      kind: "network",
+      reason: errorMessage(error) || "Host credential is unavailable",
+    };
+  }
 }
 
 function buildUrl(baseUrl: string, path: string): string {
@@ -74,61 +129,64 @@ export async function executeForwardHttpAttempt(
     return { kind: "aborted" };
   }
 
-  let token: string;
-  try {
-    token = await deps.resolveToken(input.signal);
-  } catch (error) {
-    if (input.signal?.aborted) return { kind: "aborted" };
-    return {
-      kind: "network",
-      reason: errorMessage(error) || "Host credential is unavailable",
-    };
-  }
-
-  if (input.signal?.aborted) {
-    return { kind: "aborted" };
-  }
-
   const timeoutMs = input.timeoutMs ?? deps.defaultTimeoutMs;
-  const timeoutSignal = AbortSignal.timeout(timeoutMs);
-  // Once an idempotent request (clientOpId !== null) has passed credential
-  // resolution and is about to be sent, client disconnect must not cancel it.
-  const cancelInFlight = input.clientOpId === null;
-  const fetchSignal =
-    cancelInFlight && input.signal
-      ? AbortSignal.any([input.signal, timeoutSignal])
-      : timeoutSignal;
+  const timeout = createTimeoutSignal(timeoutMs, deps.timer);
+  const timeoutSignal = timeout.signal;
 
   try {
-    const response = await deps.fetchImpl(buildUrl(deps.baseUrl, input.path), {
-      method: input.method,
-      headers: buildForwardHeaders(token, input),
-      body: forwardBodyInit(input),
-      redirect: "error",
-      signal: fetchSignal,
-    });
-    const responseBytes = Buffer.from(await response.arrayBuffer());
-    const contentType =
-      response.headers.get("content-type") ?? "application/json";
-    return {
-      kind: "response",
-      status: response.status,
-      contentType,
-      body: responseBytes,
-    };
-  } catch (error) {
-    if (cancelInFlight && input.signal?.aborted) {
-      return { kind: "aborted" };
-    }
-    if (timeoutSignal.aborted) {
+    const tokenResult = await resolveForwardToken(
+      deps,
+      input,
+      timeoutSignal,
+      timeoutMs,
+    );
+    if (!("token" in tokenResult)) return tokenResult;
+    const { token } = tokenResult;
+
+    // Once an idempotent request (clientOpId !== null) has passed credential
+    // resolution and is about to be sent, client disconnect must not cancel it.
+    const cancelInFlight = input.clientOpId === null;
+    const fetchSignal =
+      cancelInFlight && input.signal
+        ? AbortSignal.any([input.signal, timeoutSignal])
+        : timeoutSignal;
+
+    try {
+      const response = await deps.fetchImpl(
+        buildUrl(deps.baseUrl, input.path),
+        {
+          method: input.method,
+          headers: buildForwardHeaders(token, input),
+          body: forwardBodyInit(input),
+          redirect: "error",
+          signal: fetchSignal,
+        },
+      );
+      const responseBytes = Buffer.from(await response.arrayBuffer());
+      const contentType =
+        response.headers.get("content-type") ?? "application/json";
       return {
-        kind: "timeout",
-        reason: `Request timed out after ${timeoutMs}ms`,
+        kind: "response",
+        status: response.status,
+        contentType,
+        body: responseBytes,
+      };
+    } catch (error) {
+      if (cancelInFlight && input.signal?.aborted) {
+        return { kind: "aborted" };
+      }
+      if (timeoutSignal.aborted) {
+        return {
+          kind: "timeout",
+          reason: `Request timed out after ${timeoutMs}ms`,
+        };
+      }
+      return {
+        kind: "network",
+        reason: errorMessage(error) || "Upstream request failed",
       };
     }
-    return {
-      kind: "network",
-      reason: errorMessage(error) || "Upstream request failed",
-    };
+  } finally {
+    timeout.dispose();
   }
 }

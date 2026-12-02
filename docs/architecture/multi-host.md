@@ -112,12 +112,15 @@ client disconnect aborts the in-flight hop and skips remaining edges; with
 `X-Client-Op-Id`, an already-forwarded write completes on the owner and replays
 identically.
 
-**Deferred and two-endpoint commands.** `archive`, `unarchive`, direct `DELETE`
-on a remote task, `prompt` with attachment references, and two-endpoint
-collaboration messages (`POST /api/v1/tasks/:sourceTaskId/messages` when either
-endpoint is remote) return `409 remote_unsupported` when scoped or remote, with
-zero writes on either side. Internal local-parent cascade `DELETE` and MCP
-direct-edge calls keep their existing transports.
+**Deferred and two-endpoint commands.** `archive`, `unarchive`, `prompt` with
+attachment references, and two-endpoint collaboration messages
+(`POST /api/v1/tasks/:sourceTaskId/messages` when either endpoint is remote)
+return `409 remote_unsupported` when scoped or remote, with zero writes on
+either side. `DELETE /api/v1/tasks/:id` forwards raw by id to the owning
+instance (for a direct remote child, the owner recognizes the peer and durably
+emits `child_left` over link). Internal local-parent cascade `DELETE` and MCP
+direct-edge calls keep their existing transports (carrying
+`X-WebAgent-Parents: <target id>`).
 
 ## Credential cutover
 
@@ -756,8 +759,9 @@ with separate `agentId` and tri-state `host` fields and fact-based idempotency
 - **`host: null`:** suppresses addressing and creates directly on the receiving
   service. A live local `parentId` becomes a local parent; a local tombstone is
   refused (`400`); any other non-local `parentId` becomes an external parent
-  owned by the authenticated caller token name (atomic deferred Task + empty
-  execution binding + creation anchor + `parent` relation, no ACP started).
+  owned by the authenticated caller token name (eager ACP `session/new` through
+  the same execution path as a local create, atomic Task + real execution
+  binding + creation anchor + `parent` relation).
 
 > **Atomic migration note (PR #97 → PR ②):** PR #97 inferred an external parent
 > for any non-local `parentId` without a wire flag. From PR ② onward, external
@@ -792,16 +796,27 @@ and `thinking` from its live local parent when the target agent matches;
 cross-agent, root, and external-parent creates start from defaults. (Inbox
 `consumeMessage` retains its separate inheritance source.)
 
-Classification and commit share the corresponding write critical section. A
+Classification and commit share the corresponding write critical section, and
+all creates (local-parent and external-parent) share one in-memory in-flight
+occupation map keyed by deterministic task id before any `session/new`: a
+concurrent duplicate with matching relation and agent waits and shares the
+result, while a mismatched relation or agent fails immediately with `409`. A
 live local parent is rechecked after ACP/session work and under the tree
 mutation lock: if it died meanwhile, creation is rejected and is never
-reclassified as external. The `host: null` external branch rechecks that the
-parent id is still absent from local facts inside the same transaction that
-inserts the deferred Task, empty execution binding, creation anchor, and
-`parent` relation. It requires a bare explicit agent and never starts ACP.
-Replays check the surviving Task, external parent id, authenticated name, and
-agent. `POST /api/v1/tasks` remains fact-idempotent and bypasses the generic
-`ops` table.
+reclassified as external. The `host: null` external branch starts ACP eagerly
+and rechecks that the parent id is still absent from local facts inside the same
+transaction that inserts the Task, real execution binding, creation anchor, and
+`parent` relation. It requires a bare explicit agent and does not inherit config
+from an external parent. Create uses the general
+timeouts (placement `8s` per attempt with bounded retries, routing hop `30s`
+including credential preparation, browser `30s`): measured cold create
+(initialize + `session/new` + write) is under 4s for every configured agent
+(claude 0.4s, agy 0.7s, pi 0.9s, copilot 3.6s). A slower start is covered by
+the shared in-flight occupation: a retried placement joins the create already
+running on the owner instead of starting another session; past the retries the
+outcome is unknown and a same-op-id replay completes the edge. Replays check the surviving
+Task, external parent id, authenticated name, and agent. `POST /api/v1/tasks`
+remains fact-idempotent and bypasses the generic `ops` table.
 
 After a `201` from placement, `N` records its symmetric `child` row through a
 caller-generation fence and writes the same `Created task` row as a local
@@ -815,12 +830,30 @@ cleaning up only what it created.
 
 - **REST `GET /api/v1/tasks` and `?archived=true` read local storage only**
   (zero outbound remote calls). For listed local parents, the hub constructs
-  `RemoteChildTaskSummary` placeholders (`{ id, host, parentId, title }`)
-  directly from local `remote_tasks` `child` edges and local known titles
-  (`null` if unknown), with no live `/status` polling. For remote tasks viewed
-  in the browser, `@` navigation reads `GET /api/v1/tasks/:id` `children` and
-  `parentId` directly while the sidebar stays local-only (see
-  [SSE relay](#sse-relay)).
+  `RemoteChildTaskSummary` placeholders (`{ id, host, parentId, title, agentId, cwd }`)
+  directly from local `remote_tasks` `child` edges, local known titles
+  (`null` if unknown), and the hub's existing `"Created task"` creation record
+  (`agentId` and `cwd`, nullable). Owner-side renames of a task with an external parent
+  atomically enqueue an ordered `relation(child_title)` fact over link; the hub
+  updates `remote_tasks.title` in the same `applyLinkFeedOperation` transaction
+  as the cursor, and all hub consumers read through `getRemoteChildTitle`
+  (falling back to the creation record when the column is null).
+
+  ```text
+   owner: rename R1 (R1 has external parent P @ hub)
+     one tx: tasks.title = new  +  outbox relation(child_title, P, R1, new)
+   hub ◀──link watch / outbox read── owner      (link down: waits, resumes in order)
+   hub: one tx with the cursor: edge P → R1 from this peer?  yes → remote_tasks.title = new
+        (wrong peer or removed edge → ignored; never treated as child_left)
+   hub readers (send label, list placeholder, detail children, …) → getRemoteChildTitle
+  ```
+
+  The owner is the single writer; the hub's column only changes through link
+  facts, so it converges like the edge itself.
+  For remote tasks viewed in the browser, `@` navigation reads
+  `GET /api/v1/tasks/:id` `children` and `parentId` directly while `/switch`
+  lists hub-local tasks plus remote child placeholders using hub-relative
+  `agent@host:cwd` row coordinates (see [SSE relay](#sse-relay)).
 - **MCP `task_list` is unchanged:** it includes the hub's local family plus its
   direct remote children marked by `host`, reading live `GET /api/v1/tasks/:id/status`
   in parallel under one shared ~2-second deadline and reporting
@@ -1278,8 +1311,17 @@ A first connect (startup or a newly created edge) disconnects nobody.
   projects `children` (live local children `{ id, title, workflowStatus }` plus
   local remote child edges `{ id, title, host }` with zero downstream requests)
   and falls back `parentId` to the external parent id when there is no local
-  parent. The sidebar and `/switch` stay local-only. In `@` navigation, a task
-  in the hub list uses the local list plus remote child placeholders; any other
+  parent. Host display follows the agent display rule (no badge, no new
+  header): the status bar stays parent-relative and shows `@host` on the cwd
+  coordinate only when the viewed task's host differs from its parent's (taken
+  from the parent's detail `children[]` or hub list placeholder); `/switch`
+  lists hub-local tasks plus hub remote child placeholders (empty last-activity
+  cell) with one hub-relative `agent@host:cwd` row coordinate (remote
+  placeholders always show `@host`, local rows never do; `agent` uses the
+  current-task baseline and `cwd` comes from the hub's creation record); `@`
+  candidates show no host and placeholder rows leave the status column empty. In
+  `@` navigation, a task in the hub list uses the local list plus remote child
+  placeholders; any other
   (remote) task uses its detail `children`, `@..` navigates to detail
   `parentId` by id (no upward routing), siblings come from the parent's detail
   `children`, and absolute `/` paths resolve from the hub's local Root. Bare
@@ -1309,16 +1351,16 @@ Two rules follow from it:
 | # | Difference | Status |
 | --- | --- | --- |
 | E1 | A hub message not handed off within timeout T while no watch is online fails ("handoff not confirmed"); a persistently failing but online link does not time out. A remote child whose status read fails or whose watch is down shows as unreachable, distinct from finished. | Approved |
-| E2 | Results and relation facts arrive with transport delay: receipts, reports, notices, and `child_left` entries travel through the peer's queue. | Approved |
+| E2 | Results and relation facts arrive with transport delay: receipts, reports, notices, `child_left`, and `child_title` entries travel through the peer's queue. | Approved |
 | E3 | A waiting P with any remote child counts as having a possible wake source. | Approved |
 | E5 | Remote reads return egress-rewritten data; text search reads the full history. | Approved |
-| E6 | Remote create does not start ACP; without `cwd` the owner's default applies, an explicit `cwd` is resolved by the owner. | Approved |
-| E7 | An external source or target shows the title recorded on the entry or link, or an id prefix; it does not follow later renames. | Approved |
+| E6 | Without `cwd` on remote create, the owner's default applies; an explicit `cwd` is resolved by the owner. | Approved |
+| E7 | An external child's title on the hub follows owner-side renames eventually via `relation(child_title)` stored on `remote_tasks.title` (falling back to the creation record when null); a rename before the hub records the child edge is not synced. | Approved |
 | E8 | Deleting P is a synchronous children-first command: if a remote child cannot be deleted, the delete fails and preserves P; it is not all-or-nothing, and remote children already confirmed deleted are not restored. | Approved |
 | E9 | R1's `task_list` has no entry for its external parent P, and reading P is refused; R1 may still `task_send` to P. | Approved |
 | E10 | Remote create requires an explicit agent and does not accept model or thinking overrides. | Approved |
 | E11 | Task-id addressing reaches only tasks in this instance's downward direct-child subtrees; unrelated tasks on an owner return `404 task_not_routed`. | Approved |
-| E12 | Remote `archive`, `unarchive`, direct `DELETE` on a remote task, `prompt` with attachment references, and cross-instance collaboration messages return `409 remote_unsupported`; attachments, share links, and file viewer remain local (deferred to contract-12). | Approved |
+| E12 | Remote `archive`, `unarchive`, `prompt` with attachment references, and cross-instance collaboration messages return `409 remote_unsupported`; attachments, share links, and file viewer remain local (deferred to contract-12). | Approved |
 | E13 | Opening inbox from a remote task materializes and consumes on the hub with hub defaults (deferred to contract-12). | Approved |
 | E14 | Remote tasks do not emit Web Push notifications yet. | Approved |
 | E15 | R1 may share a title with a hub sibling task; callers disambiguate by task id. | Approved |
@@ -1332,7 +1374,7 @@ Two rules follow from it:
 | UI `agent@host` create address | Yes |
 | Task-id addressing (`X-WebAgent-Parents`) & cross-host D3 REST commands (including remote rename) | Yes |
 | Tri-state `host` create (parent-routed, neighbor placement, `host: null` direct) | Yes |
-| Remote create | Yes, idempotent by op id, bounded retry on unknown |
+| Remote create | Yes, eager ACP start, shared in-flight occupation, fact-idempotent by op id, general timeouts |
 | REST local-only `GET /tasks` placeholders & MCP live `task_list` `/status` | Yes |
 | Remote `task_query` / `task_read` | Yes, cold owner history |
 | Remote `task_send` | Yes, bidirectional link outbox (P → R1 and R1 → P ordinary messages); queued locally, receipts update state |
@@ -1341,7 +1383,8 @@ Two rules follow from it:
 | Offline handoff timeout T | Yes, hub pusher (`limits.remote_delivery_timeout`, default 10 min) |
 | Restart and reconnect | Yes, from durable cursors; no full catch-up |
 | Remote cancel | Yes, REST via D2 addressing (verbatim `X-Client-Op-Id`), MCP `task_cancel` via single-hop fenced request |
-| Remote delete, unarchive, and archive boundary | Yes, synchronous children-first DELETE (including Root exit and recursion), owner `relation(child_left)` feed entries on delete/unarchive, hub archive preserves live remote child edges and accepted queued inbound rows; direct remote delete/archive/unarchive return `409 remote_unsupported` |
+| Remote delete, title sync, and archive boundary | Yes, direct remote `DELETE` forwarded raw (owner emits `child_left`), synchronous children-first parent DELETE, owner `relation(child_title)` title sync stored on `remote_tasks.title`, hub archive preserves live remote child edges; remote `archive`/`unarchive` return `409 remote_unsupported` |
+| Host display (`@host`) | Yes, status bar `@host` relative to parent, `/switch` hub-relative `agent@host:cwd` for remote placeholders and local rows, `@` candidates omit host |
 | Remote agent directory (`agent_list` / `agent_get` with on-demand probe) | Yes, one-attempt requests; cold owner agents probed via `POST /agents/:id/probe` |
 | SSE relay, detail `children`, & browser `@` remote navigation | Yes, per-edge ticket SSE relay (`X-WebAgent-Parents`), scoped push, connect-time ancestor recovery, detail `children` + external `parentId`, `@` remote neighborhood, bare `+`/`/new` |
 | Server-side search | No |

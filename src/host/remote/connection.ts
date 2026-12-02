@@ -323,10 +323,7 @@ export class HostConnection {
       };
     }
     if (outcome.status !== HTTP_STATUS.CREATED) {
-      return {
-        kind: "unknown",
-        reason: `Unexpected HTTP ${outcome.status}`,
-      };
+      return { kind: "unknown", reason: `Unexpected HTTP ${outcome.status}` };
     }
     const parsed = TaskCreateResponseSchema.safeParse(outcome.body);
     if (!parsed.success) {
@@ -471,6 +468,7 @@ export class HostConnection {
         method: "DELETE",
         path: `/api/v1/tasks/${encodeURIComponent(taskId)}`,
         token,
+        headers: { "X-WebAgent-Parents": taskId },
         redirect: "error",
       },
       beforeSend,
@@ -823,9 +821,8 @@ export class HostConnection {
               throw new HostConnectionFailure("invalid_response");
             }
             const parsed = FeedEntrySchema.safeParse(parsedJson);
-            if (!parsed.success) {
+            if (!parsed.success)
               throw new HostConnectionFailure("invalid_response");
-            }
             await input.entry(parsed.data);
           }
           boundary = buffer.indexOf("\n\n");

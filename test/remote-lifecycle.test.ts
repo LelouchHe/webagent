@@ -223,7 +223,7 @@ async function startTestServer(
 }
 
 describe("remote lifecycle: cancel resolver, auth, and routing", () => {
-  it("classifies REST create as live local, local tombstone, or external parent with transaction facts, deferred ACP, audit, and replay [behavior proof]", async () => {
+  it("classifies REST create as live local, local tombstone, or external parent with transaction facts, eager ACP, audit, and replay [behavior proof]", async () => {
     const ownerDir = mkdtempSync(join(tmpdir(), "webagent-create-owner-"));
     const hubDir = mkdtempSync(join(tmpdir(), "webagent-create-hub-"));
     const owner = await createTestHost(ownerDir);
@@ -373,8 +373,8 @@ describe("remote lifecycle: cancel resolver, auth, and routing", () => {
       ]);
       assert.equal(
         owner.sessionStarts,
-        externalBefore,
-        "external create must not start ACP",
+        externalBefore + 1,
+        "external create must start ACP eagerly",
       );
       const audit = hub.store
         .getEvents("hub-parent")
@@ -414,7 +414,7 @@ describe("remote lifecycle: cancel resolver, auth, and routing", () => {
       );
       assert.equal(replay.kind, "ok");
       assert.equal(replay.result.task.id, remoteId);
-      assert.equal(owner.sessionStarts, externalBefore);
+      assert.equal(owner.sessionStarts, externalBefore + 1);
       assert.equal(
         hub.store
           .getEvents("hub-parent")
@@ -495,6 +495,13 @@ describe("remote lifecycle: cancel resolver, auth, and routing", () => {
       state: new TaskStateManager(),
       authority: new ExecutionAuthority(),
       agents: new SingleAgentEnvironment("pi"),
+    });
+    tasks.attachExecutionBridge({
+      ...mockBridgeStubs(),
+      newSession: async () => ({
+        sessionId: "ext-race-session",
+        configOptions: [],
+      }),
     });
     try {
       const ops = createLocalTaskOps({ store, tasks });
@@ -705,11 +712,12 @@ describe("remote lifecycle: cancel resolver, auth, and routing", () => {
         { kind: "task_created", taskId: "r1", taskTitle: "Remote Worker" },
         { from_ref: "agent" },
       );
-      owner.store.createDeferredRemoteTask({
+      owner.store.createExternalParentTask({
         id: "r1",
         cwd: ownerDir,
         source: "agent",
         agentId: "pi",
+        agentSessionId: "s-r1",
         externalParentId: "p1",
         remoteHost: "hub-a",
         title: "Remote Worker",
@@ -1175,11 +1183,12 @@ describe("remote lifecycle: cancel resolver, auth, and routing", () => {
       hub.store.createTask("p1", hubDir, "auto", "pi", "s-p1", hub.root.id, {
         title: longTitle,
       });
-      owner.store.createDeferredRemoteTask({
+      owner.store.createExternalParentTask({
         id: "r1",
         cwd: ownerDir,
         source: "agent",
         agentId: "pi",
+        agentSessionId: "s-r1",
         externalParentId: "p1",
         remoteHost: "hub-a",
         title: "Remote Worker",
@@ -1336,11 +1345,12 @@ describe("remote lifecycle: cancel resolver, auth, and routing", () => {
     let server: ReturnType<typeof createServer> | undefined;
     try {
       for (const id of ["r1", "r2"]) {
-        owner.store.createDeferredRemoteTask({
+        owner.store.createExternalParentTask({
           id,
           cwd: ownerDir,
           source: "agent",
           agentId: "pi",
+          agentSessionId: `s-${id}`,
           externalParentId: "p1",
           remoteHost: "hub-a",
           title: `Worker ${id}`,

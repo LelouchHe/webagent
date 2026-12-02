@@ -42,8 +42,16 @@ function remotePlaceholder(
   title: string | null,
   parentId: string,
   host: string,
+  extra: { agentId?: string | null; cwd?: string | null } = {},
 ) {
-  return { id, host, parentId, title };
+  return {
+    id,
+    host,
+    parentId,
+    title,
+    agentId: extra.agentId !== undefined ? extra.agentId : "mock",
+    cwd: extra.cwd !== undefined ? extra.cwd : "/owner/only-dir",
+  };
 }
 
 function detailResponse(input: {
@@ -99,6 +107,9 @@ describe("PR ③: browser @ navigation on hub & remote tasks and bare create", (
   let fileInfoProbes: string[];
   let createPosts: Array<Record<string, unknown>>;
   let switchedTo: string[];
+  let deleteHandler: ((id: string) => Promise<Response> | Response) | null;
+  let taskActions: typeof import("../public/js/task-actions.ts");
+  let eventsMod: typeof import("../public/js/events.ts");
 
   before(async () => {
     setupDOM();
@@ -111,6 +122,8 @@ describe("PR ③: browser @ navigation on hub & remote tasks and bare create", (
     topology = await import("../public/js/task-topology.ts");
     directory = await import("../public/js/agent-directory.ts");
     taskNavigation = await import("../public/js/task-navigation.ts");
+    taskActions = await import("../public/js/task-actions.ts");
+    eventsMod = await import("../public/js/events.ts");
   });
 
   after(() => {
@@ -131,6 +144,7 @@ describe("PR ③: browser @ navigation on hub & remote tasks and bare create", (
     ];
     archivedListEntries = [];
     failArchivedList = false;
+    deleteHandler = null;
     detailsById = new Map([
       [
         "p-hub",
@@ -296,6 +310,12 @@ describe("PR ③: browser @ navigation on hub & remote tasks and bare create", (
         fileInfoProbes.push(url);
         return jsonResp({ error: "Not found" }, 404);
       }
+      if (method === "DELETE") {
+        const del = /^\/api\/v1\/tasks\/([^/?]+)$/.exec(url);
+        if (del && deleteHandler) {
+          return deleteHandler(decodeURIComponent(del[1]));
+        }
+      }
       if (method === "GET") {
         const handled = handleTaskGet(url);
         if (handled) return handled;
@@ -322,7 +342,7 @@ describe("PR ③: browser @ navigation on hub & remote tasks and bare create", (
     }
   }
 
-  it("includes R1 remote child placeholder in hub @ candidates while keeping /switch local-only", async () => {
+  it("includes R1 remote child placeholder in hub @ candidates and /switch", async () => {
     state.taskId = "p-hub";
     state.taskCwd = "/hub/work";
     topology.setCurrentTask("p-hub", { parentId: "root-hub", agentId: "mock" });
@@ -339,11 +359,11 @@ describe("PR ③: browser @ navigation on hub & remote tasks and bare create", (
     await taskCommand.executeTaskCommand("@R1Title");
     assert.deepEqual(switchedTo, ["r1-owner"]);
 
-    // /switch remains local-only (does NOT include R1Title placeholder)
-    await openMenuAndWait("/switch ", "HubSibling");
+    // /switch includes R1Title placeholder with @owner coordinate
+    await openMenuAndWait("/switch ", "R1Title");
     const switchRows = menuRows();
     assert.ok(switchRows.includes("HubSibling"));
-    assert.ok(!switchRows.includes("R1Title"));
+    assert.ok(switchRows.includes("R1Title"));
   });
 
   it("navigates remote R1 children, @.., siblings, and absolute / from hub Root despite remote archived=true", async () => {
@@ -660,6 +680,7 @@ describe("PR ③: browser @ navigation on hub & remote tasks and bare create", (
     assert.deepEqual(topology.parentOf("r1-codex"), {
       parentId: "p-codex",
       agentId: "codex",
+      host: null,
     });
 
     const cwdEl = dom.statusBar.querySelector(
@@ -697,5 +718,499 @@ describe("PR ③: browser @ navigation on hub & remote tasks and bare create", (
 
     await taskCommand.executeTaskCommand("@OwnerSub");
     assert.deepEqual(switchedTo, ["r1-sub"]);
+  });
+
+  it("status bar shows @host on R1 and chain R2, nothing on R1 owner-local descendants or hub-local tasks [behavior proof]", async () => {
+    directory.installAgentDirectory([{ id: "mock", name: "Mock" }], "mock");
+    // External-parent details omit parentAgentId (real server contract from #99).
+    detailsById.set(
+      "r1-owner",
+      detailResponse({
+        id: "r1-owner",
+        title: "R1Title",
+        parentId: "p-hub",
+        omitParentAgentId: true,
+        cwd: "/owner/only-dir",
+        archived: true,
+        children: [
+          { id: "r1-sub", title: "OwnerSub", workflowStatus: "idle" },
+          { id: "r2-owner2", title: "R2Chain", host: "owner2" },
+        ],
+      }),
+    );
+    detailsById.set(
+      "r2-owner2",
+      detailResponse({
+        id: "r2-owner2",
+        title: "R2Chain",
+        parentId: "r1-owner",
+        omitParentAgentId: true,
+        cwd: "/owner2/only-dir",
+        archived: true,
+        children: [
+          { id: "r2-leaf", title: "ChainLeaf", workflowStatus: "idle" },
+        ],
+      }),
+    );
+
+    // 1. Hub-local task -> no @host prefix
+    await taskNavigation.switchToTask("p-hub");
+    await tick();
+    assert.equal(
+      dom.statusBar.querySelector(".status-cwd")?.textContent,
+      "/hub/work",
+    );
+
+    // 2. Direct remote child R1 (parent p-hub has child { id: r1-owner, host: owner }) -> @owner
+    await taskNavigation.switchToTask("r1-owner");
+    await tick();
+    assert.equal(
+      dom.statusBar.querySelector(".status-cwd")?.textContent,
+      "@owner:/owner/only-dir",
+    );
+
+    // 3. R1's owner-local descendant r1-sub (parent r1-owner has local child r1-sub without host) -> no @host
+    await taskNavigation.switchToTask("r1-sub");
+    await tick();
+    assert.equal(
+      dom.statusBar.querySelector(".status-cwd")?.textContent,
+      "/owner/only-dir",
+    );
+
+    // 4. Chain R2 on owner2 (parent r1-owner has child { id: r2-owner2, host: owner2 }) -> @owner2
+    await taskNavigation.switchToTask("r2-owner2");
+    await tick();
+    assert.equal(
+      dom.statusBar.querySelector(".status-cwd")?.textContent,
+      "@owner2:/owner2/only-dir",
+    );
+  });
+
+  it("/switch uses hub-relative agent@host:cwd for remote placeholders and local rows (including viewing R1's owner-local child and duplicate neighbor aliases) [behavior proof]", async () => {
+    directory.installAgentDirectory(
+      [
+        { id: "mock", name: "Mock" },
+        { id: "other", name: "Other" },
+      ],
+      "mock",
+    );
+
+    // Load baseline so listLoaded = true
+    await topology.loadTaskTree();
+
+    // 1. From hub-local task p-hub (agent "mock"), /switch shows:
+    //    - R1Title (same agent "mock", host "owner", cwd "/owner/only-dir") -> "@owner:/owner/only-dir", empty time cell
+    //    - HubSibling (local, same agent "mock", cwd "/work") -> "/work" (no @host)
+    await taskNavigation.switchToTask("p-hub");
+    await tick();
+    await openMenuAndWait("/switch ", "R1Title");
+    const itemsFromHub = Array.from<HTMLElement>(
+      dom.slashMenu.querySelectorAll(".slash-item"),
+    );
+    const r1FromHub = itemsFromHub.find(
+      (el) =>
+        el.querySelector(".slash-primary")?.textContent.trim() === "R1Title",
+    );
+    assert.ok(r1FromHub, "/switch must list R1 placeholder");
+    assert.equal(
+      r1FromHub.querySelector(".slash-path")?.textContent,
+      "@owner:/owner/only-dir",
+      "/switch from hub-local task must label R1 placeholder @owner:/owner/only-dir",
+    );
+    assert.equal(
+      r1FromHub.querySelector(".slash-secondary")?.textContent ?? "",
+      "",
+      "remote placeholder leaves time cell empty",
+    );
+    const hubSibFromHub = itemsFromHub.find(
+      (el) =>
+        el.querySelector(".slash-primary")?.textContent.trim() === "HubSibling",
+    );
+    assert.ok(hubSibFromHub);
+    assert.equal(
+      hubSibFromHub.querySelector(".slash-path")?.textContent,
+      "/hub/work",
+      "local rows never show @host",
+    );
+
+    // 2. Viewing D (r1-sub, owner-local child of R1) leaves R1 row as agent@owner:cwd
+    //    (not a same-host omission) and hub-local rows have no @host.
+    hubListEntries = [
+      localTask("root-hub", "root", null),
+      localTask("p-hub", "HubParent", "root-hub"),
+      localTask("hub-sib", "HubSibling", "p-hub"),
+      remotePlaceholder("r1-owner", "R1Title", "p-hub", "owner", {
+        agentId: "other",
+        cwd: "/owner/only-dir",
+      }),
+    ];
+    dom.input.value = "";
+    commands.updateSlashMenu();
+    await taskNavigation.switchToTask("r1-sub");
+    await topology.loadTaskTree();
+    await tick();
+    await openMenuAndWait("/switch ", "R1Title");
+    const itemsFromSub = Array.from<HTMLElement>(
+      dom.slashMenu.querySelectorAll(".slash-item"),
+    );
+    const r1FromSub = itemsFromSub.find(
+      (el) =>
+        el.querySelector(".slash-primary")?.textContent.trim() === "R1Title",
+    );
+    assert.ok(r1FromSub);
+    assert.equal(
+      r1FromSub.querySelector(".slash-path")?.textContent,
+      "other@owner:/owner/only-dir",
+      "viewing owner-local child D must still show hub-relative agent@host:cwd for R1",
+    );
+    assert.equal(
+      r1FromSub.querySelector(".slash-secondary")?.textContent ?? "",
+      "",
+      "remote placeholder leaves time cell empty",
+    );
+    const hubRowFromSub = itemsFromSub.find(
+      (el) =>
+        el.querySelector(".slash-primary")?.textContent.trim() === "HubParent",
+    );
+    assert.ok(hubRowFromSub);
+    assert.equal(
+      hubRowFromSub.querySelector(".slash-path")?.textContent,
+      "/hub/work",
+      "local rows never show @host even when viewing a remote descendant",
+    );
+
+    // 3. Chain with a duplicate neighbor alias (owner -> owner2 also aliased "owner" on owner):
+    //    viewing r2-dup must not suppress or mislabel hub's R1 placeholder "@owner".
+    detailsById.set(
+      "r1-owner",
+      detailResponse({
+        id: "r1-owner",
+        title: "R1Title",
+        parentId: null,
+        cwd: "/owner/only-dir",
+        archived: true,
+        children: [{ id: "r2-dup", title: "DupChain", host: "owner" }],
+      }),
+    );
+    detailsById.set(
+      "r2-dup",
+      detailResponse({
+        id: "r2-dup",
+        title: "DupChain",
+        parentId: null,
+        cwd: "/owner2/dup-dir",
+        archived: true,
+      }),
+    );
+    await taskNavigation.switchToTask("r1-owner");
+    await tick();
+    await taskNavigation.switchToTask("r2-dup");
+    await topology.loadTaskTree();
+    await tick();
+    dom.input.value = "";
+    commands.updateSlashMenu();
+    await openMenuAndWait("/switch ", "R1Title");
+    const itemsFromDup = Array.from<HTMLElement>(
+      dom.slashMenu.querySelectorAll(".slash-item"),
+    );
+    const r1FromDup = itemsFromDup.find(
+      (el) =>
+        el.querySelector(".slash-primary")?.textContent.trim() === "R1Title",
+    );
+    assert.ok(r1FromDup);
+    assert.equal(
+      r1FromDup.querySelector(".slash-path")?.textContent,
+      "other@owner:/owner/only-dir",
+      "duplicate neighbor alias on a downstream hop must not suppress hub-relative @host",
+    );
+  });
+
+  it("placement 201 with non-null parentId refreshes parent detail so status bar shows @host [behavior proof]", async () => {
+    directory.installAgentDirectory([{ id: "mock", name: "Mock" }], "mock");
+    const stateMod = await import("../public/js/state.ts");
+    await taskNavigation.switchToTask("p-hub");
+    await tick();
+
+    // Update p-hub detail to include the newly placed remote child.
+    const placedId = "r-placed-new";
+    detailsById.set(
+      "p-hub",
+      detailResponse({
+        id: "p-hub",
+        title: "HubParent",
+        parentId: "root-hub",
+        cwd: "/hub/work",
+        archived: false,
+        children: [
+          { id: "hub-sib", title: "HubSibling", workflowStatus: "idle" },
+          { id: "r1-owner", title: "R1Title", host: "owner" },
+          { id: placedId, title: "PlacedChild", host: "owner" },
+        ],
+      }),
+    );
+    detailsById.set(
+      placedId,
+      detailResponse({
+        id: placedId,
+        title: "PlacedChild",
+        parentId: "p-hub",
+        parentAgentId: "mock",
+        cwd: "/owner/placed-dir",
+        archived: false,
+      }),
+    );
+
+    const prevFetch = globalThis.fetch;
+    globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url =
+        typeof input === "string"
+          ? input
+          : input instanceof URL
+            ? input.toString()
+            : input.url;
+      if (url === "/api/v1/tasks" && init?.method === "POST") {
+        return jsonResp(
+          {
+            id: placedId,
+            cwd: "/owner/placed-dir",
+            cwdDisplay: "/owner/placed-dir",
+            parentId: "p-hub",
+            parentAgentId: "mock",
+            agentId: "mock",
+            title: "PlacedChild",
+            model: null,
+            thinking: null,
+            workflowStatus: "idle",
+            source: "manual",
+            configOptions: [],
+            agentCommands: { epoch: "ep-1", revision: 0, commands: [] },
+          },
+          201,
+        );
+      }
+      return prevFetch(input, init);
+    };
+
+    try {
+      await stateMod.createNewTaskRequest({
+        cwd: "/owner/placed-dir",
+        agentId: "mock@owner",
+        parentId: "p-hub",
+      });
+      await tick();
+      await tick();
+      assert.equal(state.taskId, placedId);
+      assert.equal(
+        dom.statusBar.querySelector(".status-cwd")?.textContent,
+        "@owner:/owner/placed-dir",
+        "status bar must resolve @host via parent detail refresh after placement 201",
+      );
+    } finally {
+      globalThis.fetch = prevFetch;
+    }
+  });
+
+  it("@ candidates show no host, placeholder rows leave status column empty, and next @ re-read shows updated title [behavior proof][regression guard]", async () => {
+    await taskNavigation.switchToTask("p-hub");
+    await tick();
+    await openMenuAndWait("@", "R1Title");
+
+    const items = Array.from<HTMLElement>(
+      dom.slashMenu.querySelectorAll(".slash-item"),
+    );
+    const r1Item = items.find(
+      (el) =>
+        el.querySelector(".slash-primary")?.textContent.trim() === "R1Title",
+    );
+    assert.ok(r1Item);
+    assert.equal(
+      r1Item.querySelector(".slash-secondary")?.textContent ?? "",
+      "",
+      "placeholder row in @ must not borrow status column for host",
+    );
+    assert.ok(
+      !r1Item.textContent.includes("owner"),
+      "@ candidate must not show host",
+    );
+
+    // Simulate owner-side rename synced to hub list placeholder -> next @ re-read shows new title.
+    hubListEntries = [
+      localTask("root-hub", "root", null),
+      localTask("p-hub", "HubParent", "root-hub"),
+      localTask("hub-sib", "HubSibling", "p-hub"),
+      remotePlaceholder("r1-owner", "RenamedR1", "p-hub", "owner"),
+    ];
+    dom.input.value = "";
+    commands.updateSlashMenu();
+    await openMenuAndWait("@", "RenamedR1");
+    assert.ok(menuRows().includes("RenamedR1"));
+  });
+
+  it("/exit on R1 returns browser to logical parent P (normal response, SSE task_deleted first, and lost 200 confirmed via 404 read) [behavior proof]", async () => {
+    // 1. Normal DELETE response with parentId: null -> browser uses recorded logical parent p-hub
+    await taskNavigation.switchToTask("r1-owner");
+    await tick();
+    switchedTo.length = 0;
+    deleteHandler = (id) =>
+      jsonResp({ taskId: id, parentId: null, clientOpId: "op-del-1" }, 200);
+    await taskActions.exitCurrentTask();
+    await tick();
+    assert.equal(state.taskId, "p-hub");
+
+    // 2. SSE task_deleted arrives with parentId: null before HTTP response -> browser navigates to p-hub
+    await taskNavigation.switchToTask("r1-owner");
+    await tick();
+    eventsMod.handleEvent({
+      type: "task_deleted",
+      taskId: "r1-owner",
+      parentId: null,
+      clientOpId: "op-sse-first",
+    });
+    await tick();
+    await tick();
+    assert.equal(state.taskId, "p-hub");
+
+    // 3. Lost 200 (routed retry gets 404) -> browser confirms task is gone via GET 404 and leaves to p-hub
+    await taskNavigation.switchToTask("r1-owner");
+    await tick();
+    deleteHandler = (id) => {
+      detailsById.delete(id);
+      return jsonResp(
+        { error: "Task not found", code: "task_not_routed" },
+        404,
+      );
+    };
+    await taskActions.exitCurrentTask();
+    await tick();
+    assert.equal(state.taskId, "p-hub");
+
+    // 4. Forwarded 502 (ApiError outcome 'unknown') followed by GET 200 -> task still exists, stay on r1-owner
+    detailsById.set(
+      "r1-owner",
+      detailResponse({
+        id: "r1-owner",
+        title: "R1Title",
+        parentId: "p-hub",
+        cwd: "/owner/only-dir",
+        archived: true,
+      }),
+    );
+    await taskNavigation.switchToTask("r1-owner");
+    await tick();
+    deleteHandler = () =>
+      jsonResp({ error: "Bad Gateway", code: "host_unreachable" }, 502);
+    await taskActions.exitCurrentTask();
+    await tick();
+    assert.equal(
+      state.taskId,
+      "r1-owner",
+      "502 unknown followed by GET 200 must stay on current task",
+    );
+
+    // 5. Forwarded 502 (ApiError outcome 'unknown') followed by GET 404 -> confirmed gone, leave to p-hub
+    deleteHandler = (id) => {
+      detailsById.delete(id);
+      return jsonResp({ error: "Bad Gateway", code: "host_unreachable" }, 502);
+    };
+    await taskActions.exitCurrentTask();
+    await tick();
+    assert.equal(
+      state.taskId,
+      "p-hub",
+      "502 unknown followed by GET 404 must leave to logical parent p-hub",
+    );
+  });
+
+  it("/switch excludes unroutable ExternalParentTaskSummary placeholders (host: null) [regression guard]", async () => {
+    hubListEntries = [
+      localTask("root-hub", "root", null),
+      localTask("p-hub", "HubParent", "root-hub"),
+      remotePlaceholder("r1-owner", "R1Title", "p-hub", "owner", {
+        agentId: "mock",
+        cwd: "/owner/only-dir",
+      }),
+      { id: "ext-parent-id", host: null, parentId: null, title: null },
+    ];
+    await taskNavigation.switchToTask("p-hub");
+    await topology.loadTaskTree();
+    await tick();
+    dom.input.value = "";
+    commands.updateSlashMenu();
+    await openMenuAndWait("/switch ", "R1Title");
+    const primaries = Array.from<HTMLElement>(
+      dom.slashMenu.querySelectorAll(".slash-item .slash-primary"),
+    ).map((el) => el.textContent.trim());
+    assert.ok(primaries.includes("R1Title"));
+    assert.ok(
+      !primaries.includes("ext-parent-id"),
+      "/switch must not list external parent placeholders (host: null)",
+    );
+  });
+
+  it("/exit unknown-outcome probe does not navigate or append error if user switched away while GET is in flight [regression guard]", async () => {
+    detailsById.set(
+      "r1-owner",
+      detailResponse({
+        id: "r1-owner",
+        title: "R1Title",
+        parentId: "p-hub",
+        cwd: "/owner/only-dir",
+        archived: true,
+      }),
+    );
+    await taskNavigation.switchToTask("r1-owner");
+    await tick();
+
+    let resolveProbe: ((res: Response) => void) | null = null;
+    let markProbeStarted: (() => void) | null = null;
+    const probeStarted = new Promise<void>((resolve) => {
+      markProbeStarted = resolve;
+    });
+    const prevFetch = globalThis.fetch;
+    globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url =
+        typeof input === "string"
+          ? input
+          : input instanceof URL
+            ? input.toString()
+            : input.url;
+      if (
+        url === "/api/v1/tasks/r1-owner" &&
+        (!init?.method || init.method === "GET") &&
+        resolveProbe === null
+      ) {
+        return new Promise<Response>((resolve) => {
+          resolveProbe = resolve;
+          markProbeStarted?.();
+        });
+      }
+      return prevFetch(input, init);
+    };
+
+    try {
+      deleteHandler = () =>
+        jsonResp({ error: "Task not found", code: "task_not_routed" }, 404);
+      const exitPromise = taskActions.exitCurrentTask();
+      await probeStarted;
+      assert.ok(resolveProbe, "confirming GET must be in flight");
+
+      // User switches to hub-sib before the confirming GET settles with 404.
+      await taskNavigation.switchToTask("hub-sib");
+      await tick();
+      assert.equal(state.taskId, "hub-sib");
+
+      (resolveProbe as (res: Response) => void)(
+        jsonResp({ error: "Task not found", code: "task_not_routed" }, 404),
+      );
+      await exitPromise;
+      await tick();
+      assert.equal(
+        state.taskId,
+        "hub-sib",
+        "stale 404 from /exit probe must not yank user away from hub-sib",
+      );
+    } finally {
+      globalThis.fetch = prevFetch;
+    }
   });
 });

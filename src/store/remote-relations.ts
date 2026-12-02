@@ -1,7 +1,6 @@
 import { canonicalCwd } from "../cwd-path.ts";
 import type { WorkflowStatus } from "../shared/workflow-status.ts";
 import {
-  emptyExecutionSlot,
   type LinkRemoteRole,
   type RemoteChildEdgeChange,
   type TaskRow,
@@ -89,11 +88,12 @@ export class RemoteRelationsStore {
     this.hasExternalParents = value;
   }
 
-  createDeferredRemoteTask(input: {
+  createExternalParentTask(input: {
     id: string;
     cwd: string;
     source: string;
     agentId: string;
+    agentSessionId: string;
     externalParentId: string;
     remoteHost: string;
     title?: string;
@@ -134,7 +134,7 @@ export class RemoteRelationsStore {
       this.store.insertBindingRow(
         input.id,
         input.agentId,
-        emptyExecutionSlot(input.id),
+        input.agentSessionId,
       );
       this.store.collectBindingChange(input.id, null);
       this.store.db
@@ -271,6 +271,18 @@ export class RemoteRelationsStore {
     localParentTaskId: string,
     remoteTaskId: string,
   ): string | null {
+    const edgeRow = this.store.db
+      .prepare(
+        `SELECT title
+         FROM remote_tasks
+         WHERE remote_role = 'child'
+           AND local_task_id = ?
+           AND remote_task_id = ?`,
+      )
+      .get(localParentTaskId, remoteTaskId) as { title: unknown } | undefined;
+    if (typeof edgeRow?.title === "string" && edgeRow.title.trim().length > 0) {
+      return edgeRow.title;
+    }
     const row = this.store.db
       .prepare(
         `SELECT json_extract(data, '$.taskTitle') AS title
@@ -287,11 +299,41 @@ export class RemoteRelationsStore {
       : null;
   }
 
+  getRemoteChildCreationInfo(
+    localParentTaskId: string,
+    remoteTaskId: string,
+  ): { agentId: string | null; cwd: string | null } {
+    const row = this.store.db
+      .prepare(
+        `SELECT json_extract(data, '$.agentId') AS agent_id,
+                json_extract(data, '$.cwd') AS cwd
+         FROM events
+         WHERE task_id = ? AND type = 'system_message'
+           AND json_extract(data, '$.kind') = 'task_created'
+           AND json_extract(data, '$.taskId') = ?
+         ORDER BY seq DESC
+         LIMIT 1`,
+      )
+      .get(localParentTaskId, remoteTaskId) as
+      { agent_id: unknown; cwd: unknown } | undefined;
+    return {
+      agentId:
+        typeof row?.agent_id === "string" && row.agent_id.trim().length > 0
+          ? row.agent_id
+          : null,
+      cwd:
+        typeof row?.cwd === "string" && row.cwd.trim().length > 0
+          ? row.cwd
+          : null,
+    };
+  }
+
   recordRemoteChild(
     localParentTaskId: string,
     remoteTaskId: string,
     remoteHost: string,
     creation?: { data: Record<string, unknown>; fromRef: string },
+    title?: string | null,
   ): boolean {
     return this.store.writeOutbox(() => {
       const existing = this.store.db
@@ -310,13 +352,20 @@ export class RemoteRelationsStore {
         }
         throw new Error("remote_child_link_conflict");
       }
+      const storedTitle =
+        typeof title === "string" && title.trim().length > 0
+          ? title
+          : typeof creation?.data.taskTitle === "string" &&
+              creation.data.taskTitle.trim().length > 0
+            ? creation.data.taskTitle
+            : null;
       this.store.db
         .prepare(
           `INSERT INTO remote_tasks
-           (local_task_id, remote_task_id, remote_role, remote_host)
-           VALUES (?, ?, 'child', ?)`,
+           (local_task_id, remote_task_id, remote_role, remote_host, title)
+           VALUES (?, ?, 'child', ?, ?)`,
         )
-        .run(localParentTaskId, remoteTaskId, remoteHost);
+        .run(localParentTaskId, remoteTaskId, remoteHost, storedTitle);
       this.pendingEdgeChanges.push({
         kind: "added",
         host: remoteHost,
@@ -335,6 +384,25 @@ export class RemoteRelationsStore {
       }
       return true;
     });
+  }
+
+  updateRemoteChildTitleInTransaction(
+    remoteHost: string,
+    localParentTaskId: string,
+    remoteTaskId: string,
+    title: string,
+  ): boolean {
+    const info = this.store.db
+      .prepare(
+        `UPDATE remote_tasks
+         SET title = ?
+         WHERE remote_role = 'child'
+           AND remote_host = ?
+           AND local_task_id = ?
+           AND remote_task_id = ?`,
+      )
+      .run(title, remoteHost, localParentTaskId, remoteTaskId);
+    return info.changes > 0;
   }
 
   deleteRemoteChildInTransaction(

@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 
-const TOKEN_COMMAND_TIMEOUT_MS = 5_000;
+export const TOKEN_COMMAND_TIMEOUT_MS = 5_000;
 const TOKEN_COMMAND_MAX_BUFFER = 64 * 1024;
 
 export class TokenCommandError extends Error {

@@ -137,7 +137,7 @@ export default scenario<State>({
                     tool: "task_create",
                     arguments: {
                       title: "Clear Child",
-                      agent: "broken",
+                      agent: "mock",
                       host: "owner",
                     },
                   },
@@ -152,6 +152,7 @@ export default scenario<State>({
               {
                 type: "mcp",
                 calls: [
+                  { tool: "task_list", arguments: {} },
                   {
                     tool: "task_send",
                     arguments: {
@@ -237,12 +238,31 @@ export default scenario<State>({
         name: "s1-p-to-r1-clear-notifies-p-once-and-owner-zero-notices",
         action: async (client) => {
           const childId = readTaskId(state.ownerDb, "Clear Child");
-          // Child is bound to unavailable agent "broken", so P->R1 stays queued while R1 is idle.
+          // Bind owner R1 to "broken" across restart so P->R1 stays queued while R1 is idle.
+          // After restart, s1/s4 verify durable effects only (queued -> clear -> receipt ->
+          // hub notice); post-restart SSE is intentionally not observed.
+          await client.restart("owner", async () => {
+            const db = new Database(state.ownerDb);
+            try {
+              db.prepare(
+                `UPDATE agent_sessions SET agent_key = 'broken' WHERE task_id = ?`,
+              ).run(childId);
+            } finally {
+              db.close();
+            }
+            return null;
+          });
+          await client.restart("hub");
+          await waitForHost(client, "hub", "owner", "connected");
           await client
             .instance("hub")
             .rest("POST", `/api/v1/tasks/${state.parentId}/prompt`, {
               text: "dispatch queued for owner clear",
             });
+          await waitForRows(
+            state.hubDb,
+            `SELECT 1 FROM events WHERE task_id = '${state.parentId}' AND type = 'assistant_message' AND data LIKE '%Queued forward message.%'`,
+          );
           await waitForRows(
             state.ownerDb,
             `SELECT 1 FROM deliveries d JOIN messages m ON m.id = d.message_id
@@ -250,8 +270,6 @@ export default scenario<State>({
                AND m.body = 'queued forward message for owner clear'
                AND d.status = 'queued'`,
           );
-          // Let /usr/bin/false exit before /clear so owner's UUID counter is deterministic.
-          await new Promise((resolve) => setTimeout(resolve, 150));
           // Rescue R1 onto "mock" via real /clear -> fails queued inbound row with cleared_before_delivery.
           const cleared = await client
             .instance("owner")
@@ -305,11 +323,22 @@ export default scenario<State>({
               text: "dispatch learn parent",
             });
           await waitForRows(
+            state.ownerDb,
+            `SELECT 1 FROM events WHERE task_id = '${childId}' AND type = 'assistant_message' AND data LIKE '%Learned parent.%'`,
+          );
+          await waitForRows(
             state.hubDb,
             `SELECT 1 FROM events WHERE task_id = '${state.parentId}' AND type = 'assistant_message' AND data LIKE '%Parent saw report.%'`,
           );
           await waitSettled(state);
+          await waitForRows(
+            state.ownerDb,
+            `SELECT 1 FROM deliveries d JOIN messages m ON m.id = d.message_id
+             WHERE m.source_task_id = '${childId}'
+               AND d.status = 'delivered'`,
+          );
           // Bind hub P to "broken" across restart so R1->P ordinary message stays queued while P is idle.
+          // Post-restart SSE is intentionally not observed; this step verifies durable effects only.
           await client.restart("hub", async () => {
             const db = new Database(state.hubDb);
             try {
@@ -328,14 +357,16 @@ export default scenario<State>({
               text: "send reverse for hub clear",
             });
           await waitForRows(
+            state.ownerDb,
+            `SELECT 1 FROM events WHERE task_id = '${childId}' AND type = 'assistant_message' AND data LIKE '%Reverse message sent.%'`,
+          );
+          await waitForRows(
             state.hubDb,
             `SELECT 1 FROM deliveries d JOIN messages m ON m.id = d.message_id
              WHERE d.recipient_task_id = '${state.parentId}'
                AND m.body = 'queued reverse message for hub clear'
                AND d.status = 'queued'`,
           );
-          // Let /usr/bin/false exit before /clear so hub's UUID counter is deterministic.
-          await new Promise((resolve) => setTimeout(resolve, 150));
           // Rescue hub P onto "mock" via real /clear -> fails queued inbound row with cleared_before_delivery.
           const cleared = await client
             .instance("hub")

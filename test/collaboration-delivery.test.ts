@@ -1023,11 +1023,12 @@ describe("TaskManager collaboration delivery drain", () => {
   });
 
   it("silently closes matching external account on inbound failure without emitting notice or touching local accounts", () => {
-    store.createDeferredRemoteTask({
+    store.createExternalParentTask({
       id: "ext-child",
       cwd: tmpDir,
       source: "auto",
       agentId: "test-agent",
+      agentSessionId: "s-ext-child",
       externalParentId: "ext-parent",
       remoteHost: "hub-a",
       title: "Ext Child",
@@ -1114,11 +1115,12 @@ describe("TaskManager collaboration delivery drain", () => {
     assert.equal(localAudit.length, 1);
 
     // 2. External parent source -> parent outbox notice with real title
-    store.createDeferredRemoteTask({
+    store.createExternalParentTask({
       id: "ext-r1",
       cwd: tmpDir,
       source: "auto",
       agentId: "test-agent",
+      agentSessionId: "s-ext-r1",
       externalParentId: "hub-p1",
       remoteHost: "hub-a",
       title: "Real Worker Title",
@@ -1162,11 +1164,12 @@ describe("TaskManager collaboration delivery drain", () => {
     ).obligations;
 
     // Case A: Hard delete with open external account and no queued inbound message -> child_left(accountOpen: true).
-    store.createDeferredRemoteTask({
+    store.createExternalParentTask({
       id: "r-del",
       cwd: tmpDir,
       source: "auto",
       agentId: "test-agent",
+      agentSessionId: "s-r-del",
       externalParentId: "hub-p",
       remoteHost: "hub-a",
       title: "Deleted Worker",
@@ -1185,11 +1188,12 @@ describe("TaskManager collaboration delivery drain", () => {
     });
 
     // Case 6a: Open external account + queued inbound message on same edge -> delete fails delivery (receipt for A1) and emits child_left(accountOpen: false).
-    store.createDeferredRemoteTask({
+    store.createExternalParentTask({
       id: "r-queued",
       cwd: tmpDir,
       source: "auto",
       agentId: "test-agent",
+      agentSessionId: "s-r-queued",
       externalParentId: "hub-p",
       remoteHost: "hub-a",
       title: "Queued Worker",
@@ -1229,11 +1233,12 @@ describe("TaskManager collaboration delivery drain", () => {
     });
 
     // Case 6c: Unarchiving R1 detaches external parent and emits child_left(accountOpen: true); subsequent Root exit emits nothing extra.
-    store.createDeferredRemoteTask({
+    store.createExternalParentTask({
       id: "r-root",
       cwd: tmpDir,
       source: "auto",
       agentId: "test-agent",
+      agentSessionId: "s-r-root",
       externalParentId: "hub-p",
       remoteHost: "hub-a",
       title: "Unarchived Worker",
