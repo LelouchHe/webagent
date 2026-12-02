@@ -39,7 +39,7 @@ spot gaps, and decide what still needs to be added without reading every spec.
     `parentId` defaults to Root
   - only the executor owns the Task row; both instances persist their one-sided relation after restart
   - executor bindings remain empty (`no-execution:`) and no remote ACP process starts
-- `test/remote-addressing.test.ts` and `test/remote-addressing-create.test.ts` (multi-instance HTTP + MCP acceptance suite for PR ② addressing and create tri-state)
+- `test/remote-addressing.test.ts` and `test/remote-addressing-create.test.ts` (multi-instance HTTP + MCP acceptance suite for PR ②/④ addressing, eager external-parent create, in-flight occupation, and remote `DELETE`)
   - immediate id addressing after REST and MCP remote create, owner-created
     descendants, persistence across hub restart, and `404 task_not_routed` for
     unrelated active/archived owner tasks
@@ -127,7 +127,7 @@ spot gaps, and decide what still needs to be added without reading every spec.
     edges (`{ id, title, host }`, no `workflowStatus`, zero downstream
     requests), external `parentId` on detail only when no local parent, and
     `parentAgentId` omitted for external parents
-- `test/remote-task-command.test.ts` (PR ③ browser `@` remote neighborhood, status bar, and bare `+`/`/new` unit tests)
+- `test/remote-task-command.test.ts` (PR ③/④ browser `@` remote neighborhood, relative `@host` status bar and `/switch`, `/exit` parent fallback + lost-200 recovery, and bare `+`/`/new` unit tests)
   - hub `@` includes remote child placeholders (`R1`) while `/switch` stays
     local-only, and same-name local/remote siblings disambiguate by id in fill,
     intermediate path segments, Tab expansion, and Enter while keeping titles
