@@ -473,6 +473,7 @@ export class HostConnection {
         method: "DELETE",
         path: `/api/v1/tasks/${encodeURIComponent(taskId)}`,
         token,
+        headers: { "X-WebAgent-Parents": taskId },
         redirect: "error",
       },
       beforeSend,

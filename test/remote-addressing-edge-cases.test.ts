@@ -4,6 +4,7 @@ import { existsSync, writeFileSync } from "node:fs";
 import { request as httpRequest } from "node:http";
 import { join } from "node:path";
 import { describe, it } from "node:test";
+import { emptyExecutionSlot } from "../src/store/index.ts";
 import {
   apiRequest,
   createAddressingNode,
@@ -477,18 +478,28 @@ describe("PR ② review edge cases: pre-send disconnect, completed-op replay, tw
       peers: [{ alias: "owner", target: owner }],
     });
     try {
-      // Create deferred R1 on owner (empty execution slot, no ACP session yet).
-      const r1 = await apiRequest(hub.origin, "POST", "/api/v1/tasks", {
-        token: hub.userToken,
-        body: {
-          parentId: hub.store.rootTaskId,
-          host: "owner",
+      // Set up an empty-slot remote child R1 (as after takeover / unbound slot) so warm-up materializes it.
+      const r1Id = `empty-slot-r1-${randomUUID()}`;
+      owner.store.createExternalParentTask({
+        id: r1Id,
+        cwd: owner.dir,
+        source: "host",
+        agentId: "owner-agent",
+        agentSessionId: emptyExecutionSlot(r1Id),
+        externalParentId: hub.store.rootTaskId,
+        remoteHost: hub.name,
+        title: "Empty Slot R1",
+        creationAnchor: {
+          kind: "task_created",
+          taskId: r1Id,
+          taskTitle: "Empty Slot R1",
           agentId: "owner-agent",
-          title: "Cold Deferred R1",
+          cwd: owner.dir,
+          model: null,
+          thinking: null,
         },
       });
-      assert.equal(r1.status, 201);
-      const r1Id = String(asObj(r1.body).id);
+      hub.store.recordRemoteChild(hub.store.rootTaskId, r1Id, "owner");
       assert.equal(owner.counters.sessionsCreated, 0);
 
       // Pause owner's newSession behind a controlled gate so warm-up stays in flight.
@@ -616,17 +627,27 @@ describe("PR ② review edge cases: pre-send disconnect, completed-op replay, tw
 
       // Problem A regression guard: warm-up completes WHILE PUT /config is reading its body.
       // setConfig captured the in-flight resume promise before readInput() and must succeed with 200.
-      const rWarmBody = await apiRequest(hub.origin, "POST", "/api/v1/tasks", {
-        token: hub.userToken,
-        body: {
-          parentId: hub.store.rootTaskId,
-          host: "owner",
+      const rWarmBodyId = `empty-slot-warm-body-${randomUUID()}`;
+      owner.store.createExternalParentTask({
+        id: rWarmBodyId,
+        cwd: owner.dir,
+        source: "host",
+        agentId: "owner-agent",
+        agentSessionId: emptyExecutionSlot(rWarmBodyId),
+        externalParentId: hub.store.rootTaskId,
+        remoteHost: hub.name,
+        title: "Warm Completes During ReadInput",
+        creationAnchor: {
+          kind: "task_created",
+          taskId: rWarmBodyId,
+          taskTitle: "Warm Completes During ReadInput",
           agentId: "owner-agent",
-          title: "Warm Completes During ReadInput",
+          cwd: owner.dir,
+          model: null,
+          thinking: null,
         },
       });
-      assert.equal(rWarmBody.status, 201);
-      const rWarmBodyId = String(asObj(rWarmBody.body).id);
+      hub.store.recordRemoteChild(hub.store.rootTaskId, rWarmBodyId, "owner");
 
       let warmBodySessionStarted!: () => void;
       const warmBodySessionStartedPromise = new Promise<void>((r) => {
@@ -718,22 +739,27 @@ describe("PR ② review edge cases: pre-send disconnect, completed-op replay, tw
 
       // Problem B regression guard: a waiter arriving after liveTasks.add(id)
       // but before restoreTaskConfig finishes must wait for the pending resume.
-      const rLiveWindow = await apiRequest(
-        hub.origin,
-        "POST",
-        "/api/v1/tasks",
-        {
-          token: hub.userToken,
-          body: {
-            parentId: hub.store.rootTaskId,
-            host: "owner",
-            agentId: "owner-agent",
-            title: "Waiter During Config Recovery",
-          },
+      const rLiveWindowId = `empty-slot-live-window-${randomUUID()}`;
+      owner.store.createExternalParentTask({
+        id: rLiveWindowId,
+        cwd: owner.dir,
+        source: "host",
+        agentId: "owner-agent",
+        agentSessionId: emptyExecutionSlot(rLiveWindowId),
+        externalParentId: hub.store.rootTaskId,
+        remoteHost: hub.name,
+        title: "Waiter During Config Recovery",
+        creationAnchor: {
+          kind: "task_created",
+          taskId: rLiveWindowId,
+          taskTitle: "Waiter During Config Recovery",
+          agentId: "owner-agent",
+          cwd: owner.dir,
+          model: null,
+          thinking: null,
         },
-      );
-      assert.equal(rLiveWindow.status, 201);
-      const rLiveWindowId = String(asObj(rLiveWindow.body).id);
+      });
+      hub.store.recordRemoteChild(hub.store.rootTaskId, rLiveWindowId, "owner");
       // Store a non-default model so restoreTaskConfig calls bridge.setConfigOption
       // AFTER liveTasks.add(rLiveWindowId) has already run.
       owner.store.updateTaskConfig(
@@ -1117,11 +1143,6 @@ describe("PR ② review edge cases: pre-send disconnect, completed-op replay, tw
         body?: unknown;
       }> = [
         {
-          label: "delete direct remote child",
-          method: "DELETE",
-          path: `/api/v1/tasks/${r1Id}`,
-        },
-        {
           label: "archive direct remote child",
           method: "POST",
           path: `/api/v1/tasks/${r1Id}/archive`,
@@ -1168,11 +1189,6 @@ describe("PR ② review edge cases: pre-send disconnect, completed-op replay, tw
       // returns 404 task_not_routed with zero outbound calls and zero writes.
       for (const c of [
         {
-          label: "delete deep descendant on hub",
-          method: "DELETE",
-          path: `/api/v1/tasks/${deepId}`,
-        },
-        {
           label: "archive deep descendant on hub",
           method: "POST",
           path: `/api/v1/tasks/${deepId}/archive`,
@@ -1210,11 +1226,6 @@ describe("PR ② review edge cases: pre-send disconnect, completed-op replay, tw
 
       // Scoped local hit on owner still returns 409 remote_unsupported with zero writes.
       for (const c of [
-        {
-          label: "scoped delete on owner",
-          method: "DELETE",
-          path: `/api/v1/tasks/${deepId}`,
-        },
         {
           label: "scoped archive on owner",
           method: "POST",

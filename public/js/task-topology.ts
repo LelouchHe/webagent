@@ -144,6 +144,14 @@ export function beginTaskTopologyGeneration(): void {
   notifyChange();
 }
 
+export function currentParentId(taskId: string | null): string | null {
+  if (taskId === null || parentRef?.taskId !== taskId) return null;
+  if (parentRef.status === "known" || parentRef.status === "pending") {
+    return parentRef.parentId;
+  }
+  return null;
+}
+
 /**
  * Tell the module which task the client is now viewing.
  *

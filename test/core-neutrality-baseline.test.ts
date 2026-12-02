@@ -192,12 +192,12 @@ describe("core neutrality baseline: addressed routes forward to direct child pee
       ["POST", `/api/v1/tasks/${remoteChildId}/compact`, {}],
       ["POST", `/api/v1/tasks/${remoteChildId}/bash`, { command: "echo 1" }],
       ["POST", `/api/v1/tasks/${remoteChildId}/bash/cancel`],
+      ["DELETE", `/api/v1/tasks/${remoteChildId}`],
     ];
 
     const deferredDirectCases: Array<[string, string, unknown?]> = [
       ["POST", `/api/v1/tasks/${remoteChildId}/archive`],
       ["POST", `/api/v1/tasks/${remoteChildId}/unarchive`],
-      ["DELETE", `/api/v1/tasks/${remoteChildId}`],
       [
         "POST",
         `/api/v1/tasks/${remoteChildId}/messages`,

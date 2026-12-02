@@ -17,7 +17,11 @@ import type { AgentCommandSnapshot, ConfigOption } from "../../src/types.ts";
 import { HTTP_STATUS } from "../../src/http-status.ts";
 import * as api from "./api.ts";
 import { fallbackToNextTask } from "./events.ts";
-import { noteTaskArchived, noteTaskUnarchived } from "./task-topology.ts";
+import {
+  currentParentId,
+  noteTaskArchived,
+  noteTaskUnarchived,
+} from "./task-topology.ts";
 import { taskAgentFailureLines } from "./create-command.ts";
 
 interface ClearTaskResult {
@@ -39,6 +43,7 @@ export async function exitCurrentTask(): Promise<void> {
     return;
   }
   const exitId = state.taskId;
+  const fallbackParentId = currentParentId(exitId);
   // The delete does not answer until the agent is resolved and, on Root, a
   // replacement execution is warm — seconds during which the transcript would
   // otherwise stay unchanged and make the request look ignored. Force the
@@ -51,12 +56,36 @@ export async function exitCurrentTask(): Promise<void> {
     await fallbackToNextTask(
       exitId,
       state.taskCwd ?? undefined,
-      result?.replacedBy ?? result?.parentId,
+      result?.replacedBy ?? result?.parentId ?? fallbackParentId,
       result?.clientOpId,
       state.connectionEpoch,
       Boolean(result?.replacedBy),
     );
   } catch (err) {
+    if (state.taskId !== exitId) return;
+    if (
+      !(err instanceof api.ApiError) ||
+      err.status === HTTP_STATUS.NOT_FOUND
+    ) {
+      try {
+        await api.getTask(exitId);
+      } catch (readErr) {
+        if (
+          readErr instanceof api.ApiError &&
+          readErr.status === HTTP_STATUS.NOT_FOUND
+        ) {
+          await fallbackToNextTask(
+            exitId,
+            state.taskCwd ?? undefined,
+            fallbackParentId,
+            undefined,
+            state.connectionEpoch,
+            false,
+          );
+          return;
+        }
+      }
+    }
     addSystem(`err: Failed to exit task — ${String(err)}`);
   }
 }

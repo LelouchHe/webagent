@@ -59,6 +59,7 @@ import {
 } from "./persisted-event.ts";
 export { previewReconciler };
 import {
+  currentParentId,
   loadTaskList,
   loadTaskListFresh,
   noteTaskArchived,
@@ -2517,7 +2518,7 @@ export function handleEvent(
         void fallbackToNextTask(
           msg.taskId,
           state.taskCwd ?? undefined,
-          msg.replacedBy ?? msg.parentId,
+          msg.replacedBy ?? msg.parentId ?? currentParentId(msg.taskId),
           msg.clientOpId,
           state.connectionEpoch,
           Boolean(msg.replacedBy),
