@@ -137,7 +137,7 @@ export default scenario<State>({
                     tool: "task_create",
                     arguments: {
                       title: "Clear Child",
-                      agent: "broken",
+                      agent: "mock",
                       host: "owner",
                     },
                   },
@@ -152,6 +152,7 @@ export default scenario<State>({
               {
                 type: "mcp",
                 calls: [
+                  { tool: "task_list", arguments: {} },
                   {
                     tool: "task_send",
                     arguments: {
@@ -237,7 +238,20 @@ export default scenario<State>({
         name: "s1-p-to-r1-clear-notifies-p-once-and-owner-zero-notices",
         action: async (client) => {
           const childId = readTaskId(state.ownerDb, "Clear Child");
-          // Child is bound to unavailable agent "broken", so P->R1 stays queued while R1 is idle.
+          // Bind owner R1 to "broken" across restart so P->R1 stays queued while R1 is idle.
+          await client.restart("owner", async () => {
+            const db = new Database(state.ownerDb);
+            try {
+              db.prepare(
+                `UPDATE agent_sessions SET agent_key = 'broken' WHERE task_id = ?`,
+              ).run(childId);
+            } finally {
+              db.close();
+            }
+            return null;
+          });
+          await client.restart("hub");
+          await waitForHost(client, "hub", "owner", "connected");
           await client
             .instance("hub")
             .rest("POST", `/api/v1/tasks/${state.parentId}/prompt`, {

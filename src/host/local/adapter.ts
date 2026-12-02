@@ -258,7 +258,7 @@ export function createLocalTaskHost(deps: {
     | { kind: "external"; parentId: string; remoteHost: string };
   interface InFlightCreate {
     relation: CreateRelation;
-    agentId: string;
+    agentId: () => string;
     promise: Promise<TaskCreateResult>;
   }
   const inFlightCreates = new Map<string, InFlightCreate>();
@@ -485,13 +485,13 @@ export function createLocalTaskHost(deps: {
           localParentIdArg = undefined;
         } else {
           relation = { kind: "local", parentId: input.parentId };
-          const parentAgent = store.getBindingAgent(input.parentId);
           if (requestedAgent !== undefined) {
             if (!taskManager.isAgentConfigured(requestedAgent)) {
               throw new TaskAgentNotConfiguredError(requestedAgent);
             }
             targetAgentId = requestedAgent;
           } else {
+            const parentAgent = store.getBindingAgent(input.parentId);
             targetAgentId =
               parentAgent && taskManager.isAgentConfigured(parentAgent)
                 ? parentAgent
@@ -525,8 +525,7 @@ export function createLocalTaskHost(deps: {
           }
           targetAgentId = requestedAgent;
         } else if (source && agentCaller) {
-          targetAgentId =
-            store.getBindingAgent(source.id) ?? taskManager.defaultAgentId;
+          targetAgentId = taskManager.defaultAgentId;
         } else {
           const parentAgent = effectiveParentId
             ? store.getBindingAgent(effectiveParentId)
@@ -626,7 +625,8 @@ export function createLocalTaskHost(deps: {
               (inFlight.relation.kind === "external" &&
                 inFlight.relation.remoteHost === relation.remoteHost));
           const sameAgent =
-            requestedAgent === undefined || inFlight.agentId === requestedAgent;
+            requestedAgent === undefined ||
+            inFlight.agentId() === requestedAgent;
           if (!sameRelation || !sameAgent) {
             throw new TaskCreateConflictError();
           }
@@ -747,9 +747,13 @@ export function createLocalTaskHost(deps: {
 
       const work = executeCreate();
       if (deterministicId) {
+        const resolveInFlightAgent = () =>
+          requestedAgent === undefined && source && agentCaller
+            ? (store.getBindingAgent(source.id) ?? taskManager.defaultAgentId)
+            : targetAgentId;
         inFlightCreates.set(deterministicId, {
           relation,
-          agentId: targetAgentId,
+          agentId: resolveInFlightAgent,
           promise: work,
         });
       }
