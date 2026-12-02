@@ -23,7 +23,6 @@ import { join as pathJoin } from "node:path";
 import { runPreflight } from "./preflight.ts";
 import { AuthStore } from "./auth-store.ts";
 import { decideBootstrap, formatBootstrapBanner } from "./bootstrap.ts";
-import { assertNotLegacyDatabase } from "./legacy-database.ts";
 import { log } from "./log.ts";
 
 /** Env var the daemon parent sets when handing off to its server child. */
@@ -52,11 +51,6 @@ export async function runStartupChecks(
   if (process.env[STARTUP_CHECKED_ENV] === "1") {
     return;
   }
-
-  // 0. Refuse an old-format database read-only, before preflight can
-  //    create the data directory or auth handling can mint auth.json. Store
-  //    keeps its own defensive pre-open check for non-server callers.
-  assertNotLegacyDatabase(config.data_dir);
 
   // 1. Preflight (node version, data_dir writable, port free).
   await runPreflight({

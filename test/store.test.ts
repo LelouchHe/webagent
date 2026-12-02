@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import Database from "better-sqlite3";
 import {
   emptyExecutionSlot,
   isEmptyExecutionSlot,
@@ -171,36 +170,6 @@ describe("Store", () => {
       store = new Store(tmpDir);
     });
 
-    it("refuses a database whose workflow_status CHECK predates waiting", () => {
-      const legacyDir = mkdtempSync(join(tmpdir(), "webagent-old-check-"));
-      const db = new Database(join(legacyDir, "webagent.db"));
-      db.exec(`CREATE TABLE tasks (
-        id TEXT PRIMARY KEY,
-        cwd TEXT NOT NULL,
-        title TEXT,
-        workflow_status TEXT NOT NULL DEFAULT 'idle'
-          CHECK (workflow_status IN ('running', 'idle', 'blocked', 'done')),
-        parent_id TEXT,
-        pending_compact_summary TEXT,
-        model TEXT,
-        mode TEXT,
-        reasoning_effort TEXT,
-        source TEXT NOT NULL DEFAULT 'auto',
-        deleted_at INTEGER,
-        created_at INTEGER NOT NULL DEFAULT 0,
-        last_active_at INTEGER NOT NULL DEFAULT 0
-      )`);
-      db.close();
-      try {
-        assert.throws(
-          () => new Store(legacyDir),
-          /Pre-1\.0 data directory detected .*CHECK does not include waiting/,
-        );
-      } finally {
-        rmSync(legacyDir, { recursive: true, force: true });
-      }
-    });
-
     it("derives workflow and delivery CHECK literals from shared lists", () => {
       const sqlite = store["db"];
       const tasksSql = sqlite
@@ -217,39 +186,6 @@ describe("Store", () => {
         deliveriesSql.sql,
         /status IN \('queued', 'delivered', 'failed'\)/,
       );
-    });
-
-    it("refuses a deliveries table whose status CHECK still has draining", () => {
-      const legacyDir = mkdtempSync(join(tmpdir(), "webagent-old-delivery-"));
-      new Store(legacyDir).close();
-      const db = new Database(join(legacyDir, "webagent.db"));
-      db.exec(`DROP TABLE deliveries;
-        CREATE TABLE deliveries (
-          id TEXT PRIMARY KEY,
-          message_id TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
-          recipient_task_id TEXT NOT NULL,
-          idempotency_key TEXT NOT NULL UNIQUE,
-          status TEXT NOT NULL
-            CHECK (status IN ('queued', 'draining', 'delivered', 'failed')),
-          queued_at INTEGER NOT NULL,
-          delivered_at INTEGER,
-          failed_at INTEGER,
-          failure_reason TEXT,
-          source_remote_role TEXT,
-          source_remote_host TEXT,
-          source_entry_id TEXT,
-          source_label TEXT,
-          source_category TEXT
-        )`);
-      db.close();
-      try {
-        assert.throws(
-          () => new Store(legacyDir),
-          /Pre-1\.0 data directory detected .*CHECK still includes draining/,
-        );
-      } finally {
-        rmSync(legacyDir, { recursive: true, force: true });
-      }
     });
 
     it("refuses a second agent's attach to the shared Root", () => {
@@ -1796,38 +1732,22 @@ describe("Store", () => {
     });
   });
 
-  describe("schema reset policy", () => {
-    it("rejects a pre-1.0 sessions database and asks for a data reset", () => {
-      store.close();
-      rmSync(join(tmpDir, "webagent.db"), { force: true });
-      const legacy = new Database(join(tmpDir, "webagent.db"));
-      legacy.exec(`
-        CREATE TABLE sessions (
-          id TEXT PRIMARY KEY,
-          cwd TEXT NOT NULL,
-          created_at TEXT NOT NULL
-        );
-      `);
-      legacy.close();
-
-      assert.throws(() => new Store(tmpDir), /pre-1\.0.*delete.*data/i);
-
-      rmSync(join(tmpDir, "webagent.db"), { force: true });
-      store = new Store(tmpDir);
-    });
-
+  describe("schema initialization", () => {
     it("is idempotent — opening the current DB twice works", () => {
-      store.createTask("s1", "/x", "auto", "test-agent");
+      const rootId = store.ensureRootTask("/x").id;
+      store.createTask("root-2f3a9c", "/x", "auto", "test-agent");
+      store.createTask("retired-task", "/x", "auto", "retired-agent");
       store.close();
 
-      // Re-open same current-format DB
-      const store2 = new Store(tmpDir);
-      const task = store2.getTask("s1");
-      assert.equal(task!.id, "s1");
-      store2.close();
-
-      // Replace store so afterEach doesn't double-close
       store = new Store(tmpDir);
+      assert.equal(store.rootTaskId, rootId);
+      assert.deepEqual(
+        store
+          .listTasks()
+          .map(({ id }) => id)
+          .sort(),
+        [rootId, "root-2f3a9c", "retired-task"].sort(),
+      );
     });
   });
 

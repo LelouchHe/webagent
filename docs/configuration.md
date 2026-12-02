@@ -135,7 +135,6 @@ Unknown top-level keys and unknown keys inside the existing nested tables
 shared with another build can carry its own sections. Agent and host entries
 are strict: a typo such as `cmdd` under `[agents.<id>]` or `toekn` under
 `[hosts.<name>]` fails startup.
-The legacy `agent_cmd` key is always rejected rather than ignored.
 
 To use a different ACP-compatible agent backend, change `default_agent` and add its table:
 
@@ -165,11 +164,10 @@ The resolved token and its hash stay in memory. See
 
 ## Pre-1.0 storage reset
 
-Storage changes before 1.0 may be breaking. If a release announces a data
-reset, stop WebAgent, back up the configured `data_dir` if needed, remove it,
-and restart. The new release creates a fresh database, Root task, attachment
-directory, and auth token; restore any configuration or credentials that you
-want to keep.
+Storage changes before 1.0 may be breaking. If a release announces a reset,
+follow the [pre-1.0 reset policy](schema.md#pre-10-reset-policy) before starting
+it. Resetting only the database keeps `auth.json`; resetting the whole data
+directory also removes credentials and attachments.
 
 ## Generating a Config
 
@@ -198,8 +196,8 @@ webagent status                        # show running state
 
 The daemon writes a PID file (`webagent.pid`) into the configured `data_dir`, and a log file (`webagent.log`) in the current directory. The PID file living in `data_dir` lets multiple instances coexist on the same machine — each `--config` points at its own `data_dir` — but `stop`/`status`/`restart` must still see the same `--config` (or run from the same cwd if you rely on defaults) so they resolve to the same PID file. The log file, by contrast, is per-shell.
 
-Pre-1.0 schema changes are breaking: an incompatible database is refused
-without being migrated. Back up and reset the data directory as described in
+Pre-1.0 schema changes are breaking and are not migrated or detected: when a
+release says so, back up and reset the data directory as described in
 [Pre-1.0 reset policy](schema.md#pre-10-reset-policy).
 
 For auto-start on boot, see [Auto-Start on Boot](autostart.md) (launchd, systemd, crontab, and Windows Task Scheduler examples).

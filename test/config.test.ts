@@ -102,19 +102,6 @@ recent_paths_ttl = 60
     });
   });
 
-  it("rejects a leftover agent_cmd with a message naming the replacement", () => {
-    let stderr = "";
-    console.error = ((...args: unknown[]) => {
-      stderr += args.map(String).join(" ") + "\n";
-    }) as any;
-    assert.throws(
-      () => load(writeConfig(`agent_cmd = "copilot --acp"\n${MINIMAL}`)),
-      /exit:1/,
-    );
-    assert.match(stderr, /agent_cmd.*no longer supported/);
-    assert.match(stderr, /\[agents\.<id>\]/);
-  });
-
   it("rejects an empty agents table", () => {
     const parsed = ConfigSchema.safeParse({
       default_agent: "copilot",

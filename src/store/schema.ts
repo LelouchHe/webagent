@@ -1,20 +1,7 @@
 import type Database from "better-sqlite3";
 import { randomUUID } from "node:crypto";
-import { detectSchemaIncompatibility } from "../legacy-database.ts";
 import { COLLABORATION_DELIVERY_STATUSES } from "../shared/delivery-status.ts";
 import { WORKFLOW_STATUSES } from "../shared/workflow-status.ts";
-
-export function assertSupportedSchema(
-  db: Database.Database,
-  dataDir: string,
-): void {
-  const incompatible = detectSchemaIncompatibility(db);
-  if (incompatible) {
-    throw new Error(
-      `Pre-1.0 data directory detected (${incompatible}). Back up and delete the data directory before restarting: ${dataDir}`,
-    );
-  }
-}
 
 export function initializeSchema(db: Database.Database): void {
   const workflowValues = WORKFLOW_STATUSES.map((value) => `'${value}'`).join(
@@ -313,15 +300,6 @@ export function initializeSchema(db: Database.Database): void {
       );
       CREATE INDEX IF NOT EXISTS idx_ops_created_at ON ops(created_at);
     `);
-
-  // Idempotent startup column addition for existing databases created before
-  // remote_tasks.title existed (same precedent as DROP TABLE IF EXISTS client_ops).
-  const remoteTasksColumns = db
-    .prepare("PRAGMA table_info(remote_tasks)")
-    .all() as Array<{ name: string }>;
-  if (!remoteTasksColumns.some((col) => col.name === "title")) {
-    db.exec("ALTER TABLE remote_tasks ADD COLUMN title TEXT");
-  }
 }
 
 /**

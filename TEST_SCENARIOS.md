@@ -223,7 +223,7 @@ spot gaps, and decide what still needs to be added without reading every spec.
     ACP rejection with two-receipt sequence), 3 (ordinary child → P send), and 6
     (`no_update`, `no_activity` via injected obligation clock, hard-delete
     `target_removed`), comparing normalized projections and masking only E7
-- `test/link-sync.test.ts`, `test/link-outbox.test.ts`, `test/collaboration-delivery.test.ts`, `test/legacy-database.test.ts`, and `test/idempotency-conformance.test.ts`
+- `test/link-sync.test.ts`, `test/link-outbox.test.ts`, `test/collaboration-delivery.test.ts`, and `test/idempotency-conformance.test.ts`
   - `LinkSyncOwner`, `LinkSyncHubConsumer`, `LinkSyncHubPusher` (`202`, `401`/`403`
     credential failure, authenticated `400`/`409`, receipt link fault), post-commit
     `onOutboxCommitted`, creation title snapshot, deleted-source late receipt,
@@ -263,8 +263,6 @@ spot gaps, and decide what still needs to be added without reading every spec.
     persistence, and `ops.complete` failure keeping `pending` (`409 op_aborted`)
     without ever returning success
 - `test/http-ops-idempotency.test.ts` and `test/remote-lifecycle-idempotency.test.ts`
-  - fresh DB omits `client_ops`; a database that still carries `client_ops`
-    is refused without modification
   - unified HTTP `ops` replay across opted-in routes (permission, prompt with
     raw `clientOpId` echo, cancel, ingress, `DELETE /tokens/:name` `204` empty
     body, `share` `Cache-Control: no-store`, `push/subscribe` buffered body
@@ -893,7 +891,7 @@ spot gaps, and decide what still needs to be added without reading every spec.
   - value-only, idempotent model identity, regrouping stability, opaque values, and collision rejection
 
 - `test/config-model-persistence.test.ts`
-  - legacy identity migration, stale-snapshot normalization, and stable repeated writes/reopen
+  - a previously encoded model value is not rewritten on read, stale-snapshot normalization, and stable repeated writes/reopen
 
 - `test/field-block.test.ts`
   - `formatFieldBlock` keeps the caller's field order, emits values verbatim
@@ -981,7 +979,6 @@ spot gaps, and decide what still needs to be added without reading every spec.
   - the stored cwd form: pure string folding — `.` and repeated/trailing separators removed, `..` folded logically like `cd` (`a/link/..` is `a`), HOME expanded first, a relative `~/…` directory never turned into HOME shorthand, and idempotency over every case
 
 - `test/store.test.ts`
-  - a database whose `tasks.workflow_status` CHECK predates `waiting`, or whose `deliveries` CHECK still has `draining`, is refused at startup with the pre-1.0 reset message
   - task creation / deletion / updates
   - a stored cwd has no `.` and no `..`: `a/b/..` and `a/link/..` both become `a` (shell folding) and a reopen leaves them unchanged
   - config persistence, including clearing one column with `null` without touching the others
@@ -989,6 +986,7 @@ spot gaps, and decide what still needs to be added without reading every spec.
   - title persistence
   - unix-millisecond `last_active_at` for stable ordering
   - each database gets its own UUID Root, stable across reopen and agent keys; it keeps `parent_id = NULL`, preserves a renamed title, and is never adopted into a parent
+  - reopening a current database preserves tasks with ordinary `root-`-prefixed IDs and tasks bound to agent IDs no longer configured
   - `createTask` creates the Root on the first direct write when absent; omitted/null `parentId` attaches to the Root, and creation only ever produces the Root parentless (a delete may detach a collision survivor to `NULL`)
   - a second agent cannot attach another binding to the shared Root; ownership moves only through the replace path, and `ensureRootTask` is idempotent
   - ensure and rotate leave the Root anchor and cwd stable without ownership assertions
@@ -1004,11 +1002,6 @@ spot gaps, and decide what still needs to be added without reading every spec.
   - deleteEmptyTasks age gating
   - hasInterruptedTurn detection
   - startup performs no data migration
-
-- `test/schema-refusal.test.ts`
-  - old timestamp column declarations and legacy defaults are refused
-  - `idx_agent_sessions_task` and `tasks.brief` are refused
-  - refusal is read-only: `webagent.db` and any existing `webagent.db-wal` bytes are unchanged (SQLite may create/refresh a rebuildable `-shm` index for an uncheckpointed WAL)
 
 - `test/daemon.test.ts`
   - subcommand recognition
@@ -1445,10 +1438,7 @@ spot gaps, and decide what still needs to be added without reading every spec.
 
 - `test/config.test.ts`
   - multi-agent TOML parsing, `default_agent` membership, lenient root/nested tables, strict agent-entry keys
-  - rejects empty `agents`, empty `cmd`, invalid ids, unknown `default_agent`, and a leftover `agent_cmd` (before any startup side effect)
-- `test/legacy-database.test.ts`
-  - read-only refusal of tasks without the Root `workspace` names (including a pre-UUID literal `root` database) / command-path `agent_key`s with the database bytes and directory unchanged
-  - accepts a migrated DB (UUID Root, including a removed-but-valid agent id), ordinary prefix-shaped ids such as `root-forged` / `root-2f3a9c`, and a fresh DB
+  - rejects empty `agents`, empty `cmd`, invalid ids, and unknown `default_agent` (before any startup side effect)
 - `test/server-bootstrap.test.ts`
   - a missing default-agent binary still starts the service: nothing probes PATH at boot, so the failure is the first use's 503 rather than a startup warning
 

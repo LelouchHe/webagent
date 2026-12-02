@@ -6,7 +6,6 @@ import {
   installCommittedEventTracker,
   type CommittedEventTracker,
 } from "../event-egress.ts";
-import { assertNotLegacyDatabase } from "../legacy-database.ts";
 import {
   bindingsEqual,
   type BindingChange,
@@ -23,11 +22,7 @@ import { LinkApplyStore } from "./link-apply.ts";
 import { LinkOutboxStore } from "./link-outbox.ts";
 import { OpsStore } from "./ops.ts";
 import { RemoteRelationsStore } from "./remote-relations.ts";
-import {
-  assertSupportedSchema,
-  initializeSchema,
-  resolveRootIdentity,
-} from "./schema.ts";
+import { initializeSchema, resolveRootIdentity } from "./schema.ts";
 import { SharesStore } from "./shares.ts";
 import {
   TaskLifecycleStore,
@@ -97,10 +92,6 @@ export class Store {
 
   constructor(dataDir: string) {
     this.dataDir = dataDir;
-    // Refuse an old-format database via read-only preflight before any writable
-    // open (leaves webagent.db and any existing webagent.db-wal byte-identical;
-    // SQLite may create/refresh a rebuildable -shm index for an uncheckpointed WAL).
-    assertNotLegacyDatabase(dataDir);
     mkdirSync(dataDir, { recursive: true });
     this.db = new Database(join(dataDir, "webagent.db"));
     this.committedEvents = installCommittedEventTracker(this.db);
@@ -172,7 +163,6 @@ export class Store {
     try {
       this.db.pragma("journal_mode = WAL");
       this.db.pragma("foreign_keys = ON");
-      assertSupportedSchema(this.db, this.dataDir);
       initializeSchema(this.db);
       const root = resolveRootIdentity(this.db);
       this.remoteRelations.setHasExternalParents(root.hasExternalParents);

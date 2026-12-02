@@ -221,7 +221,11 @@ every configured edge, including any reverse edge.
    npm install --global --force "$WEBAGENT_PACKAGE_TGZ"
    ```
 
-3. On the **hub (caller)**, confirm each real credential source is updated. On
+3. If the release requires a database reset, follow the
+   [storage reset policy](../schema.md#pre-10-reset-policy) on both machines
+   before starting them. Keep the updated `auth.json` and credential sources.
+
+4. On the **hub (caller)**, confirm each real credential source is updated. On
    **both machines**, start the service, owner first. Then verify every edge
    from the caller and confirm the issuer exposes no `host`-scoped rows:
 
@@ -234,8 +238,9 @@ every configured edge, including any reverse edge.
    ```
 
 The `systemctl` examples are for systemd; use the platform's equivalent service
-commands. The link queue does not need to drain. Persisted entries continue
-from their original cursors after the same-name credential rotation.
+commands. Credential rotation alone does not require draining the link queue:
+persisted entries continue from their original cursors if the databases are
+retained. A database reset discards the queue and cursors.
 
 ## Three paths for every remote call
 
@@ -828,14 +833,11 @@ with separate `agentId` and tri-state `host` fields and fact-based idempotency
   the same execution path as a local create, atomic Task + real execution
   binding + creation anchor + `parent` relation).
 
-> **Atomic migration note (PR #97 → PR ②):** PR #97 inferred an external parent
-> for any non-local `parentId` without a wire flag. From PR ② onward, external
-> parent creation requires explicit `host: null` so ordinary creates whose
-> parent is missing return `404 task_not_routed` instead of silently creating an
-> orphaned external task. Hub and owner must switch together (same-version
-> cutover). In MCP `task_create`, omitting `host` or passing `null` continues to
-> mean "create locally on the parent's host", not REST's placement-suppression
-> `host: null`.
+External parent creation requires an explicit `host: null`, so an ordinary
+create whose parent is missing returns `404 task_not_routed` instead of creating
+an orphaned external task. In MCP `task_create`, omitting `host` or passing
+`null` means "create locally on the parent's host", not REST's
+placement-suppression `host: null`.
 
 ```text
  host omitted: create next to the parent (T on owner)

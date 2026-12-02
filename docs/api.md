@@ -257,4 +257,4 @@ After a server or agent restart, WebAgent restores ACP sessions lazily without a
 
 ### Database Schema
 
-SQLite database at `{data_dir}/webagent.db` (WAL mode, `foreign_keys = ON`). See [Database Schema](schema.md) for the complete table reference and pre-1.0 schema refusal policy.
+SQLite database at `{data_dir}/webagent.db` (WAL mode, `foreign_keys = ON`). See [Database Schema](schema.md) for the complete table reference and pre-1.0 reset policy.

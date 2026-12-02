@@ -346,6 +346,11 @@ time. An entry without a "closing condition" is a wish, not an issue.
 
 ## Task lifecycle and storage
 
+- **Starting against an unsupported older database can change it before startup
+  fails.** Schema initialization can create a new table before a later
+  statement fails on an old table. Follow the [pre-1.0 reset policy](schema.md#pre-10-reset-policy)
+  before upgrading. *Closing:* define and enforce the supported storage
+  upgrade policy at 1.0.
 - **Task creation repeats input-shape validation.** `src/commands/lifecycle.ts`
   and `src/host/local/adapter.ts` both check basic fields such as `agentId` and
   the external `parentId`. *Closing:* revisit after the create path is

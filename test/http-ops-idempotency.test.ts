@@ -6,7 +6,7 @@ import net from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, it } from "node:test";
-import Database from "better-sqlite3";
+import type Database from "better-sqlite3";
 import { AgentRegistry } from "../src/agent-registry.ts";
 import { AuthStore } from "../src/auth-store.ts";
 import { ExecutionAuthority } from "../src/execution-authority.ts";
@@ -439,7 +439,7 @@ async function waitUntil(
   }
 }
 
-describe("HTTP ops idempotency, legacy client_ops removal, and fixed task create namespace", () => {
+describe("HTTP ops idempotency and fixed task create namespace", () => {
   const cleanupDirs: string[] = [];
   const openHarnesses: Harness[] = [];
 
@@ -456,65 +456,6 @@ describe("HTTP ops idempotency, legacy client_ops removal, and fixed task create
     while (cleanupDirs.length > 0) {
       rmSync(cleanupDirs.pop()!, { recursive: true, force: true });
     }
-  });
-
-  it("fresh DB has no client_ops table; an existing one refuses startup", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "webagent-legacy-ops-"));
-    cleanupDirs.push(dir);
-
-    // 1. Fresh DB has no client_ops table.
-    const freshStore = new Store(dir);
-    freshStore.ensureRootTask(dir);
-    freshStore.close();
-
-    const dbPath = join(dir, "webagent.db");
-    const dbCheck = new Database(dbPath);
-    const freshTable = dbCheck
-      .prepare(
-        "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'client_ops'",
-      )
-      .get();
-    assert.equal(
-      freshTable,
-      undefined,
-      "fresh DB must not create client_ops table",
-    );
-
-    // 2. Seed the retired table.
-    dbCheck.exec(`
-      CREATE TABLE client_ops (
-        task_id      TEXT NOT NULL,
-        client_op_id TEXT NOT NULL,
-        result_json  TEXT NOT NULL,
-        created_at   TEXT NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%f', 'now')),
-        PRIMARY KEY (task_id, client_op_id)
-      );
-    `);
-    const seededTable = dbCheck
-      .prepare(
-        "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'client_ops'",
-      )
-      .get();
-    assert.ok(seededTable, "legacy client_ops table should be seeded");
-    dbCheck.close();
-
-    assert.throws(
-      () => new Store(dir),
-      /Pre-1\.0 data directory detected .*legacy client_ops table/,
-    );
-    const dbAfter = new Database(dbPath, { readonly: true });
-    const tableAfter = dbAfter
-      .prepare(
-        "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'client_ops'",
-      )
-      .get();
-    dbAfter.close();
-
-    assert.deepEqual(
-      tableAfter,
-      seededTable,
-      "refusal must leave legacy client_ops in place",
-    );
   });
 
   it("replays opted-in routes byte-for-byte with headers and executes side effects once (including 204, Cache-Control, Root exit, and push/subscribe)", async () => {

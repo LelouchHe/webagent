@@ -3,8 +3,9 @@
 WebAgent persists state to a single SQLite database at `<data_dir>/webagent.db`
 (`better-sqlite3`, WAL journal mode). All tables are created by
 `src/store/schema.ts` `initializeSchema()`, which runs on every server start. This is
-not a compatibility migration layer: pre-1.0 data directories with an old
-schema must be backed up and removed before starting a new release.
+not a compatibility migration layer: before 1.0, a release that changes the
+schema says so in the changelog, and its data directory must be backed up and
+removed before starting it.
 
 Timestamps are stored as **INTEGER unix milliseconds**. Writers pass
 `Date.now()` explicitly; the `DEFAULT 0` in the DDL is a schema placeholder and
@@ -431,8 +432,7 @@ selection, etc.). Single-user model = single owner scope.
 One row naming this database's Root. Root identity is a fact of the database,
 not a constant: `Store` reads it at open and exposes it as `rootTaskId`. A fresh
 database records a new UUID here before its Root row exists (the row is created
-on first use). A database whose Root still has the pre-UUID literal id `root`
-predates this table and is refused at startup (see
+on first use). A database from before this table is not supported (see
 [Pre-1.0 reset policy](#pre-10-reset-policy)).
 
 | Column | Type | Notes |
@@ -542,47 +542,13 @@ reference fields. Stored rows are never normalized during startup.
 
 ## Pre-1.0 reset policy
 
-Schema changes before 1.0 are breaking changes. Store startup is not a
-compatibility layer: it asserts the current schema before writable setup and
-refuses an obsolete database without changing the original file. Operators
-must back up and reset their data directory.
-
-The assertion covers current timestamp declarations and `DEFAULT 0` values,
-column sets, the `tasks.workflow_status` CHECK, and the `deliveries` status
-CHECK. It explicitly refuses `tasks.brief`, the retired
-`idx_agent_sessions_task`, and `client_ops`. There are no startup DDL rebuilds,
-timestamp conversions, payload rewrites, or stored-model/cwd canonicalization
-passes.
-
-The single-Root data shape is a hard break. Startup refuses a pre-multi-agent
-database via a read-only preflight before any writable open (leaving
-`webagent.db` and any existing `webagent.db-wal` byte-identical; SQLite may
-create or refresh a rebuildable `-shm` index when reading an uncheckpointed
-WAL): tasks without the Root that `workspace`
-names (which includes a database whose Root still has the pre-UUID literal id
-`root`: Root identity became a per-database UUID as a declared breaking
-change, with no in-place rename), or
-`agent_sessions.agent_key` values that cannot be a configured agent id
-(command paths). The only upgrade path is an explicit reset: back up the data
-directory, remove the old database (or the whole data directory), and restart
-to create the single-Root schema. There is no in-place conversion, and startup
-never edits an old database.
-
-The peer-link schema is also a hard break. `remote_tasks.remote_host` is required
-for both `parent` and `child` rows. The read-only preflight rejects the old
-nullable-parent CHECK even when the old database contains zero `remote_tasks`
-rows, leaving `webagent.db` and `webagent.db-wal` byte-identical. Backup the
-data directory, remove the old database (or the whole data directory), and
-restart.
-
-The 5-category `outbox` CHECK relaxation (allowing `notice` with a null
-`delivery_id`) uses the same read-only preflight: a database whose `outbox`
-table still carries the 3-category CHECK is refused before any writable open,
-even when `outbox` is empty, leaving `webagent.db` and `webagent.db-wal`
-byte-identical. Migrate the database with an explicitly documented offline
-procedure or back up and reset.
-
----
+Schema changes before 1.0 are breaking changes. Startup does not check for or
+migrate old schemas; it can modify an incompatible database before failing.
+When the changelog calls for a reset, stop WebAgent, back up the data directory,
+and remove the old SQLite database and any `-wal` or `-shm` sidecars (or reset the
+whole data directory) before starting the new release. Startup then creates the
+current schema. There are no startup DDL rebuilds, timestamp conversions,
+payload rewrites, or stored-value canonicalization passes.
 
 ## Schema Coverage Test
 

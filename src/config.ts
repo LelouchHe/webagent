@@ -259,18 +259,6 @@ export function loadConfigFromPath(configPath: string | null): Config {
     console.log("[config] no --config provided, using defaults");
   }
 
-  // Refuse the pre-multi-agent shape explicitly. A strict object would also
-  // reject this key, but a silent strip or a generic "unknown key" is worse
-  // than naming the replacement. This runs before any startup side effect.
-  if (Object.hasOwn(raw, "agent_cmd")) {
-    console.error(
-      "[config] `agent_cmd` is no longer supported. Define at least one " +
-        '[agents.<id>] table with `cmd = "..."` and set `default_agent` to its id. ' +
-        "See docs/configuration.md.",
-    );
-    process.exit(1);
-  }
-
   const result = ConfigSchema.safeParse(raw);
   if (!result.success) {
     console.error("[config] validation error:", result.error.format());
