@@ -127,11 +127,13 @@ spot gaps, and decide what still needs to be added without reading every spec.
     edges (`{ id, title, host }`, no `workflowStatus`, zero downstream
     requests), external `parentId` on detail only when no local parent, and
     `parentAgentId` omitted for external parents
-- `test/remote-task-command.test.ts` (PR ③/④ browser `@` remote neighborhood, relative `@host` status bar and `/switch`, `/exit` parent fallback + lost-200 recovery, and bare `+`/`/new` unit tests)
-  - hub `@` includes remote child placeholders (`R1`) while `/switch` stays
-    local-only, and same-name local/remote siblings disambiguate by id in fill,
-    intermediate path segments, Tab expansion, and Enter while keeping titles
-    for display
+- `test/remote-task-command.test.ts` (PR ③/④ browser `@` remote neighborhood, parent-relative `@host` status bar, hub-relative `/switch` `agent@host:cwd` row coordinates, placement-201 parent refresh, `/exit` parent fallback + 404/5xx-unknown recovery, and bare `+`/`/new` unit tests)
+  - hub `@` and `/switch` include remote child placeholders (`R1`); `/switch`
+    uses one hub-relative `agent@host:cwd` coordinate (remote placeholders
+    always show `@host` with `agentId`/`cwd` from the creation record and empty
+    time cell; local rows never show `@host`), and same-name local/remote
+    siblings disambiguate by id in fill, intermediate path segments, Tab
+    expansion, and Enter while keeping titles for display
   - remote task `@` builds candidates from fresh detail `children` via one
     shared loader (archived-list failure never blocks detail fallback), supports
     `@..` to detail `parentId`, `@../` siblings from parent detail `children`,

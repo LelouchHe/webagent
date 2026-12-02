@@ -119,7 +119,7 @@ All paths, query parameters, request/response schemas, and status codes are auth
 
 ### Tasks and Execution
 
-- `GET /api/v1/tasks` — list active or archived (`?archived=true`) tasks from local storage only (zero remote calls), optional `?source=` / `?agent=` filter; direct remote child placeholders (`RemoteChildTaskSummary`) are constructed from local child edges and local known titles.
+- `GET /api/v1/tasks` — list active or archived (`?archived=true`) tasks from local storage only (zero remote calls), optional `?source=` / `?agent=` filter; direct remote child placeholders (`RemoteChildTaskSummary`) are constructed from local child edges, local known titles, and the hub's `"Created task"` creation record (`agentId`, `cwd`).
 - `POST /api/v1/tasks` — create a task with tri-state `host` and task-id addressing on `parentId`:
   - `host` omitted: address `parentId` to its owning service `N` and create locally on `N` (omitted/`null` `parentId` targets local Root; missing `parentId` anywhere returns `404 task_not_routed` with zero writes; local tombstone returns `400`).
   - `host: "<name>"`: address `parentId` to its owning service `N`, then `N` places the child on its neighbor `<name>` by sending `{ …, host: null }` without `X-WebAgent-Parents`; only `N` records the child edge.

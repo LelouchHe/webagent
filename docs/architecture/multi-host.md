@@ -807,11 +807,13 @@ reclassified as external. The `host: null` external branch starts ACP eagerly
 and rechecks that the parent id is still absent from local facts inside the same
 transaction that inserts the Task, real execution binding, creation anchor, and
 `parent` relation. It requires a bare explicit agent and does not inherit config
-from an external parent. Create-only timeout budgets are nested outside-in:
-placement per-attempt (`20s`) × total attempts (`3`) < routing hop create budget
-(`70s`) < browser create budget (`80s`). Replays check the surviving Task,
-external parent id, authenticated name, and agent. `POST /api/v1/tasks` remains
-fact-idempotent and bypasses the generic `ops` table.
+from an external parent. Create-only timeout budgets are nested outside-in and
+include credential preparation (`2 × 5s = 10s` per hop): H credential prep
+(`10s`) + N credential prep (`10s`) + placement per-attempt (`20s`) × total
+attempts (`3`) = `80s` < routing hop create budget (`90s`, timer starts before
+credential prep) < browser create budget (`100s`). Replays check the surviving
+Task, external parent id, authenticated name, and agent. `POST /api/v1/tasks`
+remains fact-idempotent and bypasses the generic `ops` table.
 
 After a `201` from placement, `N` records its symmetric `child` row through a
 caller-generation fence and writes the same `Created task` row as a local
@@ -825,9 +827,10 @@ cleaning up only what it created.
 
 - **REST `GET /api/v1/tasks` and `?archived=true` read local storage only**
   (zero outbound remote calls). For listed local parents, the hub constructs
-  `RemoteChildTaskSummary` placeholders (`{ id, host, parentId, title }`)
-  directly from local `remote_tasks` `child` edges and local known titles
-  (`null` if unknown). Owner-side renames of a task with an external parent
+  `RemoteChildTaskSummary` placeholders (`{ id, host, parentId, title, agentId, cwd }`)
+  directly from local `remote_tasks` `child` edges, local known titles
+  (`null` if unknown), and the hub's existing `"Created task"` creation record
+  (`agentId` and `cwd`, nullable). Owner-side renames of a task with an external parent
   atomically enqueue an ordered `relation(child_title)` fact over link; the hub
   updates `remote_tasks.title` in the same `applyLinkFeedOperation` transaction
   as the cursor, and all hub consumers read through `getRemoteChildTitle`
@@ -846,8 +849,8 @@ cleaning up only what it created.
   facts, so it converges like the edge itself.
   For remote tasks viewed in the browser, `@` navigation reads
   `GET /api/v1/tasks/:id` `children` and `parentId` directly while `/switch`
-  lists hub-local tasks plus remote child placeholders with relative `@host`
-  labels (see [SSE relay](#sse-relay)).
+  lists hub-local tasks plus remote child placeholders using hub-relative
+  `agent@host:cwd` row coordinates (see [SSE relay](#sse-relay)).
 - **MCP `task_list` is unchanged:** it includes the hub's local family plus its
   direct remote children marked by `host`, reading live `GET /api/v1/tasks/:id/status`
   in parallel under one shared ~2-second deadline and reporting
@@ -1306,11 +1309,13 @@ A first connect (startup or a newly created edge) disconnects nobody.
   local remote child edges `{ id, title, host }` with zero downstream requests)
   and falls back `parentId` to the external parent id when there is no local
   parent. Host display follows the agent display rule (no badge, no new
-  header): the status bar shows `@host` on the cwd coordinate only when the
-  viewed task's host differs from its parent's (taken from the parent's detail
-  `children[]` or hub list placeholder); `/switch` lists hub-local tasks plus
-  hub remote child placeholders (empty cwd and last-activity cells) and labels a
-  row with `@host` only when its host differs from the current task's; `@`
+  header): the status bar stays parent-relative and shows `@host` on the cwd
+  coordinate only when the viewed task's host differs from its parent's (taken
+  from the parent's detail `children[]` or hub list placeholder); `/switch`
+  lists hub-local tasks plus hub remote child placeholders (empty last-activity
+  cell) with one hub-relative `agent@host:cwd` row coordinate (remote
+  placeholders always show `@host`, local rows never do; `agent` uses the
+  current-task baseline and `cwd` comes from the hub's creation record); `@`
   candidates show no host and placeholder rows leave the status column empty. In
   `@` navigation, a task in the hub list uses the local list plus remote child
   placeholders; any other
@@ -1366,7 +1371,7 @@ Two rules follow from it:
 | UI `agent@host` create address | Yes |
 | Task-id addressing (`X-WebAgent-Parents`) & cross-host D3 REST commands (including remote rename) | Yes |
 | Tri-state `host` create (parent-routed, neighbor placement, `host: null` direct) | Yes |
-| Remote create | Yes, eager ACP start, shared in-flight occupation, fact-idempotent by op id, nested create-only timeouts (`20s × 3 < 70s < 80s`) |
+| Remote create | Yes, eager ACP start, shared in-flight occupation, fact-idempotent by op id, nested create-only timeouts with credential prep (`10s + 10s + 20s × 3 < 90s < 100s`) |
 | REST local-only `GET /tasks` placeholders & MCP live `task_list` `/status` | Yes |
 | Remote `task_query` / `task_read` | Yes, cold owner history |
 | Remote `task_send` | Yes, bidirectional link outbox (P → R1 and R1 → P ordinary messages); queued locally, receipts update state |
@@ -1376,7 +1381,7 @@ Two rules follow from it:
 | Restart and reconnect | Yes, from durable cursors; no full catch-up |
 | Remote cancel | Yes, REST via D2 addressing (verbatim `X-Client-Op-Id`), MCP `task_cancel` via single-hop fenced request |
 | Remote delete, title sync, and archive boundary | Yes, direct remote `DELETE` forwarded raw (owner emits `child_left`), synchronous children-first parent DELETE, owner `relation(child_title)` title sync stored on `remote_tasks.title`, hub archive preserves live remote child edges; remote `archive`/`unarchive` return `409 remote_unsupported` |
-| Relative `@host` display | Yes, status bar `@host` relative to parent, `/switch` includes hub remote placeholders with relative `@host`, `@` candidates omit host |
+| Host display (`@host`) | Yes, status bar `@host` relative to parent, `/switch` hub-relative `agent@host:cwd` for remote placeholders and local rows, `@` candidates omit host |
 | Remote agent directory (`agent_list` / `agent_get` with on-demand probe) | Yes, one-attempt requests; cold owner agents probed via `POST /agents/:id/probe` |
 | SSE relay, detail `children`, & browser `@` remote navigation | Yes, per-edge ticket SSE relay (`X-WebAgent-Parents`), scoped push, connect-time ancestor recovery, detail `children` + external `parentId`, `@` remote neighborhood, bare `+`/`/new` |
 | Server-side search | No |
