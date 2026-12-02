@@ -93,22 +93,24 @@ export const ConfigSelectChoiceSchema = z.object({
 });
 export type ConfigSelectChoice = z.infer<typeof ConfigSelectChoiceSchema>;
 
-export const ConfigSelectOptionSchema = z.strictObject({
+export const ConfigSelectOptionSchema = z.object({
   type: z.literal("select").optional(),
   id: z.string(),
   name: z.string(),
   category: z.string().nullable().optional(),
   currentValue: z.string(),
   options: z.array(ConfigSelectChoiceSchema),
+  description: z.string().nullable().optional(),
 });
 export type ConfigSelectOption = z.infer<typeof ConfigSelectOptionSchema>;
 
-export const ConfigBooleanOptionSchema = z.strictObject({
+export const ConfigBooleanOptionSchema = z.object({
   type: z.literal("boolean"),
   id: z.string(),
   name: z.string(),
   category: z.string().nullable().optional(),
   currentValue: z.boolean(),
+  description: z.string().nullable().optional(),
 });
 export type ConfigBooleanOption = z.infer<typeof ConfigBooleanOptionSchema>;
 

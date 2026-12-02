@@ -118,6 +118,65 @@ describe("host connection helpers", () => {
     });
   });
 
+  it("accepts a create 201 whose configOptions carry ACP description and unknown fields [behavior proof]", async () => {
+    // ACP SessionConfigOption allows `description` and `_meta`, and agents
+    // (e.g. pi-acp) send them. The owner relays the agent's options as-is, so
+    // the caller must not reject a complete create over extra option fields.
+    const connection = new HostConnection(
+      { url: "http://owner.example", token: "wat_host" },
+      {
+        fetch: async () =>
+          Response.json(
+            {
+              id: "remote-child",
+              cwd: "/work",
+              cwdDisplay: "~/work",
+              parentId: null,
+              parentAgentId: null,
+              agentId: "pi",
+              title: "Child",
+              model: null,
+              thinking: null,
+              workflowStatus: "idle",
+              source: "agent",
+              configOptions: [
+                {
+                  type: "select",
+                  id: "model",
+                  category: "model",
+                  name: "Model",
+                  description: "Select the model for this session",
+                  currentValue: "m1",
+                  options: [{ value: "m1", name: "M1", description: null }],
+                  _meta: { vendor: "x" },
+                },
+                {
+                  type: "boolean",
+                  id: "fast",
+                  name: "Fast",
+                  description: null,
+                  currentValue: false,
+                  _meta: null,
+                },
+              ],
+              agentCommands: { epoch: "remote", revision: 0, commands: [] },
+            },
+            { status: 201 },
+          ),
+      },
+    );
+
+    const outcome = await connection.createTask({
+      opId: "op-create-acp-fields",
+      agentId: "pi",
+      parentId: "local-parent",
+      title: "Child",
+      source: "agent",
+    });
+
+    assert.equal(outcome.kind, "success");
+  });
+
   it("rejects a complete create 201 whose parentId is not null [behavior proof]", async () => {
     const connection = new HostConnection(
       { url: "http://owner.example", token: "wat_host" },

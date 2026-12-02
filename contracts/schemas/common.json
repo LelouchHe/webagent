@@ -115,7 +115,7 @@
     },
     "ConfigSelectOption": {
       "type": "object",
-      "additionalProperties": false,
+      "additionalProperties": true,
       "required": ["id", "name", "currentValue", "options"],
       "properties": {
         "type": {
@@ -138,12 +138,15 @@
           "items": {
             "$ref": "#/$defs/ConfigSelectChoice"
           }
+        },
+        "description": {
+          "type": ["string", "null"]
         }
       }
     },
     "ConfigBooleanOption": {
       "type": "object",
-      "additionalProperties": false,
+      "additionalProperties": true,
       "required": ["type", "id", "name", "currentValue"],
       "properties": {
         "type": {
@@ -160,6 +163,9 @@
         },
         "currentValue": {
           "type": "boolean"
+        },
+        "description": {
+          "type": ["string", "null"]
         }
       }
     },

@@ -68,6 +68,7 @@ WebAgent exposes a **REST + SSE** API for managing durable agent tasks, sending 
 | Read side effects | All `GET` routes are pure reads by default and never start a cold agent process. Pass `?warm=1` on `GET /api/v1/tasks/:id` or `GET /api/v1/tasks/:id/snapshot` to warm the task's execution asynchronously in the background (`task_runtime_warmed` arrives over SSE when ready). |
 | Async execution | `POST /api/v1/tasks/:id/prompt`, `/bash`, `/compact`, and collaboration `/messages` return `202 Accepted` immediately; results stream via SSE and persist to `events`. |
 | Malformed URLs | `400` `{ "error": "Invalid URL encoding" }`; malformed JSON or schema-invalid write bodies return `400`. |
+| Schema strictness | WebAgent's own DTOs are closed (`additionalProperties: false`). Objects relayed from the agent as ACP data (config options and their choices) are open: they declare the ACP fields WebAgent reads and accept the rest, so a peer validating an owner's response never rejects valid ACP that a local client would accept. |
 
 ### Timestamps
 
