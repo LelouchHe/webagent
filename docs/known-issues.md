@@ -183,10 +183,17 @@ time. An entry without a "closing condition" is a wish, not an issue.
   direct child addressed directly on the hub returns the local handler's `404`
   instead of `409 remote_unsupported` (preserving local idempotent replay and
   preventing stale cascade deletes from triggering global searches). Attachment
-  uploads/downloads (`404`/`401`), share links (`404`), inbox consumption
-  (materializes on the hub with defaults), and file viewer (reads hub local
-  paths) are deferred out of the MVP task core. *Closing:* implement the
-  contract-12 follow-up slices.
+  uploads/downloads (`404`/`401`) and share links (`404`) are deferred out of
+  the MVP task core. *Closing:* implement the contract-12 follow-up slices.
+- **Two browser actions on a remote task silently act on the hub instead of
+  failing.** The file viewer request carries only a path, so opening a path
+  from a remote task's output reads that path on the hub's local filesystem.
+  Opening the Inbox while viewing a remote task uses the current task as the
+  inheritance source; the hub cannot resolve it, so it creates a hub-local task
+  with default settings and consumes the message there. Neither returns an
+  error. *Closing:* the contract-12 file viewer slice (signed `taskId` context
+  routed to the owner) and inbox inheritance slice; scheduled after the first
+  multi-host release.
 - **Self-pointing `[hosts.<name>]` aliases are a configuration error.** Because
   a service has no global instance identity, configuring a host alias that
   points back to the same service causes `host: "<self>"` create placement to
