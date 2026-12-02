@@ -379,12 +379,11 @@ export function splitDisplayPath(cwd: string): {
 } {
   const drive = cwd.match(/^[A-Za-z]:[\\/]/)?.[0];
   if (drive) return { prefix: drive, tail: cwd.slice(drive.length) };
-  // A coordinate keeps its `<agent>:` glued to whatever root follows, so only
-  // the part after the root can be truncated. Without this the whole
-  // `agent:~/repo`, `agent:C:/repo`, or `agent:~` would land in the
-  // ellipsising tail and take the agent and its colon with it.
-  const coordinate = /^([a-z0-9][a-z0-9-]*):(.*)$/u.exec(cwd);
-  if (coordinate) {
+  // A coordinate keeps its `<agent>:` / `@<host>:` / `<agent>@<host>:` glued to
+  // whatever root follows, so only the part after the root can be truncated.
+  const coordinate =
+    /^((?:[a-z0-9][a-z0-9-]*)?(?:@[A-Za-z0-9._-]+)?):(.*)$/u.exec(cwd);
+  if (coordinate?.[1]) {
     const inner = splitDisplayPath(coordinate[2]);
     return { prefix: `${coordinate[1]}:${inner.prefix}`, tail: inner.tail };
   }
@@ -414,21 +413,30 @@ export function splitDisplayPath(cwd: string): {
  * tell what the coordinate is being compared against.
  */
 function statusCwdField(cwd: string): { text: string; title: string } {
-  const agent = state.taskAgentId;
-  if (agent === null || agent === "") return { text: cwd, title: cwd };
-  // The reference is the parent's binding; until it is settled there is
-  // nothing to compare against, so no coordinate is drawn.
+  // The reference is the parent's binding (and relative host); until it is
+  // settled there is nothing to compare against, so no coordinate is drawn.
   if (!isParentResolved(state.taskId)) return { text: cwd, title: cwd };
   const parent = parentOf(state.taskId);
+  const host = parent?.host ?? null;
+  const agent = state.taskAgentId;
   const reference = parent?.agentId ?? getDefaultAgentId();
-  if (reference === null || reference === agent) {
+  const showAgent =
+    agent !== null && agent !== "" && reference !== null && reference !== agent;
+  if (!showAgent && host === null) {
     return { text: cwd, title: cwd };
   }
-  const title =
-    parent?.agentId != null
-      ? `This task runs on ${agent}; its parent runs on ${parent.agentId}`
-      : `This task runs on ${agent}; the default agent is ${reference}`;
-  return { text: `${agent}:${cwd}`, title };
+  const hostPart = host !== null ? `@${host}` : "";
+  const coord = showAgent ? `${agent}${hostPart}` : hostPart;
+  let title: string;
+  if (showAgent) {
+    title =
+      parent?.agentId != null
+        ? `This task runs on ${coord}; its parent runs on ${parent.agentId}`
+        : `This task runs on ${coord}; the default agent is ${reference}`;
+  } else {
+    title = `This task runs on @${host}`;
+  }
+  return { text: `${coord}:${cwd}`, title };
 }
 
 export function updateStatusBar() {
@@ -749,7 +757,18 @@ export function requestBootstrapTask(): void {
   void createNewTaskRequest({ bootstrap: true });
 }
 
-export async function createNewTaskRequest({
+export function activationForCreatedTask(
+  task: Record<string, unknown>,
+  parentId: string | null | undefined,
+  agentId: string | null | undefined,
+): Record<string, unknown> {
+  if (task.parentId === null && parentId && agentId?.includes("@")) {
+    return { ...task, parentId, parentAgentId: undefined };
+  }
+  return task;
+}
+
+async function createNewTaskRequest({
   cwd,
   parentId = state.taskId,
   agentId,
@@ -800,7 +819,7 @@ export async function createNewTaskRequest({
     }
     confirmedNewTaskOps.delete(clientOpId);
     finishNewTaskRequest();
-    createdTaskActivator(task);
+    createdTaskActivator(activationForCreatedTask(task, parentId, agentId));
     return true;
   } catch (err) {
     if (confirmedNewTaskOps.delete(clientOpId)) return true;

@@ -30,10 +30,12 @@ import { HTTP_STATUS } from "../../src/http-status.ts";
 import { applyTaskListSnapshot, resetTaskRefMarks } from "./task-ref-marks.ts";
 import type { LiveSource, LiveState } from "./live-source.ts";
 
-/** The confirmed parent of a task, with its binding when known. */
+/** The confirmed parent of a task, with its binding and relative host when known. */
 export interface ParentBinding {
   parentId: string;
   agentId: string | null;
+  /** Non-null only when the viewed task is its parent's remote child edge. */
+  host: string | null;
 }
 
 /** The current task's parent, in every state it can be in. */
@@ -46,6 +48,7 @@ type ParentRef =
       status: "known";
       parentId: string;
       agentId: string | null;
+      host: string | null;
     };
 
 /** Active or archived hub task list together with remote child placeholder rows. */
@@ -237,6 +240,7 @@ function settleHint(taskId: string, hint: ParentHint): ParentRef {
         status: "known",
         parentId: hint.parentId,
         agentId: hint.agentId ?? null,
+        host: null,
       };
 }
 
@@ -260,7 +264,22 @@ export function parentOf(taskId: string | null): ParentBinding | null {
   if (taskId === null || parentRef === null) return null;
   if (parentRef.taskId !== taskId) return null;
   if (parentRef.status !== "known") return null;
-  return { parentId: parentRef.parentId, agentId: parentRef.agentId };
+  return {
+    parentId: parentRef.parentId,
+    agentId: parentRef.agentId,
+    host: parentRef.host,
+  };
+}
+
+/**
+ * The viewed task's host relative to its parent (or the hub remote placeholder
+ * list when viewed directly), or null for hub-local / same-host tasks.
+ */
+export function currentTaskHost(taskId: string | null): string | null {
+  const fromParent = parentOf(taskId)?.host ?? null;
+  if (fromParent !== null) return fromParent;
+  if (taskId === null) return null;
+  return displayRemote.find((r) => r.id === taskId)?.host ?? null;
 }
 
 /**
@@ -292,7 +311,8 @@ function observeFact(taskId: string, agentId: string | null): void {
   if (ref?.taskId !== viewedTaskId) return;
   if (ref.status === "unknown" || ref.status === "none") return;
   if (taskId !== ref.parentId) return;
-  parentRef = { ...ref, status: "known", agentId };
+  const host = ref.status === "known" ? ref.host : null;
+  parentRef = { ...ref, status: "known", agentId, host };
   notifyChange();
 }
 
@@ -317,6 +337,20 @@ export function entryAgentLabel(
   if (!listLoaded) return null;
   if (currentAgentId === null) return entryAgentId;
   return entryAgentId === currentAgentId ? null : entryAgentId;
+}
+
+/**
+ * Entry-level host baseline for a task row: `@<host>` when the row carries a
+ * host that differs from the current task's host, or null otherwise. Rows
+ * without a host state none.
+ */
+export function entryHostLabel(
+  entryHost: string | null | undefined,
+  currentHost: string | null,
+): string | null {
+  if (!entryHost) return null;
+  if (!listLoaded) return null;
+  return entryHost === currentHost ? null : `@${entryHost}`;
 }
 
 /** A hint can complete an unresolved reference on a re-announced task. */
@@ -369,6 +403,19 @@ async function resolveParentFromTaskDetail(
   }
 }
 
+function resolveChildHost(
+  ownerTaskId: string,
+  parentId: string,
+  children?: readonly { id: string; host?: string }[],
+): string | null {
+  const childEntry = children?.find((c) => c.id === ownerTaskId);
+  if (childEntry?.host) return childEntry.host;
+  return (
+    displayRemote.find((r) => r.id === ownerTaskId && r.parentId === parentId)
+      ?.host ?? null
+  );
+}
+
 /** Owned detail read for one parent's binding. */
 async function resolveParentFromDetail(
   ownerGeneration: number,
@@ -391,6 +438,7 @@ async function resolveParentFromDetail(
       status: "known",
       parentId,
       agentId: task.agentId ?? null,
+      host: resolveChildHost(ownerTaskId, parentId, task.children),
     };
     notifyChange();
   } catch (err) {
@@ -411,6 +459,7 @@ async function resolveParentFromDetail(
         status: "known",
         parentId,
         agentId: null,
+        host: resolveChildHost(ownerTaskId, parentId),
       };
       notifyChange();
     }

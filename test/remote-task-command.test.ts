@@ -322,7 +322,7 @@ describe("PR ③: browser @ navigation on hub & remote tasks and bare create", (
     }
   }
 
-  it("includes R1 remote child placeholder in hub @ candidates while keeping /switch local-only", async () => {
+  it("includes R1 remote child placeholder in hub @ candidates and /switch", async () => {
     state.taskId = "p-hub";
     state.taskCwd = "/hub/work";
     topology.setCurrentTask("p-hub", { parentId: "root-hub", agentId: "mock" });
@@ -339,11 +339,11 @@ describe("PR ③: browser @ navigation on hub & remote tasks and bare create", (
     await taskCommand.executeTaskCommand("@R1Title");
     assert.deepEqual(switchedTo, ["r1-owner"]);
 
-    // /switch remains local-only (does NOT include R1Title placeholder)
-    await openMenuAndWait("/switch ", "HubSibling");
+    // /switch includes R1Title placeholder with @owner coordinate
+    await openMenuAndWait("/switch ", "R1Title");
     const switchRows = menuRows();
     assert.ok(switchRows.includes("HubSibling"));
-    assert.ok(!switchRows.includes("R1Title"));
+    assert.ok(switchRows.includes("R1Title"));
   });
 
   it("navigates remote R1 children, @.., siblings, and absolute / from hub Root despite remote archived=true", async () => {
@@ -660,6 +660,7 @@ describe("PR ③: browser @ navigation on hub & remote tasks and bare create", (
     assert.deepEqual(topology.parentOf("r1-codex"), {
       parentId: "p-codex",
       agentId: "codex",
+      host: null,
     });
 
     const cwdEl = dom.statusBar.querySelector(
