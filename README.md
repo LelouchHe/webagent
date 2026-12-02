@@ -150,7 +150,7 @@ entry, server, and multi-host parts fit together.
 | **[Task Manual](docs/task-manual.md)**                  | Principles for using Tasks effectively                                 |
 | **[Task Examples](docs/task-examples.md)**              | Short examples of direct work, delegation, handoff, and coordination     |
 | **[Task MCP Control Plane](docs/task-mcp.md)**          | Task tools, compact history, capability scope, and provider-schema compatibility |
-| **[Multi-host](docs/architecture/multi-host.md)**      | Host layer scope, `TaskOps` port, connections, and planned local / remote execution |
+| **[Multi-host](docs/architecture/multi-host.md)**      | Host links, task-id addressing, SSE relay, and differences from local execution |
 | **[Task Obligations](docs/task-obligations.md)**        | Directed-dispatch accounts: opening, statuses, reminders, and notices |
 | **[Task Lifecycle](docs/task-lifecycle.md)**            | Task states, the transitions between them, and what each one keeps or drops |
 | **[Vocabulary](docs/vocabulary.md)**                    | Task vs ACP session naming, and the storage, API, and UI vocabulary contract |
@@ -168,4 +168,5 @@ entry, server, and multi-host parts fit together.
 | **[Database Schema](docs/schema.md)**                   | SQLite tables, indexes, FK policy, cascade/lifecycle rules, reset policy     |
 | **[Development](docs/development.md)**                  | Building from source, dev mode, testing, publishing                            |
 | **[Implementation Invariants](docs/implementation-invariants.md)** | Runtime, security, protocol, frontend, browser, and platform constraints |
+| **[Known Issues](docs/known-issues.md)**                | Deferred defects, known limits, trip-wires, and accepted trade-offs           |
 | **[Auto-Start on Boot](docs/autostart.md)**             | launchd, systemd, crontab, Windows Task Scheduler                              |

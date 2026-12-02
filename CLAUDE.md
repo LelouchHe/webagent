@@ -89,29 +89,13 @@ The full list, with rationale, is in
 
 ## References
 
-Read only the section a task needs.
-
-| Topic | Reference |
-|---|---|
-| Architecture overview and principles | [`docs/architecture/README.md`](./docs/architecture/README.md) |
-| Server layers, modules, request paths | [`docs/architecture/server.md`](./docs/architecture/server.md) |
-| Runtime, security, protocol, frontend invariants | [`docs/implementation-invariants.md`](./docs/implementation-invariants.md) |
-| REST/SSE behavior | [`docs/api.md`](./docs/api.md) |
-| Frontend lifecycle and reconciliation | [`docs/architecture/client.md`](./docs/architecture/client.md) |
-| Agent-facing MCP tools | [`docs/task-mcp.md`](./docs/task-mcp.md) |
-| Multi-host: addressing, link, SSE relay, differences from local | [`docs/architecture/multi-host.md`](./docs/architecture/multi-host.md) |
-| Slash menu framework | [`docs/slash-menu.md`](./docs/slash-menu.md) |
-| ACP surface and agent compatibility | [`docs/acp.md`](./docs/acp.md) |
-| Uploads, attachments, signed URLs | [`docs/uploads.md`](./docs/uploads.md) |
-| Directed-dispatch obligations | [`docs/task-obligations.md`](./docs/task-obligations.md) |
-| Task states and transitions | [`docs/task-lifecycle.md`](./docs/task-lifecycle.md) |
-| Vocabulary | [`docs/vocabulary.md`](./docs/vocabulary.md) |
-| Security model and CSP | [`docs/security.md`](./docs/security.md) |
-| Streaming render performance | [`docs/performance.md`](./docs/performance.md) |
-| Database schema and reset policy | [`docs/schema.md`](./docs/schema.md) |
-| Configuration | [`docs/configuration.md`](./docs/configuration.md) |
-| Development, testing, publishing | [`docs/development.md`](./docs/development.md) |
-| Known issues, limits, and accepted trade-offs | [`docs/known-issues.md`](./docs/known-issues.md) |
+The documentation index is the "Documentation" table in
+[`README.md`](./README.md#documentation); read only the section a task needs.
+Before changing code, know the full invariant list
+([`docs/implementation-invariants.md`](./docs/implementation-invariants.md)),
+the accepted limits ([`docs/known-issues.md`](./docs/known-issues.md)), and, for
+cross-host work, the "Differences from local" table in
+[`docs/architecture/multi-host.md`](./docs/architecture/multi-host.md).
 
 ## Verification
 
