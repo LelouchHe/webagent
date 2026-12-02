@@ -93,7 +93,7 @@
         }
       }
     },
-    "LinkRelationData": {
+    "LinkChildLeftRelationData": {
       "type": "object",
       "additionalProperties": true,
       "required": ["kind", "parentTaskId", "childTaskId", "accountOpen"],
@@ -111,6 +111,32 @@
           "type": "boolean"
         }
       }
+    },
+    "LinkChildTitleRelationData": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["kind", "parentTaskId", "childTaskId", "title"],
+      "properties": {
+        "kind": {
+          "const": "child_title"
+        },
+        "parentTaskId": {
+          "type": "string"
+        },
+        "childTaskId": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "LinkRelationData": {
+      "oneOf": [
+        { "$ref": "#/$defs/LinkChildLeftRelationData" },
+        { "$ref": "#/$defs/LinkChildTitleRelationData" }
+      ]
     },
     "LinkMessageEnvelope": {
       "type": "object",

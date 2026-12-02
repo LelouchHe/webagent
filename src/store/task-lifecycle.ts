@@ -596,6 +596,32 @@ export class TaskLifecycleStore {
     return { failedDeliveryIds };
   }
 
+  updateTaskTitle(id: string, title: string): void {
+    this.store.writeOutbox(() => {
+      this.store.db
+        .prepare("UPDATE tasks SET title = ? WHERE id = ?")
+        .run(title, id);
+      const externalParent = this.remoteRelations.getExternalParentLink(id);
+      if (externalParent) {
+        const data: LinkRelationData = {
+          kind: "child_title",
+          parentTaskId: externalParent.remote_task_id,
+          childTaskId: id,
+          title,
+        };
+        this.linkOutbox.enqueueOutboxInTransaction({
+          entryId: randomUUID(),
+          remoteRole: "parent",
+          remoteHost: externalParent.remote_host,
+          category: "relation",
+          dataJson: stringifyLinkData(data),
+          deliveryId: null,
+          createdAt: Date.now(),
+        });
+      }
+    });
+  }
+
   private enqueueChildLeftInTransaction(
     externalParent: DeletedExternalParent,
     childTaskId: string,

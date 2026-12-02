@@ -540,7 +540,7 @@ export class Store {
   }
 
   updateTaskTitle(id: string, title: string) {
-    this.tasks.updateTaskTitle(id, title);
+    this.taskLifecycle.updateTaskTitle(id, title);
   }
 
   updateTaskWorkflowStatus(id: string, status: WorkflowStatus) {

@@ -64,7 +64,8 @@ export function initializeSchema(db: Database.Database): void {
         local_task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
         remote_task_id TEXT NOT NULL,
         remote_role TEXT NOT NULL CHECK (remote_role IN ('parent', 'child')),
-        remote_host TEXT NOT NULL
+        remote_host TEXT NOT NULL,
+        title TEXT
       );
       CREATE UNIQUE INDEX IF NOT EXISTS remote_tasks_one_parent
         ON remote_tasks(local_task_id)
@@ -312,6 +313,15 @@ export function initializeSchema(db: Database.Database): void {
       );
       CREATE INDEX IF NOT EXISTS idx_ops_created_at ON ops(created_at);
     `);
+
+  // Idempotent startup column addition for existing databases created before
+  // remote_tasks.title existed (same precedent as DROP TABLE IF EXISTS client_ops).
+  const remoteTasksColumns = db
+    .prepare("PRAGMA table_info(remote_tasks)")
+    .all() as Array<{ name: string }>;
+  if (!remoteTasksColumns.some((col) => col.name === "title")) {
+    db.exec("ALTER TABLE remote_tasks ADD COLUMN title TEXT");
+  }
 }
 
 /**

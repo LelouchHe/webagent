@@ -42,12 +42,30 @@ export const LinkNoticeDataSchema = z.object({
 });
 export type LinkNoticeData = z.infer<typeof LinkNoticeDataSchema>;
 
-export const LinkRelationDataSchema = z.object({
+export const LinkChildLeftRelationDataSchema = z.object({
   kind: z.literal("child_left"),
   parentTaskId: z.string(),
   childTaskId: z.string(),
   accountOpen: z.boolean(),
 });
+export type LinkChildLeftRelationData = z.infer<
+  typeof LinkChildLeftRelationDataSchema
+>;
+
+export const LinkChildTitleRelationDataSchema = z.object({
+  kind: z.literal("child_title"),
+  parentTaskId: z.string(),
+  childTaskId: z.string(),
+  title: z.string().min(1),
+});
+export type LinkChildTitleRelationData = z.infer<
+  typeof LinkChildTitleRelationDataSchema
+>;
+
+export const LinkRelationDataSchema = z.union([
+  LinkChildLeftRelationDataSchema,
+  LinkChildTitleRelationDataSchema,
+]);
 export type LinkRelationData = z.infer<typeof LinkRelationDataSchema>;
 
 export const LinkMessageEnvelopeSchema = z.object({

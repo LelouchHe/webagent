@@ -342,12 +342,24 @@ export function createTaskHost(deps: {
         }
         const taskCreated = buildCreatedMessage(result, remoteHost);
         if (taskCreated) {
-          store.recordRemoteChild(localParentId, result.task.id, remoteHost, {
-            data: taskCreated.data,
-            fromRef: caller.kind === "agent" ? "agent" : "user",
-          });
+          store.recordRemoteChild(
+            localParentId,
+            result.task.id,
+            remoteHost,
+            {
+              data: taskCreated.data,
+              fromRef: caller.kind === "agent" ? "agent" : "user",
+            },
+            result.task.title,
+          );
         } else {
-          store.recordRemoteChild(localParentId, result.task.id, remoteHost);
+          store.recordRemoteChild(
+            localParentId,
+            result.task.id,
+            remoteHost,
+            undefined,
+            result.task.title,
+          );
         }
       } catch (error) {
         throw new TaskRemoteCreatePartialSuccessError(
