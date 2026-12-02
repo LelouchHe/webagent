@@ -16,6 +16,11 @@ npm start             # start on port 6800
 npm run dev           # port 6801, esbuild watch + server auto-restart on file changes
 ```
 
+Outside dev mode, a frontend-only change needs `npm run build`: the server reads
+generated assets on each request and content hashes invalidate caches. A backend
+change needs the server process restarted through the environment's service
+workflow.
+
 ## Testing
 
 ```bash
