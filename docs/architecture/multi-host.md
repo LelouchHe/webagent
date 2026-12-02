@@ -119,18 +119,18 @@ REST routes follow one ownership rule:
   placement), and the router reuses `parentId` to locate `N`.
 
 ```text
- Browser ──GET /api/v1/files/list?path=/x&at=T&host=X──▶ Hub
-   │
-   ├─ Stage 1: locate N via `at=T`
-   │    T not local ─▶ forward unchanged URL with X-WebAgent-Parents
-   │    T local (this instance is N), or no `at` ─▶ Stage 2
-   │
-   └─ Stage 2: on N
+ Browser --GET /api/v1/files/list?path=/x&at=T&host=X--> Hub
+   |
+   +- Stage 1: locate N via `at=T`
+   |    T not local -> forward unchanged URL with X-WebAgent-Parents
+   |    T local (this instance is N), or no `at` -> Stage 2
+   |
+   \- Stage 2: on N
         strip `at` and `host` from URL (keep remaining params)
-        no `host`    ─▶ local handler
+        no `host` -> local handler
         `host=X`:
-          X not in N's [hosts.*] ─▶ 400 host_not_configured
-          otherwise ─▶ forward GET <stripped URL> to X (no X-WebAgent-Parents)
+          X not in N's [hosts.*] -> 400 host_not_configured
+          otherwise -> forward GET <stripped URL> to X (no X-WebAgent-Parents)
                        return status, Content-Type, Cache-Control, raw body verbatim
 ```
 

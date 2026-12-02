@@ -135,7 +135,7 @@ Commands with submenus (`/model`, `/mode`, `/think`, `/notify`, `/switch`, `/cle
 | `/log [level]`        | Set local log level (`off`, `debug`, `info`, `warn`, `error`, `reset`). Log records render inline as system messages.         |
 | `/plan [show\|hide\|toggle]`  | Toggle, show, or hide the current pinned plan panel                                                                           |
 | `/cancel`             | Cancel current response                                                                                                       |
-| `/clear [cwd]`        | Clear current context while keeping task history, optionally in another cwd (model/think inherited)                 |
+| `/clear [agent:][cwd]` | Clear current context while keeping task history, optionally in another cwd or on another local agent (relative paths resolve against the current task's cwd; model/think inherited when agent is unchanged) |
 | `/compact`            | Summarize the current conversation; the visible history stays and the next message continues with a compacted context         |
 | `/reset`              | Reset local frontend state for this device (keeps login token)                                                                |
 | `/switch <title\|id>` | Switch task (match by title or ID prefix)                                                                                  |

@@ -311,6 +311,14 @@ time. An entry without a "closing condition" is a wish, not an issue.
   gateway error. *Closing:* a real topology combining reverse links with a
   branched task tree; distinguish a located-target result internally without
   changing public status codes or error codes.
+- **Cross-host `/new` does not re-check source liveness after the directory
+  probe.** Same-machine explicit-agent `/new` never re-checked source liveness
+  after its probe either. If another client deletes the launching task while the
+  probe is pending, the view resets and the create request is then rejected.
+  Kept intentionally for "Remote equals local" parity and the request budget
+  pinned by `test/e2e/agent-labels.spec.ts`. *Closing:* observed in real use;
+  defer the destructive reset until create succeeds, for both local and remote
+  `/new`.
 
 ## Permission and turn lifecycle
 
