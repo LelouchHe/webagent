@@ -138,70 +138,37 @@ export function buildLocalNeighborhood(
   return { map, current, absoluteRoot, relativeOnly: false };
 }
 
-export function buildRemoteNeighborhood(
+function buildRemoteNeighborhood(
   currentDetail: TaskDetail,
-  parentDetail: TaskDetail | null,
+  ancestors: readonly TaskDetail[],
 ): TaskNeighborhood {
   const map = new Map<string, TaskNode>();
-  const currentNode: TaskNode = {
-    id: currentDetail.id,
-    title: currentDetail.title,
-    cwd: currentDetail.cwd ?? "",
-    cwdDisplay: currentDetail.cwdDisplay,
-    workflowStatus: currentDetail.workflowStatus,
-    parentId: currentDetail.parentId,
-    children: [],
-  };
-  map.set(currentNode.id, currentNode);
-
-  for (const child of currentDetail.children) {
-    if (map.has(child.id)) continue;
-    const childNode = nodeFromDetailChild(child, currentDetail.id);
-    map.set(childNode.id, childNode);
-    currentNode.children.push(childNode);
+  const details = [currentDetail, ...ancestors];
+  for (const detail of details) {
+    map.set(detail.id, {
+      id: detail.id,
+      title: detail.title,
+      cwd: detail.cwd ?? "",
+      cwdDisplay: detail.cwdDisplay,
+      workflowStatus: detail.workflowStatus,
+      parentId: detail.parentId,
+      children: [],
+    });
   }
-
-  if (currentDetail.parentId !== null) {
-    const parentNode: TaskNode = parentDetail
-      ? {
-          id: parentDetail.id,
-          title: parentDetail.title,
-          cwd: parentDetail.cwd ?? "",
-          cwdDisplay: parentDetail.cwdDisplay,
-          workflowStatus: parentDetail.workflowStatus,
-          parentId: parentDetail.parentId,
-          children: [],
-        }
-      : {
-          id: currentDetail.parentId,
-          title: null,
-          cwd: "",
-          parentId: null,
-          children: [],
-        };
-    map.set(parentNode.id, parentNode);
-    if (parentDetail) {
-      let sawCurrent = false;
-      for (const sibling of parentDetail.children) {
-        if (sibling.id === currentNode.id) {
-          parentNode.children.push(currentNode);
-          sawCurrent = true;
-          continue;
-        }
-        if (map.has(sibling.id)) continue;
-        const siblingNode = nodeFromDetailChild(sibling, parentNode.id);
-        map.set(siblingNode.id, siblingNode);
-        parentNode.children.push(siblingNode);
+  for (const detail of details) {
+    for (const child of detail.children) {
+      if (!map.has(child.id)) {
+        map.set(child.id, nodeFromDetailChild(child, detail.id));
       }
-      if (!sawCurrent) parentNode.children.push(currentNode);
-    } else {
-      parentNode.children.push(currentNode);
     }
+  }
+  for (const node of map.values()) {
+    if (node.parentId) map.get(node.parentId)?.children.push(node);
   }
 
   return {
     map,
-    current: currentNode,
+    current: map.get(currentDetail.id),
     absoluteRoot: undefined,
     relativeOnly: true,
   };
@@ -261,15 +228,32 @@ export function formatNodeTargetPath(
   if (!neighborhood.relativeOnly) {
     return taskNodePath(node, neighborhood.map);
   }
-  const current = neighborhood.current;
-  if (!current) return quoteShellWord(node.id);
-  if (node.id === current.id) return ".";
-  if (node.parentId === current.id) {
-    return quoteShellWord(taskNodeSegment(node, neighborhood.map));
+  const { map } = neighborhood;
+  const parentOf = (entry: TaskNode): TaskNode | undefined =>
+    entry.parentId === null ? undefined : map.get(entry.parentId);
+  const depth = new Map<string, number>();
+  for (
+    let ancestor = neighborhood.current;
+    ancestor;
+    ancestor = parentOf(ancestor)
+  ) {
+    if (depth.has(ancestor.id)) break;
+    depth.set(ancestor.id, depth.size);
   }
-  if (current.parentId !== null && node.id === current.parentId) return "..";
-  if (current.parentId !== null && node.parentId === current.parentId) {
-    return `../${quoteShellWord(taskNodeSegment(node, neighborhood.map))}`;
+  const suffix: string[] = [];
+  for (
+    let target: TaskNode | undefined = node;
+    target;
+    target = parentOf(target)
+  ) {
+    const up = depth.get(target.id);
+    if (up !== undefined) {
+      return (
+        [...Array<string>(up).fill(".."), ...suffix.reverse()].join("/") || "."
+      );
+    }
+    if (suffix.length >= map.size) break;
+    suffix.push(quoteShellWord(taskNodeSegment(target, map)));
   }
   return quoteShellWord(node.id);
 }
@@ -365,6 +349,8 @@ const EMPTY_REMOTE_NEIGHBORHOOD: TaskNeighborhood = {
 
 async function fetchRemoteNeighborhood(
   currentId: string,
+  path: TaskPath,
+  includeBrowseParent = false,
 ): Promise<TaskNeighborhood> {
   let currentDetail: TaskDetail;
   try {
@@ -375,19 +361,35 @@ async function fetchRemoteNeighborhood(
     return EMPTY_REMOTE_NEIGHBORHOOD;
   }
 
-  let parentDetail: TaskDetail | null = null;
-  if (currentDetail.parentId !== null) {
+  let depth = 0;
+  let ancestorCount = 1;
+  for (const segment of path.segments) {
+    if (segment === "..") depth--;
+    else if (segment !== ".") depth++;
+    ancestorCount = Math.max(ancestorCount, -depth);
+  }
+  if (includeBrowseParent) ancestorCount = Math.max(ancestorCount, 1 - depth);
+
+  const ancestors: TaskDetail[] = [];
+  const seen = new Set([currentId]);
+  let parentId = currentDetail.parentId;
+  while (
+    parentId !== null &&
+    ancestors.length < ancestorCount &&
+    !seen.has(parentId)
+  ) {
     try {
-      const rawParent: unknown = await api.getTask(currentDetail.parentId);
-      if (isTaskDetailShape(rawParent)) {
-        parentDetail = rawParent;
-      }
+      const parent: unknown = await api.getTask(parentId);
+      if (!isTaskDetailShape(parent) || parent.id !== parentId) break;
+      ancestors.push(parent);
+      seen.add(parentId);
+      parentId = parent.parentId;
     } catch {
-      parentDetail = null;
+      break;
     }
   }
 
-  return buildRemoteNeighborhood(currentDetail, parentDetail);
+  return buildRemoteNeighborhood(currentDetail, ancestors);
 }
 
 function containsLocalTask(tree: TaskTreeData, taskId: string): boolean {
@@ -430,7 +432,7 @@ async function tryLoadArchivedTree(): Promise<TaskTreeData | null> {
  */
 export async function loadTaskNeighborhood(
   currentId: string | null,
-  absolute: boolean,
+  path: TaskPath,
 ): Promise<TaskNeighborhood> {
   if (currentId === null) {
     return buildLocalNeighborhood(null, await loadTaskTree());
@@ -444,10 +446,10 @@ export async function loadTaskNeighborhood(
     if (containsLocalTask(activeTree, currentId)) {
       return buildLocalNeighborhood(currentId, activeTree);
     }
-    if (absolute) {
+    if (path.absolute) {
       return buildLocalNeighborhood(null, activeTree);
     }
-    return fetchRemoteNeighborhood(currentId);
+    return fetchRemoteNeighborhood(currentId, path);
   }
   const activeTree = await loadTaskTree();
   if (containsLocalTask(activeTree, currentId)) {
@@ -457,10 +459,10 @@ export async function loadTaskNeighborhood(
   if (archivedTree && containsLocalTask(archivedTree, currentId)) {
     return buildLocalNeighborhood(currentId, archivedTree);
   }
-  if (absolute) {
+  if (path.absolute) {
     return buildLocalNeighborhood(null, activeTree);
   }
-  return fetchRemoteNeighborhood(currentId);
+  return fetchRemoteNeighborhood(currentId, path);
 }
 
 /**
@@ -473,8 +475,9 @@ export async function loadTaskNeighborhood(
  */
 export function createNeighborhoodSource(
   currentId: string | null,
-  absolute: boolean,
+  path: TaskPath,
 ): LiveSource<TaskNeighborhood> {
+  const { absolute } = path;
   if (currentId === null) {
     return deriveLive(taskTreeSource, (tree) =>
       buildLocalNeighborhood(null, tree),
@@ -551,7 +554,9 @@ export function createNeighborhoodSource(
             secondaryState.kind === "miss" ||
             (!startArchived && secondaryState.kind === "error");
           if (secondaryDoneWithoutMatch && detailSource === null) {
-            detailSource = onceSource(() => fetchRemoteNeighborhood(currentId));
+            detailSource = onceSource(() =>
+              fetchRemoteNeighborhood(currentId, path, true),
+            );
             stopDetail = detailSource.watch(handleChange);
           }
         }

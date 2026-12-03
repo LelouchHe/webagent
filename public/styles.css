@@ -1034,6 +1034,10 @@ body {
 #slash-menu.active {
   display: block;
 }
+.slash-menu-rows {
+  width: max-content;
+  min-width: 100%;
+}
 
 .slash-item {
   padding: 6px 6px;
@@ -1042,8 +1046,6 @@ body {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  width: max-content;
-  min-width: 100%;
   box-sizing: border-box;
 }
 .slash-item:hover,
@@ -1120,6 +1122,9 @@ body {
 .slash-placeholder.selected {
   background: transparent;
   cursor: default;
+}
+.slash-item.slash-multiline-primary .slash-primary {
+  white-space: pre;
 }
 
 /* Read-only file viewer */

@@ -556,6 +556,78 @@ describe("contract-15 unified coordinate input component", () => {
     );
   });
 
+  it("reports unknown host coordinates without probing or creating a local path", async () => {
+    globalThis.fetch = (async (input: any, init?: any) => {
+      const url = typeof input === "string" ? input : String(input);
+      calls.push({ url, init });
+      const { pathname, searchParams } = new URL(url, "http://localhost");
+      if (pathname === "/api/v1/hosts") {
+        return json([
+          {
+            name: "peer",
+            url: "http://peer",
+            state: "connected",
+            since: "2026-01-01T00:00:00Z",
+          },
+        ]);
+      }
+      if (pathname === "/api/v1/agents") {
+        return json({ defaultAgentId: "hub-pi", agents: [{ id: "hub-pi" }] });
+      }
+      // The local path exists, so falling back would be able to create a Task.
+      if (pathname === "/api/v1/files/info") {
+        return json({
+          path: searchParams.get("path"),
+          kind: "dir",
+          name: "local",
+          size: 0,
+          mtime: 1,
+        });
+      }
+      if (pathname === "/api/v1/files/list") {
+        return json({
+          path: searchParams.get("path"),
+          entries: [{ name: "pkg", kind: "dir", size: null, mtime: 1 }],
+        });
+      }
+      if (pathname === "/api/v1/tasks" && init?.method === "POST") {
+        return json({ id: "local-child", cwd: "/hub/work/hub-pi@peeer:" }, 201);
+      }
+      return json([]);
+    }) as typeof fetch;
+
+    const error = 'Host "peeer" is not configured';
+    dom.input.value = "/new hub-pi@peeer:";
+    commands.updateSlashMenu();
+    await settle();
+    assert.ok(menuRows().some((row) => row.primary === error));
+
+    await slashCommands.submitCreateField("hub-pi@peeer:");
+    assert.ok(messages().some((message) => message.includes(error)));
+    dom.messages.innerHTML = "";
+    await taskCommand.executeTaskCommand("+child @peeer:");
+    assert.ok(messages().some((message) => message.includes(error)));
+    assert.ok(
+      calls.every(
+        ({ url, init }) =>
+          !url.includes("/files/") &&
+          !url.includes("/recent-paths") &&
+          !url.includes("host=peeer") &&
+          init?.method !== "POST",
+      ),
+    );
+
+    await taskCommand.executeTaskCommand("+child ./hub-pi@peeer:");
+    const post = calls.find(({ init }) => init?.method === "POST");
+    assert.ok(post);
+    assert.equal(JSON.parse(post.init.body).cwd, "/hub/work/hub-pi@peeer:");
+
+    dom.input.value = "/new @scope/pkg";
+    commands.updateSlashMenu();
+    await settle();
+    assert.ok(menuRows().some((row) => row.primary === "pkg"));
+  });
+
   it("switches target host live in open menu without leaking source cwd or hub recents, and flags missing agent on peer [behavior proof]", async () => {
     globalThis.fetch = (async (input: any, init?: any) => {
       const url = typeof input === "string" ? input : String(input);

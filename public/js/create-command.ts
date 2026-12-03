@@ -99,16 +99,24 @@ export function parsePartialHostCoordinate(
   if (atIdx === -1) return null;
   const agentPart = trimmed.slice(0, atIdx);
   const hostQuery = trimmed.slice(atIdx + 1);
-  if (hostQuery.includes("@")) return null;
+  if (hostQuery && !AGENT_ID_PATTERN.test(hostQuery)) return null;
   if (agentPart !== "" && !AGENT_ID_PATTERN.test(agentPart)) return null;
   return { agentId: agentPart || null, hostQuery };
 }
 
-/**
- * Whether a raw coordinate field has a plausible `<agent>:` or `<agent>@<host>:`
- * prefix that requires N's agents or hosts to disambiguate from a plain path.
- * Plain paths like `/work/release:old` or `C:/repo` return `"none"`.
- */
+function parseHostPrefix(
+  prefix: string,
+): { agentId: string | null; host: string } | null {
+  const at = prefix.indexOf("@");
+  if (at === -1) return null;
+  const agentId = prefix.slice(0, at);
+  const host = prefix.slice(at + 1);
+  if (!AGENT_ID_PATTERN.test(host)) return null;
+  if (agentId && !AGENT_ID_PATTERN.test(agentId)) return null;
+  return { agentId: agentId || null, host };
+}
+
+/** Which owner directory a coordinate needs, if any. */
 export function coordinateLookupNeed(
   rawRemainder: string,
 ): "none" | "agents" | "hosts" {
@@ -117,21 +125,15 @@ export function coordinateLookupNeed(
   const colon = token.text.indexOf(":");
   if (colon === -1) return "none";
   const prefix = token.text.slice(0, colon);
-  const atIdx = prefix.indexOf("@");
-  if (atIdx !== -1) {
-    const agentPart = prefix.slice(0, atIdx);
-    const hostPart = prefix.slice(atIdx + 1);
-    if (
-      hostPart.length > 0 &&
-      !hostPart.includes("@") &&
-      !hostPart.includes("/") &&
-      (agentPart === "" || AGENT_ID_PATTERN.test(agentPart))
-    ) {
-      return "hosts";
-    }
-    return "none";
-  }
+  if (parseHostPrefix(prefix)) return "hosts";
   return AGENT_ID_PATTERN.test(prefix) ? "agents" : "none";
+}
+
+export function unconfiguredHostError(
+  host: string,
+  ownerHosts: readonly string[],
+): string | null {
+  return ownerHosts.includes(host) ? null : `Host "${host}" is not configured`;
 }
 
 /**
@@ -169,16 +171,14 @@ function firstToken(
  *
  * A colon is the only marker:
  * - `./` always parses as a path.
- * - With `@` before `:`, `<host>` must be in `hosts` and `<agent>` (if
- *   present) must match the agent id format; existence on the target host is
- *   checked against that host's directory.
+ * - With `@` before `:`, a valid host and optional agent id form a coordinate.
+ *   Configuration is checked separately, without falling back to a path.
  * - Without `@`, `<agent>` must name a configured agent in `agents`.
  * - Anything else is a plain path.
  */
 export function parseCoordinate(
   rawRemainder: string,
   agents: readonly string[],
-  hosts: readonly string[] = [],
 ): ParsedCoordinate {
   const token = firstToken(rawRemainder);
   if (!token) return { agentId: null, host: null, cwd: rawRemainder };
@@ -189,23 +189,8 @@ export function parseCoordinate(
   if (colon === -1) return { agentId: null, host: null, cwd: rawRemainder };
   const candidate = token.text.slice(0, colon);
   const cwd = rawRemainder.slice(token.start + colon + 1);
-  const atIdx = candidate.indexOf("@");
-  if (atIdx !== -1) {
-    const agentPart = candidate.slice(0, atIdx);
-    const hostPart = candidate.slice(atIdx + 1);
-    if (
-      !hostPart.includes("@") &&
-      hosts.includes(hostPart) &&
-      (agentPart === "" || AGENT_ID_PATTERN.test(agentPart))
-    ) {
-      return {
-        agentId: agentPart || null,
-        host: hostPart,
-        cwd,
-      };
-    }
-    return { agentId: null, host: null, cwd: rawRemainder };
-  }
+  const target = parseHostPrefix(candidate);
+  if (target) return { ...target, cwd };
   if (!agents.includes(candidate)) {
     return { agentId: null, host: null, cwd: rawRemainder };
   }
@@ -228,9 +213,8 @@ export function parseCoordinate(
 export function previewCreateCwd(
   rawRemainder: string,
   agents: readonly string[],
-  hosts: readonly string[] = [],
 ): string {
-  const coordinate = parseCoordinate(rawRemainder, agents, hosts);
+  const coordinate = parseCoordinate(rawRemainder, agents);
   if (coordinate.host !== null) {
     const prefix = `${coordinate.agentId ?? ""}@${coordinate.host}:`;
     const trimmed = coordinate.cwd.trim();

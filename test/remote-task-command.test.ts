@@ -447,13 +447,41 @@ describe("PR ③: browser @ navigation on hub & remote tasks and bare create", (
     assert.ok(menuRows().includes(".."));
     assert.ok(menuRows().includes("ChainLeaf"));
 
+    assert.equal(detailReadCounts.get("p-hub") ?? 0, 0);
+    await openMenuAndWait("@..", "OwnerSub");
+    assert.ok(menuRows().includes(".."), "R1's parent is another level up");
+    assert.ok((detailReadCounts.get("p-hub") ?? 0) > 0);
+    assert.equal(detailReadCounts.get("root-hub") ?? 0, 0);
+
+    for (const key of ["ArrowDown", "Tab"]) {
+      commands.handleSlashMenuKey(
+        new window.KeyboardEvent("keydown", { key, cancelable: true }),
+      );
+    }
+    assert.equal(dom.input.value, "@../..");
+    assert.deepEqual(switchedTo, []);
+    await taskCommand.executeTaskCommand(dom.input.value);
+    assert.deepEqual(switchedTo, ["p-hub"]);
+    state.taskId = "r2-owner2";
+    topology.setCurrentTask("r2-owner2", {
+      parentId: "r1-owner",
+      agentId: "mock",
+    });
+    topology.setViewedTaskArchived("r2-owner2", true);
+    await taskCommand.executeTaskCommand("@../.. do not send");
+    assert.deepEqual(switchedTo, ["p-hub"]);
+    assert.match(dom.messages.textContent, /is navigation/);
+
+    await openMenuAndWait("@../..", "(parent unavailable)");
+    assert.ok(menuRows().includes(".. (parent unavailable)"));
+
     // Sibling of R2 comes from R1's detail children (OwnerSub)
     await openMenuAndWait("@../", "OwnerSub");
     assert.ok(menuRows().includes("OwnerSub"));
 
     // @.. from R2 opens R1 on owner
     await taskCommand.executeTaskCommand("@..");
-    assert.deepEqual(switchedTo, ["r1-owner"]);
+    assert.deepEqual(switchedTo, ["p-hub", "r1-owner"]);
 
     // Restore viewed task to r2-owner2 before entering ChainLeaf
     state.taskId = "r2-owner2";
@@ -465,7 +493,7 @@ describe("PR ③: browser @ navigation on hub & remote tasks and bare create", (
 
     // Enter on direct child ChainLeaf opens r2-leaf
     await taskCommand.executeTaskCommand("@ChainLeaf");
-    assert.deepEqual(switchedTo, ["r1-owner", "r2-leaf"]);
+    assert.deepEqual(switchedTo, ["p-hub", "r1-owner", "r2-leaf"]);
   });
 
   it("skips hub cwd probe for bare + and bare /new on a remote task with an owner-only cwd, while + <path> still probes", async () => {

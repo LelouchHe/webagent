@@ -19,6 +19,7 @@ import {
   parsePartialHostCoordinate,
   previewCreateCwd,
   previewValue,
+  unconfiguredHostError,
   validateCrossHostPath,
   type ParsedCoordinate,
 } from "./create-command.ts";
@@ -34,6 +35,7 @@ import {
 import type { Candidate } from "./slash-tree.ts";
 import { state } from "./state.ts";
 import {
+  CLEAR_HOST_UNSUPPORTED_ERROR,
   resolveTargetHostAgent,
   targetAddress,
   type CoordinateMode,
@@ -247,12 +249,11 @@ export interface CoordinateMenuOptions {
 function buildActionRow(
   opts: CoordinateMenuOptions,
   ownerAgents: readonly string[],
-  ownerHosts: readonly string[],
 ): Candidate | null {
   const trimmed = opts.rawField.trim();
   if (opts.mode === "clear" && !trimmed) return null;
   const atSuffix = trimmed
-    ? ` at ${previewValue(previewCreateCwd(trimmed, ownerAgents, ownerHosts))}`
+    ? ` at ${previewValue(previewCreateCwd(trimmed, ownerAgents))}`
     : "";
   const verb =
     opts.mode === "clear"
@@ -297,6 +298,17 @@ function placeholderRow(primary: string): Candidate {
 
 function separatorRow(): Candidate {
   return { spec: { primary: "" }, prefix: "", kind: "separator" };
+}
+
+function hostSelectionError(
+  host: string | null,
+  hostsState: LiveState<api.HostStatusEntry[]> | null,
+  ownerHosts: readonly string[],
+): string | null {
+  if (host === null) return null;
+  if (hostsState === null) return CLEAR_HOST_UNSUPPORTED_ERROR;
+  if (isLiveError(hostsState)) return hostsState.error;
+  return unconfiguredHostError(host, ownerHosts);
 }
 
 function settledHostWarningRow(
@@ -564,7 +576,7 @@ export function buildCoordinateMenuCandidates(
     const ownerHosts = hostEntries.map((h) => h.name);
 
     const out: Candidate[] = [];
-    const actionRow = buildActionRow(opts, ownerAgents, ownerHosts);
+    const actionRow = buildActionRow(opts, ownerAgents);
     if (actionRow) out.push(actionRow);
 
     const partialHost = allowHost
@@ -588,7 +600,7 @@ export function buildCoordinateMenuCandidates(
       }
     }
 
-    // Wait for disambiguating metadata before choosing the path source so a
+    // Wait for owner metadata before choosing the path source so a
     // pasted `@peer:/repo/` or `agent:/repo/` never lists files on the owner.
     const need = coordinateLookupNeed(opts.rawField);
     if (
@@ -606,7 +618,12 @@ export function buildCoordinateMenuCandidates(
       );
     }
 
-    const coord = parseCoordinate(opts.rawField, ownerAgents, ownerHosts);
+    const coord = parseCoordinate(opts.rawField, ownerAgents);
+    const error = hostSelectionError(coord.host, hostsState, ownerHosts);
+    if (error) {
+      releasePathWatch();
+      return [...out, placeholderRow(error)];
+    }
     const coordPrefix =
       coord.host !== null
         ? `${coord.agentId ?? ""}@${coord.host}:`
@@ -619,9 +636,7 @@ export function buildCoordinateMenuCandidates(
         : opts.rawField.trim();
 
     const probeState =
-      allowHost && coord.host !== null
-        ? ensureHostProbe(coord.host).read()
-        : null;
+      coord.host !== null ? ensureHostProbe(coord.host).read() : null;
 
     const rowsState = ensurePathSource(coord, coordPrefix, pathInput).read();
     return appendPathAndHint(

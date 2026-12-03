@@ -101,7 +101,7 @@ All frontend source lives in `public/js/*.ts`. esbuild bundles it into a content
 | **`create-command.ts`**    | Coordinate grammar and path rules: `agent@host:cwd` parsing, cwd resolution and probe, cross-host path validation, preview, failure rescue | `parseCoordinate()`, `resolveCreateCwd()`, `validateCrossHostPath()`, `agentRescueCommand()` |
 | **`coordinate-input.ts`**  | The one coordinate menu shared by `+` / `/new` / `/clear`: action row, host rows, recent-path then live-directory rows, hint and warnings, all read from the target machine | `buildCoordinateMenuCandidates()` |
 | **`coordinate-submit.ts`** | The one submit pipeline behind that menu: captured submission context, generation fences, owner/target addressing, target agent check, path precheck | `captureSubmissionContext()`, `resolveCoordinateSubmission()`, `targetAddress()` |
-| **`agent-hint.ts`**        | The menus' one-line agent hint (non-selectable): configured agents and the coordinate syntax once    | `agentHintRow()`                                                                                 |
+| **`agent-hint.ts`**        | Non-selectable coordinate hint: configured agents and hosts on separate lines                       | `agentHintRow()`                                                                                 |
 
 The remaining modules, by area:
 
@@ -539,15 +539,12 @@ taking no `@host`.
   `@host`, `X` with `@X`. Without a current task, `at` is omitted and the hub
   is `N`: it answers itself, or forwards to `X` when `host=X` is given. See "Endpoint ownership and two-stage machine addressing" in
   [multi-host.md](./multi-host.md).
-- **The colon is the only marker.** `<agent>:` is a coordinate when the agent
-  is configured on `N`; `<agent>@<host>:` when the agent id is valid and the
-  host is configured on `N`. Anything else is a path; `./` escapes a literal
-  directory that looks like a coordinate. A host coordinate stays a coordinate
-  even if `X` lacks the agent: that is checked on `X`'s directory and refused,
-  never retried as a path. Ids match
-  exactly. `N`'s directory is awaited only when the first token has the shape
-  of an agent or host prefix; unambiguous plain paths never wait (a plausible
-  prefix may still turn out to be a path after the lookup).
+- **The colon marks a coordinate.** `<agent>:` is a coordinate when the agent
+  is configured on `N`. `<agent>@<host>:` and `@<host>:` with
+  well-formed IDs are host coordinates even if the host is not configured.
+  An unknown host or an agent missing on that host is an error, never a path
+  fallback. Other forms such as `@scope/pkg` are paths; prefix a directory
+  that looks like a coordinate with `./` to treat it as a literal path.
 - **Agents are never inherited by name across hosts.** `@<host>:` sends `X`'s
   `defaultAgentId` explicitly (a remote create requires an explicit agent).
   Same-named agents on two machines are not assumed to be the same agent.
@@ -567,8 +564,8 @@ taking no `@host`.
     current cwd.
 - **`/clear` has no host.** It shows no host hint or completion. On submit, a
   first token shaped `@<host-id>` is rejected before any probe ("use /new
-  agent@host:"); `@scope/pkg` stays a path. A typed `agent@X:` is recognised
-  through `N`'s host directory and rejected the same way. Changing a task's
+  agent@host:"); `@scope/pkg` stays a path. A typed `agent@X:` is rejected the
+  same way without a directory lookup. Changing a task's
   machine would be task migration.
 - **The suffix has one fidelity boundary.** `parseCoordinate` returns the text
   after the colon byte for byte (spaces, TABs, backslashes); leading and
@@ -600,9 +597,10 @@ Agents are typed, paths and hosts are completed.
   labelled with whether it has the typed agent, e.g.
   `webagent2 (no copilot · has: pi)`, or `unreachable`.
 - **The hint.** A non-selectable bottom row lists `N`'s agents (when at least
-  two are configured) and, for `/new` and `+`, `N`'s hosts, with the syntax
-  once. It is not shown once the field is a settled coordinate or while paths
-  are loading.
+  two are configured) and, for `/new` and `+`, `N`'s hosts on a separate line
+  with an `<agent>@host:` example. Like other menu rows, long lines scroll
+  horizontally. The hint is not shown once the field is a settled coordinate
+  or while paths are loading.
 - **Warnings.** After `@<host>:` a warning row reports, even while paths load:
   `X` unreachable, `X` lacks the named agent, `X` has no default agent (only
   when no agent was named), or a non-empty path that is not absolute or

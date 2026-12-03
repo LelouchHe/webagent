@@ -1,27 +1,14 @@
-// The menu's one-line agent hint.
-//
-// Agents are a small closed set with short, typeable ids; paths are an open set
-// that must be completed. So the menus never offer agent rows — they end with
-// one non-selectable line that names the configured agents and shows the
-// coordinate syntax once. It only explains how to type; it never ranks or
-// annotates availability (whether an agent starts is decided when it is used).
-
 import { parseCoordinate } from "./create-command.ts";
 import type { Candidate } from "./slash-tree.ts";
 
-/**
- * The hint row for a raw argument field, or null when there is nothing to
- * explain: fewer than two configured agents (a single-agent menu stays
- * byte-for-byte as it was), or a field that already is a coordinate (`id:` has
- * been typed, so the syntax is in use).
- */
+/** A non-selectable syntax hint until the input names an agent or host. */
 export function agentHintRow(
   rawRemainder: string,
   ids: readonly string[],
   baselineAgentId: string | null,
   hosts: readonly string[] = [],
 ): Candidate | null {
-  const coord = parseCoordinate(rawRemainder, ids, hosts);
+  const coord = parseCoordinate(rawRemainder, ids);
   if (coord.host !== null || coord.agentId !== null) return null;
 
   const hasAgents = ids.length >= 2;
@@ -32,17 +19,15 @@ export function agentHintRow(
     ...ids.filter((id) => id !== baselineAgentId),
     ...ids.filter((id) => id === baselineAgentId),
   ];
-  let primary: string;
-  if (hasAgents && hasHosts) {
-    primary = `agents: ${ordered.join(", ")} · hosts: ${hosts.join(", ")} · type "${ordered[0]}:" or "@${hosts[0]}:"`;
-  } else if (hasAgents) {
-    primary = `agents: ${ordered.join(", ")} · type "${ordered[0]}:"`;
-  } else {
-    primary = `hosts: ${hosts.join(", ")} · type "@${hosts[0]}:"`;
+  const lines: string[] = [];
+  if (hasAgents) {
+    lines.push(`agents: ${ordered.join(", ")} · type "${ordered[0]}:"`);
+  }
+  if (hasHosts) {
+    lines.push(`hosts: ${hosts.join(", ")} · <agent>@${hosts[0]}:`);
   }
   return {
-    spec: { primary },
-    // A placeholder: not selectable, unchanged on hover, italic and dim.
+    spec: { primary: lines.join("\n"), multilinePrimary: true },
     prefix: "",
     kind: "placeholder",
   };

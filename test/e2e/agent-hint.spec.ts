@@ -14,7 +14,7 @@ import {
  * The coordinate field's menus.
  *
  * Agents are typed, paths are completed. No menu offers agent rows; `+`,
- * `/new`, and `/clear` end with one non-selectable hint line that names the
+ * `/new`, and `/clear` end with a non-selectable hint that names the
  * configured agents and shows the syntax. A coordinate the user types still
  * steers path completion at its suffix and still binds the request to that
  * agent, which is what these specs drive through the real UI and wire.
@@ -142,7 +142,7 @@ async function openMenu(page: Page, text: string): Promise<void> {
   await expectMenuSettled(page);
 }
 
-/** The trailing hint line, if the menu has one. Data placeholders share the
+/** The trailing hint, if the menu has one. Data placeholders share the
  *  class, so the label identifies it. */
 function hintRow(list: RowView[]): RowView | undefined {
   return list.find(
@@ -453,7 +453,7 @@ test("the directory carries ids only, and a missing command is not marked", asyn
   );
 });
 
-test("at 390px the hint stays on one line without overflowing", async ({
+test("agent and host hints stay on separate lines and share the menu scroll width", async ({
   page,
 }, testInfo) => {
   await withSpecServer(
@@ -461,65 +461,88 @@ test("at 390px the hint stays on one line without overflowing", async ({
     { extra: secondAgent() },
     async ({ origin }) => {
       await page.setViewportSize({ width: 390, height: 844 });
+      await page.route(/\/api\/v1\/hosts(?:\?|$)/, (route) =>
+        route.fulfill({
+          json: [
+            {
+              name: "webagent2",
+              url: "http://127.0.0.1:6801",
+              state: "connected",
+              since: "2026-01-01T00:00:00Z",
+            },
+          ],
+        }),
+      );
       await openPrivate(page, origin);
       await enterTask(page, origin, "narrow", "mock");
 
       await openMenu(page, "+work ");
-      await expect
-        .poll(async () => Boolean(hintRow(await rows(page))))
-        .toBe(true);
+      const hint = page
+        .locator("#slash-menu .slash-placeholder .slash-primary")
+        .filter({ hasText: "hosts: webagent2" });
+      const text =
+        'agents: mock2, mock · type "mock2:"\nhosts: webagent2 · <agent>@webagent2:';
+      await expect.poll(() => hint.textContent()).toBe(text);
 
-      const metrics = await page.evaluate(() => {
-        const menu = document.querySelector("#slash-menu") as HTMLElement;
-        const hint = [...menu.querySelectorAll(".slash-item")].find((el) =>
-          (el.querySelector(".slash-primary")?.textContent ?? "").startsWith(
-            "agents: ",
-          ),
-        ) as HTMLElement | undefined;
-        const measure = (el: HTMLElement) => {
-          const primary = el.querySelector(".slash-primary") as HTMLElement;
-          const node = primary.firstChild as Text;
+      const metrics = await hint.evaluate((primary) => {
+        const menu = primary.closest("#slash-menu")!;
+        const node = primary.firstChild as Text;
+        const breakAt = node.data.indexOf("\n");
+        const topAt = (offset: number) => {
           const range = document.createRange();
-          range.setStart(node, 0);
-          range.setEnd(node, 1);
-          const firstTop = range.getBoundingClientRect().top;
-          range.setStart(node, node.length - 1);
-          range.setEnd(node, node.length);
-          const lastTop = range.getBoundingClientRect().top;
-          return {
-            text: primary.textContent ?? "",
-            firstTop,
-            lastTop,
-            primaryWidth: primary.getBoundingClientRect().width,
-            boxRight: el.getBoundingClientRect().right,
-          };
+          range.setStart(node, offset);
+          range.setEnd(node, offset + 1);
+          return range.getBoundingClientRect().top;
         };
         return {
+          agentsStart: topAt(0),
+          agentsEnd: topAt(breakAt - 1),
+          hostsStart: topAt(breakAt + 1),
+          hostsEnd: topAt(node.length - 1),
           menuScrollWidth: menu.scrollWidth,
           menuClientWidth: menu.clientWidth,
           pageScrollWidth: document.scrollingElement!.scrollWidth,
           pageClientWidth: document.scrollingElement!.clientWidth,
-          menuRight: menu.getBoundingClientRect().right,
-          hint: hint ? measure(hint) : null,
         };
       });
 
-      expect(metrics.hint).not.toBeNull();
-      // One line: the first and last characters share a line box, measured on
-      // the text itself rather than against the row's own height.
-      expect(
-        Math.abs(metrics.hint!.lastTop - metrics.hint!.firstTop),
-      ).toBeLessThanOrEqual(0.5);
-      // No sideways scrolling, and the row stays inside the menu.
+      expect(metrics.agentsEnd).toBe(metrics.agentsStart);
+      expect(metrics.hostsEnd).toBe(metrics.hostsStart);
+      expect(metrics.hostsStart).toBeGreaterThan(metrics.agentsStart);
       expect(metrics.menuScrollWidth).toBeLessThanOrEqual(
         metrics.menuClientWidth + 1,
       );
       expect(metrics.pageScrollWidth).toBeLessThanOrEqual(
         metrics.pageClientWidth,
       );
-      expect(metrics.hint!.boxRight).toBeLessThanOrEqual(metrics.menuRight + 1);
-      // With this fixture the full form fits, example included.
-      expect(metrics.hint!.text).toBe('agents: mock2, mock · type "mock2:"');
+
+      await page.setViewportSize({ width: 280, height: 844 });
+      const scrolled = await hint.evaluate((primary) => {
+        const menu = primary.closest<HTMLElement>("#slash-menu")!;
+        const selected = menu.querySelector(".slash-item.selected")!;
+        menu.scrollLeft = menu.scrollWidth;
+        const line = document.createRange();
+        const text = primary.firstChild as Text;
+        line.setStart(text, 0);
+        line.setEnd(text, text.data.indexOf("\n"));
+        return {
+          scrollLeft: menu.scrollLeft,
+          firstLineBoxes: line.getClientRects().length,
+          selectedRight: selected.getBoundingClientRect().right,
+          visibleRight:
+            menu.getBoundingClientRect().left +
+            menu.clientLeft +
+            menu.clientWidth,
+          pageScrollWidth: document.scrollingElement!.scrollWidth,
+          pageClientWidth: document.scrollingElement!.clientWidth,
+        };
+      });
+      expect(scrolled.scrollLeft).toBeGreaterThan(0);
+      expect(scrolled.firstLineBoxes).toBe(1);
+      expect(scrolled.selectedRight).toBeGreaterThanOrEqual(
+        scrolled.visibleRight - 1,
+      );
+      expect(scrolled.pageScrollWidth).toBe(scrolled.pageClientWidth);
 
       await page.screenshot({
         path: testInfo.outputPath("agent-hint-390.png"),

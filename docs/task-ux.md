@@ -14,6 +14,7 @@ Task paths use filesystem-style components:
 @a/                show the next path layer under `a`
 @a/child           target `child` under `a`
 @..                target the parent Task
+@../..             target the parent's parent
 @../sibling        target a sibling through the parent path
 @/project/api      target an absolute Task path
 @/.                target Root
@@ -22,6 +23,9 @@ Task paths use filesystem-style components:
 
 A trailing slash is a browse hint. It does not become part of a completed
 concrete target: autocomplete fills `@a`, not `@a ` or `@a/`.
+
+The `..` row browses toward the parent even when the current Task runs on
+another host. A parent that cannot be read is shown as unavailable.
 
 Every Task can be navigated to. Only Tasks in the current collaboration scope
 (parent, direct child, or sibling) can receive a collaboration message from the

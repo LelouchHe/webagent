@@ -184,7 +184,7 @@ export function buildTaskCommandCandidates(
   }
 
   return deriveLive(
-    createNeighborhoodSource(state.taskId, parsed.path.absolute),
+    createNeighborhoodSource(state.taskId, parsed.path),
     (neighborhood) => buildMessageCandidates(parsed, neighborhood),
   );
 }
@@ -359,7 +359,16 @@ function addParentTargetEntry(args: {
 }): void {
   if (!args.directory.parentId) return;
   const parent = args.neighborhood.map.get(args.directory.parentId);
-  if (!parent) return;
+  if (!parent) {
+    if (args.neighborhood.relativeOnly) {
+      args.candidates.push({
+        spec: { primary: ".. (parent unavailable)" },
+        prefix: "",
+        kind: "placeholder",
+      });
+    }
+    return;
+  }
   const parentPath = formatNodeTargetPath(parent, args.neighborhood);
   addTaskTargetEntry({
     candidates: args.candidates,
@@ -492,10 +501,7 @@ async function expandBrowseInput(
   path: TaskPath,
 ): Promise<void> {
   try {
-    const neighborhood = await loadTaskNeighborhood(
-      state.taskId,
-      path.absolute,
-    );
+    const neighborhood = await loadTaskNeighborhood(state.taskId, path);
     const resolved = resolveNeighborhoodPathNodes(neighborhood, path);
     if (resolved.length === 1) {
       const fullPath = formatNodeTargetPath(resolved[0], neighborhood);
@@ -583,7 +589,7 @@ async function executeMessageTask(
   const path = parseTaskPath(target);
   let neighborhood: TaskNeighborhood;
   try {
-    neighborhood = await loadTaskNeighborhood(currentTaskId, path.absolute);
+    neighborhood = await loadTaskNeighborhood(currentTaskId, path);
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     addSystem(`err: task list failed — ${msg}`);
