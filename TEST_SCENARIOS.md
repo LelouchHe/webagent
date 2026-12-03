@@ -128,6 +128,8 @@ spot gaps, and decide what still needs to be added without reading every spec.
     requests), external `parentId` on detail only when no local parent, and
     `parentAgentId` omitted for external parents
 - `test/remote-task-command.test.ts` (PR ③/④ browser `@` remote neighborhood, parent-relative `@host` status bar, hub-relative `/switch` `agent@host:cwd` row coordinates, placement-201 parent refresh, `/exit` parent fallback + 404/5xx-unknown recovery, and bare `+`/`/new` unit tests)
+  - browsing `@..` from a remote Task loads the next parent only when needed; `..` completes `@../..` for navigation without expanding message scope, and an unreadable ancestor is shown as unavailable
+  - local and remote `@` completion preserve the input's anchor: relative stays relative, and explicitly absolute stays absolute
   - hub `@` and `/switch` include remote child placeholders (`R1`); `/switch`
     uses one hub-relative `agent@host:cwd` coordinate (remote placeholders
     always show `@host` with `agentId`/`cwd` from the creation record and empty
@@ -1892,9 +1894,9 @@ spot gaps, and decide what still needs to be added without reading every spec.
     claim, and naming it produces the real failure with its own `agentId`
   - menus are asserted only after their settled (non-loading) rows, so a
     negative assertion cannot pass on a placeholder or an older generation
-  - at 390px the hint is one line — its first and last characters share a line
-    box — and neither the menu nor the page scrolls sideways; the full form
-    with its example still fits
+  - at 390px the agent and host hints fit on separate lines, including the
+    `<agent>@host:` example; if they outgrow the menu, it scrolls horizontally
+    without wrapping either line or shortening the selected row's highlight
 
 - `agent-rescue.spec.ts` (private server, an agent whose command exists in PATH
   but whose process exits immediately)
@@ -2000,6 +2002,7 @@ spot gaps, and decide what still needs to be added without reading every spec.
 - Unit/integration coverage for contract-15 (`test/remote-addressing-machine.test.ts`, `test/remote-create-coordinate.test.ts`)
   - two-stage `?at=&host=` routing across local, 1-hop `R1`, 2-hop `R2`, host-only, and `R1 -> hub` round-trip; query param passthrough; `Cache-Control` forwarding; auth-before-routing; file `404`/`403` vs `task_not_routed`, `host_not_configured`, `invalid_parents_scope`, and injected 1-hop timeout/401 gateway errors
   - unified coordinate-input component generation fences (`/new`, `/clear`, `+`), fill-gestures-never-write, bare/relative/absolute `/clear` with `..` folding and `~user` rejection, cross-host bare relative path rejection, `@X:` missing-default rejection, and live target-host switching without leaking hub recents
+  - an unknown host appears as a configuration error in the menu and on submit without local path probes or writes; `./` escapes a coordinate-shaped directory and `@scope/pkg` still completes as a local path
 
 ### Screenshots (separate script, not in E2E suite)
 

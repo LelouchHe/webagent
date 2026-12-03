@@ -290,7 +290,6 @@ ACP `clientCapabilities` (`fs`, `terminal`) and `mcpServers` are **opt-in capabi
 | OpenCode    | no                      | yes (edit-confirm only)  | no                 |
 | Qwen Code   | yes (DI'd when capability set) | yes               | no                 |
 | Claude Code | unverified              | unverified               | unverified         |
-| Gemini CLI  | unverified              | unverified               | unverified         |
 
 `fs` / `terminal` are protocol-designed for **editor-style clients** (Zed/VSCode) that have unsaved buffers or integrated terminal panels. WebAgent is a web UI with neither — even if an agent calls our handler, we'd just relay to local disk, identical to the agent calling fs itself.
 

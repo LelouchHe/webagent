@@ -166,6 +166,10 @@ Today two walker nodes provide a field (`/clear` and `/new`), both through one h
 
 ## Visual template (`renderItem`)
 
+All rows share the width of the widest item, or the menu viewport if wider.
+The menu scrolls horizontally when needed, so selection spans the full row
+even after a sideways scroll.
+
 Every row is a flex column with up to two grid rows:
 
 | Slot              | Class                   | Notes                                                                          |

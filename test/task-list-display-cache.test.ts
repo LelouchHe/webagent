@@ -619,7 +619,7 @@ describe("task pickers paint from the last list, then revalidate", () => {
     // hops away from `api`, which a neighbor-only detail graph cannot reach).
     fetchCalls = [];
     await taskCommand.executeTaskCommand("@../tests/deep/");
-    assert.equal(dom.input.value, "@/tests/deep/");
+    assert.equal(dom.input.value, "@../tests/deep/");
     assert.ok(
       !fetchCalls.some((url) => url === "/api/v1/tasks/api"),
       "Enter must not fall back to remote detail fetch for archived local task",

@@ -1,15 +1,14 @@
 // SlashItemSpec — visual template for a single slash menu item.
 // One renderer (`renderItem`) consumes this; sources (walker / tests) produce it.
 //
-// Eight optional/required fields cover visual content, completion value, and
-// selection behavior. `prefix` and CSS classes are NOT spec fields — the
-// walker decides them based on item source (see slash-tree.ts).
+// The spec covers visual content, completion value, and selection behavior.
+// The walker chooses `prefix` and source classes (see slash-tree.ts).
 //
-// The presence of `path` is *form-determining*: with `path` the row renders as
-// two lines; without it, single line.
+// `path` adds a second grid row. `multilinePrimary` preserves label line breaks.
 export interface SlashItemSpec {
   /** Main label, natural width, never truncated. */
   primary: string;
+  multilinePrimary?: boolean;
   /** Producer-given identity, used by live repaints to keep the row selected.
    *  Rows from a live source set it; static rows leave it unset. */
   key?: string;
@@ -45,6 +44,10 @@ export function renderItem(
 ): HTMLElement {
   const item = document.createElement("div");
   item.className = "slash-item" + (isSelected ? " selected" : "");
+  item.classList.toggle(
+    "slash-multiline-primary",
+    spec.multilinePrimary === true,
+  );
 
   const isDouble = spec.path !== undefined;
 

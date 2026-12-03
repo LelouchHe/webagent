@@ -409,14 +409,15 @@ function rebuild(
 }
 
 function renderMenu(pathPrefix: string): void {
-  dom.slashMenu.innerHTML = "";
+  const rows = document.createElement("div");
+  rows.className = "slash-menu-rows";
   dom.slashMenu.classList.toggle("slash-menu-root", pathPrefix === "");
   candidates.forEach((c, i) => {
     if (c.kind === "separator") {
       const sep = document.createElement("div");
       sep.className = "slash-separator";
       sep.dataset.idx = String(i);
-      dom.slashMenu.appendChild(sep);
+      rows.appendChild(sep);
       return;
     }
     const isSelected = i === selectedIdx;
@@ -428,8 +429,9 @@ function renderMenu(pathPrefix: string): void {
       itemEl.classList.add("slash-placeholder");
     }
     itemEl.dataset.idx = String(i);
-    dom.slashMenu.appendChild(itemEl);
+    rows.appendChild(itemEl);
   });
+  dom.slashMenu.replaceChildren(rows);
 
   dom.slashMenu.dataset.pathPrefix = pathPrefix;
 

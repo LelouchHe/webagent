@@ -204,10 +204,17 @@ test("remote task live streaming, permission approval, @ navigation, bare + and 
     await submitCommand(page, "@../OwnerSub");
     await expect.poll(() => currentTaskId(page)).toBe(ownerSubId);
 
-    // Navigate back to R1 then @.. to hub root
-    await submitCommand(page, "@..");
-    await expect.poll(() => currentTaskId(page)).toBe(r1Id);
-    await submitCommand(page, "@..");
+    // Browse the remote parent, then navigate to its parent without switching twice.
+    const input = page.locator("#input");
+    await input.fill("@..");
+    await expect(
+      page.locator("#slash-menu").getByText("..", { exact: true }),
+    ).toBeVisible();
+    await input.press("ArrowDown");
+    await input.press("Tab");
+    await expect(input).toHaveValue("@../..");
+    expect(await currentTaskId(page)).toBe(ownerSubId);
+    await input.press("Enter");
     await expect.poll(() => currentTaskId(page)).toBe(hubRoot!.id);
 
     // 6) URL hash opens remote task directly (fresh page load), then owner restart (SQLite kept) recovers open page

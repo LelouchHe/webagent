@@ -1041,7 +1041,7 @@ describe("slash menu — Tab vs Click behavior", () => {
     // Bare `@` has no resolved target command; Tab starts with the parent
     // target now that it is present in the current directory scope.
     commands.handleSlashMenuKey(makeTabEvent());
-    assert.equal(dom.input.value, "@/backend");
+    assert.equal(dom.input.value, "@..");
 
     // The parent path is explicit input rather than a relation shortcut.
     dom.input.value = "@../";
@@ -1097,7 +1097,7 @@ describe("slash menu — Tab vs Click behavior", () => {
     dom.input.value = "@../";
     await taskCommand.executeTaskCommand("@../");
     await new Promise((r) => setTimeout(r, 10));
-    assert.equal(dom.input.value, "@/backend/");
+    assert.equal(dom.input.value, "@../");
     assert.match(dom.slashMenu.textContent, /tests/);
 
     // Root browse is an ordinary filesystem-style path; no synthetic Root

@@ -4,6 +4,9 @@
 
 WebAgent works with any agent that implements the [Agent Client Protocol](https://agentclientprotocol.com/). Agents are configured explicitly as `[agents.<id>]` tables; the table key is the agent id (also its display name) and `cmd` is the whitespace-split launch command. `default_agent` is required and decides the agent for a task with no binding to inherit from (a first task, Root's first use, an inbox message, a `/clear` onto the default). There is no implicit PATH detection.
 
+We test WebAgent in daily use with [Pi](#pi-setup), Copilot CLI, Claude Code,
+and Antigravity CLI (`agy`).
+
 ### Startup, laziness, and availability
 
 - Configuration declares agents; it does not start them. Server boot starts **zero** agent processes, and so does any read: listing tasks, reading a task or its snapshot, `/config`, `/version`, shares, and deletion all work without an agent.
@@ -19,7 +22,7 @@ These agents speak ACP directly:
 | Agent                                                     | Command          | Install                            |
 | --------------------------------------------------------- | ---------------- | ---------------------------------- |
 | [Copilot CLI](https://github.com/github/copilot-cli)      | `copilot --acp`  | `npm i -g @github/copilot`         |
-| [Gemini CLI](https://github.com/google-gemini/gemini-cli) | `gemini --acp`   | `npm i -g @google/gemini-cli`      |
+| [Antigravity CLI](https://antigravity.google/docs/cli/acp/) | `agy acp` | [Install Antigravity CLI](https://antigravity.google/docs/install?tab=cli) |
 | [OpenCode](https://opencode.ai/)                          | `opencode acp`   | `npm i -g opencode-ai`             |
 
 ### Via ACP adapter
@@ -30,7 +33,7 @@ These agents need a separate adapter package that wraps the underlying CLI into 
 | -------------------------------------------------------------------- | -------------------- | -------------------------------------------------- |
 | [Claude Code](https://docs.anthropic.com/en/docs/agents/claude-code) | `claude-agent-acp`   | `npm i -g @agentclientprotocol/claude-agent-acp`   |
 | [Codex](https://github.com/openai/codex)                             | `codex-acp`          | `npm i -g @zed-industries/codex-acp`               |
-| [Pi](https://github.com/earendil-works/pi)                           | `pi-acp`             | Fork from source — see the Pi caveat below         |
+| [Pi](https://github.com/earendil-works/pi) | [WebAgent's `pi-acp` fork](https://github.com/LelouchHe/pi-acp) | [Build from source](#pi-setup) |
 | [Qwen Code](https://github.com/QwenLM/qwen-code)                     | `qwen --acp`         | `npm i -g @qwen-code/qwen-code`                    |
 
 To configure an agent explicitly:
@@ -59,22 +62,26 @@ Codex runs normally under WebAgent — task listing, file edits, and permission 
 
 This is by design in `codex-rs` (Zed's editor spawns one `codex-acp` per project, so process cwd ≡ task cwd by construction). Copilot CLI and Claude Code instead honor ACP `task.cwd` in their own shell tools too.
 
-**Codex mode names differ from Copilot/Claude/Gemini/OpenCode:**
+**Codex mode names differ from Copilot, Claude Code, and OpenCode:**
 
-| Concept           | Copilot CLI | Claude Code         | Codex          | Gemini CLI         | OpenCode               |
-| ----------------- | ----------- | ------------------- | -------------- | ------------------ | ---------------------- |
-| Default           | `agent`     | `default`           | `read-only`    | `default`          | `build`                |
-| Plan-only         | `plan`      | `plan`              | `read-only`*   | `plan`             | `plan`                 |
-| Auto-allow (full) | `autopilot` | `bypassPermissions` | `full-access`  | `yolo`             | (configurable agent)   |
-| Other built-ins   | —           | `acceptEdits`, `dontAsk`, `auto` | `auto` | `autoEdit`         | `general` + user-defined |
+| Concept           | Copilot CLI | Claude Code                     | Codex         | OpenCode                 |
+| ----------------- | ----------- | ------------------------------- | ------------- | ------------------------ |
+| Default           | `agent`     | `default`                       | `read-only`   | `build`                  |
+| Plan-only         | `plan`      | `plan`                          | `read-only`*  | `plan`                   |
+| Auto-allow (full)  | `autopilot` | `bypassPermissions`             | `full-access` | (configurable agent)     |
+| Other built-ins   | —           | `acceptEdits`, `dontAsk`, `auto` | `auto`        | `general` + user-defined |
 
 *Codex doesn't have a separate plan mode; `read-only` is both the default and the read-only mode. WebAgent shows the `READ-ONLY` pill for it (as a meaningful safety state), not as a hidden default.
 
 **OpenCode modes are user-extensible.** Beyond the built-in `build` / `plan` / `general`, anything the user defines under `~/.config/opencode/` as a non-subagent, non-hidden agent will appear as a selectable mode. WebAgent treats them as default-bucket modes (shown in the pill, no auto-approve).
 
-In auto-allow modes (`bypassPermissions`, `full-access`, `yolo`), the agent itself skips emitting `permission_request` entirely — the agent self-handles it. WebAgent's auto-approve code path is therefore mostly relevant to Copilot-style agents that still emit permission requests in autopilot. Gemini's `autoEdit` is a partial autopilot (auto-approves edits only, still prompts for shell/web) — WebAgent treats it as a default-bucket mode and forwards permission requests as-is.
+Some auto-allow modes (such as `bypassPermissions` and `full-access`) handle
+permissions inside the agent without emitting `permission_request`. WebAgent
+can only auto-approve requests that the agent actually sends.
 
-**Pi (`pi-acp`) — needs Pi 0.99+ and the LelouchHe `pi-acp` fork, not the npm release.**
+#### Pi setup
+
+Use Pi 0.99+ with the LelouchHe `pi-acp` fork, not the upstream npm release.
 Pi reaches WebAgent through an adapter, and WebAgent's Pi support depends on a fork maintained alongside this project:
 
 - [`LelouchHe/pi-acp`](https://github.com/LelouchHe/pi-acp) keeps multiple ACP sessions alive on one connection instead of closing the previous `pi` subprocess, and hands the MCP server definitions from ACP `session/new` and `session/load` to Pi's built-in MCP support, mapping the per-server `_meta.directTools` hint to Pi's `direct` exposure. Upstream `pi-acp` replaces the previous session when another one is created — so switching Tasks kills the other Task's agent — and ignores session MCP servers entirely.
@@ -147,20 +154,30 @@ cmd = "claude-agent-acp"
 
 ### Multi-host connection
 
-Only the hub declares owner connections:
+Run WebAgent on both machines. The destination instance must be reachable from
+the caller, either on a trusted network or through a private proxy or tunnel.
+The default listen address (`127.0.0.1`) is local only.
+
+On the destination, issue a named `api` token
+([token API](security.md#token-storage)). On the calling instance, add that
+destination under `[hosts.<name>]`. The name is the alias used in Task creation:
 
 ```toml
 [hosts.workstation]
-url = "http://127.0.0.1:6800"
+url = "https://workstation.example.net"
 token = "!security find-generic-password -a webagent-workstation -w"
 ```
 
-The command form resolves a fresh value on every connection attempt. A failed
-or empty command, rejected token, network failure, or incompatible protocol
-makes only that host unreachable; it does not prevent WebAgent from starting.
-The resolved token and its hash stay in memory. See
-[Multi-host addresses and relation facts](architecture/multi-host.md#addresses-and-relation-facts) and the
-[`/api/v1/hosts`](api.md#hosts) status endpoint.
+This example reads the token from macOS Keychain. `token` can also be the
+literal token; keep it private. The `!` command form resolves a fresh value on
+every connection attempt. A failed or empty command, rejected token, network
+failure, or incompatible protocol makes only that host unreachable; it does
+not prevent startup.
+
+After restarting the caller with the new configuration, check
+[`GET /api/v1/hosts`](api.md#hosts) or try
+[`/new @workstation:`](task-ux.md#choose-an-agent-or-host). The destination does
+not need a reverse `[hosts.*]` entry for this connection.
 
 ## Pre-1.0 storage reset
 

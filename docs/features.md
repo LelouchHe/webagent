@@ -1,5 +1,53 @@
 # Features
 
+WebAgent organizes work into durable Tasks that can run on different agents
+and connected machines. Use the browser or build on the same
+[REST + SSE API](api.md); compatible agents can also use [Task MCP tools](task-mcp.md).
+
+## Task management
+
+- Each Task has its own history, working directory, and position in the task
+  tree. Create a child with `+<title>`, then open it or send it work with `@`.
+- History persists across restarts. Continuing the agent's ACP session requires
+  the agent to support session resume or load.
+- Opening the app without a Task link returns to the most recent Task you
+  interacted with. See [Hashless startup](task-ux.md#hashless-startup).
+- `/switch` lists active Tasks. `/archive` takes a Task and its subtree out of
+  the default list without deleting them. See [Task lifecycle](task-lifecycle.md).
+- Task references in history show when another Task was renamed or exited.
+  See [Task UX](task-ux.md#task-paths).
+
+## Multiple agents
+
+Run several ACP agents in one instance. We use Pi, Copilot CLI, Claude Code,
+and Antigravity CLI (`agy`) in dogfood. Pi uses the
+[WebAgent-compatible `pi-acp` fork](configuration.md#pi-setup). Other
+[ACP-compatible agents](configuration.md#acp-compatible-agents) can also be
+configured. Give each a name in `[agents.<id>]` and set `default_agent`.
+
+- Use `/new copilot:~/repo` or `+docs copilot:~/repo` to choose an agent for a
+  child Task. The tasks stay in the same tree regardless of which agent runs
+  them. Without a coordinate, a new Task on the same host uses its parent's
+  agent.
+- `/clear copilot:` replaces the current Task's execution without changing
+  its identity, history, attachments, directory, or place in the tree.
+- Agents start on demand. A missing CLI makes that agent's execution
+  unavailable, but does not stop the server or other agents.
+
+## Multiple hosts
+
+Connect WebAgent instances to run child Tasks on another machine without
+moving the parent. Each instance keeps its own execution and storage.
+
+- `+review claude@workstation:~/repo` creates a named child on `workstation`
+  and keeps the parent open. `/new @workstation:~/repo` opens an unnamed child
+  on that host using its default agent.
+- Follow a remote child from the browser, read its history or live output,
+  and cancel its current turn. Agents can dispatch to remote children and
+  receive handoffs through their [Task MCP tools](task-mcp.md).
+- See [Multi-host setup](configuration.md#multi-host-connection) and
+  [current limits](architecture/multi-host.md#differences-from-local).
+
 ## Chat
 
 - Real-time streaming responses with Markdown rendering + syntax highlighting
@@ -49,45 +97,7 @@
 - Agent cancellation remains visibly pending until the agent acknowledges it. If acknowledgement times out, the cancel button stays retryable instead of reporting a false success.
 - An unconfirmed agent cancel can also be recovered with `/reload`, which reloads that agent's process and interrupts its in-flight work. A local bash run is app-local: the first cancel sends `SIGINT`, and if the same process is still alive after a short grace period it is killed (`SIGKILL`; Windows uses forced `taskkill`). The run stays tracked until it actually closes, so a repeated cancel, a reload, or a teardown can always reach it, and a replaced run's late close never drops the task's current one.
 
-## Task Management
-
-- Auto-resumes last task on page open, no manual switching needed
-- After server restart, restores task context via ACP `loadTask` so conversations can continue
-- Task titles: explicitly set via `+<title>` or `/rename`; an unnamed task falls back to its stable id
-- Task history persisted in SQLite, survives restarts
-- `/switch` lists active tasks (git-branch style, `*` marks current in green)
-- `/archive` detaches the current task and its subtree without deleting anything; archived tasks stay runnable but leave `/switch` and the default task list. See [Task Lifecycle](task-lifecycle.md#archived-trees).
-- Switching tasks replays full message history
-- Rows that name another task mark each reference: struck through once that task exits, struck and followed by its current name once it is renamed. See [Task UX](task-ux.md#task-paths)
-
-## Multiple agents
-
-One server instance can drive several ACP CLIs at once — Copilot, Claude Code,
-Gemini CLI, OpenCode, and anything else that speaks ACP. Configure each as its
-own `[agents.<id>]` table and name one as `default_agent`; see
-[Configuration](configuration.md#acp-compatible-agents). The id is the display
-name: it is what you type in a coordinate and what the status bar shows.
-
-- **A Task's agent is provenance, not a scope.** There is one task tree, not one
-  per agent. Every Task records the agent it was created for, and every list,
-  search, and `@` reference spans all of them.
-- **Choose it at creation.** `/new copilot:~/repo` and `+docs copilot:~/repo`
-  parse the optional `<agent-id>:` prefix; without it a Task inherits the current
-  Task's agent. A relative or `~` path is expanded against the current Task's
-  cwd, and a coordinate with no path starts in that same cwd — choosing a
-  different agent never moves the new Task.
-- **Rotate it in place.** `/clear copilot:` replaces the execution: the Task,
-  its history, attachments, cwd, and position in the tree stay, the new agent
-  starts a fresh ACP session, and the transcript records the rotation.
-- **Agents come and go independently.** Nothing starts at boot; an agent starts
-  on demand, and a missing CLI makes only that agent's Tasks unavailable — the
-  server, the other agents, and their Tasks keep working.
-- **Children may run elsewhere.** `task_create` accepts `agent`, so a parent on
-  one agent can dispatch to a child on another; `model` and `thinking` are
-  passed through and validated by the target session, and an unknown agent or an
-  unsupported value fails with the target's own candidates.
-
-### Unattended dispatched work
+## Unattended dispatched work
 
 A turn opened by an agent's message or by a runtime reminder is **delegated**:
 nobody is watching that Task's own page, so the host answers its tool-permission
@@ -123,11 +133,11 @@ Commands with submenus (`/model`, `/mode`, `/think`, `/notify`, `/switch`, `/cle
 | Command               | Description                                                                                                                   |
 | --------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
 | `/help` (or `?`)      | Show help                                                                                                                     |
-| `+<title> [<cwd>]` | Create a named child task without switching to it; the title is the `@` address and an optional `<cwd>` (spaces allowed) sets its working directory. Send the first instruction separately with `@<title> <body>`. |
+| `+<title> [coordinate-or-cwd]` | Create a named child task without switching to it. See [agent and host coordinates](task-ux.md#choose-an-agent-or-host). |
 | `@<task-path>` | Navigate to a visible Task, or browse one level with a trailing `/` (for example `@../`). |
 | `@<task-path> <body>` | Send a graceful collaboration message to a reachable parent, direct child, or sibling Task selected through the path picker. Targets marked `navigation` are rejected for delivery. |
 | `/model [name]`       | Switch model (fuzzy match, e.g. `/model opus`)                                                                                |
-| `/new [cwd]`          | Create an unnamed child task under the current task, optionally in another cwd (recent-paths picker; use `+` to name it)       |
+| `/new [coordinate-or-cwd]` | Create and open an unnamed child task, optionally on another agent or host. |
 | `/mode [name]`        | Switch mode (Agent / Plan / Autopilot)                                                                                        |
 | `/think [level]`      | Set thinking effort (low / medium / high)                                                                                     |
 | `/notify [on\|off]`   | Toggle push notifications                                                                                                     |

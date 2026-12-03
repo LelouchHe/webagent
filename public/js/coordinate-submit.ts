@@ -8,6 +8,7 @@ import {
   resolveCreateCwd,
   startsWithBareHostSyntax,
   TASK_NOT_ROUTED_MESSAGE,
+  unconfiguredHostError,
   type ParsedCoordinate,
 } from "./create-command.ts";
 import { foldCwdPath } from "./file-browser.ts";
@@ -15,7 +16,7 @@ import { state } from "./state.ts";
 
 export type CoordinateMode = "new" | "plus" | "clear";
 
-const CLEAR_HOST_UNSUPPORTED_ERROR =
+export const CLEAR_HOST_UNSUPPORTED_ERROR =
   "Changing host is not supported in /clear; use /new agent@host:";
 
 export type TargetHostAgentVerdict =
@@ -124,10 +125,6 @@ async function resolveCrossHostSubmission(
   coord: Extract<ParsedCoordinate, { host: string }>,
   mode: CoordinateMode,
 ): Promise<CoordinateSubmissionOutcome> {
-  if (mode === "clear") {
-    return { kind: "error", error: CLEAR_HOST_UNSUPPORTED_ERROR };
-  }
-
   let targetDir: api.AgentDirectoryResponse;
   try {
     targetDir = await api.getAgents(
@@ -220,28 +217,27 @@ export async function resolveCoordinateSubmission(
     };
   }
 
-  // Reject `@name` host syntax on `/clear` before any metadata or path probe.
-  if (mode === "clear" && startsWithBareHostSyntax(rawField)) {
+  const need = coordinateLookupNeed(rawField);
+  if (
+    mode === "clear" &&
+    (need === "hosts" || startsWithBareHostSyntax(rawField))
+  ) {
     return { kind: "error", error: CLEAR_HOST_UNSUPPORTED_ERROR };
   }
 
-  // Only wait for N's agents or hosts when a plausible `xxx:` prefix needs disambiguation.
-  const need = coordinateLookupNeed(rawField);
+  // Only read the owner directory needed for this input.
   let ownerAgents: string[] = [];
   let ownerHosts: string[] = [];
-  if (need === "agents") {
+  if (need !== "none") {
     try {
-      const dir = await api.getAgents(targetAddress(ctx.sourceTaskId));
-      ownerAgents = dir.agents.map((a) => a.id);
-    } catch (err) {
-      if (!isFenceCurrent(ctx, mode)) return { kind: "aborted" };
-      return { kind: "error", error: formatApiError(err) };
-    }
-    if (!isFenceCurrent(ctx, mode)) return { kind: "aborted" };
-  } else if (need === "hosts") {
-    try {
-      const hosts = await api.getHosts(targetAddress(ctx.sourceTaskId));
-      ownerHosts = hosts.map((h) => h.name);
+      const address = targetAddress(ctx.sourceTaskId);
+      if (need === "agents") {
+        const dir = await api.getAgents(address);
+        ownerAgents = dir.agents.map((a) => a.id);
+      } else {
+        const hosts = await api.getHosts(address);
+        ownerHosts = hosts.map((h) => h.name);
+      }
     } catch (err) {
       if (!isFenceCurrent(ctx, mode)) return { kind: "aborted" };
       return { kind: "error", error: formatApiError(err) };
@@ -249,8 +245,10 @@ export async function resolveCoordinateSubmission(
     if (!isFenceCurrent(ctx, mode)) return { kind: "aborted" };
   }
 
-  const coord = parseCoordinate(rawField, ownerAgents, ownerHosts);
+  const coord = parseCoordinate(rawField, ownerAgents);
   if (coord.host !== null) {
+    const error = unconfiguredHostError(coord.host, ownerHosts);
+    if (error) return { kind: "error", error };
     return resolveCrossHostSubmission(ctx, coord, mode);
   }
 

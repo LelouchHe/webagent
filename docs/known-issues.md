@@ -14,6 +14,11 @@ time. An entry without a "closing condition" is a wish, not an issue.
 
 ## Cross-instance collaboration
 
+- **The `@` picker on a remote Task can browse up to an ancestor without
+  loading other branches under it.** A sibling branch can appear in the menu
+  even though its descendants cannot be browsed until that branch is opened.
+  *Closing:* load each branch's detail when a path enters it, without
+  widening message delivery scope.
 - **A committed remote create can outlive a failed post-commit read/broadcast.**
   The durable owner task and hub link are already complete; only follow-up
   display refresh may fail. *Closing:* require presentation to be retriable

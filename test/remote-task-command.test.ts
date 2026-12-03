@@ -441,11 +441,40 @@ describe("PR ③: browser @ navigation on hub & remote tasks and bare create", (
       parentId: "r1-owner",
       agentId: "mock",
     });
+
     topology.setViewedTaskArchived("r2-owner2", true);
 
     await openMenuAndWait("@", "ChainLeaf");
     assert.ok(menuRows().includes(".."));
     assert.ok(menuRows().includes("ChainLeaf"));
+
+    assert.equal(detailReadCounts.get("p-hub") ?? 0, 0);
+    await openMenuAndWait("@..", "OwnerSub");
+    assert.ok(menuRows().includes(".."), "R1's parent is another level up");
+    assert.ok((detailReadCounts.get("p-hub") ?? 0) > 0);
+    assert.equal(detailReadCounts.get("root-hub") ?? 0, 0);
+
+    for (const key of ["ArrowDown", "Tab"]) {
+      commands.handleSlashMenuKey(
+        new window.KeyboardEvent("keydown", { key, cancelable: true }),
+      );
+    }
+    assert.equal(dom.input.value, "@../..");
+    assert.deepEqual(switchedTo, []);
+    await taskCommand.executeTaskCommand(dom.input.value);
+    assert.deepEqual(switchedTo, ["p-hub"]);
+    state.taskId = "r2-owner2";
+    topology.setCurrentTask("r2-owner2", {
+      parentId: "r1-owner",
+      agentId: "mock",
+    });
+    topology.setViewedTaskArchived("r2-owner2", true);
+    await taskCommand.executeTaskCommand("@../.. do not send");
+    assert.deepEqual(switchedTo, ["p-hub"]);
+    assert.match(dom.messages.textContent, /is navigation/);
+
+    await openMenuAndWait("@../..", "(parent unavailable)");
+    assert.ok(menuRows().includes(".. (parent unavailable)"));
 
     // Sibling of R2 comes from R1's detail children (OwnerSub)
     await openMenuAndWait("@../", "OwnerSub");
@@ -453,7 +482,7 @@ describe("PR ③: browser @ navigation on hub & remote tasks and bare create", (
 
     // @.. from R2 opens R1 on owner
     await taskCommand.executeTaskCommand("@..");
-    assert.deepEqual(switchedTo, ["r1-owner"]);
+    assert.deepEqual(switchedTo, ["p-hub", "r1-owner"]);
 
     // Restore viewed task to r2-owner2 before entering ChainLeaf
     state.taskId = "r2-owner2";
@@ -465,7 +494,63 @@ describe("PR ③: browser @ navigation on hub & remote tasks and bare create", (
 
     // Enter on direct child ChainLeaf opens r2-leaf
     await taskCommand.executeTaskCommand("@ChainLeaf");
-    assert.deepEqual(switchedTo, ["r1-owner", "r2-leaf"]);
+    assert.deepEqual(switchedTo, ["p-hub", "r1-owner", "r2-leaf"]);
+  });
+
+  it("does not turn a completed task title into the @! marker", async () => {
+    hubListEntries.push(
+      localTask("bang-review", "!review", "root-hub"),
+      localTask("plain-review", "review", "root-hub"),
+    );
+    state.taskId = "root-hub";
+    await openMenuAndWait("@", "!review");
+    const index = menuRows().indexOf("!review");
+    assert.ok(index >= 0);
+    for (const key of [...Array<string>(index).fill("ArrowDown"), "Tab"]) {
+      commands.handleSlashMenuKey(
+        new window.KeyboardEvent("keydown", { key, cancelable: true }),
+      );
+    }
+
+    const originalFetch = globalThis.fetch;
+    const targets: string[] = [];
+    globalThis.fetch = async (input, init) => {
+      if (
+        typeof input === "string" &&
+        input.endsWith("/messages") &&
+        init?.method === "POST" &&
+        typeof init.body === "string"
+      ) {
+        targets.push(JSON.parse(init.body).targetTaskId);
+        return jsonResp({ messageId: "sent" }, 202);
+      }
+      return originalFetch(input, init);
+    };
+    try {
+      await taskCommand.executeTaskCommand(`${dom.input.value} Please review`);
+      assert.deepEqual(targets, ["bang-review"]);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it("keeps local ancestor completions relative unless the input starts at Root", async () => {
+    state.taskId = "hub-sib";
+    topology.setCurrentTask("hub-sib", { parentId: "p-hub", agentId: "mock" });
+
+    for (const [input, expected] of [
+      ["@..", "@../.."],
+      ["@/HubParent", "@/."],
+    ]) {
+      await openMenuAndWait(input, "navigate");
+      for (const key of ["ArrowDown", "Tab"]) {
+        commands.handleSlashMenuKey(
+          new window.KeyboardEvent("keydown", { key, cancelable: true }),
+        );
+      }
+      assert.equal(dom.input.value, expected);
+    }
+    assert.deepEqual(switchedTo, []);
   });
 
   it("skips hub cwd probe for bare + and bare /new on a remote task with an owner-only cwd, while + <path> still probes", async () => {
@@ -555,7 +640,7 @@ describe("PR ③: browser @ navigation on hub & remote tasks and bare create", (
     assert.notEqual(localIdx, -1);
     assert.notEqual(remoteIdx, -1);
 
-    // Select local Worker via Tab -> fills @/local-worker/ (disambiguated by id)
+    // Select local Worker via Tab; the relative fill disambiguates by id.
     for (let i = 0; i < localIdx; i++) {
       commands.handleSlashMenuKey(
         new window.KeyboardEvent("keydown", { key: "ArrowDown" }),
@@ -567,7 +652,7 @@ describe("PR ③: browser @ navigation on hub & remote tasks and bare create", (
     await tick();
     assert.equal(
       dom.input.value,
-      "@/local-worker",
+      "@local-worker",
       "local Worker fills by id without trailing space",
     );
 
@@ -592,10 +677,10 @@ describe("PR ③: browser @ navigation on hub & remote tasks and bare create", (
     );
 
     // Enter on local Worker's fill navigates to local-worker (not ambiguous!)
-    await taskCommand.executeTaskCommand("@/local-worker");
+    await taskCommand.executeTaskCommand("@local-worker");
     assert.deepEqual(switchedTo, ["local-worker"]);
 
-    // Back on Root, select remote Worker row -> fills @/remote-worker and Enters to remote-worker
+    // From Root, remote Worker also fills a relative path by id.
     state.taskId = "root-hub";
     switchedTo = [];
     await openMenuAndWait("@", "Worker");
@@ -612,10 +697,10 @@ describe("PR ③: browser @ navigation on hub & remote tasks and bare create", (
     await tick();
     assert.equal(
       dom.input.value,
-      "@/remote-worker",
+      "@remote-worker",
       "remote Worker fills by its own id",
     );
-    await taskCommand.executeTaskCommand("@/remote-worker");
+    await taskCommand.executeTaskCommand("@remote-worker");
     assert.deepEqual(switchedTo, ["remote-worker"]);
 
     // Enter on child under colliding local Worker navigates to local-sub
@@ -627,9 +712,9 @@ describe("PR ③: browser @ navigation on hub & remote tasks and bare create", (
     // Trailing-slash expansion expands each colliding id path cleanly to its own id
     state.taskId = "root-hub";
     await taskCommand.executeTaskCommand("@local-worker/");
-    assert.equal(dom.input.value, "@/local-worker/");
+    assert.equal(dom.input.value, "@local-worker/");
     await taskCommand.executeTaskCommand("@remote-worker/");
-    assert.equal(dom.input.value, "@/remote-worker/");
+    assert.equal(dom.input.value, "@remote-worker/");
 
     // Typing ambiguous @Worker lists both rows without collapsing to navigate
     await openMenuAndWait("@Worker", "Worker");
