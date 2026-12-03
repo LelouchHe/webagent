@@ -6,19 +6,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-02
+
+> **Experimental: Multi-host collaboration may be unstable.** Keep linked instances on the same version and review the [known limitations](docs/architecture/multi-host.md#differences-from-local).
+
 ### ⚠️ BREAKING
 
-- **Back up and reset storage before upgrading.** This release changes the SQLite schema. Stop WebAgent, back up the configured `data_dir`, and move the old database out of the way before starting the new version. Startup neither detects nor migrates old schemas and can modify an old database before failing. See the [pre-1.0 reset policy](docs/schema.md#pre-10-reset-policy).
-- **Replace `host`-scope peer tokens and remove `read`-scope tokens.** The supported token scopes are `admin` and `api`; unknown stored scopes are rejected during startup. Upgrade connected instances together and follow the [peer credential cutover](docs/architecture/multi-host.md#credential-cutover).
+- **Back up and reset storage before upgrading.** Older databases are not migrated. Follow the [reset guide](docs/schema.md#pre-10-reset-policy) before starting this version.
+- **Update custom clients before upgrading.** Task creation, reads, and several response shapes have changed. See the [API reference](docs/api.md).
 
 ### Added
 
-- **Multi-host Task collaboration.** Connect WebAgent instances and run child Tasks on other machines from the same workspace. Use `/new` or `+` with `agent@host:cwd` or `@host:cwd`, follow the remote Task's output, and receive handoffs from dispatched work. Each instance owns its own execution and storage. See [Multi-host setup](docs/configuration.md#multi-host-connection) and [Task UX](docs/task-ux.md#choose-an-agent-or-host).
+- **Work across agents and machines.** Create child Tasks on linked WebAgent instances, follow their output, and receive handoffs from one workspace.
+- **Archive Task trees without losing history.** Restore them when you want to resume work.
+- **Build on the same API as the browser.** Discover configured agents and use the published [OpenAPI contract](contracts/openapi.json) to build your own client.
 
 ### Changed
 
-- **REST task reads no longer infer warm or flush side effects.** `GET /api/v1/tasks/:id` and `/snapshot` warm only with `warm=1`; `GET /api/v1/tasks/:id/events` flushes only with `flush=1`. Update external integrations that relied on implicit warming, buffer persistence, event-sequence advances, or detail-read model canonicalization. The browser sends the flags itself where they are consumed, so its visible behavior is unchanged.
-- **Unified HTTP `X-Client-Op-Id` idempotency (`ops` table) replacing `client_ops`.** The new `ops` table retains HTTP entries for 24 hours and covers all `/api/**` writes (`POST`/`PUT`/`PATCH`/`DELETE`) except three fact-based routes (`POST /api/v1/tasks`, `POST /api/v1/tasks/:id/messages`, `POST /api/v1/link/entries`) and three explicitly unsupported routes (`POST /api/v1/tokens`, `POST /api/v1/sse-ticket`, `POST /api/v1/tasks/:id/attachments`, which now return `400 op_id_not_supported` if the header is sent). Malformed or duplicate physical `X-Client-Op-Id` headers return `400 invalid_op_id`, mismatched request fingerprints return `409 op_conflict`, crash-orphaned `pending` entries return `409 op_aborted`, and `HostConnection` now performs bounded single-hop retries with per-send fencing on cross-host `cancel` and `delete`. Deterministic `POST /api/v1/tasks` creation derives ids from a fixed `TASK_CREATE_NAMESPACE` instead of the Root id, so a Root exit no longer changes the derived id.
+- **Smoother task navigation and reconnects.** Pickers show recent results while refreshing, and `@` navigation behaves more consistently across local and remote Tasks.
 
 ## [0.13.1] - 2026-11-17
 
@@ -556,6 +561,7 @@ Initial release of WebAgent — a terminal-style web UI for ACP-compatible agent
 - **CI/CD**: GitHub Actions for CI (unit + E2E tests) and npm publishing on tag push
 - **npm package**: Published as `@lelouchhe/webagent`
 
+[0.14.0]: https://github.com/LelouchHe/webagent/compare/v0.13.1...v0.14.0
 [0.13.1]: https://github.com/LelouchHe/webagent/compare/v0.13.0...v0.13.1
 [0.13.0]: https://github.com/LelouchHe/webagent/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/LelouchHe/webagent/compare/v0.11.0...v0.12.0
