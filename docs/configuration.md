@@ -4,6 +4,9 @@
 
 WebAgent works with any agent that implements the [Agent Client Protocol](https://agentclientprotocol.com/). Agents are configured explicitly as `[agents.<id>]` tables; the table key is the agent id (also its display name) and `cmd` is the whitespace-split launch command. `default_agent` is required and decides the agent for a task with no binding to inherit from (a first task, Root's first use, an inbox message, a `/clear` onto the default). There is no implicit PATH detection.
 
+We test WebAgent in daily use with [Pi](#pi-setup), Copilot CLI, Claude Code,
+and Antigravity CLI (`agy`).
+
 ### Startup, laziness, and availability
 
 - Configuration declares agents; it does not start them. Server boot starts **zero** agent processes, and so does any read: listing tasks, reading a task or its snapshot, `/config`, `/version`, shares, and deletion all work without an agent.
@@ -30,7 +33,7 @@ These agents need a separate adapter package that wraps the underlying CLI into 
 | -------------------------------------------------------------------- | -------------------- | -------------------------------------------------- |
 | [Claude Code](https://docs.anthropic.com/en/docs/agents/claude-code) | `claude-agent-acp`   | `npm i -g @agentclientprotocol/claude-agent-acp`   |
 | [Codex](https://github.com/openai/codex)                             | `codex-acp`          | `npm i -g @zed-industries/codex-acp`               |
-| [Pi](https://github.com/earendil-works/pi)                           | `pi-acp`             | Fork from source — see the Pi caveat below         |
+| [Pi](https://github.com/earendil-works/pi) | [WebAgent's `pi-acp` fork](https://github.com/LelouchHe/pi-acp) | [Build from source](#pi-setup) |
 | [Qwen Code](https://github.com/QwenLM/qwen-code)                     | `qwen --acp`         | `npm i -g @qwen-code/qwen-code`                    |
 
 To configure an agent explicitly:
@@ -76,7 +79,9 @@ Some auto-allow modes (such as `bypassPermissions` and `full-access`) handle
 permissions inside the agent without emitting `permission_request`. WebAgent
 can only auto-approve requests that the agent actually sends.
 
-**Pi (`pi-acp`) — needs Pi 0.99+ and the LelouchHe `pi-acp` fork, not the npm release.**
+#### Pi setup
+
+Use Pi 0.99+ with the LelouchHe `pi-acp` fork, not the upstream npm release.
 Pi reaches WebAgent through an adapter, and WebAgent's Pi support depends on a fork maintained alongside this project:
 
 - [`LelouchHe/pi-acp`](https://github.com/LelouchHe/pi-acp) keeps multiple ACP sessions alive on one connection instead of closing the previous `pi` subprocess, and hands the MCP server definitions from ACP `session/new` and `session/load` to Pi's built-in MCP support, mapping the per-server `_meta.directTools` hint to Pi's `direct` exposure. Upstream `pi-acp` replaces the previous session when another one is created — so switching Tasks kills the other Task's agent — and ignores session MCP servers entirely.

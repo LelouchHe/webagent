@@ -19,9 +19,11 @@ and connected machines. Use the browser or build on the same
 
 ## Multiple agents
 
-Run several ACP agents in one instance: Copilot CLI, Claude Code, Antigravity CLI,
-OpenCode, and other [compatible agents](configuration.md#acp-compatible-agents).
-Give each a name in `[agents.<id>]` and set `default_agent` for the instance.
+Run several ACP agents in one instance. We use Pi, Copilot CLI, Claude Code,
+and Antigravity CLI (`agy`) in dogfood. Pi uses the
+[WebAgent-compatible `pi-acp` fork](configuration.md#pi-setup). Other
+[ACP-compatible agents](configuration.md#acp-compatible-agents) can also be
+configured. Give each a name in `[agents.<id>]` and set `default_agent`.
 
 - Use `/new copilot:~/repo` or `+docs copilot:~/repo` to choose an agent for a
   child Task. The tasks stay in the same tree regardless of which agent runs
