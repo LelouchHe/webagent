@@ -818,9 +818,14 @@ spot gaps, and decide what still needs to be added without reading every spec.
 
 - `test/e2e/generated-image-layout.spec.ts`
   - a real 1536×1024 attachment is held before bytes load; standalone and
-    registered Markdown images keep identical pre/post geometry and bottom pin
+    registered Markdown images keep their source ratio, identical pre/post
+    geometry, and bottom pin even when a wide viewport hits the height cap
   - the same delayed load does not move a deliberately scrolled-up viewer, and
     a genuinely post-idle late Markdown association remains bottom-following
+
+- `test/e2e/tool-result-images.spec.ts`
+  - stored tool thumbnails keep their source ratio on phone and wide viewports,
+    respect the height cap, and do not upscale small images
 
 - `test/e2e/attachment-cache-switch.spec.ts`
   - a real `document.hidden` + `document.visibilityState` transition dispatches

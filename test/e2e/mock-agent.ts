@@ -1396,6 +1396,7 @@ class MockAgent {
     if (text.startsWith("E2E_TOOL_RESULT_IMAGE")) {
       // A picture inside a tool result, exactly as a screenshot tool would
       // return it: a text block and an ACP image content block.
+      const [, w, h] = /^E2E_TOOL_RESULT_IMAGE (\d+)x(\d+)$/.exec(text) ?? [];
       const toolCallId = `tool-${++this.toolCallCounter}`;
       await this.connection.notify("session/update", {
         sessionId: params.sessionId,
@@ -1422,7 +1423,9 @@ class MockAgent {
               content: {
                 type: "image",
                 mimeType: "image/png",
-                data: E2E_AGENT_IMAGE_PNG,
+                data: w
+                  ? largePng(Number(w), Number(h)).toString("base64")
+                  : E2E_AGENT_IMAGE_PNG,
               },
             },
           ],

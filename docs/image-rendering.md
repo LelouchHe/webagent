@@ -25,7 +25,10 @@ Copilot verified file/  --> unsigned descriptor
                   DOM image         controlled Markdown HTML
                event/tool card       image src or link href
                        \                  /
-                        existing DOMPurify path
+                        sanitize Markdown DOM
+                                  |
+                                  v
+                        set stored aspect ratio
 ```
 
 Standalone ACP images keep event ordering: pending assistant text is flushed,
@@ -63,12 +66,16 @@ reference indexes are task- and snapshot-local respectively.
 The helper emits `width`/`height` together. The image CSS intentionally leaves
 the HTML width presentational hint active (and keeps `height:auto`), so a
 dimensioned attachment reserves its natural aspect ratio before bytes arrive;
-`max-width` and `max-height` still enforce the same displayed-size caps.
+the width is capped by both the available width and the full viewport height
+multiplied by the stored aspect ratio. That keeps height-limited images from
+stretching on wide screens without upscaling small images. The ratio is set on
+the image DOM node, after sanitization for Markdown; CSP stays unchanged.
 
 Event and tool renderers apply that model directly to DOM `HTMLImageElement`s.
 The Markdown renderer serializes the same props into controlled image HTML
-before the existing DOMPurify pass. This keeps one prop policy without forcing
-inline Markdown through a second DOM construction pipeline.
+before `markdown-sanitize.ts` runs DOMPurify and sets the ratio on the returned
+DOM fragment. This keeps one prop policy without forcing inline Markdown
+through a second DOM construction pipeline.
 
 ## Live, replay, and late association
 

@@ -94,17 +94,14 @@ describe("stored image view model", () => {
       join(process.cwd(), "public", "styles.css"),
       "utf8",
     );
-    for (const selector of [
-      ".msg.assistant img.agent-image",
-      ".tool-call .tc-images img.tc-image",
-    ]) {
-      const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-      const rule = new RegExp(`${escaped}\\s*\\{([^}]+)\\}`).exec(css);
-      assert.ok(rule, `missing CSS rule for ${selector}`);
-      const declarations = rule[1].replace(/\/\*[\s\S]*?\*\//g, "");
-      assert.doesNotMatch(declarations, /\bwidth\s*:\s*auto\b/);
-      assert.match(declarations, /\bheight\s*:\s*auto\b/);
-      assert.match(declarations, /max-width\s*:\s*100%/);
-    }
+    const rule =
+      /\.tool-call \.tc-images img\.tc-image,\s*\.msg\.assistant img\.agent-image\s*\{([^}]+)\}/.exec(
+        css,
+      );
+    assert.ok(rule, "missing shared CSS rule for stored images");
+    const declarations = rule[1].replace(/\/\*[\s\S]*?\*\//g, "");
+    assert.doesNotMatch(declarations, /(?:^|;)\s*width\s*:\s*auto\b/);
+    assert.match(declarations, /(?:^|;)\s*height\s*:\s*auto\b/);
+    assert.match(declarations, /max-width\s*:[^;]*100%/);
   });
 });

@@ -55,6 +55,19 @@ export function storedImageProps(
   };
 }
 
+export function applyStoredImageAspectRatio(image: HTMLImageElement): void {
+  const size = naturalImageSize(
+    Number(image.getAttribute("width")),
+    Number(image.getAttribute("height")),
+  );
+  if (size) {
+    image.style.setProperty(
+      "--stored-image-ratio",
+      String(size.width / size.height),
+    );
+  }
+}
+
 export function applyStoredImageProps(
   image: HTMLImageElement,
   props: StoredImageProps,
@@ -65,6 +78,7 @@ export function applyStoredImageProps(
   if (props.src) image.src = props.src;
   if (props.width !== undefined) image.width = props.width;
   if (props.height !== undefined) image.height = props.height;
+  applyStoredImageAspectRatio(image);
   return image;
 }
 
