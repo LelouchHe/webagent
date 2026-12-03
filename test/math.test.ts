@@ -177,13 +177,11 @@ describe("math rendering (Temml)", () => {
     assert.doesNotMatch(html, /\$P\(/);
   });
 
-  it("updateMarkdownStream configures DOMPurify with mathMl profile", () => {
-    // Real-browser preservation check; happy-dom strips <math> at the
-    // DOMParser level so we can't unit-test the actual output. Instead
-    // assert that the source code passes USE_PROFILES.mathMl: true so
-    // production browsers preserve <math> tags.
+  it("the Markdown sanitizer configures DOMPurify with the mathMl profile", () => {
+    // happy-dom strips <math> during parsing, so guard the option that
+    // preserves it in production browsers.
     const src = readFileSync(
-      new URL("../public/js/markdown-stream.ts", import.meta.url),
+      new URL("../public/js/markdown-sanitize.ts", import.meta.url),
       "utf8",
     );
     assert.match(src, /USE_PROFILES:\s*\{[^}]*mathMl:\s*true/);
