@@ -46,7 +46,7 @@
         {
           "status": 200,
           "body": {
-            "server": "0.13.1"
+            "server": "<PACKAGE_VERSION>"
           }
         },
         {

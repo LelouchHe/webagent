@@ -1,3 +1,5 @@
+import assert from "node:assert/strict";
+import pkg from "../../../package.json" with { type: "json" };
 import { scenario } from "../types.ts";
 import {
   EMPTY_MOCK,
@@ -27,7 +29,14 @@ export default scenario<ProvisionedHostToken>({
               undefined,
               readHostToken(state),
             ),
-          client.instance("owner").rest("GET", "/api/v1/version"),
+          client
+            .instance("owner")
+            .rest("GET", "/api/v1/version")
+            .then((response) => {
+              assert.equal(response.status, 200);
+              assert.deepEqual(response.body, { server: pkg.version });
+              return { ...response, body: { server: "<PACKAGE_VERSION>" } };
+            }),
           client.instance("hub").rest("GET", "/api/v1/hosts"),
         ]),
     },
