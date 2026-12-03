@@ -441,6 +441,7 @@ describe("PR ③: browser @ navigation on hub & remote tasks and bare create", (
       parentId: "r1-owner",
       agentId: "mock",
     });
+
     topology.setViewedTaskArchived("r2-owner2", true);
 
     await openMenuAndWait("@", "ChainLeaf");
@@ -494,6 +495,25 @@ describe("PR ③: browser @ navigation on hub & remote tasks and bare create", (
     // Enter on direct child ChainLeaf opens r2-leaf
     await taskCommand.executeTaskCommand("@ChainLeaf");
     assert.deepEqual(switchedTo, ["p-hub", "r1-owner", "r2-leaf"]);
+  });
+
+  it("keeps local ancestor completions relative unless the input starts at Root", async () => {
+    state.taskId = "hub-sib";
+    topology.setCurrentTask("hub-sib", { parentId: "p-hub", agentId: "mock" });
+
+    for (const [input, expected] of [
+      ["@..", "@../.."],
+      ["@/HubParent", "@/."],
+    ]) {
+      await openMenuAndWait(input, "navigate");
+      for (const key of ["ArrowDown", "Tab"]) {
+        commands.handleSlashMenuKey(
+          new window.KeyboardEvent("keydown", { key, cancelable: true }),
+        );
+      }
+      assert.equal(dom.input.value, expected);
+    }
+    assert.deepEqual(switchedTo, []);
   });
 
   it("skips hub cwd probe for bare + and bare /new on a remote task with an owner-only cwd, while + <path> still probes", async () => {
@@ -583,7 +603,7 @@ describe("PR ③: browser @ navigation on hub & remote tasks and bare create", (
     assert.notEqual(localIdx, -1);
     assert.notEqual(remoteIdx, -1);
 
-    // Select local Worker via Tab -> fills @/local-worker/ (disambiguated by id)
+    // Select local Worker via Tab; the relative fill disambiguates by id.
     for (let i = 0; i < localIdx; i++) {
       commands.handleSlashMenuKey(
         new window.KeyboardEvent("keydown", { key: "ArrowDown" }),
@@ -595,7 +615,7 @@ describe("PR ③: browser @ navigation on hub & remote tasks and bare create", (
     await tick();
     assert.equal(
       dom.input.value,
-      "@/local-worker",
+      "@local-worker",
       "local Worker fills by id without trailing space",
     );
 
@@ -620,10 +640,10 @@ describe("PR ③: browser @ navigation on hub & remote tasks and bare create", (
     );
 
     // Enter on local Worker's fill navigates to local-worker (not ambiguous!)
-    await taskCommand.executeTaskCommand("@/local-worker");
+    await taskCommand.executeTaskCommand("@local-worker");
     assert.deepEqual(switchedTo, ["local-worker"]);
 
-    // Back on Root, select remote Worker row -> fills @/remote-worker and Enters to remote-worker
+    // From Root, remote Worker also fills a relative path by id.
     state.taskId = "root-hub";
     switchedTo = [];
     await openMenuAndWait("@", "Worker");
@@ -640,10 +660,10 @@ describe("PR ③: browser @ navigation on hub & remote tasks and bare create", (
     await tick();
     assert.equal(
       dom.input.value,
-      "@/remote-worker",
+      "@remote-worker",
       "remote Worker fills by its own id",
     );
-    await taskCommand.executeTaskCommand("@/remote-worker");
+    await taskCommand.executeTaskCommand("@remote-worker");
     assert.deepEqual(switchedTo, ["remote-worker"]);
 
     // Enter on child under colliding local Worker navigates to local-sub
@@ -655,9 +675,9 @@ describe("PR ③: browser @ navigation on hub & remote tasks and bare create", (
     // Trailing-slash expansion expands each colliding id path cleanly to its own id
     state.taskId = "root-hub";
     await taskCommand.executeTaskCommand("@local-worker/");
-    assert.equal(dom.input.value, "@/local-worker/");
+    assert.equal(dom.input.value, "@local-worker/");
     await taskCommand.executeTaskCommand("@remote-worker/");
-    assert.equal(dom.input.value, "@/remote-worker/");
+    assert.equal(dom.input.value, "@remote-worker/");
 
     // Typing ambiguous @Worker lists both rows without collapsing to navigate
     await openMenuAndWait("@Worker", "Worker");

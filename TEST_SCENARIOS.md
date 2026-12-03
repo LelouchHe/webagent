@@ -129,6 +129,7 @@ spot gaps, and decide what still needs to be added without reading every spec.
     `parentAgentId` omitted for external parents
 - `test/remote-task-command.test.ts` (PR ③/④ browser `@` remote neighborhood, parent-relative `@host` status bar, hub-relative `/switch` `agent@host:cwd` row coordinates, placement-201 parent refresh, `/exit` parent fallback + 404/5xx-unknown recovery, and bare `+`/`/new` unit tests)
   - browsing `@..` from a remote Task loads the next parent only when needed; `..` completes `@../..` for navigation without expanding message scope, and an unreadable ancestor is shown as unavailable
+  - local and remote `@` completion preserve the input's anchor: relative stays relative, and explicitly absolute stays absolute
   - hub `@` and `/switch` include remote child placeholders (`R1`); `/switch`
     uses one hub-relative `agent@host:cwd` coordinate (remote placeholders
     always show `@host` with `agentId`/`cwd` from the creation record and empty

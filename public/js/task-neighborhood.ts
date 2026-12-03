@@ -35,8 +35,6 @@ export interface TaskNeighborhood {
   readonly map: Map<string, TaskNode>;
   readonly current: TaskNode | undefined;
   readonly absoluteRoot: TaskNode | undefined;
-  /** True for remote task relative navigation (paths stay relative to current). */
-  readonly relativeOnly: boolean;
 }
 
 function nodeFromDetailChild(
@@ -135,7 +133,7 @@ export function buildLocalNeighborhood(
   const absoluteRoot = current
     ? findTreeTop(current, map)
     : findHubLocalRoot(map, tree.tasks);
-  return { map, current, absoluteRoot, relativeOnly: false };
+  return { map, current, absoluteRoot };
 }
 
 function buildRemoteNeighborhood(
@@ -170,7 +168,6 @@ function buildRemoteNeighborhood(
     map,
     current: map.get(currentDetail.id),
     absoluteRoot: undefined,
-    relativeOnly: true,
   };
 }
 
@@ -224,8 +221,9 @@ export function taskNodePath(
 export function formatNodeTargetPath(
   node: TaskNode,
   neighborhood: TaskNeighborhood,
+  absolute: boolean,
 ): string {
-  if (!neighborhood.relativeOnly) {
+  if (absolute) {
     return taskNodePath(node, neighborhood.map);
   }
   const { map } = neighborhood;
@@ -344,7 +342,6 @@ const EMPTY_REMOTE_NEIGHBORHOOD: TaskNeighborhood = {
   map: new Map(),
   current: undefined,
   absoluteRoot: undefined,
-  relativeOnly: true,
 };
 
 async function fetchRemoteNeighborhood(

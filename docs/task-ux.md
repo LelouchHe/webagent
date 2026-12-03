@@ -24,8 +24,10 @@ Task paths use filesystem-style components:
 A trailing slash is a browse hint. It does not become part of a completed
 concrete target: autocomplete fills `@a`, not `@a ` or `@a/`.
 
-The `..` row browses toward the parent even when the current Task runs on
-another host. A parent that cannot be read is shown as unavailable.
+Autocomplete keeps relative paths relative to the current Task and absolute
+paths (`@/`) anchored at Root, regardless of host. For example, selecting `..`
+while browsing `@..` fills `@../..`. A parent that cannot be read is shown as
+unavailable.
 
 Every Task can be navigated to. Only Tasks in the current collaboration scope
 (parent, direct child, or sibling) can receive a collaboration message from the

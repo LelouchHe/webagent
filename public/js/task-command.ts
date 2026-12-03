@@ -309,6 +309,7 @@ function addTaskTargetEntry(args: {
 }
 
 function addDirectoryEntries(args: {
+  absolute: boolean;
   candidates: Candidate[];
   directory: TaskNode;
   marker: string;
@@ -319,7 +320,7 @@ function addDirectoryEntries(args: {
     addTaskTargetEntry({
       candidates: args.candidates,
       node,
-      targetPath: formatNodeTargetPath(node, args.neighborhood),
+      targetPath: formatNodeTargetPath(node, args.neighborhood, args.absolute),
       primary: taskNodeName(node),
       marker: args.marker,
       scopeIds: args.scopeIds,
@@ -328,13 +329,18 @@ function addDirectoryEntries(args: {
 }
 
 function addNavigateCommand(args: {
+  absolute: boolean;
   candidates: Candidate[];
   target: TaskNode;
   neighborhood: TaskNeighborhood;
   marker: string;
   scopeIds: Set<string>;
 }): void {
-  const fullPath = formatNodeTargetPath(args.target, args.neighborhood);
+  const fullPath = formatNodeTargetPath(
+    args.target,
+    args.neighborhood,
+    args.absolute,
+  );
   const targetPath = fullPath === "/" ? "/." : fullPath;
   args.candidates.push(
     makeNavigationCandidate({
@@ -351,6 +357,7 @@ function addNavigateCommand(args: {
 }
 
 function addParentTargetEntry(args: {
+  absolute: boolean;
   candidates: Candidate[];
   directory: TaskNode;
   neighborhood: TaskNeighborhood;
@@ -360,16 +367,18 @@ function addParentTargetEntry(args: {
   if (!args.directory.parentId) return;
   const parent = args.neighborhood.map.get(args.directory.parentId);
   if (!parent) {
-    if (args.neighborhood.relativeOnly) {
-      args.candidates.push({
-        spec: { primary: ".. (parent unavailable)" },
-        prefix: "",
-        kind: "placeholder",
-      });
-    }
+    args.candidates.push({
+      spec: { primary: ".. (parent unavailable)" },
+      prefix: "",
+      kind: "placeholder",
+    });
     return;
   }
-  const parentPath = formatNodeTargetPath(parent, args.neighborhood);
+  const parentPath = formatNodeTargetPath(
+    parent,
+    args.neighborhood,
+    args.absolute,
+  );
   addTaskTargetEntry({
     candidates: args.candidates,
     node: parent,
@@ -382,6 +391,7 @@ function addParentTargetEntry(args: {
 }
 
 function addTaskContextEntries(args: {
+  absolute: boolean;
   candidates: Candidate[];
   directory: TaskNode;
   neighborhood: TaskNeighborhood;
@@ -389,6 +399,7 @@ function addTaskContextEntries(args: {
   scopeIds: Set<string>;
 }): void {
   addNavigateCommand({
+    absolute: args.absolute,
     candidates: args.candidates,
     target: args.directory,
     neighborhood: args.neighborhood,
@@ -396,6 +407,7 @@ function addTaskContextEntries(args: {
     scopeIds: args.scopeIds,
   });
   addParentTargetEntry({
+    absolute: args.absolute,
     candidates: args.candidates,
     directory: args.directory,
     neighborhood: args.neighborhood,
@@ -403,6 +415,7 @@ function addTaskContextEntries(args: {
     scopeIds: args.scopeIds,
   });
   addDirectoryEntries({
+    absolute: args.absolute,
     candidates: args.candidates,
     directory: args.directory,
     marker: args.marker,
@@ -434,6 +447,7 @@ function buildMessageCandidates(
     const browsed = getNeighborhoodChildrenAtPath(neighborhood, parsed.path);
     if (!browsed) return [];
     addParentTargetEntry({
+      absolute: parsed.path.absolute,
       candidates,
       directory: browsed.directory,
       neighborhood,
@@ -441,6 +455,7 @@ function buildMessageCandidates(
       scopeIds,
     });
     addDirectoryEntries({
+      absolute: parsed.path.absolute,
       candidates,
       directory: browsed.directory,
       marker: parsed.marker,
@@ -452,6 +467,7 @@ function buildMessageCandidates(
 
   if (parsed.target === "") {
     addParentTargetEntry({
+      absolute: parsed.path.absolute,
       candidates,
       directory: start,
       neighborhood,
@@ -459,6 +475,7 @@ function buildMessageCandidates(
       scopeIds,
     });
     addDirectoryEntries({
+      absolute: parsed.path.absolute,
       candidates,
       directory: start,
       marker: parsed.marker,
@@ -472,6 +489,7 @@ function buildMessageCandidates(
   const exact = resolveNeighborhoodPathNodes(neighborhood, parsed.path, true);
   if (exact.length === 1) {
     addTaskContextEntries({
+      absolute: parsed.path.absolute,
       candidates,
       directory: exact[0],
       neighborhood,
@@ -483,7 +501,11 @@ function buildMessageCandidates(
       addTaskTargetEntry({
         candidates,
         node,
-        targetPath: formatNodeTargetPath(node, neighborhood),
+        targetPath: formatNodeTargetPath(
+          node,
+          neighborhood,
+          parsed.path.absolute,
+        ),
         primary: taskNodeName(node),
         marker: parsed.marker,
         scopeIds,
@@ -504,7 +526,11 @@ async function expandBrowseInput(
     const neighborhood = await loadTaskNeighborhood(state.taskId, path);
     const resolved = resolveNeighborhoodPathNodes(neighborhood, path);
     if (resolved.length === 1) {
-      const fullPath = formatNodeTargetPath(resolved[0], neighborhood);
+      const fullPath = formatNodeTargetPath(
+        resolved[0],
+        neighborhood,
+        path.absolute,
+      );
       setInputValue(`${marker}${fullPath === "/" ? "/" : `${fullPath}/`}`);
       return;
     }
@@ -665,8 +691,7 @@ export async function executeTaskCommand(text: string): Promise<boolean> {
     if (parsed.remainder.trim() !== "") {
       addSystem("err: A path ending in / is navigation");
     } else {
-      // Re-dispatch the browse path through the input listener, expanding it
-      // to the canonical absolute Task path like `/view` does.
+      // Re-dispatch the canonical browse path without changing its anchor.
       await expandBrowseInput(parsed.marker, text, parsed.path);
     }
   } else {
