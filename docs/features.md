@@ -19,7 +19,7 @@ and connected machines. Use the browser or build on the same
 
 ## Multiple agents
 
-Run several ACP agents in one instance: Copilot CLI, Claude Code, Gemini CLI,
+Run several ACP agents in one instance: Copilot CLI, Claude Code, Antigravity CLI,
 OpenCode, and other [compatible agents](configuration.md#acp-compatible-agents).
 Give each a name in `[agents.<id>]` and set `default_agent` for the instance.
 

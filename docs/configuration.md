@@ -19,7 +19,7 @@ These agents speak ACP directly:
 | Agent                                                     | Command          | Install                            |
 | --------------------------------------------------------- | ---------------- | ---------------------------------- |
 | [Copilot CLI](https://github.com/github/copilot-cli)      | `copilot --acp`  | `npm i -g @github/copilot`         |
-| [Gemini CLI](https://github.com/google-gemini/gemini-cli) | `gemini --acp`   | `npm i -g @google/gemini-cli`      |
+| [Antigravity CLI](https://antigravity.google/docs/cli/acp/) | `agy acp` | [Install Antigravity CLI](https://antigravity.google/docs/install?tab=cli) |
 | [OpenCode](https://opencode.ai/)                          | `opencode acp`   | `npm i -g opencode-ai`             |
 
 ### Via ACP adapter
@@ -59,20 +59,22 @@ Codex runs normally under WebAgent — task listing, file edits, and permission 
 
 This is by design in `codex-rs` (Zed's editor spawns one `codex-acp` per project, so process cwd ≡ task cwd by construction). Copilot CLI and Claude Code instead honor ACP `task.cwd` in their own shell tools too.
 
-**Codex mode names differ from Copilot/Claude/Gemini/OpenCode:**
+**Codex mode names differ from Copilot, Claude Code, and OpenCode:**
 
-| Concept           | Copilot CLI | Claude Code         | Codex          | Gemini CLI         | OpenCode               |
-| ----------------- | ----------- | ------------------- | -------------- | ------------------ | ---------------------- |
-| Default           | `agent`     | `default`           | `read-only`    | `default`          | `build`                |
-| Plan-only         | `plan`      | `plan`              | `read-only`*   | `plan`             | `plan`                 |
-| Auto-allow (full) | `autopilot` | `bypassPermissions` | `full-access`  | `yolo`             | (configurable agent)   |
-| Other built-ins   | —           | `acceptEdits`, `dontAsk`, `auto` | `auto` | `autoEdit`         | `general` + user-defined |
+| Concept           | Copilot CLI | Claude Code                     | Codex         | OpenCode                 |
+| ----------------- | ----------- | ------------------------------- | ------------- | ------------------------ |
+| Default           | `agent`     | `default`                       | `read-only`   | `build`                  |
+| Plan-only         | `plan`      | `plan`                          | `read-only`*  | `plan`                   |
+| Auto-allow (full)  | `autopilot` | `bypassPermissions`             | `full-access` | (configurable agent)     |
+| Other built-ins   | —           | `acceptEdits`, `dontAsk`, `auto` | `auto`        | `general` + user-defined |
 
 *Codex doesn't have a separate plan mode; `read-only` is both the default and the read-only mode. WebAgent shows the `READ-ONLY` pill for it (as a meaningful safety state), not as a hidden default.
 
 **OpenCode modes are user-extensible.** Beyond the built-in `build` / `plan` / `general`, anything the user defines under `~/.config/opencode/` as a non-subagent, non-hidden agent will appear as a selectable mode. WebAgent treats them as default-bucket modes (shown in the pill, no auto-approve).
 
-In auto-allow modes (`bypassPermissions`, `full-access`, `yolo`), the agent itself skips emitting `permission_request` entirely — the agent self-handles it. WebAgent's auto-approve code path is therefore mostly relevant to Copilot-style agents that still emit permission requests in autopilot. Gemini's `autoEdit` is a partial autopilot (auto-approves edits only, still prompts for shell/web) — WebAgent treats it as a default-bucket mode and forwards permission requests as-is.
+Some auto-allow modes (such as `bypassPermissions` and `full-access`) handle
+permissions inside the agent without emitting `permission_request`. WebAgent
+can only auto-approve requests that the agent actually sends.
 
 **Pi (`pi-acp`) — needs Pi 0.99+ and the LelouchHe `pi-acp` fork, not the npm release.**
 Pi reaches WebAgent through an adapter, and WebAgent's Pi support depends on a fork maintained alongside this project:

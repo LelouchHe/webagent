@@ -6,7 +6,7 @@
 **A self-hosted, task-first workspace for [ACP](https://agentclientprotocol.com/) agents.** Organize work into Tasks, delegate across agents and machines, and manage it from a browser or your own client.
 
 - **Tasks, not sessions.** Each Task keeps its history, working directory, and place in the task tree when you clear or replace its agent session. Split work into child Tasks and get their results back.
-- **Multiple agents.** Run Copilot CLI, Claude Code, Gemini CLI, or other [ACP-compatible agents](docs/configuration.md#acp-compatible-agents) in one workspace. Pick the right agent for each Task.
+- **Multiple agents.** Run Copilot CLI, Claude Code, Antigravity CLI, or other [ACP-compatible agents](docs/configuration.md#acp-compatible-agents) in one workspace. Pick the right agent for each Task.
 - **Multiple hosts.** Connect your WebAgent instances. Run a child Task on a workstation or another server, then follow it from the parent's workspace.
 - **Thin browser client, documented API.** The server owns Task state; the browser uses the same [REST + SSE API](docs/api.md) available to scripts and custom clients. Compatible agents can coordinate Tasks via [MCP](docs/task-mcp.md).
 

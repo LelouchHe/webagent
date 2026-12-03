@@ -315,7 +315,7 @@ ACP approach (horizontal, agent-agnostic):
   WebAgent → ACP protocol → copilot --acp
                            → claude-agent-acp
                            → codex-acp
-                           → gemini --experimental-acp
+                           → agy acp
                            → opencode acp
                            → ... any ACP agent
 ```
