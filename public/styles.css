@@ -558,37 +558,41 @@ body {
   font-size: 14px;
   color: var(--text);
 }
-/* Thumbnails of images a tool result refers to. Scoped to the tool card so the
-   chat-bubble image rules stay untouched. The picture stays inside the card
-   because of its own percentage `max-width` and `height: auto`; this container
-   is a block-level flex container, not a flex item of the card, so it needs no
-   `min-width` override. */
 .tool-call .tc-images {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
   margin: 4px 0 4px 16px;
 }
-.tool-call .tc-images img.tc-image {
-  /* Agent images are the reply itself, so they take the width they are given:
-     a fixed px ceiling left a 360px picture beside a full-width paragraph on a
-     wide screen. `max-width: 100%` only shrinks, so a small picture keeps its
-     own pixels; `height: auto` keeps the aspect ratio. The height cap is what
-     stops one portrait picture from filling the screen — and it is expressed
-     against the viewport, not as an absolute px tier: at 900px tall, 70dvh is
-     630px, which lets a 16:9 picture reach the card's full width. `dvh` rather
-     than `vh` because on mobile `vh` measures the height with the address bar
-     hidden, so a portrait picture would be allowed to be too tall. */
-  max-width: 100%;
-  max-height: 70vh;
-  max-height: 70dvh;
-  /* Do not set `width:auto`: that overrides the HTML width presentational
-     hint and discards pre-load reservation. max-width can still shrink it. */
+.tool-call .tc-images img.tc-image,
+.msg.assistant img.agent-image {
+  --stored-image-border: 1px;
+  --stored-image-viewport-cap: 100vh;
+  --stored-image-height-cap: calc(
+    var(--stored-image-viewport-cap) - 2 * var(--stored-image-border)
+  );
+  --stored-image-width-cap: calc(
+    var(--stored-image-height-cap) * var(--stored-image-ratio)
+  );
+  /* Keep the HTML width for pre-load reservation. Turn the height cap into
+     a width cap too so height:auto can scale both axes together. */
+  box-sizing: content-box;
+  max-width: min(
+    calc(100% - 2 * var(--stored-image-border)),
+    var(--stored-image-width-cap, 100%)
+  );
+  max-height: var(--stored-image-height-cap);
   height: auto;
   border-radius: 4px;
-  border: 1px solid var(--border);
+  border: var(--stored-image-border) solid var(--border);
   display: block;
   cursor: zoom-in;
+}
+@supports (height: 1dvh) {
+  .tool-call .tc-images img.tc-image,
+  .msg.assistant img.agent-image {
+    --stored-image-viewport-cap: 100dvh;
+  }
 }
 
 /* Source disclosure for tool inputs with code */
@@ -1338,21 +1342,7 @@ body.file-viewer-open {
   cursor: zoom-in;
 }
 .msg.assistant img.agent-image {
-  /* Same rule as a tool result's thumbnail: the container decides the width, a
-     fixed ceiling would pin every reply picture to 360px. Height is capped
-     against the viewport (see `.tc-image` above) rather than by an absolute
-     px tier. */
-  max-width: 100%;
-  max-height: 70vh;
-  max-height: 70dvh;
-  /* Keep the HTML width hint active so the stored dimensions reserve the
-     aspect ratio before bytes arrive; max-width remains the visual ceiling. */
-  height: auto;
-  border-radius: 4px;
-  border: 1px solid var(--border);
-  display: block;
   margin-top: 4px;
-  cursor: zoom-in;
 }
 .msg.assistant img.agent-image + img.agent-image {
   margin-top: 8px;

@@ -1,4 +1,4 @@
-import { test, expect, type Locator, type Page } from "playwright/test";
+import { test, expect, type Page } from "playwright/test";
 import { createNewTask, currentTaskId, gotoConnected } from "./helpers.ts";
 
 /**
@@ -22,39 +22,6 @@ async function send(page: Page, scenario: string): Promise<void> {
   await input.press("Enter");
   await expect(page.locator(".tool-call .tc-images img.tc-image")).toHaveCount(
     1,
-  );
-}
-
-/**
- * Give the served 1×1 fixture a real natural size.
- *
- * The fixture is 1×1, so the stored descriptor — and therefore the renderer's
- * `width`/`height` attributes — say 1×1. Rewriting both the bytes and the
- * attributes is exactly what the renderer produces for that source, which
- * leaves the layout rules as the thing under test.
- */
-async function resizeImage(
-  image: Locator,
-  width: number,
-  height: number,
-): Promise<void> {
-  await image.evaluate(
-    async (el, size) => {
-      const canvas = document.createElement("canvas");
-      canvas.width = size.width;
-      canvas.height = size.height;
-      const ctx = canvas.getContext("2d")!;
-      ctx.fillStyle = "#123456";
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-      const img = el as HTMLImageElement;
-      await new Promise<void>((resolve) => {
-        img.onload = () => resolve();
-        img.src = canvas.toDataURL("image/png");
-      });
-      img.width = size.width;
-      img.height = size.height;
-    },
-    { width, height },
   );
 }
 
@@ -129,12 +96,10 @@ test("a wide thumbnail never widens the page", async ({ page }) => {
   // horizontally scrolling surface.
   await page.setViewportSize({ width: 390, height: 844 });
   await gotoConnected(page);
-  await send(page, "E2E_TOOL_RESULT_IMAGE");
+  await send(page, "E2E_TOOL_RESULT_IMAGE 1600x900");
 
-  // The served fixture is 1×1; give the <img> a genuinely wide natural size so
-  // the layout rules are what is under test, not the fixture.
   const image = page.locator(".tool-call .tc-images img.tc-image");
-  await resizeImage(image, 1600, 900);
+  await expect(image).toHaveJSProperty("naturalWidth", 1600);
 
   const layout = await page.evaluate(() => {
     const img = document.querySelector<HTMLImageElement>(
@@ -182,10 +147,10 @@ test("a wide thumbnail follows the card, not a fixed ceiling", async ({
   // container.
   await page.setViewportSize({ width: 1200, height: 900 });
   await gotoConnected(page);
-  await send(page, "E2E_TOOL_RESULT_IMAGE");
+  await send(page, "E2E_TOOL_RESULT_IMAGE 1600x900");
 
   const image = page.locator(".tool-call .tc-images img.tc-image");
-  await resizeImage(image, 1600, 900);
+  await expect(image).toHaveJSProperty("naturalWidth", 1600);
 
   const layout = await page.evaluate(() => {
     const img = document.querySelector<HTMLImageElement>(
@@ -210,15 +175,23 @@ test("a wide thumbnail follows the card, not a fixed ceiling", async ({
   expect(
     Math.abs(layout.imageWidth / layout.imageHeight - 16 / 9),
   ).toBeLessThan(0.05);
+
+  await page.setViewportSize({ width: 1800, height: 700 });
+  const capped = await image.evaluate((img) => ({
+    width: img.clientWidth,
+    height: img.clientHeight,
+  }));
+  expect(capped.height).toBe(698);
+  expect(Math.abs(capped.width / capped.height - 16 / 9)).toBeLessThan(0.01);
 });
 
 test("a small thumbnail is not upscaled", async ({ page }) => {
   await page.setViewportSize({ width: 1200, height: 900 });
   await gotoConnected(page);
-  await send(page, "E2E_TOOL_RESULT_IMAGE");
+  await send(page, "E2E_TOOL_RESULT_IMAGE 200x100");
 
   const image = page.locator(".tool-call .tc-images img.tc-image");
-  await resizeImage(image, 200, 100);
+  await expect(image).toHaveJSProperty("naturalWidth", 200);
 
   const width = await image.evaluate(
     (el) => (el as HTMLImageElement).getBoundingClientRect().width,

@@ -21,9 +21,9 @@ import {
   type Tokens,
   type Links,
 } from "marked";
-import DOMPurify from "dompurify";
 import { findUnclosedDisplayMathBlockStart } from "./math.ts";
 import { enhanceCodeBlocks } from "./highlight.ts";
+import { sanitizeToFragment } from "./markdown-sanitize.ts";
 import { serializeStoredImage, storedImageProps } from "./stored-image.ts";
 import {
   onMarkdownImageReferenceChange,
@@ -372,35 +372,6 @@ function stripWhitespaceTextNodes(root: DocumentFragment): void {
       n.parentNode?.removeChild(n);
     }
   }
-}
-
-/** Sanitize HTML directly into a DocumentFragment.
- *
- *  The default `DOMPurify.sanitize(html) → string` API costs two HTML
- *  parses + one serialize per call: DOMPurify internally parses the input
- *  into a DOM tree, walks it, serializes back to a string, then we re-parse
- *  the string via `template.innerHTML = sanitized`. The DOM tree built
- *  inside DOMPurify is thrown away.
- *
- *  `RETURN_DOM_FRAGMENT: true` makes DOMPurify return the DocumentFragment
- *  it built internally, skipping the serialize step and our re-parse. The
- *  returned fragment is owned by the current `document`, so it can be
- *  passed to host.insertBefore / element.appendChild directly without
- *  importNode (DOMPurify v3 default behavior; deprecated RETURN_DOM_IMPORT
- *  option is no-op in v3+).
- *
- *  Safety unchanged: the sanitization walk is identical; only the post-walk
- *  serialize → reparse round-trip is eliminated.
- *
- *  Note about timing semantics: callers that previously split sanitize-ms
- *  vs dom-ms now see most of the work inside the sanitize call (DOMPurify's
- *  internal parse + walk). The post-call DOM cost is just
- *  stripWhitespaceTextNodes + insertBefore — usually sub-ms. */
-function sanitizeToFragment(html: string): DocumentFragment {
-  return DOMPurify.sanitize(html, {
-    USE_PROFILES: { html: true, mathMl: true },
-    RETURN_DOM_FRAGMENT: true,
-  });
 }
 
 function removeRootNodes(

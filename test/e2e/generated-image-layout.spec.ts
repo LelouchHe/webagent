@@ -54,9 +54,20 @@ async function metrics(page: Page) {
   });
 }
 
+function expectHeightCappedImage({
+  imageWidth,
+  imageHeight,
+}: Awaited<ReturnType<typeof metrics>>) {
+  expect(imageHeight).toBeCloseTo(900, 0);
+  expect(
+    Math.abs((imageWidth - 2) / (imageHeight - 2) - 1536 / 1024),
+  ).toBeLessThan(0.01);
+}
+
 test("delayed generated image stays pinned while bottom-following", async ({
   page,
 }) => {
+  await page.setViewportSize({ width: 1800, height: 900 });
   const held = await holdAttachment(page);
   await gotoConnected(page);
   await prompt(page, "E2E_TOOL_RESULT_IMAGE_LAYOUT");
@@ -84,6 +95,7 @@ test("delayed generated image stays pinned while bottom-following", async ({
   );
   const after = await metrics(page);
 
+  expectHeightCappedImage(after);
   expect(Math.abs(after.imageHeight - before.imageHeight)).toBeLessThanOrEqual(
     1,
   );
@@ -97,6 +109,7 @@ test("delayed generated image stays pinned while bottom-following", async ({
 test("standalone agent image reserves dimensions before delayed bytes", async ({
   page,
 }) => {
+  await page.setViewportSize({ width: 1800, height: 900 });
   const held = await holdAttachment(page);
   await gotoConnected(page);
   await prompt(page, "E2E_AGENT_IMAGE_LAYOUT");
@@ -112,6 +125,8 @@ test("standalone agent image reserves dimensions before delayed bytes", async ({
   await expect(image).toHaveJSProperty("naturalWidth", 1536);
   const after = await metrics(page);
 
+  expectHeightCappedImage(after);
+  expect(Math.abs(after.imageWidth - before.imageWidth)).toBeLessThanOrEqual(1);
   expect(Math.abs(after.imageHeight - before.imageHeight)).toBeLessThanOrEqual(
     1,
   );
