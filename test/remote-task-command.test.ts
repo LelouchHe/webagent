@@ -497,6 +497,43 @@ describe("PR ③: browser @ navigation on hub & remote tasks and bare create", (
     assert.deepEqual(switchedTo, ["p-hub", "r1-owner", "r2-leaf"]);
   });
 
+  it("does not turn a completed task title into the @! marker", async () => {
+    hubListEntries.push(
+      localTask("bang-review", "!review", "root-hub"),
+      localTask("plain-review", "review", "root-hub"),
+    );
+    state.taskId = "root-hub";
+    await openMenuAndWait("@", "!review");
+    const index = menuRows().indexOf("!review");
+    assert.ok(index >= 0);
+    for (const key of [...Array<string>(index).fill("ArrowDown"), "Tab"]) {
+      commands.handleSlashMenuKey(
+        new window.KeyboardEvent("keydown", { key, cancelable: true }),
+      );
+    }
+
+    const originalFetch = globalThis.fetch;
+    const targets: string[] = [];
+    globalThis.fetch = async (input, init) => {
+      if (
+        typeof input === "string" &&
+        input.endsWith("/messages") &&
+        init?.method === "POST" &&
+        typeof init.body === "string"
+      ) {
+        targets.push(JSON.parse(init.body).targetTaskId);
+        return jsonResp({ messageId: "sent" }, 202);
+      }
+      return originalFetch(input, init);
+    };
+    try {
+      await taskCommand.executeTaskCommand(`${dom.input.value} Please review`);
+      assert.deepEqual(targets, ["bang-review"]);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
   it("keeps local ancestor completions relative unless the input starts at Root", async () => {
     state.taskId = "hub-sib";
     topology.setCurrentTask("hub-sib", { parentId: "p-hub", agentId: "mock" });

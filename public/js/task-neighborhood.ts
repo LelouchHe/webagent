@@ -246,9 +246,10 @@ export function formatNodeTargetPath(
   ) {
     const up = depth.get(target.id);
     if (up !== undefined) {
-      return (
-        [...Array<string>(up).fill(".."), ...suffix.reverse()].join("/") || "."
-      );
+      const path =
+        [...Array<string>(up).fill(".."), ...suffix.reverse()].join("/") || ".";
+      // Keep a leading bang in the task name from becoming the @! marker.
+      return path.startsWith("!") ? `./${path}` : path;
     }
     if (suffix.length >= map.size) break;
     suffix.push(quoteShellWord(taskNodeSegment(target, map)));

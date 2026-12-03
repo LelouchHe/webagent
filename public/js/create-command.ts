@@ -13,6 +13,7 @@ import { HTTP_STATUS } from "../../src/http-status.ts";
 import { getDefaultAgentId } from "./agent-directory.ts";
 
 const AGENT_ID_PATTERN = /^[a-z0-9][a-z0-9-]*$/;
+const HOST_INPUT_PATTERN = /^[a-z0-9][a-z0-9-]*$/i;
 
 export type ParsedCoordinate =
   | { agentId: null; host: null; cwd: string }
@@ -99,7 +100,7 @@ export function parsePartialHostCoordinate(
   if (atIdx === -1) return null;
   const agentPart = trimmed.slice(0, atIdx);
   const hostQuery = trimmed.slice(atIdx + 1);
-  if (hostQuery && !AGENT_ID_PATTERN.test(hostQuery)) return null;
+  if (hostQuery && !HOST_INPUT_PATTERN.test(hostQuery)) return null;
   if (agentPart !== "" && !AGENT_ID_PATTERN.test(agentPart)) return null;
   return { agentId: agentPart || null, hostQuery };
 }
@@ -111,7 +112,7 @@ function parseHostPrefix(
   if (at === -1) return null;
   const agentId = prefix.slice(0, at);
   const host = prefix.slice(at + 1);
-  if (!AGENT_ID_PATTERN.test(host)) return null;
+  if (!HOST_INPUT_PATTERN.test(host)) return null;
   if (agentId && !AGENT_ID_PATTERN.test(agentId)) return null;
   return { agentId: agentId || null, host };
 }
@@ -146,7 +147,7 @@ export function startsWithBareHostSyntax(rawRemainder: string): boolean {
   if (!token?.text.startsWith("@")) return false;
   const colon = token.text.indexOf(":");
   const host = token.text.slice(1, colon === -1 ? undefined : colon);
-  return AGENT_ID_PATTERN.test(host);
+  return HOST_INPUT_PATTERN.test(host);
 }
 
 /**

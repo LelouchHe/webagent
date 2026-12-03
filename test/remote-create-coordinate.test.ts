@@ -596,6 +596,12 @@ describe("contract-15 unified coordinate input component", () => {
       return json([]);
     }) as typeof fetch;
 
+    dom.input.value = "/new @PE";
+    commands.updateSlashMenu();
+    await settle();
+    assert.ok(menuRows().some((row) => row.primary === "peer"));
+    calls = [];
+
     const error = 'Host "peeer" is not configured';
     dom.input.value = "/new hub-pi@peeer:";
     commands.updateSlashMenu();
@@ -607,12 +613,20 @@ describe("contract-15 unified coordinate input component", () => {
     dom.messages.innerHTML = "";
     await taskCommand.executeTaskCommand("+child @peeer:");
     assert.ok(messages().some((message) => message.includes(error)));
+    dom.messages.innerHTML = "";
+    await slashCommands.submitCreateField("@Peer:");
+    assert.ok(
+      messages().some((message) =>
+        message.includes('Host "Peer" is not configured'),
+      ),
+    );
     assert.ok(
       calls.every(
         ({ url, init }) =>
           !url.includes("/files/") &&
           !url.includes("/recent-paths") &&
           !url.includes("host=peeer") &&
+          !url.includes("host=Peer") &&
           init?.method !== "POST",
       ),
     );

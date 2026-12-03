@@ -545,6 +545,7 @@ taking no `@host`.
   An unknown host or an agent missing on that host is an error, never a path
   fallback. Other forms such as `@scope/pkg` are paths; prefix a directory
   that looks like a coordinate with `./` to treat it as a literal path.
+  Host completion ignores case; a submitted alias must match exactly.
 - **Agents are never inherited by name across hosts.** `@<host>:` sends `X`'s
   `defaultAgentId` explicitly (a remote create requires an explicit agent).
   Same-named agents on two machines are not assumed to be the same agent.
