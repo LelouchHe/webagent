@@ -53,24 +53,18 @@ export interface RoutedRemoteHost {
 }
 
 export type CancelRoute =
-  | { kind: "local" }
-  | { kind: "remote"; target: RemoteTaskTarget }
-  | { kind: "not_found"; taskId: string };
+  { kind: "local" } | { kind: "remote"; target: RemoteTaskTarget };
 
-export type CancelRouteCommand =
-  | { kind: "user"; taskId: string }
-  | { kind: "agent"; sourceTaskId: string; targetTaskId: string };
+export interface CancelRouteCommand {
+  kind: "agent";
+  sourceTaskId: string;
+  targetTaskId: string;
+}
 
 export function resolveCancelTarget(
   command: CancelRouteCommand,
-  store: Pick<Store, "getTask">,
   remote?: Pick<RoutedRemoteHost, "resolveRemoteChild">,
 ): CancelRoute {
-  if (command.kind === "user") {
-    return store.getTask(command.taskId)
-      ? { kind: "local" }
-      : { kind: "not_found", taskId: command.taskId };
-  }
   const target = remote?.resolveRemoteChild?.(
     command.sourceTaskId,
     command.targetTaskId,
@@ -434,12 +428,8 @@ export function createTaskHost(deps: {
             sourceTaskId,
             targetTaskId: cmd.targetTaskId,
           },
-          store,
           remote,
         );
-        if (route.kind === "not_found") {
-          return { kind: "not_found", taskId: cmd.targetTaskId };
-        }
         if (route.kind === "local") {
           const source = store.getTask(sourceTaskId);
           if (!source) return { kind: "not_found", taskId: sourceTaskId };

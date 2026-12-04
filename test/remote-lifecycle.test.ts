@@ -596,7 +596,7 @@ describe("remote lifecycle: cancel resolver, auth, and routing", () => {
     }
   });
 
-  it("resolves user, agent, and host cancel routes with live-parent check", () => {
+  it("resolves agent cancel routes for direct remote children only", () => {
     const dir = mkdtempSync(join(tmpdir(), "webagent-cancel-resolve-"));
     const store = new Store(dir);
     try {
@@ -604,19 +604,7 @@ describe("remote lifecycle: cancel resolver, auth, and routing", () => {
       store.createTask("p1", dir, "auto", "pi", "s-p1", root.id, {
         title: "Parent 1",
       });
-      store.createTask("p-soft", dir, "auto", "pi", "s-ps", root.id, {
-        title: "Soft Parent",
-      });
       store.recordRemoteChild("p1", "r1", "owner-1");
-      store.recordRemoteChild("p-soft", "r-soft", "owner-1");
-      // Tombstone p-soft via active share + soft delete
-      store.insertSharePreview({
-        token: "token-soft",
-        taskId: "p-soft",
-        snapshotSeq: 0,
-      });
-      store.activateShare("token-soft", {});
-      store.deleteTask("p-soft");
 
       const registry = new HostRegistry(
         {
@@ -635,31 +623,6 @@ describe("remote lifecycle: cancel resolver, auth, and routing", () => {
         },
       );
 
-      // Behavior proof: user cancel in TaskHost is local-only (REST remote cancel is routed by taskRouter)
-      assert.equal(
-        resolveCancelTarget({ kind: "user", taskId: "p1" }, store, registry)
-          .kind,
-        "local",
-      );
-      assert.equal(
-        resolveCancelTarget({ kind: "user", taskId: "r1" }, store, registry)
-          .kind,
-        "not_found",
-      );
-      assert.equal(
-        resolveCancelTarget({ kind: "user", taskId: "r-soft" }, store, registry)
-          .kind,
-        "not_found",
-      );
-      assert.equal(
-        resolveCancelTarget(
-          { kind: "user", taskId: "missing" },
-          store,
-          registry,
-        ).kind,
-        "not_found",
-      );
-
       // Behavior proof: agent cancel resolves only its own remote child
       const agentRoute = resolveCancelTarget(
         {
@@ -667,10 +630,10 @@ describe("remote lifecycle: cancel resolver, auth, and routing", () => {
           sourceTaskId: "p1",
           targetTaskId: "r1",
         },
-        store,
         registry,
       );
       assert.equal(agentRoute.kind, "remote");
+      assert.equal(agentRoute.target.host, "owner-1");
       assert.equal(
         resolveCancelTarget(
           {
@@ -678,7 +641,6 @@ describe("remote lifecycle: cancel resolver, auth, and routing", () => {
             sourceTaskId: root.id,
             targetTaskId: "r1",
           },
-          store,
           registry,
         ).kind,
         "local",

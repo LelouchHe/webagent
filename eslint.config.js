@@ -7,7 +7,6 @@ import js from "@eslint/js";
 import tseslint from "typescript-eslint";
 import prettier from "eslint-config-prettier";
 import globals from "globals";
-import { webagentPlugin } from "./scripts/eslint-no-direct-network.js";
 
 function maxLines(max) {
   return { max, skipBlankLines: true, skipComments: true };
@@ -947,13 +946,41 @@ export default tseslint.config(
 
   // Direct network primitives are allowed only under src/shared/sync/.
   // Existing sites outside shared/sync carry line-level ratchet disables with
-  // reason and closing condition. Uses a dedicated plugin rule ID so
-  // `no-restricted-syntax` / `no-restricted-imports` blocks never overwrite it.
+  // reason and closing condition.
   {
     files: ["src/**/*.ts", "public/js/**/*.ts"],
     ignores: ["src/shared/sync/**/*.ts"],
-    plugins: { webagent: webagentPlugin },
-    rules: { "webagent/no-direct-network": "error" },
+    rules: {
+      "no-restricted-globals": [
+        "error",
+        ...["fetch", "EventSource", "WebSocket", "XMLHttpRequest"].map(
+          (name) => ({
+            name,
+            message:
+              "Direct network primitives are only allowed in src/shared/sync/.",
+          }),
+        ),
+      ],
+      "no-restricted-properties": [
+        "error",
+        ...["globalThis", "window", "self"].flatMap((object) =>
+          ["fetch", "EventSource", "WebSocket", "XMLHttpRequest"].map(
+            (property) => ({
+              object,
+              property,
+              message:
+                "Direct network primitives are only allowed in src/shared/sync/.",
+            }),
+          ),
+        ),
+        {
+          object: "navigator",
+          property: "sendBeacon",
+          message:
+            "Direct network primitives are only allowed in src/shared/sync/.",
+        },
+      ],
+    },
   },
 
   // Final: turn off rules that conflict with prettier (formatting)

@@ -95,19 +95,6 @@ function buildForwardHeaders(
   return headers;
 }
 
-function forwardBodyBytes(
-  input: ForwardHttpAttemptInput,
-): Uint8Array | undefined {
-  if (
-    input.body === undefined ||
-    input.method === "GET" ||
-    input.method === "HEAD"
-  ) {
-    return undefined;
-  }
-  return Uint8Array.from(input.body);
-}
-
 export async function executeForwardHttpAttempt(
   deps: ForwardHttpDeps,
   input: ForwardHttpAttemptInput,
@@ -144,7 +131,7 @@ export async function executeForwardHttpAttempt(
           url: buildRemoteUrl(deps.baseUrl, input.path),
           method: input.method,
           headers: buildForwardHeaders(token, input),
-          body: forwardBodyBytes(input),
+          body: input.body,
           signal: fetchSignal,
         },
         { fetch: deps.fetchImpl },

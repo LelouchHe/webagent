@@ -110,7 +110,7 @@ function handleStorageEvent(event: StorageEvent): void {
 }
 
 export function installAuthFetch(opts: AuthFetchOptions = {}): () => void {
-  // eslint-disable-next-line webagent/no-direct-network -- wraps global fetch for bearer auth and 401 handling (close: when auth/401 behavior is replaced)
+  // eslint-disable-next-line no-restricted-properties -- wraps global fetch for bearer auth and 401 handling (close: when auth/401 behavior is replaced)
   const base = opts.baseFetch ?? globalThis.fetch.bind(globalThis);
   const onUnauthorized = opts.onUnauthorized ?? defaultRedirect;
   installedOnUnauthorized = onUnauthorized;
@@ -121,7 +121,7 @@ export function installAuthFetch(opts: AuthFetchOptions = {}): () => void {
   }
 
   // Stash original so uninstall can restore.
-  // eslint-disable-next-line webagent/no-direct-network -- stashes global fetch for uninstall (close: when auth/401 behavior is replaced)
+  // eslint-disable-next-line no-restricted-properties -- stashes global fetch for uninstall (close: when auth/401 behavior is replaced)
   originalFetch ??= globalThis.fetch;
 
   const wrapped: typeof fetch = async (input, init) => {
@@ -146,7 +146,6 @@ export function installAuthFetch(opts: AuthFetchOptions = {}): () => void {
       }
     }
 
-    // eslint-disable-next-line webagent/no-direct-network -- delegates wrapped fetch call (close: when auth/401 behavior is replaced)
     const res = await base(input, nextInit);
 
     if (
@@ -161,14 +160,14 @@ export function installAuthFetch(opts: AuthFetchOptions = {}): () => void {
     return res;
   };
 
-  // eslint-disable-next-line webagent/no-direct-network -- installs wrapped global fetch (close: when auth/401 behavior is replaced)
+  // eslint-disable-next-line no-restricted-properties -- installs wrapped global fetch (close: when auth/401 behavior is replaced)
   globalThis.fetch = wrapped;
   return uninstallAuthFetch;
 }
 
 export function uninstallAuthFetch(): void {
   if (originalFetch) {
-    // eslint-disable-next-line webagent/no-direct-network -- restores original global fetch (close: when auth/401 behavior is replaced)
+    // eslint-disable-next-line no-restricted-properties -- restores original global fetch (close: when auth/401 behavior is replaced)
     globalThis.fetch = originalFetch;
     originalFetch = null;
   }

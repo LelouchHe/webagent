@@ -182,7 +182,6 @@ export interface HostHttpRequest {
   body?: unknown;
   token?: string;
   headers?: Record<string, string>;
-  redirect?: RequestRedirect;
 }
 
 export interface HostConnectionOptions {
@@ -223,7 +222,7 @@ export class HostConnection {
 
   constructor(config: HostConfig, options: HostConnectionOptions = {}) {
     this.config = config;
-    // eslint-disable-next-line webagent/no-direct-network -- default fetch binding for SSE link watch (close: 14a)
+    // eslint-disable-next-line no-restricted-properties -- default fetch binding for SSE link watch (close: 14a)
     this.fetchImpl = options.fetch ?? globalThis.fetch;
     this.timer = options.timer ?? DEFAULT_REMOTE_TIMER;
     this.createRetries = Math.max(0, options.createRetries ?? 2);
@@ -272,7 +271,6 @@ export class HostConnection {
         path: "/api/v1/tasks",
         body: { ...payload, host: null },
         token,
-        redirect: "error",
       },
       timeoutMs: REMOTE_TIMEOUTS.lifecycleCommand.ms,
       transport: this.requestTransport,
@@ -390,7 +388,6 @@ export class HostConnection {
         body: input,
         token,
         headers: { "X-WebAgent-Parents": taskId },
-        redirect: "error",
       },
       beforeSend,
     );
@@ -446,7 +443,6 @@ export class HostConnection {
         path: `/api/v1/tasks/${encodeURIComponent(taskId)}`,
         token,
         headers: { "X-WebAgent-Parents": taskId },
-        redirect: "error",
       },
       beforeSend,
     );
@@ -493,7 +489,7 @@ export class HostConnection {
   ): Promise<unknown> {
     const outcome = await sendSyncRequest({
       opId: null,
-      request: { method: "GET", path, headers, redirect: "error" },
+      request: { method: "GET", path, headers },
       timeoutMs: REMOTE_TIMEOUTS.commandRead.ms,
       transport: this.requestTransport,
       timer: this.timer,
@@ -523,7 +519,6 @@ export class HostConnection {
         method: "GET",
         path,
         headers: { "X-WebAgent-Parents": taskId },
-        redirect: "error",
       },
       timeoutMs,
       transport: this.requestTransport,
@@ -547,7 +542,7 @@ export class HostConnection {
   async listAgents(host: string): Promise<AgentDirectoryResponse> {
     const outcome = await sendSyncRequest({
       opId: null,
-      request: { method: "GET", path: "/api/v1/agents", redirect: "error" },
+      request: { method: "GET", path: "/api/v1/agents" },
       timeoutMs: REMOTE_TIMEOUTS.commandRead.ms,
       transport: this.requestTransport,
       timer: this.timer,
@@ -559,7 +554,7 @@ export class HostConnection {
     const path = `/api/v1/agents/${encodeURIComponent(agentId)}`;
     const outcome = await sendSyncRequest({
       opId: null,
-      request: { method: "GET", path, redirect: "error" },
+      request: { method: "GET", path },
       timeoutMs: REMOTE_TIMEOUTS.commandRead.ms,
       transport: this.requestTransport,
       timer: this.timer,
@@ -571,7 +566,7 @@ export class HostConnection {
     const path = `/api/v1/agents/${encodeURIComponent(agentId)}/probe`;
     const outcome = await sendSyncRequest({
       opId: null,
-      request: { method: "POST", path, redirect: "error" },
+      request: { method: "POST", path },
       timeoutMs: this.probeTimeoutMs,
       transport: this.requestTransport,
       timer: this.timer,
@@ -691,7 +686,6 @@ export class HostConnection {
     if (input.signal.aborted) return;
     let response: Response;
     try {
-      // eslint-disable-next-line webagent/no-direct-network -- SSE link watch stream (close: 14a)
       response = await this.fetchImpl(
         buildRemoteUrl(
           this.config.url,
