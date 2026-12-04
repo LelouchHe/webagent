@@ -949,4 +949,214 @@ describe("ESLint architecture dependency boundary matrix", () => {
       );
     }
   });
+
+  it("enforces webagent/no-direct-network across Node, browser, and Worker without clobbering existing rules [behavior proof]", async () => {
+    async function lintMessages(relPath: string, code: string) {
+      const [result] = await eslint.lintText(code, {
+        filePath: resolve(ROOT, relPath),
+      });
+      assert.equal(
+        result.fatalErrorCount,
+        0,
+        `fatal lint error while checking ${relPath}: ${result.messages
+          .filter((m) => m.fatal)
+          .map((m) => m.message)
+          .join("; ")}`,
+      );
+      return result.messages;
+    }
+
+    async function directNetworkErrors(relPath: string, code: string) {
+      const msgs = await lintMessages(relPath, code);
+      return msgs
+        .filter((m) => m.ruleId === "webagent/no-direct-network")
+        .map((m) => `${m.line}: ${m.message}`);
+    }
+
+    // Allowed inside src/shared/sync/
+    assert.deepEqual(
+      await directNetworkErrors(
+        "src/shared/sync/http.ts",
+        "export function run(url: string) { return globalThis.fetch(url); }\n",
+      ),
+      [],
+      "src/shared/sync/ must be allowed to use globalThis.fetch",
+    );
+
+    // Allowed non-violations outside src/shared/sync/: type-only refs, inbound createServer, business .fetch()
+    for (const [file, code] of [
+      [
+        "src/host/remote/forward.ts",
+        "export type F = typeof fetch;\nexport type GF = typeof globalThis.fetch;\nexport type ES = EventSource | WebSocket | XMLHttpRequest;\n",
+      ],
+      [
+        "src/server.ts",
+        'import { createServer } from "node:http";\nimport type { IncomingMessage } from "node:http";\nexport type R = IncomingMessage;\nexport const s = createServer();\n',
+      ],
+      [
+        "src/server.ts",
+        'import http from "node:http";\nexport const s = http.createServer();\n',
+      ],
+      [
+        "public/js/commands.ts",
+        'const node = { fetch: (q: string) => [q] };\nexport const out = node.fetch("x");\n',
+      ],
+    ] as const) {
+      assert.deepEqual(
+        await directNetworkErrors(file, code),
+        [],
+        `${file} must allow non-network usage: ${code.trim()}`,
+      );
+    }
+
+    // Forbidden across Node, Browser, and Worker: bare, dot, bracket, alias, destructure, sendBeacon, injected fetch, node:http outbound, undici
+    for (const [file, code] of [
+      ["src/host/remote/forward.ts", 'export const p = fetch("http://x");\n'],
+      ["src/host/remote/forward.ts", "export const f = fetch;\n"],
+      [
+        "src/host/remote/forward.ts",
+        'export const p = globalThis.fetch("http://x");\n',
+      ],
+      [
+        "src/host/remote/forward.ts",
+        'export const p = globalThis["fetch"]("http://x");\n',
+      ],
+      [
+        "src/host/remote/forward.ts",
+        "const { fetch: f } = globalThis;\nexport const x = f;\n",
+      ],
+      [
+        "src/host/remote/forward.ts",
+        'export function call(deps: { fetchImpl: typeof globalThis.fetch }) { return deps.fetchImpl("http://x"); }\n',
+      ],
+      [
+        "src/host/remote/forward.ts",
+        'export function call(fn: typeof globalThis.fetch) { return fn("http://x"); }\n',
+      ],
+      [
+        "src/host/remote/forward.ts",
+        'import { request } from "node:http";\nexport const r = request;\n',
+      ],
+      [
+        "src/host/remote/forward.ts",
+        'import { get } from "node:https";\nexport const r = get;\n',
+      ],
+      [
+        "src/host/remote/forward.ts",
+        'import * as http from "node:http";\nexport const r = http.request;\n',
+      ],
+      [
+        "src/host/remote/forward.ts",
+        'import http from "node:https";\nexport const r = http["get"];\n',
+      ],
+      [
+        "src/host/remote/forward.ts",
+        'import { fetch as uFetch } from "undici";\nexport const r = uFetch;\n',
+      ],
+      ["public/js/api.ts", 'export const p = window.fetch("/api/v1/tasks");\n'],
+      [
+        "public/js/api.ts",
+        'export const es = new window["EventSource"]("/s");\n',
+      ],
+      ["public/js/api.ts", 'export const ws = new WebSocket("ws://x");\n'],
+      ["public/js/api.ts", "export const xhr = new XMLHttpRequest();\n"],
+      [
+        "public/js/api.ts",
+        'export const ok = navigator.sendBeacon("/b", "1");\n',
+      ],
+      [
+        "public/js/api.ts",
+        'export const ok = window.navigator["sendBeacon"]("/b", "1");\n',
+      ],
+      [
+        "public/js/sync-worker.ts",
+        'export const p = self[`fetch`]("/api/v1/tasks");\n',
+      ],
+      [
+        "public/js/sync-worker.ts",
+        'export const es = new self.EventSource("/s");\n',
+      ],
+    ] as const) {
+      const errors = await directNetworkErrors(file, code);
+      assert.ok(
+        errors.length > 0,
+        `${file} must forbid direct network primitive: ${code.trim()}`,
+      );
+    }
+
+    // Same-file ratchet: disabled line passes, immediately adjacent new violation fails
+    for (const [file, code] of [
+      [
+        "src/host/remote/sse-relay.ts",
+        [
+          "export async function probe(fetchImpl: typeof globalThis.fetch) {",
+          "  // eslint-disable-next-line webagent/no-direct-network -- ratcheted exception",
+          '  await fetchImpl("http://allowed.example");',
+          '  return fetchImpl("http://adjacent-violation.example");',
+          "}",
+          "",
+        ].join("\n"),
+      ],
+      [
+        "public/js/api-transport.ts",
+        [
+          "export async function send() {",
+          "  // eslint-disable-next-line webagent/no-direct-network -- ratcheted exception",
+          '  await fetch("/allowed");',
+          '  return fetch("/adjacent-violation");',
+          "}",
+          "",
+        ].join("\n"),
+      ],
+    ] as const) {
+      const errors = await directNetworkErrors(file, code);
+      assert.equal(
+        errors.length,
+        1,
+        `${file} should report exactly the adjacent violation (got: ${errors.join("; ")})`,
+      );
+      assert.ok(
+        errors[0]?.startsWith("4:"),
+        `${file} violation should point to line 4, got ${errors[0]}`,
+      );
+    }
+
+    // Existing rules remain intact alongside webagent/no-direct-network
+    const browserMsgs = await lintMessages(
+      "public/js/api-transport.ts",
+      [
+        'import { Store } from "../../src/store/index.ts";',
+        "declare const dom: { input: { value: string } };",
+        'dom.input.value = "bad";',
+        "export const leak = Store;",
+        "",
+      ].join("\n"),
+    );
+    assert.ok(
+      browserMsgs.some((m) => m.ruleId === "no-restricted-syntax"),
+      "public/js no-restricted-syntax (dom.input.value) must stay active",
+    );
+    assert.ok(
+      browserMsgs.some((m) => m.ruleId === "no-restricted-imports"),
+      "public/js no-restricted-imports must stay active",
+    );
+
+    const viewerMsgs = await lintMessages(
+      "public/js/share/viewer.ts",
+      "export function render(ev: { type: string }) { switch (ev.type) { default: return 1; } }\n",
+    );
+    assert.ok(
+      viewerMsgs.some((m) => m.ruleId === "no-restricted-syntax"),
+      "share/viewer.ts no-restricted-syntax (switch ev.type) must stay active",
+    );
+
+    const cmdMsgs = await lintMessages(
+      "src/commands/reads.ts",
+      'export function leak() { return import("../store/index.ts"); }\n',
+    );
+    assert.ok(
+      cmdMsgs.some((m) => m.ruleId === "no-restricted-syntax"),
+      "src/commands no-restricted-syntax (dynamic import) must stay active",
+    );
+  });
 });

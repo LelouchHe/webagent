@@ -7,8 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import { AuthStore } from "../src/auth-store.ts";
-import { HostRegistry } from "../src/host/index.ts";
-import { resolveCancelTarget } from "../src/host/index.ts";
+import { HostRegistry, resolveCancelTarget } from "../src/host/index.ts";
 import { createLocalTaskOps, mockBridgeStubs } from "./fixtures.ts";
 import { createTestRequestHandler as createRequestHandler } from "./fixtures.ts";
 import {
@@ -636,19 +635,17 @@ describe("remote lifecycle: cancel resolver, auth, and routing", () => {
         },
       );
 
-      // Behavior proof: user cancel resolves local task first, then live-parent remote child, then not_found
+      // Behavior proof: user cancel in TaskHost is local-only (REST remote cancel is routed by taskRouter)
       assert.equal(
         resolveCancelTarget({ kind: "user", taskId: "p1" }, store, registry)
           .kind,
         "local",
       );
-      const remoteRoute = resolveCancelTarget(
-        { kind: "user", taskId: "r1" },
-        store,
-        registry,
+      assert.equal(
+        resolveCancelTarget({ kind: "user", taskId: "r1" }, store, registry)
+          .kind,
+        "not_found",
       );
-      assert.equal(remoteRoute.kind, "remote");
-      assert.equal(remoteRoute.target.host, "owner-1");
       assert.equal(
         resolveCancelTarget({ kind: "user", taskId: "r-soft" }, store, registry)
           .kind,
@@ -1064,7 +1061,7 @@ describe("remote lifecycle: cancel resolver, auth, and routing", () => {
       assert.equal(hubNoticeCount(), hubNoticesBeforeDrop);
       assert.equal(ownerNoticeCount(), ownerNoticesBeforeDrop + 1);
 
-      // 10. Deleted R1 on owner -> user REST cancel returns 404, TaskOps returns remote_rejected(404)
+      // 10. Deleted R1 on owner -> user REST cancel returns 404 via router, TaskOps user cancel is local-only (not_found), agent TaskOps returns remote_rejected(404)
       owner.store.deleteTask("r1");
       const deletedRes = await fetch(
         `${hubServer.origin}/api/v1/tasks/r1/cancel`,
@@ -1074,12 +1071,26 @@ describe("remote lifecycle: cancel resolver, auth, and routing", () => {
         },
       );
       assert.equal(deletedRes.status, 404);
-      const deletedTaskOpsRes = await hubTaskOps.cancel({
-        kind: "user",
-        taskId: "r1",
+      assert.deepEqual(
+        await hubTaskOps.cancel({
+          kind: "user",
+          taskId: "r1",
+        }),
+        { kind: "not_found", taskId: "r1" },
+      );
+      const deletedAgentTaskOpsRes = await hubTaskOps.cancel({
+        kind: "agent",
+        principal: {
+          kind: "agent",
+          taskId: "p1",
+          agentId: "pi",
+          generation: activeLease.generation,
+        },
+        targetTaskId: "r1",
+        reason: "deleted on owner",
       });
-      assert.equal(deletedTaskOpsRes.kind, "remote_rejected");
-      assert.equal(deletedTaskOpsRes.remoteStatus, 404);
+      assert.equal(deletedAgentTaskOpsRes.kind, "remote_rejected");
+      assert.equal(deletedAgentTaskOpsRes.remoteStatus, 404);
       assert.deepEqual(
         await hubTaskOps.cancel({ kind: "user", taskId: "never-existed" }),
         { kind: "not_found", taskId: "never-existed" },

@@ -167,6 +167,7 @@ function isPreviewable(info: api.FileInfo, mime: string): boolean {
 
 async function fetchText(contentUrl: string): Promise<Response> {
   return api.withTimeout((signal) =>
+    // eslint-disable-next-line webagent/no-direct-network -- signed file content fetch (close: contract-12 byte channel)
     fetch(contentUrl, signal ? { signal } : undefined),
   );
 }

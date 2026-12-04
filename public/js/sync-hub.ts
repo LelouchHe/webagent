@@ -246,12 +246,16 @@ export class SyncHub {
     init?: RequestInit,
   ): Promise<Response> {
     return this.fetchImpl
-      ? this.fetchImpl(input, init)
-      : globalThis.fetch(input, init);
+      ? // eslint-disable-next-line webagent/no-direct-network -- EventSource ticket & visibility transport (close: 14b)
+        this.fetchImpl(input, init)
+      : // eslint-disable-next-line webagent/no-direct-network -- EventSource ticket & visibility transport (close: 14b)
+        globalThis.fetch(input, init);
   }
 
   private createEventSource(url: string): EventSource {
+    // eslint-disable-next-line webagent/no-direct-network -- EventSource stream (close: 14b)
     const Ctor = this.EventSourceImpl ?? globalThis.EventSource;
+    // eslint-disable-next-line webagent/no-direct-network -- EventSource stream (close: 14b)
     return new Ctor(url);
   }
 

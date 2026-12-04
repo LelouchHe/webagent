@@ -25,12 +25,14 @@ export async function verifyAndStoreToken(
   rawInput: string,
   deps: VerifyDeps = {},
 ): Promise<VerifyResult> {
+  // eslint-disable-next-line webagent/no-direct-network -- login token verification (close: migrate browser to shared/sync/http)
   const fetchFn = deps.fetch ?? fetch;
   const token = rawInput.trim();
   if (!token) return { ok: false, error: "Token is required" };
 
   let res: Response;
   try {
+    // eslint-disable-next-line webagent/no-direct-network -- login token verification (close: migrate browser to shared/sync/http)
     res = await fetchFn("/api/v1/auth/verify", {
       method: "GET",
       headers: { Authorization: `Bearer ${token}` },

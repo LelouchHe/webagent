@@ -85,6 +85,7 @@ export async function openRemoteTaskEventStream(
 
   let ticketResponse: Response;
   try {
+    // eslint-disable-next-line webagent/no-direct-network -- SSE relay ticket request (close: remove sse-relay in 14a)
     ticketResponse = await context.fetchImpl(
       buildUrl(context.baseUrl, "/api/v1/sse-ticket"),
       {
@@ -122,6 +123,7 @@ export async function openRemoteTaskEventStream(
 
   let streamResponse: Response;
   try {
+    // eslint-disable-next-line webagent/no-direct-network -- SSE relay stream open (close: remove sse-relay in 14a)
     streamResponse = await context.fetchImpl(
       buildUrl(
         context.baseUrl,

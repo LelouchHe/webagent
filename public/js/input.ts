@@ -188,6 +188,7 @@ function sendMessage() {
       attachments.map((att) => {
         const fd = new FormData();
         fd.append("file", att.file, att.name);
+        // eslint-disable-next-line webagent/no-direct-network -- multipart attachment upload (close: contract-12 byte channel)
         return fetch(`/api/v1/tasks/${state.taskId}/attachments`, {
           method: "POST",
           body: fd,

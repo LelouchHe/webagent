@@ -163,6 +163,7 @@ async function main(): Promise<void> {
 
   let payload: SharePayload;
   try {
+    // eslint-disable-next-line webagent/no-direct-network -- public share viewer without bearer token (close: browser anonymous transport migration)
     const res = await fetch(
       `/api/v1/shared/${encodeURIComponent(token)}/events`,
       {

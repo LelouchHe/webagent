@@ -126,6 +126,7 @@ const browserTransport: SyncRequestTransport<BrowserSyncRequest, unknown> = {
     if (Object.keys(headers).length > 0) init.headers = headers;
     if (req.body !== undefined) init.body = req.body;
     if (req.credentials !== undefined) init.credentials = req.credentials;
+    // eslint-disable-next-line webagent/no-direct-network -- browser command transport (close: migrate browser to shared/sync/http in 14b or later)
     const res = await fetch(req.url, init);
     const status =
       typeof res.status === "number"

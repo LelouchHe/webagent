@@ -1,6 +1,11 @@
 import { PARENTS_SCOPE_HEADER } from "../../api/index.ts";
-import type { SyncTimer } from "../../shared/sync/index.ts";
+import {
+  sendSyncHttp,
+  type SyncHttpFetch,
+  type SyncTimer,
+} from "../../shared/sync/index.ts";
 import { errorMessage } from "../../types.ts";
+import { buildRemoteUrl, createTimeoutSignal } from "./http.ts";
 
 /** Default timeout for a single forwarded task HTTP hop. */
 export const FORWARD_REQUEST_TIMEOUT_MS = 30_000;
@@ -30,29 +35,10 @@ export type ForwardHttpAttemptResult =
 
 export interface ForwardHttpDeps {
   readonly baseUrl: string;
-  readonly fetchImpl: typeof globalThis.fetch;
+  readonly fetchImpl: SyncHttpFetch;
   readonly resolveToken: (signal?: AbortSignal) => Promise<string>;
   readonly defaultTimeoutMs: number;
   readonly timer?: SyncTimer;
-}
-
-function createTimeoutSignal(
-  timeoutMs: number,
-  timer?: SyncTimer,
-): { signal: AbortSignal; dispose: () => void } {
-  if (!timer) {
-    return { signal: AbortSignal.timeout(timeoutMs), dispose: () => {} };
-  }
-  const controller = new AbortController();
-  const handle = timer.setTimeout(() => {
-    controller.abort();
-  }, timeoutMs);
-  return {
-    signal: controller.signal,
-    dispose: () => {
-      timer.clearTimeout(handle);
-    },
-  };
 }
 
 async function resolveForwardToken(
@@ -89,10 +75,6 @@ async function resolveForwardToken(
   }
 }
 
-function buildUrl(baseUrl: string, path: string): string {
-  return `${baseUrl.replace(/\/+$/, "")}${path}`;
-}
-
 function buildForwardHeaders(
   token: string,
   input: ForwardHttpAttemptInput,
@@ -113,7 +95,9 @@ function buildForwardHeaders(
   return headers;
 }
 
-function forwardBodyInit(input: ForwardHttpAttemptInput): BodyInit | undefined {
+function forwardBodyBytes(
+  input: ForwardHttpAttemptInput,
+): Uint8Array | undefined {
   if (
     input.body === undefined ||
     input.method === "GET" ||
@@ -155,15 +139,15 @@ export async function executeForwardHttpAttempt(
         : timeoutSignal;
 
     try {
-      const response = await deps.fetchImpl(
-        buildUrl(deps.baseUrl, input.path),
+      const response = await sendSyncHttp(
         {
+          url: buildRemoteUrl(deps.baseUrl, input.path),
           method: input.method,
           headers: buildForwardHeaders(token, input),
-          body: forwardBodyInit(input),
-          redirect: "error",
+          body: forwardBodyBytes(input),
           signal: fetchSignal,
         },
+        { fetch: deps.fetchImpl },
       );
       const responseBytes = Buffer.from(await response.arrayBuffer());
       const contentType =

@@ -45,7 +45,6 @@ export interface RoutedRemoteHost {
   hasConnections?: () => boolean;
   listRemoteChildren?: (taskId: string) => Promise<TaskListItem[]>;
   resolveRemoteChild?: HostRegistry["resolveRemoteChild"];
-  resolveRemoteChildByTaskId?: HostRegistry["resolveRemoteChildByTaskId"];
   cancelRemote?: HostRegistry["cancelRemote"];
   deleteRemote?: HostRegistry["deleteRemote"];
   queryRemote?: HostRegistry["queryRemote"];
@@ -65,20 +64,11 @@ export type CancelRouteCommand =
 export function resolveCancelTarget(
   command: CancelRouteCommand,
   store: Pick<Store, "getTask">,
-  remote?: Pick<
-    RoutedRemoteHost,
-    "hasConnections" | "resolveRemoteChild" | "resolveRemoteChildByTaskId"
-  >,
+  remote?: Pick<RoutedRemoteHost, "resolveRemoteChild">,
 ): CancelRoute {
   if (command.kind === "user") {
-    if (!remote?.hasConnections?.()) return { kind: "local" };
-    if (store.getTask(command.taskId)) return { kind: "local" };
-    const target = remote.resolveRemoteChildByTaskId?.(
-      command.taskId,
-      (localParentId) => store.getTask(localParentId) !== undefined,
-    );
-    return target
-      ? { kind: "remote", target }
+    return store.getTask(command.taskId)
+      ? { kind: "local" }
       : { kind: "not_found", taskId: command.taskId };
   }
   const target = remote?.resolveRemoteChild?.(
@@ -403,49 +393,33 @@ export function createTaskHost(deps: {
           }
           return { kind: "not_found", taskId: cmd.taskId };
         }
-        if (!localTask && !remote?.hasConnections?.()) {
+        if (!localTask) {
           return { kind: "not_found", taskId: cmd.taskId };
         }
-        const route = resolveCancelTarget(cmd, store, remote);
-        if (route.kind === "not_found") {
-          return { kind: "not_found", taskId: cmd.taskId };
+        const status = await local.cancel(cmd.taskId);
+        // An agent's cancel forwarded by the peer that holds this Task's
+        // external parent leaves the same target row a local agent cancel
+        // leaves; the source row lives on the peer.
+        const externalParent =
+          cmd.actor?.kind === "agent"
+            ? store.getExternalParentLink(cmd.taskId)
+            : undefined;
+        if (cmd.actor?.kind === "agent" && externalParent) {
+          const targetTask = store.getTaskIncludingDeleted(cmd.taskId);
+          recordTaskCancelEvent({
+            store,
+            role: "target",
+            sourceTaskId: externalParent.remote_task_id,
+            sourceLabel: cmd.actor.sourceLabel,
+            targetTaskId: cmd.taskId,
+            targetLabel: targetTask?.title ?? cmd.taskId.slice(0, 8),
+            reason: cmd.actor.reason,
+            status,
+          });
         }
-        if (route.kind === "local") {
-          const status = await local.cancel(cmd.taskId);
-          // An agent's cancel forwarded by the peer that holds this Task's
-          // external parent leaves the same target row a local agent cancel
-          // leaves; the source row lives on the peer.
-          const externalParent =
-            cmd.actor?.kind === "agent"
-              ? store.getExternalParentLink(cmd.taskId)
-              : undefined;
-          if (cmd.actor?.kind === "agent" && externalParent) {
-            const targetTask = store.getTaskIncludingDeleted(cmd.taskId);
-            recordTaskCancelEvent({
-              store,
-              role: "target",
-              sourceTaskId: externalParent.remote_task_id,
-              sourceLabel: cmd.actor.sourceLabel,
-              targetTaskId: cmd.taskId,
-              targetLabel: targetTask?.title ?? cmd.taskId.slice(0, 8),
-              reason: cmd.actor.reason,
-              status,
-            });
-          }
-          return {
-            kind: "ok",
-            outcome: { accepted: true, taskId: cmd.taskId, status },
-          };
-        }
-        if (!remote?.cancelRemote) {
-          throw new TaskHostNotConfiguredError(route.target.host);
-        }
-        const status = await remote.cancelRemote(route.target, {
-          kind: "user",
-        });
         return {
           kind: "ok",
-          outcome: { accepted: true, taskId: route.target.taskId, status },
+          outcome: { accepted: true, taskId: cmd.taskId, status },
         };
       };
 
