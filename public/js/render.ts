@@ -303,6 +303,15 @@ export function discardAssistantPreview(): void {
   state.currentAssistantEl = null;
   state.currentAssistantText = "";
   state.pendingFinalAnswerToolText = null;
+  // Every unsealed preview goes, not only the one we still hold a reference to.
+  // `finishAssistant` closes a preview without removing it (the bubble stays on
+  // screen until the flush seals it), so a finished preview is unaddressable
+  // here yet still claims its `(epoch, segmentId)`. Leaving it behind lets the
+  // reconnect snapshot's replace branch render the same segment a second time.
+  for (const stale of unsealedPreviewNodes(".msg.assistant")) {
+    resetMarkdownStream(stale);
+    stale.remove();
+  }
 }
 
 export function discardThinkingPreview(): void {
@@ -311,6 +320,20 @@ export function discardThinkingPreview(): void {
   }
   state.currentThinkingEl = null;
   state.currentThinkingText = "";
+  for (const stale of unsealedPreviewNodes(".thinking")) stale.remove();
+}
+
+/**
+ * Preview nodes carrying `(epoch, segmentId)` that no persisted row has sealed
+ * yet. A seal removes the attribute, so what is left is exactly the streaming
+ * content that was never committed.
+ */
+function unsealedPreviewNodes(selector: string): HTMLElement[] {
+  return Array.from(
+    dom.messages.querySelectorAll<HTMLElement>(
+      `${selector}[data-preview-epoch]`,
+    ),
+  );
 }
 
 let waitingEl: HTMLDivElement | null = null;

@@ -930,7 +930,7 @@ export default tseslint.config(
     "src/bridge.ts": 1046,
     "public/js/slash-commands.ts": 1020,
     "src/share/routes.ts": 975,
-    "public/js/markdown-stream.ts": 959,
+    "public/js/markdown-stream.ts": 960,
     "public/js/state.ts": 884,
     "test/events.test.ts": 7026,
     "test/task-manager.test.ts": 2741,

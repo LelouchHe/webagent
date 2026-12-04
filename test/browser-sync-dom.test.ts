@@ -7,6 +7,7 @@ describe("contract-08 browser DOM reconciliation (F6, F7, F9, F10)", () => {
   let dom: typeof import("../public/js/state.ts").dom;
   let events: typeof import("../public/js/events.ts");
   let persisted: typeof import("../public/js/persisted-event.ts");
+  let render: typeof import("../public/js/render.ts");
 
   before(async () => {
     setupDOM();
@@ -15,6 +16,7 @@ describe("contract-08 browser DOM reconciliation (F6, F7, F9, F10)", () => {
     dom = stateMod.dom;
     events = await import("../public/js/events.ts");
     persisted = await import("../public/js/persisted-event.ts");
+    render = await import("../public/js/render.ts");
   });
 
   after(() => {
@@ -76,6 +78,187 @@ describe("contract-08 browser DOM reconciliation (F6, F7, F9, F10)", () => {
       children.indexOf(assistants[0]) < children.indexOf(userBubble),
       "flushed assistant must stay above optimistic user bubble",
     );
+  });
+
+  it("F6b: seals a preview the prompt already finished without rendering its blocks twice", () => {
+    // The real prompt path (public/js/input.ts:126-133) closes the idle preview
+    // with `finishAssistant()` rather than by clearing `currentAssistantEl`. That
+    // drops the markdown memo (`resetMarkdownStream`) but keeps the rendered
+    // nodes, so the seal below is the first write into a cold, NON-empty host.
+    const text =
+      "pi v1.7.0\n---\n\n## Extensions\n- npm:pi-web-access\n  - index.ts\n\n---\nNew version available: v1.8.0\n";
+    events.handleEvent({
+      type: "message_chunk",
+      taskId: "t1",
+      text,
+      epoch: "ep-1",
+      segmentId: 1,
+      offset: 0,
+      endOffset: text.length,
+    });
+    assert.ok(state.currentAssistantEl, "preview mounted");
+
+    const preview = state.currentAssistantEl;
+    preview.dataset.previewProvisional = "1";
+    render.finishAssistant();
+    // The bug needs a cold host that still holds nodes: `finishAssistant`
+    // renders synchronously while a render is pending. If that ever stops
+    // being true this test would pass without exercising the seal at all.
+    assert.ok(
+      preview.childNodes.length > 0,
+      "sealed preview must still hold its rendered nodes",
+    );
+    const userBubble = document.createElement("div");
+    userBubble.className = "msg user";
+    userBubble.textContent = "follow up";
+    userBubble.dataset.optimisticOpId = "op-2";
+    dom.messages.appendChild(userBubble);
+
+    events.applyPersistedEvent({
+      feed: "t1",
+      pos: 1,
+      prev: 0,
+      data: {
+        id: 1,
+        taskId: "t1",
+        seq: 1,
+        type: "assistant_message",
+        data: JSON.stringify({ text, epoch: "ep-1", segmentId: 1 }),
+        fromRef: "agent",
+        createdAt: new Date().toISOString(),
+      },
+    });
+
+    const assistants =
+      dom.messages.querySelectorAll<HTMLElement>(".msg.assistant");
+    assert.equal(assistants.length, 1, "must not duplicate assistant bubble");
+    const bubble = assistants[0];
+    // One render of two blocks (setext heading + "## Extensions"): a second
+    // render appends its own nodes, which shows up as four headings.
+    assert.equal(
+      bubble.querySelectorAll("h2").length,
+      2,
+      "markdown blocks must render once inside the bubble",
+    );
+    assert.equal(
+      String(bubble.textContent).split("New version available").length - 1,
+      1,
+      "sealed text must appear once",
+    );
+    assert.equal(
+      bubble.getAttribute("data-raw"),
+      text,
+      "data-raw is canonical",
+    );
+    assert.equal(
+      bubble.hasAttribute("data-preview-provisional"),
+      false,
+      "seal clears the provisional marker",
+    );
+    const children = [...dom.messages.children];
+    assert.ok(
+      children.indexOf(bubble) < children.indexOf(userBubble),
+      "flushed assistant must stay above optimistic user bubble",
+    );
+  });
+
+  it("F6c: a finished preview leaves nothing for the reconnect snapshot to duplicate", () => {
+    // An idle preview closed by `finishAssistant`/`finishThinking` keeps its
+    // nodes and its `(epoch, segmentId)` but no live reference. `cleanup()`
+    // (connection.ts) then clears the reconciler's active slot, so a reconnect
+    // before the flush takes the snapshot's replace branch for the same segment.
+    const text = "prelude tail\n\n- item\n";
+    events.handleEvent({
+      type: "message_chunk",
+      taskId: "t1",
+      text,
+      epoch: "ep-1",
+      segmentId: 1,
+      offset: 0,
+      endOffset: text.length,
+    });
+    render.finishAssistant();
+    const userBubble = document.createElement("div");
+    userBubble.className = "msg user";
+    userBubble.textContent = "follow up";
+    userBubble.dataset.optimisticOpId = "op-2";
+    dom.messages.appendChild(userBubble);
+    const thought = "thinking tail";
+    events.handleEvent({
+      type: "thought_chunk",
+      taskId: "t1",
+      text: thought,
+      epoch: "ep-1",
+      segmentId: 2,
+      offset: 0,
+      endOffset: thought.length,
+    });
+    render.finishThinking();
+    assert.equal(
+      dom.messages.querySelectorAll(".msg.assistant[data-preview-epoch]")
+        .length,
+      1,
+      "finished preview still claims its segment",
+    );
+    assert.equal(
+      dom.messages.querySelectorAll(".thinking[data-preview-epoch]").length,
+      1,
+      "finished thinking still claims its segment",
+    );
+
+    // Disconnect: cleanup() order.
+    persisted.previewReconciler.clearActive();
+    render.discardThinkingPreview();
+    render.discardAssistantPreview();
+    assert.equal(
+      dom.messages.querySelectorAll("[data-preview-epoch]").length,
+      0,
+      "no unsealed preview node survives a discard",
+    );
+
+    // Reconnect: the snapshot re-renders the same segment as a fresh preview.
+    persisted.applySnapshotStreaming(
+      {
+        epoch: "ep-1",
+        lastSegmentId: 2,
+        assistant: { segmentId: 1, endOffset: text.length, text },
+      },
+      () => {},
+    );
+    assert.equal(
+      dom.messages.querySelectorAll(".msg.assistant").length,
+      1,
+      "reconnect renders the segment once",
+    );
+
+    // The prompt's flush finally arrives and seals it.
+    events.applyPersistedEvent({
+      feed: "t1",
+      pos: 1,
+      prev: 0,
+      data: {
+        id: 1,
+        taskId: "t1",
+        seq: 1,
+        type: "assistant_message",
+        data: JSON.stringify({ text, epoch: "ep-1", segmentId: 1 }),
+        fromRef: "agent",
+        createdAt: new Date().toISOString(),
+      },
+    });
+    const assistants =
+      dom.messages.querySelectorAll<HTMLElement>(".msg.assistant");
+    assert.equal(
+      assistants.length,
+      1,
+      "seal must not leave a second assistant bubble behind",
+    );
+    assert.equal(
+      dom.messages.querySelectorAll("[data-preview-epoch]").length,
+      0,
+      "seal converts the only preview left",
+    );
+    assert.equal(assistants[0].getAttribute("data-raw"), text);
   });
 
   it("F7: completes a bash block across disconnect when bash_result arrives on recovery", () => {
