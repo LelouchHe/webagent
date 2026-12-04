@@ -1225,6 +1225,14 @@ export function updateMarkdownStream(
   const tTotal0 = now();
 
   if (!memo) {
+    // A missing memo means nothing rendered by this module is on the host, and
+    // the block offsets below therefore start at 0 while `removeRootNodes`
+    // removes nothing: existing nodes would be pushed down instead of replaced,
+    // rendering the same blocks twice. That is exactly the state
+    // `resetMarkdownStream` leaves behind — a sealed bubble keeps its DOM (see
+    // `finishAssistant` in render.ts) — so a cold write must start from an
+    // empty host to keep the "cold cache" contract it documents.
+    if (host.childNodes.length > 0) host.replaceChildren();
     memo = {
       cache: [],
       cacheTypes: [],

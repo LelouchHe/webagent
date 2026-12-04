@@ -7,6 +7,7 @@ describe("contract-08 browser DOM reconciliation (F6, F7, F9, F10)", () => {
   let dom: typeof import("../public/js/state.ts").dom;
   let events: typeof import("../public/js/events.ts");
   let persisted: typeof import("../public/js/persisted-event.ts");
+  let render: typeof import("../public/js/render.ts");
 
   before(async () => {
     setupDOM();
@@ -15,6 +16,7 @@ describe("contract-08 browser DOM reconciliation (F6, F7, F9, F10)", () => {
     dom = stateMod.dom;
     events = await import("../public/js/events.ts");
     persisted = await import("../public/js/persisted-event.ts");
+    render = await import("../public/js/render.ts");
   });
 
   after(() => {
@@ -74,6 +76,88 @@ describe("contract-08 browser DOM reconciliation (F6, F7, F9, F10)", () => {
     const children = [...dom.messages.children];
     assert.ok(
       children.indexOf(assistants[0]) < children.indexOf(userBubble),
+      "flushed assistant must stay above optimistic user bubble",
+    );
+  });
+
+  it("F6b: seals a preview the prompt already finished without rendering its blocks twice", () => {
+    // The real prompt path (public/js/input.ts:126-133) closes the idle preview
+    // with `finishAssistant()` rather than by clearing `currentAssistantEl`. That
+    // drops the markdown memo (`resetMarkdownStream`) but keeps the rendered
+    // nodes, so the seal below is the first write into a cold, NON-empty host.
+    const text =
+      "pi v1.7.0\n---\n\n## Extensions\n- npm:pi-web-access\n  - index.ts\n\n---\nNew version available: v1.8.0\n";
+    events.handleEvent({
+      type: "message_chunk",
+      taskId: "t1",
+      text,
+      epoch: "ep-1",
+      segmentId: 1,
+      offset: 0,
+      endOffset: text.length,
+    });
+    assert.ok(state.currentAssistantEl, "preview mounted");
+
+    const preview = state.currentAssistantEl;
+    preview.dataset.previewProvisional = "1";
+    render.finishAssistant();
+    // The bug needs a cold host that still holds nodes: `finishAssistant`
+    // renders synchronously while a render is pending. If that ever stops
+    // being true this test would pass without exercising the seal at all.
+    assert.ok(
+      preview.childNodes.length > 0,
+      "sealed preview must still hold its rendered nodes",
+    );
+    const userBubble = document.createElement("div");
+    userBubble.className = "msg user";
+    userBubble.textContent = "follow up";
+    userBubble.dataset.optimisticOpId = "op-2";
+    dom.messages.appendChild(userBubble);
+
+    events.applyPersistedEvent({
+      feed: "t1",
+      pos: 1,
+      prev: 0,
+      data: {
+        id: 1,
+        taskId: "t1",
+        seq: 1,
+        type: "assistant_message",
+        data: JSON.stringify({ text, epoch: "ep-1", segmentId: 1 }),
+        fromRef: "agent",
+        createdAt: new Date().toISOString(),
+      },
+    });
+
+    const assistants =
+      dom.messages.querySelectorAll<HTMLElement>(".msg.assistant");
+    assert.equal(assistants.length, 1, "must not duplicate assistant bubble");
+    const bubble = assistants[0];
+    // One render of two blocks (setext heading + "## Extensions"): a second
+    // render appends its own nodes, which shows up as four headings.
+    assert.equal(
+      bubble.querySelectorAll("h2").length,
+      2,
+      "markdown blocks must render once inside the bubble",
+    );
+    assert.equal(
+      String(bubble.textContent).split("New version available").length - 1,
+      1,
+      "sealed text must appear once",
+    );
+    assert.equal(
+      bubble.getAttribute("data-raw"),
+      text,
+      "data-raw is canonical",
+    );
+    assert.equal(
+      bubble.hasAttribute("data-preview-provisional"),
+      false,
+      "seal clears the provisional marker",
+    );
+    const children = [...dom.messages.children];
+    assert.ok(
+      children.indexOf(bubble) < children.indexOf(userBubble),
       "flushed assistant must stay above optimistic user bubble",
     );
   });
