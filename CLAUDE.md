@@ -21,7 +21,7 @@ WebAgent itself.
 - One mechanism, not per-caller copies: when several callers need the same
   behavior (retry, replay, response classification), reuse or extend the
   shared primitive (`shared/sync`, an existing helper) instead of writing a
-  second one.
+  second one. Remote calls go only through `shared/sync`.
 - Keep capabilities independent, so each can be used, replaced, or removed
   without the others.
 

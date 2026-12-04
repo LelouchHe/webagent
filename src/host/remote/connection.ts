@@ -22,6 +22,13 @@ import {
   readOptionalJsonBody,
   sendRemoteJsonHttp,
 } from "./http.ts";
+import {
+  REMOTE_PROBE_TIMEOUT_MS,
+  REMOTE_STATUS_TIMEOUT_MS,
+  REMOTE_TIMEOUTS,
+} from "./timeouts.ts";
+
+export { REMOTE_PROBE_TIMEOUT_MS, REMOTE_STATUS_TIMEOUT_MS };
 import type { HostConfig } from "../../config.ts";
 import { errorMessage } from "../../types.ts";
 import { resolveHostToken, TokenCommandError } from "./credentials.ts";
@@ -50,11 +57,7 @@ import {
   type CanonicalTaskHistoryEvent,
 } from "../../task-history.ts";
 
-const REQUEST_TIMEOUT_MS = 8_000;
 const LIFECYCLE_REQUEST_RETRIES = 2;
-export const REMOTE_STATUS_TIMEOUT_MS = 2_000;
-/** Must exceed owner's DEFAULT_AGENT_PROBE_TIMEOUT_MS (30_000ms). */
-export const REMOTE_PROBE_TIMEOUT_MS = 40_000;
 
 const TaskCreateResponseSchema = z.object({
   id: z.string().min(1),
@@ -206,16 +209,6 @@ type FencedRequestOutcome =
   | { kind: "rejected"; status: number; body: unknown }
   | { kind: "unknown"; reason: string; status?: number; body?: unknown };
 
-interface HostFetchOptions {
-  signal?: AbortSignal;
-  token?: string;
-  method?: string;
-  body?: unknown;
-  headers?: HeadersInit;
-  redirect?: RequestRedirect;
-  timeoutMs?: number | null;
-}
-
 export class HostConnection {
   private readonly fetchImpl: typeof globalThis.fetch;
   private readonly config: HostConfig;
@@ -230,7 +223,7 @@ export class HostConnection {
 
   constructor(config: HostConfig, options: HostConnectionOptions = {}) {
     this.config = config;
-    // eslint-disable-next-line webagent/no-direct-network -- default fetch binding for HostConnection commands (group 2) and SSE link watch (close: 14a)
+    // eslint-disable-next-line webagent/no-direct-network -- default fetch binding for SSE link watch (close: 14a)
     this.fetchImpl = options.fetch ?? globalThis.fetch;
     this.timer = options.timer ?? DEFAULT_REMOTE_TIMER;
     this.createRetries = Math.max(0, options.createRetries ?? 2);
@@ -242,14 +235,15 @@ export class HostConnection {
           opId !== null
             ? { ...(request.headers ?? {}), "X-Client-Op-Id": opId }
             : request.headers;
-        const response = await this.fetchResponse(request.path, {
-          token,
+        const response = await sendRemoteJsonHttp({
+          baseUrl: this.config.url,
+          path: request.path,
           method: request.method,
+          token,
           body: request.body,
           headers,
-          redirect: request.redirect,
           signal,
-          timeoutMs: null,
+          fetchImpl: this.fetchImpl,
         });
         return {
           status: response.status,
@@ -280,7 +274,7 @@ export class HostConnection {
         token,
         redirect: "error",
       },
-      timeoutMs: REQUEST_TIMEOUT_MS,
+      timeoutMs: REMOTE_TIMEOUTS.lifecycleCommand.ms,
       transport: this.requestTransport,
       timer: this.timer,
       retries: this.createRetries,
@@ -353,7 +347,7 @@ export class HostConnection {
     const outcome = await sendSyncRequest({
       opId: randomUUID(),
       request,
-      timeoutMs: REQUEST_TIMEOUT_MS,
+      timeoutMs: REMOTE_TIMEOUTS.lifecycleCommand.ms,
       transport: this.requestTransport,
       timer: this.timer,
       retries: LIFECYCLE_REQUEST_RETRIES,
@@ -500,7 +494,7 @@ export class HostConnection {
     const outcome = await sendSyncRequest({
       opId: null,
       request: { method: "GET", path, headers, redirect: "error" },
-      timeoutMs: REQUEST_TIMEOUT_MS,
+      timeoutMs: REMOTE_TIMEOUTS.commandRead.ms,
       transport: this.requestTransport,
       timer: this.timer,
     });
@@ -554,7 +548,7 @@ export class HostConnection {
     const outcome = await sendSyncRequest({
       opId: null,
       request: { method: "GET", path: "/api/v1/agents", redirect: "error" },
-      timeoutMs: REQUEST_TIMEOUT_MS,
+      timeoutMs: REMOTE_TIMEOUTS.commandRead.ms,
       transport: this.requestTransport,
       timer: this.timer,
     });
@@ -566,7 +560,7 @@ export class HostConnection {
     const outcome = await sendSyncRequest({
       opId: null,
       request: { method: "GET", path, redirect: "error" },
-      timeoutMs: REQUEST_TIMEOUT_MS,
+      timeoutMs: REMOTE_TIMEOUTS.commandRead.ms,
       transport: this.requestTransport,
       timer: this.timer,
     });
@@ -653,7 +647,10 @@ export class HostConnection {
     signal: AbortSignal,
   ): Promise<SyncFeedEntry<unknown>[]> {
     const token = await this.resolveToken(signal);
-    const timeout = createTimeoutSignal(REQUEST_TIMEOUT_MS, this.timer);
+    const timeout = createTimeoutSignal(
+      REMOTE_TIMEOUTS.linkOutboxRead.ms,
+      this.timer,
+    );
     try {
       const requestSignal = AbortSignal.any([signal, timeout.signal]);
       const response = await sendRemoteJsonHttp({
@@ -694,9 +691,18 @@ export class HostConnection {
     if (input.signal.aborted) return;
     let response: Response;
     try {
-      response = await this.fetchResponse(
-        `/api/v1/link/watch?after=${encodeURIComponent(String(input.after))}`,
-        { token, signal: input.signal, timeoutMs: null, redirect: "error" },
+      // eslint-disable-next-line webagent/no-direct-network -- SSE link watch stream (close: 14a)
+      response = await this.fetchImpl(
+        buildRemoteUrl(
+          this.config.url,
+          `/api/v1/link/watch?after=${encodeURIComponent(String(input.after))}`,
+        ),
+        {
+          method: "GET",
+          headers: { Authorization: `Bearer ${token}` },
+          redirect: "error",
+          signal: input.signal,
+        },
       );
     } catch (error) {
       // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- signal can abort across await
@@ -729,37 +735,6 @@ export class HostConnection {
     } finally {
       if (this.tokenCommand === command) this.tokenCommand = null;
     }
-  }
-
-  private fetchResponse(
-    path: string,
-    options: HostFetchOptions = {},
-  ): Promise<Response> {
-    const headers = new Headers(options.headers);
-    if (options.token) {
-      headers.set("Authorization", `Bearer ${options.token}`);
-    }
-    const body =
-      options.body === undefined ? undefined : JSON.stringify(options.body);
-    if (body !== undefined && !headers.has("Content-Type")) {
-      headers.set("Content-Type", "application/json");
-    }
-    const timeoutSignal =
-      options.timeoutMs === null
-        ? null
-        : AbortSignal.timeout(options.timeoutMs ?? REQUEST_TIMEOUT_MS);
-    const signal =
-      options.signal && timeoutSignal
-        ? AbortSignal.any([options.signal, timeoutSignal])
-        : (options.signal ?? timeoutSignal ?? undefined);
-    // eslint-disable-next-line webagent/no-direct-network -- HostConnection commands (group 2) and SSE link watch (close: 14a)
-    return this.fetchImpl(buildRemoteUrl(this.config.url, path), {
-      method: options.method ?? "GET",
-      headers,
-      body,
-      ...(options.redirect ? { redirect: options.redirect } : {}),
-      signal,
-    });
   }
 
   private httpFailure(status: number): HostConnectionFailure {

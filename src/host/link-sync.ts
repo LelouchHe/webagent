@@ -18,6 +18,7 @@ import {
   type SyncTimer,
 } from "../shared/sync/index.ts";
 import type { LinkApplyEffects, OutboxRow, Store } from "../store/index.ts";
+import { REMOTE_TIMEOUTS } from "./remote/timeouts.ts";
 
 export interface LinkWatchObserver {
   entry(entry: SyncFeedEntry<LinkEnvelope>): void | Promise<void>;
@@ -300,7 +301,7 @@ export class LinkSyncHubPusher {
       },
       transport: options.transport,
       timer: this.timer,
-      timeoutMs: options.timeoutMs ?? 8_000,
+      timeoutMs: options.timeoutMs ?? REMOTE_TIMEOUTS.linkPush.ms,
       retryDelay: options.retryDelay,
     });
   }

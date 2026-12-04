@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
+import { DirectoryError, TaskRemoteCancelError } from "../src/api/index.ts";
 import { AuthStore } from "../src/auth-store.ts";
 import { ExecutionAuthority } from "../src/execution-authority.ts";
 import {
@@ -12,6 +13,8 @@ import {
   HostConnection,
   HostConnectionFailure,
   HostRegistry,
+  REMOTE_PROBE_TIMEOUT_MS,
+  REMOTE_TIMEOUTS,
   resolveCancelTarget,
 } from "../src/host/index.ts";
 import {
@@ -803,6 +806,10 @@ describe("link outbox read and push via shared/sync/http", () => {
     // 1. Credential resolution uses feed signal (NOT 8s timer); 8s timer starts AFTER credential resolves.
     const clock1 = createVirtualClock();
     let observedSignal: AbortSignal | undefined;
+    let resolveFetchStarted!: () => void;
+    const fetchStarted1 = new Promise<void>((resolve) => {
+      resolveFetchStarted = resolve;
+    });
     let releaseFetch!: () => void;
     const conn1 = new HostConnection(
       {
@@ -814,6 +821,7 @@ describe("link outbox read and push via shared/sync/http", () => {
         timer: clock1.timer,
         fetch: async (_input, init) => {
           observedSignal = init?.signal ?? undefined;
+          resolveFetchStarted();
           await new Promise<void>((resolve) => {
             releaseFetch = resolve;
           });
@@ -827,9 +835,13 @@ describe("link outbox read and push via shared/sync/http", () => {
     await clock1.advance(20_000);
     assert.equal(clock1.pendingCount(), 0);
     // Wait until token command resolves and fetch starts
-    while (!observedSignal) {
-      await new Promise<void>((resolve) => setTimeout(resolve, 10));
-    }
+    await Promise.race([
+      fetchStarted1,
+      readPromise1.then(() => {
+        throw new Error("outbox read resolved before fetch started");
+      }),
+    ]);
+    assert.ok(observedSignal);
     assert.equal(observedSignal.aborted, false);
     // Independent 8s timer now active: not aborted at 7999ms, aborted at 8000ms
     await clock1.advance(7_999);
@@ -1052,6 +1064,479 @@ describe("link outbox read and push via shared/sync/http", () => {
         capture.captured[0]?.rawBody,
         Buffer.from(JSON.stringify(payload)),
       );
+    } finally {
+      await capture.close();
+    }
+  });
+});
+
+describe("HostConnection commands via shared/sync/http", () => {
+  it("lifecycle commands resolve credential once before beforeSend/retries, reuse token, forward 8s attempt signal, and preserve classification [regression guard]", async () => {
+    // 1. Credential failure returns immediately with 0 fetches and 0 beforeSend calls.
+    let fetches = 0;
+    let fences = 0;
+    const failingCredConn = new HostConnection(
+      { url: "http://owner.example", token: "!exit 1" },
+      {
+        fetch: async () => {
+          fetches += 1;
+          return new Response("{}", { status: 200 });
+        },
+      },
+    );
+    const failedCreate = await failingCredConn.createTask(
+      { opId: "op-cred-fail", agentId: "pi", parentId: "p1", source: "agent" },
+      () => {
+        fences += 1;
+      },
+    );
+    assert.equal(failedCreate.kind, "not_sent");
+    await assert.rejects(
+      failingCredConn.cancelTask("owner-1", "r1", { kind: "user" }, () => {
+        fences += 1;
+      }),
+      (err) =>
+        err instanceof TaskRemoteCancelError && err.detail.kind === "unknown",
+    );
+    const failedDelete = await failingCredConn.deleteTask("r1", () => {
+      fences += 1;
+    });
+    assert.equal(failedDelete.kind, "unknown");
+    assert.equal(fetches, 0);
+    assert.equal(fences, 0);
+
+    // 2. Token command runs ONCE and is reused across retries; per-attempt 8s signal aborts fetch.
+    const tmp = mkdtempSync(join(tmpdir(), "webagent-cmd-cred-"));
+    try {
+      const counterPath = join(tmp, "count.txt");
+      const tokenScript = join(tmp, "token.mjs");
+      writeFileSync(
+        tokenScript,
+        `import { existsSync, readFileSync, writeFileSync } from "node:fs";
+const p = ${JSON.stringify(counterPath)};
+const n = (existsSync(p) ? Number(readFileSync(p, "utf8")) : 0) + 1;
+writeFileSync(p, String(n));
+process.stdout.write("tok-run-" + n);
+`,
+        "utf8",
+      );
+      const tokenCmd = `!node ${JSON.stringify(tokenScript)}`;
+      const clock = createVirtualClock();
+      const seenAuth: Array<string | null> = [];
+      const seenSignals: Array<AbortSignal | undefined> = [];
+      let resolveFirstFetch!: () => void;
+      const firstFetchStarted = new Promise<void>((resolve) => {
+        resolveFirstFetch = resolve;
+      });
+      let attempt = 0;
+      const retryConn = new HostConnection(
+        { url: "http://owner.example", token: tokenCmd },
+        {
+          timer: clock.timer,
+          fetch: async (_input, init) => {
+            attempt += 1;
+            seenAuth.push(new Headers(init?.headers).get("authorization"));
+            seenSignals.push(init?.signal ?? undefined);
+            if (attempt === 1) {
+              resolveFirstFetch();
+              return new Promise<Response>((_resolve, reject) => {
+                init?.signal?.addEventListener(
+                  "abort",
+                  () => {
+                    reject(new Error("attempt 1 timeout"));
+                  },
+                  { once: true },
+                );
+              });
+            }
+            return new Response(JSON.stringify({ taskId: "r1" }), {
+              status: 200,
+              headers: { "Content-Type": "application/json" },
+            });
+          },
+        },
+      );
+      const delPromise = retryConn.deleteTask("r1");
+      await Promise.race([
+        firstFetchStarted,
+        delPromise.then((res) => {
+          throw new Error(
+            `deleteTask settled before first fetch: ${JSON.stringify(res)}`,
+          );
+        }),
+      ]);
+      await clock.advance(REMOTE_TIMEOUTS.lifecycleCommand.ms - 1);
+      assert.equal(seenSignals[0]?.aborted, false);
+      await clock.advance(1);
+      assert.equal(seenSignals[0]?.aborted, true);
+      const delResult = await delPromise;
+      assert.deepEqual(delResult, { kind: "deleted" });
+      assert.equal(readFileSync(counterPath, "utf8"), "1");
+      assert.deepEqual(seenAuth, ["Bearer tok-run-1", "Bearer tok-run-1"]);
+
+      // 3. Preserves first-401 rejected (1 attempt), delete 404 task_not_routed -> deleted, 5xx error body.
+      let auth401Calls = 0;
+      const auth401Conn = new HostConnection(
+        { url: "http://owner.example", token: "tok" },
+        {
+          fetch: async () => {
+            auth401Calls += 1;
+            return new Response(JSON.stringify({ error: "Unauthorized" }), {
+              status: 401,
+              headers: { "Content-Type": "application/json" },
+            });
+          },
+        },
+      );
+      const create401 = await auth401Conn.createTask({
+        opId: "op-401",
+        agentId: "pi",
+        parentId: "p1",
+        source: "agent",
+      });
+      assert.deepEqual(create401, {
+        kind: "rejected",
+        status: 401,
+        reason: "Unauthorized",
+      });
+      assert.equal(auth401Calls, 1);
+
+      const notRoutedDeleteConn = new HostConnection(
+        { url: "http://owner.example", token: "tok" },
+        {
+          fetch: async () =>
+            new Response(
+              JSON.stringify({
+                error: "Task not found",
+                code: "task_not_routed",
+              }),
+              { status: 404, headers: { "Content-Type": "application/json" } },
+            ),
+        },
+      );
+      assert.deepEqual(await notRoutedDeleteConn.deleteTask("r1"), {
+        kind: "deleted",
+      });
+
+      const err5xxConn = new HostConnection(
+        { url: "http://owner.example", token: "tok" },
+        {
+          createRetries: 0,
+          fetch: async () =>
+            new Response(JSON.stringify({ error: "owner overloaded" }), {
+              status: 503,
+              headers: { "Content-Type": "application/json" },
+            }),
+        },
+      );
+      assert.deepEqual(
+        await err5xxConn.createTask({
+          opId: "op-503",
+          agentId: "pi",
+          parentId: "p1",
+          source: "agent",
+        }),
+        { kind: "unknown", reason: "owner overloaded" },
+      );
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("read and directory commands bind credential and fetch to attempt deadlines (8s/40s) and map 401 to host_unauthorized [regression guard]", async () => {
+    // 1. listAgents uses 8s commandRead deadline and forwards attempt signal to fetch.
+    const clock8 = createVirtualClock();
+    let listSignal: AbortSignal | undefined;
+    const listConn = new HostConnection(
+      { url: "http://owner.example", token: "tok" },
+      {
+        timer: clock8.timer,
+        fetch: async (_input, init) => {
+          listSignal = init?.signal ?? undefined;
+          return new Promise<Response>((_resolve, reject) => {
+            init?.signal?.addEventListener(
+              "abort",
+              () => {
+                reject(new Error("list timeout"));
+              },
+              { once: true },
+            );
+          });
+        },
+      },
+    );
+    const listAssertion = assert.rejects(
+      listConn.listAgents("owner-1"),
+      (err) => err instanceof DirectoryError && err.code === "host_error",
+    );
+    await clock8.advance(REMOTE_TIMEOUTS.commandRead.ms - 1);
+    assert.ok(listSignal);
+    assert.equal(listSignal.aborted, false);
+    await clock8.advance(1);
+    assert.equal(listSignal.aborted, true);
+    await listAssertion;
+
+    // 2. probeAgent uses 40s agentProbe deadline and forwards attempt signal to fetch.
+    const clock40 = createVirtualClock();
+    let probeSignal: AbortSignal | undefined;
+    const probeConn = new HostConnection(
+      { url: "http://owner.example", token: "tok" },
+      {
+        timer: clock40.timer,
+        fetch: async (_input, init) => {
+          probeSignal = init?.signal ?? undefined;
+          return new Promise<Response>((_resolve, reject) => {
+            init?.signal?.addEventListener(
+              "abort",
+              () => {
+                reject(new Error("probe timeout"));
+              },
+              { once: true },
+            );
+          });
+        },
+      },
+    );
+    const probeAssertion = assert.rejects(
+      probeConn.probeAgent("owner-1", "pi"),
+      (err) => err instanceof DirectoryError && err.code === "host_error",
+    );
+    await clock40.advance(REMOTE_PROBE_TIMEOUT_MS - 1);
+    assert.ok(probeSignal);
+    assert.equal(probeSignal.aborted, false);
+    await clock40.advance(1);
+    assert.equal(probeSignal.aborted, true);
+    await probeAssertion;
+
+    // 3. Directory 401 maps to DirectoryError("host_unauthorized") in 1 attempt.
+    let dirCalls = 0;
+    const unauthConn = new HostConnection(
+      { url: "http://owner.example", token: "tok" },
+      {
+        fetch: async () => {
+          dirCalls += 1;
+          return new Response(JSON.stringify({ error: "Unauthorized" }), {
+            status: 401,
+            headers: { "Content-Type": "application/json" },
+          });
+        },
+      },
+    );
+    await assert.rejects(
+      unauthConn.listAgents("owner-1"),
+      (err) =>
+        err instanceof DirectoryError && err.code === "host_unauthorized",
+    );
+    await assert.rejects(
+      unauthConn.getAgent("owner-1", "pi"),
+      (err) =>
+        err instanceof DirectoryError && err.code === "host_unauthorized",
+    );
+    await assert.rejects(
+      unauthConn.probeAgent("owner-1", "pi"),
+      (err) =>
+        err instanceof DirectoryError && err.code === "host_unauthorized",
+    );
+    assert.equal(dirCalls, 3);
+  });
+
+  it("preserves exact wire bytes, headers, and opId semantics across all migrated HostConnection commands [regression guard]", async () => {
+    const createOkBody = JSON.stringify({
+      id: "r-created",
+      cwd: "/tmp",
+      cwdDisplay: "/tmp",
+      parentId: null,
+      parentAgentId: null,
+      agentId: "pi",
+      title: "Child",
+      model: null,
+      thinking: null,
+      workflowStatus: "idle",
+      source: "agent",
+      configOptions: [],
+      agentCommands: { epoch: "e1", revision: 0, commands: [] },
+    });
+    const agentListEntry = { id: "pi", info: null };
+    const agentDetail = { id: "pi", info: null, configOptions: [] };
+
+    const failFirstOn = new Set<string>([
+      "create-retry",
+      "cancel-retry",
+      "delete-retry",
+    ]);
+    const staticReplies: Record<
+      string,
+      { status: number; body: string } | undefined
+    > = {
+      "GET /api/v1/tasks/r1/status": {
+        status: 200,
+        body: JSON.stringify({
+          title: "R1",
+          workflowStatus: "idle",
+          executionState: "idle",
+          lastEventAt: null,
+          lastAgentActivityAt: null,
+        }),
+      },
+      "GET /api/v1/tasks/r1/events": {
+        status: 200,
+        body: JSON.stringify({ events: [] }),
+      },
+      "GET /api/v1/agents": {
+        status: 200,
+        body: JSON.stringify({
+          defaultAgentId: "pi",
+          agents: [agentListEntry],
+        }),
+      },
+      "GET /api/v1/agents/pi": {
+        status: 200,
+        body: JSON.stringify(agentDetail),
+      },
+      "POST /api/v1/agents/pi/probe": {
+        status: 200,
+        body: JSON.stringify(agentDetail),
+      },
+    };
+    const capture = await startWireCaptureServer((req) => {
+      const key = `${req.method} ${req.url}`;
+      const fixed = staticReplies[key];
+      if (fixed) return fixed;
+      if (key === "POST /api/v1/tasks") {
+        if (
+          req.headers["x-client-op-id"] === "op-create-wire" &&
+          failFirstOn.delete("create-retry")
+        ) {
+          return { status: 503, body: '{"error":"try again"}' };
+        }
+        if (req.headers["x-client-op-id"] === undefined) {
+          return { status: 503, body: '{"error":"no retry without opId"}' };
+        }
+        return { status: 201, body: createOkBody };
+      }
+      if (key === "POST /api/v1/tasks/r1/cancel") {
+        return failFirstOn.delete("cancel-retry")
+          ? { status: 503, body: '{"error":"retry cancel"}' }
+          : { status: 200, body: JSON.stringify({ ok: true, status: "idle" }) };
+      }
+      if (key === "DELETE /api/v1/tasks/r1") {
+        return failFirstOn.delete("delete-retry")
+          ? { status: 503, body: '{"error":"retry delete"}' }
+          : { status: 200, body: JSON.stringify({ taskId: "r1" }) };
+      }
+      return { status: 404, body: '{"error":"unexpected"}' };
+    });
+
+    try {
+      const conn = new HostConnection({
+        url: capture.origin,
+        token: "tok-cmd-wire",
+      });
+
+      // 1. createTask with opId -> 2 attempts (retry reuses same opId), raw bytes include host:null
+      const createPayload = {
+        agentId: "pi",
+        parentId: "p1",
+        title: "Child",
+        source: "agent",
+      };
+      const createRes = await conn.createTask({
+        opId: "op-create-wire",
+        ...createPayload,
+      });
+      assert.equal(createRes.kind, "success");
+      assert.equal(capture.captured.length, 2);
+      const expectedCreateBytes = Buffer.from(
+        JSON.stringify({ ...createPayload, host: null }),
+      );
+      for (const req of capture.captured.slice(0, 2)) {
+        assert.equal(req.method, "POST");
+        assert.equal(req.url, "/api/v1/tasks");
+        assert.equal(req.headers.authorization, "Bearer tok-cmd-wire");
+        assert.equal(req.headers["x-client-op-id"], "op-create-wire");
+        assert.equal(req.headers["x-webagent-parents"], undefined);
+        assert.equal(req.headers["content-type"], "application/json");
+        assert.deepEqual(req.rawBody, expectedCreateBytes);
+      }
+
+      // 2. createTask with opId: null -> absent X-Client-Op-Id and NO retry (1 request only)
+      const noOpCreate = await conn.createTask({
+        opId: null,
+        ...createPayload,
+      });
+      assert.equal(noOpCreate.kind, "unknown");
+      assert.equal(capture.captured.length, 3);
+      assert.equal(capture.captured[2]?.headers["x-client-op-id"], undefined);
+      assert.deepEqual(capture.captured[2]?.rawBody, expectedCreateBytes);
+
+      // 3. cancelTask -> retry reuses UUID; second call mints a fresh UUID; exact raw JSON bytes
+      const cancelInput = {
+        kind: "agent" as const,
+        reason: "stop",
+        sourceLabel: "Hub",
+      };
+      assert.equal(await conn.cancelTask("owner-1", "r1", cancelInput), "idle");
+      assert.equal(await conn.cancelTask("owner-1", "r1", cancelInput), "idle");
+      const cancelSlice = capture.captured.slice(3, 6);
+      assert.equal(cancelSlice.length, 3);
+      const [c1, c2, c3] = cancelSlice;
+      assert.equal(c1.method, "POST");
+      assert.equal(c1.url, "/api/v1/tasks/r1/cancel");
+      assert.equal(c1.headers["x-webagent-parents"], "r1");
+      assert.equal(c1.headers["content-type"], "application/json");
+      assert.equal(typeof c1.headers["x-client-op-id"], "string");
+      assert.equal(c1.headers["x-client-op-id"], c2.headers["x-client-op-id"]);
+      assert.notEqual(
+        c1.headers["x-client-op-id"],
+        c3.headers["x-client-op-id"],
+      );
+      assert.deepEqual(c1.rawBody, Buffer.from(JSON.stringify(cancelInput)));
+
+      // 4. deleteTask -> retry reuses UUID; second call mints fresh UUID; NO content-type, 0 body bytes
+      assert.deepEqual(await conn.deleteTask("r1"), { kind: "deleted" });
+      assert.deepEqual(await conn.deleteTask("r1"), { kind: "deleted" });
+      const deleteSlice = capture.captured.slice(6, 9);
+      assert.equal(deleteSlice.length, 3);
+      const [d1, d2, d3] = deleteSlice;
+      assert.equal(d1.method, "DELETE");
+      assert.equal(d1.url, "/api/v1/tasks/r1");
+      assert.equal(d1.headers["x-webagent-parents"], "r1");
+      assert.equal(d1.headers["content-type"], undefined);
+      assert.equal(d1.rawBody.length, 0);
+      assert.equal(typeof d1.headers["x-client-op-id"], "string");
+      assert.equal(d1.headers["x-client-op-id"], d2.headers["x-client-op-id"]);
+      assert.notEqual(
+        d1.headers["x-client-op-id"],
+        d3.headers["x-client-op-id"],
+      );
+
+      // 5. readTaskStatus, readTaskEvents, listAgents, getAgent, probeAgent
+      await conn.readTaskStatus("r1");
+      await conn.readTaskEvents("r1");
+      await conn.listAgents("owner-1");
+      await conn.getAgent("owner-1", "pi");
+      await conn.probeAgent("owner-1", "pi");
+
+      const tail = capture.captured.slice(9);
+      assert.equal(tail.length, 5);
+      const expectedTail = [
+        { method: "GET", url: "/api/v1/tasks/r1/status", parents: "r1" },
+        { method: "GET", url: "/api/v1/tasks/r1/events", parents: "r1" },
+        { method: "GET", url: "/api/v1/agents", parents: undefined },
+        { method: "GET", url: "/api/v1/agents/pi", parents: undefined },
+        { method: "POST", url: "/api/v1/agents/pi/probe", parents: undefined },
+      ] as const;
+      for (const [idx, exp] of expectedTail.entries()) {
+        const req = tail[idx];
+        assert.ok(req);
+        assert.equal(req.method, exp.method);
+        assert.equal(req.url, exp.url);
+        assert.equal(req.headers.authorization, "Bearer tok-cmd-wire");
+        assert.equal(req.headers["x-webagent-parents"], exp.parents);
+        assert.equal(req.headers["x-client-op-id"], undefined);
+        assert.equal(req.headers["content-type"], undefined);
+        assert.equal(req.rawBody.length, 0);
+      }
     } finally {
       await capture.close();
     }

@@ -7,9 +7,14 @@ not know Tasks, links, delivery rules, or WebAgent storage.
 ```text
  module          uses              caller injects
  ------------    --------------    ------------------------------------------
+ http            -                 fetch (defaults to globalThis.fetch)
  request         -                 transport, Clock/Timer
  outbox          request           next() / finish() persistence port
  feed consumer   -                 read / watch transport, applied() / apply()
+
+ http            one raw HTTP attempt: URL + method + headers + raw byte body + signal
+                 fixed redirect: error; returns unread Response or throws transport error
+                 no credentials, no retry, no status classification, no body read, no timer
 
  request         one call: operation id + timeout
                  -> success | explicit 4xx | unknown (network, timeout, 5xx)
@@ -34,6 +39,17 @@ ports. The tab creates one `SyncFeedConsumer` for the active task, performs
 ordered REST catch-up, applies durable positions, and rejects stale overlap.
 The browser keeps ephemeral delivery separate from persisted feed rows and the
 server's outer-commit observer publishes only committed event batches.
+
+## HTTP
+
+`sendSyncHttp` (`http.ts`) is the platform-neutral single-attempt HTTP
+primitive. It sends one request with a full URL, method, optional headers,
+optional raw `Uint8Array` body (omitted on `GET`/`HEAD`), fixed
+`redirect: "error"`, and one caller-supplied `AbortSignal`. It returns the
+standard `Response` unread so the caller consumes the body within that same
+signal lifetime, or rethrows any transport error unchanged. It never resolves
+credentials, starts timers, classifies status codes, retries, or inspects
+WebAgent headers.
 
 ## Request
 

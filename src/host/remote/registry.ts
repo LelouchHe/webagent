@@ -29,16 +29,18 @@ import { log } from "../../log.ts";
 import {
   HostConnection,
   HostConnectionFailure,
-  REMOTE_STATUS_TIMEOUT_MS,
   type HostTaskCancelRequest,
 } from "./connection.ts";
 import { openRemoteTaskEventStream } from "./sse-relay.ts";
 import {
   executeForwardHttpAttempt,
-  FORWARD_REQUEST_TIMEOUT_MS,
   type ForwardHttpAttemptInput,
   type ForwardHttpAttemptResult,
 } from "./forward.ts";
+import {
+  FORWARD_REQUEST_TIMEOUT_MS,
+  REMOTE_STATUS_TIMEOUT_MS,
+} from "./timeouts.ts";
 import type {
   HostRuntimeState,
   HostConnectionState,

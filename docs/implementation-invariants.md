@@ -218,6 +218,15 @@ The operational form of that sentence:
 
 Runtime behavior notes now live with the part they describe: execution (handshake, reload, restore, silent sessions) and domain behavior (unfinished-work recovery, model inheritance) in [Server Architecture](./architecture/server.md), Web Push in [Server Architecture: Web Push](./architecture/server.md#web-push), auto-resume in [Client Architecture](./architecture/client.md#hash-routing), and push setup in [Features](./features.md#push-notifications).
 
+- **Remote network calls go only through `shared/sync`.** Direct network
+  primitives (`fetch`, `EventSource`, `WebSocket`, `XMLHttpRequest`,
+  `navigator.sendBeacon`, injected `fetch` calls, outbound `node:http` /
+  `node:https`, and `undici`) are permitted only under `src/shared/sync/`.
+  Enforced across production TypeScript (`src/`, `public/js/`) by the dedicated
+  `webagent/no-direct-network` ESLint rule in `eslint.config.js`, with remaining
+  SSE and browser call sites pinned by line-level `eslint-disable-next-line`
+  ratchets recording reason and closing condition.
+
 ## ACP config choices and model identity
 
 - ACP grouped select choices are flattened by `flattenConfigOptions` at the

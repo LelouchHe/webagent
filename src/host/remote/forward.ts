@@ -6,9 +6,9 @@ import {
 } from "../../shared/sync/index.ts";
 import { errorMessage } from "../../types.ts";
 import { buildRemoteUrl, createTimeoutSignal } from "./http.ts";
+import { FORWARD_REQUEST_TIMEOUT_MS } from "./timeouts.ts";
 
-/** Default timeout for a single forwarded task HTTP hop. */
-export const FORWARD_REQUEST_TIMEOUT_MS = 30_000;
+export { FORWARD_REQUEST_TIMEOUT_MS };
 
 export interface ForwardHttpAttemptInput {
   readonly method: string;
