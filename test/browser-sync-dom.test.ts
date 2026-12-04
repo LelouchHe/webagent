@@ -162,6 +162,105 @@ describe("contract-08 browser DOM reconciliation (F6, F7, F9, F10)", () => {
     );
   });
 
+  it("F6c: a finished preview leaves nothing for the reconnect snapshot to duplicate", () => {
+    // An idle preview closed by `finishAssistant`/`finishThinking` keeps its
+    // nodes and its `(epoch, segmentId)` but no live reference. `cleanup()`
+    // (connection.ts) then clears the reconciler's active slot, so a reconnect
+    // before the flush takes the snapshot's replace branch for the same segment.
+    const text = "prelude tail\n\n- item\n";
+    events.handleEvent({
+      type: "message_chunk",
+      taskId: "t1",
+      text,
+      epoch: "ep-1",
+      segmentId: 1,
+      offset: 0,
+      endOffset: text.length,
+    });
+    render.finishAssistant();
+    const userBubble = document.createElement("div");
+    userBubble.className = "msg user";
+    userBubble.textContent = "follow up";
+    userBubble.dataset.optimisticOpId = "op-2";
+    dom.messages.appendChild(userBubble);
+    const thought = "thinking tail";
+    events.handleEvent({
+      type: "thought_chunk",
+      taskId: "t1",
+      text: thought,
+      epoch: "ep-1",
+      segmentId: 2,
+      offset: 0,
+      endOffset: thought.length,
+    });
+    render.finishThinking();
+    assert.equal(
+      dom.messages.querySelectorAll(".msg.assistant[data-preview-epoch]")
+        .length,
+      1,
+      "finished preview still claims its segment",
+    );
+    assert.equal(
+      dom.messages.querySelectorAll(".thinking[data-preview-epoch]").length,
+      1,
+      "finished thinking still claims its segment",
+    );
+
+    // Disconnect: cleanup() order.
+    persisted.previewReconciler.clearActive();
+    render.discardThinkingPreview();
+    render.discardAssistantPreview();
+    assert.equal(
+      dom.messages.querySelectorAll("[data-preview-epoch]").length,
+      0,
+      "no unsealed preview node survives a discard",
+    );
+
+    // Reconnect: the snapshot re-renders the same segment as a fresh preview.
+    persisted.applySnapshotStreaming(
+      {
+        epoch: "ep-1",
+        lastSegmentId: 2,
+        assistant: { segmentId: 1, endOffset: text.length, text },
+      },
+      () => {},
+    );
+    assert.equal(
+      dom.messages.querySelectorAll(".msg.assistant").length,
+      1,
+      "reconnect renders the segment once",
+    );
+
+    // The prompt's flush finally arrives and seals it.
+    events.applyPersistedEvent({
+      feed: "t1",
+      pos: 1,
+      prev: 0,
+      data: {
+        id: 1,
+        taskId: "t1",
+        seq: 1,
+        type: "assistant_message",
+        data: JSON.stringify({ text, epoch: "ep-1", segmentId: 1 }),
+        fromRef: "agent",
+        createdAt: new Date().toISOString(),
+      },
+    });
+    const assistants =
+      dom.messages.querySelectorAll<HTMLElement>(".msg.assistant");
+    assert.equal(
+      assistants.length,
+      1,
+      "seal must not leave a second assistant bubble behind",
+    );
+    assert.equal(
+      dom.messages.querySelectorAll("[data-preview-epoch]").length,
+      0,
+      "seal converts the only preview left",
+    );
+    assert.equal(assistants[0].getAttribute("data-raw"), text);
+  });
+
   it("F7: completes a bash block across disconnect when bash_result arrives on recovery", () => {
     events.applyPersistedEvent({
       feed: "t1",
