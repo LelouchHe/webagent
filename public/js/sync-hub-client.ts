@@ -148,6 +148,7 @@ export function postFallbackClearVisibilityBeacon(
   const rev = fallbackHub.nextVisibilityRev();
   const url = `/api/v1/clients/${encodeURIComponent(clientId)}/visibility`;
   try {
+    // eslint-disable-next-line no-restricted-globals -- SharedWorker fallback pagehide keepalive visibility clear (close: 14b)
     void fetch(url, {
       method: "POST",
       headers: {

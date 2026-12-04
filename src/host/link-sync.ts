@@ -18,6 +18,8 @@ import {
   type SyncTimer,
 } from "../shared/sync/index.ts";
 import type { LinkApplyEffects, OutboxRow, Store } from "../store/index.ts";
+import { DEFAULT_REMOTE_TIMER } from "./remote/http.ts";
+import { REMOTE_TIMEOUTS } from "./remote/timeouts.ts";
 
 export interface LinkWatchObserver {
   entry(entry: SyncFeedEntry<LinkEnvelope>): void | Promise<void>;
@@ -264,17 +266,6 @@ export interface LinkSyncHubPusherOptions {
 const DEFAULT_HANDOFF_TIMEOUT_MS = 10 * 60_000;
 const TIMEOUT_RETRY_DELAY_MS = 1_000;
 
-const DEFAULT_SYNC_TIMER: SyncTimer = {
-  setTimeout: (callback, ms) => {
-    const timer = setTimeout(callback, ms);
-    timer.unref();
-    return timer;
-  },
-  clearTimeout: (handle) => {
-    clearTimeout(handle as ReturnType<typeof setTimeout>);
-  },
-};
-
 export class LinkSyncHubPusher {
   private readonly options: LinkSyncHubPusherOptions;
   private readonly outbox: SyncOutbox<LinkEnvelope, unknown>;
@@ -289,7 +280,7 @@ export class LinkSyncHubPusher {
 
   constructor(options: LinkSyncHubPusherOptions) {
     this.options = options;
-    this.timer = options.timer ?? DEFAULT_SYNC_TIMER;
+    this.timer = options.timer ?? DEFAULT_REMOTE_TIMER;
     this.epochClock = options.epochClock ?? { now: () => Date.now() };
     this.handoffTimeoutMs =
       options.handoffTimeoutMs ?? DEFAULT_HANDOFF_TIMEOUT_MS;
@@ -300,7 +291,7 @@ export class LinkSyncHubPusher {
       },
       transport: options.transport,
       timer: this.timer,
-      timeoutMs: options.timeoutMs ?? 8_000,
+      timeoutMs: options.timeoutMs ?? REMOTE_TIMEOUTS.linkPush.ms,
       retryDelay: options.retryDelay,
     });
   }

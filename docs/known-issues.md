@@ -114,6 +114,12 @@ time. An entry without a "closing condition" is a wish, not an issue.
   No online outbox purge or `VACUUM` path exists yet. *Closing:* before adding
   outbox compaction, switch to `INTEGER PRIMARY KEY AUTOINCREMENT` and define
   `prev` truncation rules.
+- **Multi-hop REST forwarding starts an independent 30s timeout per hop.**
+  Each intermediate hop runs its own `REMOTE_TIMEOUTS.forwardHop` timer
+  (`src/host/remote/timeouts.ts`), so if the initiator times out or gives up,
+  inner hops can still wait up to their own 30s budget before unwinding.
+  *Closing:* propagate a request deadline across hops when a real multi-hop
+  workflow requires bounded end-to-end cancellation.
 - **Remote text search fetches the full owner history.** The owner exposes no
   server-side search endpoint, so the hub applies the shared projector after a
   full task-events read. *Closing:* add a bounded history-search route and

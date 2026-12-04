@@ -39,6 +39,13 @@ spot gaps, and decide what still needs to be added without reading every spec.
     `parentId` defaults to Root
   - only the executor owns the Task row; both instances persist their one-sided relation after restart
   - executor bindings remain empty (`no-execution:`) and no remote ACP process starts
+- `test/sync-http.test.ts` (single HTTP request primitive `shared/sync/http`, dead user-remote cancel unreachability proof, credential/deadline/signal ownership, non-2xx unread stream behavior, outbox body timeout, and exact wire bytes)
+  - unreachability proof: hub REST `POST /api/v1/tasks/:id/cancel` for live remote children, soft-deleted-parent children, and missing tasks is handled by `taskRouter` without entering hub `TaskHost.cancel`, while local cancel and owner agent-actor audit remain intact
+  - `sendSyncHttp` primitive contract: single raw attempt, fixed `redirect: "error"`, exact `AbortSignal`, unread `Response`, no WebAgent headers, no retry, GET/HEAD body omission
+  - REST forwarding (`executeForwardHttpAttempt`): direct signal propagation for disconnect and 30s hop timer into `fetch` and response body read with/without `X-Client-Op-Id`, exact raw byte passthrough + default `Content-Type`, and end-to-end `Cache-Control: no-store` preservation on `GET /api/v1/files/info|list?host=`
+  - link outbox read & push: feed-signal-only credential resolution before independent 8s outbox read timer covering both fetch and body read (stalled 200 body fails as `invalid_response` at 8s), non-2xx (`401`/`403`) `unauthorized` without consuming response stream, push attempt-signal forwarding + non-JSON body → `null`, and exact wire bytes
+  - `HostConnection` commands (`create`, `cancel`, `delete`, `status`, `events`, `listAgents`, `getAgent`, `probeAgent`): up-front single credential resolution and token reuse across retries, hardcoded `8s`/`40s` directory deadlines, `401` → `host_unauthorized`, and exact wire bytes / headers / `X-Client-Op-Id` reuse
+- `test/eslint-boundaries.test.ts` (includes `no-restricted-globals` and `no-restricted-properties` fixtures for direct network primitives across Node, browser, and Worker: positive/negative checks, same-file line-level ratchet adjacency, and coexistence with existing `no-restricted-syntax` and `no-restricted-imports` rules)
 - `test/remote-addressing.test.ts` and `test/remote-addressing-create.test.ts` (multi-instance HTTP + MCP acceptance suite for PR ②/④ addressing, eager external-parent create, in-flight occupation, and remote `DELETE`)
   - immediate id addressing after REST and MCP remote create, owner-created
     descendants, persistence across hub restart, and `404 task_not_routed` for

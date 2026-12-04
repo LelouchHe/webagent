@@ -15,6 +15,20 @@ import {
   type SyncRequestTransport,
   type SyncTimer,
 } from "../../shared/sync/index.ts";
+import {
+  buildRemoteUrl,
+  createTimeoutSignal,
+  DEFAULT_REMOTE_TIMER,
+  readOptionalJsonBody,
+  sendRemoteJsonHttp,
+} from "./http.ts";
+import {
+  REMOTE_PROBE_TIMEOUT_MS,
+  REMOTE_STATUS_TIMEOUT_MS,
+  REMOTE_TIMEOUTS,
+} from "./timeouts.ts";
+
+export { REMOTE_PROBE_TIMEOUT_MS, REMOTE_STATUS_TIMEOUT_MS };
 import type { HostConfig } from "../../config.ts";
 import { errorMessage } from "../../types.ts";
 import { resolveHostToken, TokenCommandError } from "./credentials.ts";
@@ -43,11 +57,7 @@ import {
   type CanonicalTaskHistoryEvent,
 } from "../../task-history.ts";
 
-const REQUEST_TIMEOUT_MS = 8_000;
 const LIFECYCLE_REQUEST_RETRIES = 2;
-export const REMOTE_STATUS_TIMEOUT_MS = 2_000;
-/** Must exceed owner's DEFAULT_AGENT_PROBE_TIMEOUT_MS (30_000ms). */
-export const REMOTE_PROBE_TIMEOUT_MS = 40_000;
 
 const TaskCreateResponseSchema = z.object({
   id: z.string().min(1),
@@ -172,7 +182,6 @@ export interface HostHttpRequest {
   body?: unknown;
   token?: string;
   headers?: Record<string, string>;
-  redirect?: RequestRedirect;
 }
 
 export interface HostConnectionOptions {
@@ -182,17 +191,6 @@ export interface HostConnectionOptions {
   createRetries?: number;
   probeTimeoutMs?: number;
 }
-
-const DEFAULT_TIMER: SyncTimer = {
-  setTimeout: (callback, ms) => {
-    const handle = setTimeout(callback, ms);
-    handle.unref();
-    return handle;
-  },
-  clearTimeout: (handle) => {
-    clearTimeout(handle as ReturnType<typeof setTimeout>);
-  },
-};
 
 export class HostConnectionFailure extends Error {
   readonly reason: HostUnreachableReason;
@@ -204,35 +202,11 @@ export class HostConnectionFailure extends Error {
   }
 }
 
-function endpoint(baseUrl: string, path: string): string {
-  return `${baseUrl.replace(/\/+$/, "")}${path}`;
-}
-
-async function responseBody(response: Response): Promise<unknown> {
-  const text = await response.text();
-  if (!text.trim()) return null;
-  try {
-    return JSON.parse(text) as unknown;
-  } catch {
-    return null;
-  }
-}
-
 type FencedRequestOutcome =
   | { kind: "skipped" }
   | { kind: "success"; status: number; body: unknown }
   | { kind: "rejected"; status: number; body: unknown }
   | { kind: "unknown"; reason: string; status?: number; body?: unknown };
-
-interface HostFetchOptions {
-  signal?: AbortSignal;
-  token?: string;
-  method?: string;
-  body?: unknown;
-  headers?: HeadersInit;
-  redirect?: RequestRedirect;
-  timeoutMs?: number | null;
-}
 
 export class HostConnection {
   private readonly fetchImpl: typeof globalThis.fetch;
@@ -248,8 +222,9 @@ export class HostConnection {
 
   constructor(config: HostConfig, options: HostConnectionOptions = {}) {
     this.config = config;
+    // eslint-disable-next-line no-restricted-properties -- default fetch binding for SSE link watch (close: 14a)
     this.fetchImpl = options.fetch ?? globalThis.fetch;
-    this.timer = options.timer ?? DEFAULT_TIMER;
+    this.timer = options.timer ?? DEFAULT_REMOTE_TIMER;
     this.createRetries = Math.max(0, options.createRetries ?? 2);
     this.probeTimeoutMs = options.probeTimeoutMs ?? REMOTE_PROBE_TIMEOUT_MS;
     this.requestTransport = options.requestTransport ?? {
@@ -259,18 +234,19 @@ export class HostConnection {
           opId !== null
             ? { ...(request.headers ?? {}), "X-Client-Op-Id": opId }
             : request.headers;
-        const response = await this.fetchResponse(request.path, {
-          token,
+        const response = await sendRemoteJsonHttp({
+          baseUrl: this.config.url,
+          path: request.path,
           method: request.method,
+          token,
           body: request.body,
           headers,
-          redirect: request.redirect,
           signal,
-          timeoutMs: null,
+          fetchImpl: this.fetchImpl,
         });
         return {
           status: response.status,
-          body: await responseBody(response),
+          body: await readOptionalJsonBody(response),
         };
       },
     };
@@ -295,9 +271,8 @@ export class HostConnection {
         path: "/api/v1/tasks",
         body: { ...payload, host: null },
         token,
-        redirect: "error",
       },
-      timeoutMs: REQUEST_TIMEOUT_MS,
+      timeoutMs: REMOTE_TIMEOUTS.lifecycleCommand.ms,
       transport: this.requestTransport,
       timer: this.timer,
       retries: this.createRetries,
@@ -370,7 +345,7 @@ export class HostConnection {
     const outcome = await sendSyncRequest({
       opId: randomUUID(),
       request,
-      timeoutMs: REQUEST_TIMEOUT_MS,
+      timeoutMs: REMOTE_TIMEOUTS.lifecycleCommand.ms,
       transport: this.requestTransport,
       timer: this.timer,
       retries: LIFECYCLE_REQUEST_RETRIES,
@@ -413,7 +388,6 @@ export class HostConnection {
         body: input,
         token,
         headers: { "X-WebAgent-Parents": taskId },
-        redirect: "error",
       },
       beforeSend,
     );
@@ -469,7 +443,6 @@ export class HostConnection {
         path: `/api/v1/tasks/${encodeURIComponent(taskId)}`,
         token,
         headers: { "X-WebAgent-Parents": taskId },
-        redirect: "error",
       },
       beforeSend,
     );
@@ -516,8 +489,8 @@ export class HostConnection {
   ): Promise<unknown> {
     const outcome = await sendSyncRequest({
       opId: null,
-      request: { method: "GET", path, headers, redirect: "error" },
-      timeoutMs: REQUEST_TIMEOUT_MS,
+      request: { method: "GET", path, headers },
+      timeoutMs: REMOTE_TIMEOUTS.commandRead.ms,
       transport: this.requestTransport,
       timer: this.timer,
     });
@@ -546,7 +519,6 @@ export class HostConnection {
         method: "GET",
         path,
         headers: { "X-WebAgent-Parents": taskId },
-        redirect: "error",
       },
       timeoutMs,
       transport: this.requestTransport,
@@ -570,8 +542,8 @@ export class HostConnection {
   async listAgents(host: string): Promise<AgentDirectoryResponse> {
     const outcome = await sendSyncRequest({
       opId: null,
-      request: { method: "GET", path: "/api/v1/agents", redirect: "error" },
-      timeoutMs: REQUEST_TIMEOUT_MS,
+      request: { method: "GET", path: "/api/v1/agents" },
+      timeoutMs: REMOTE_TIMEOUTS.commandRead.ms,
       transport: this.requestTransport,
       timer: this.timer,
     });
@@ -582,8 +554,8 @@ export class HostConnection {
     const path = `/api/v1/agents/${encodeURIComponent(agentId)}`;
     const outcome = await sendSyncRequest({
       opId: null,
-      request: { method: "GET", path, redirect: "error" },
-      timeoutMs: REQUEST_TIMEOUT_MS,
+      request: { method: "GET", path },
+      timeoutMs: REMOTE_TIMEOUTS.commandRead.ms,
       transport: this.requestTransport,
       timer: this.timer,
     });
@@ -594,7 +566,7 @@ export class HostConnection {
     const path = `/api/v1/agents/${encodeURIComponent(agentId)}/probe`;
     const outcome = await sendSyncRequest({
       opId: null,
-      request: { method: "POST", path, redirect: "error" },
+      request: { method: "POST", path },
       timeoutMs: this.probeTimeoutMs,
       transport: this.requestTransport,
       timer: this.timer,
@@ -641,18 +613,19 @@ export class HostConnection {
     return {
       send: async (opId, request, signal) => {
         const token = await this.resolveToken(signal);
-        const response = await this.fetchResponse("/api/v1/link/entries", {
-          token,
+        const response = await sendRemoteJsonHttp({
+          baseUrl: this.config.url,
+          path: "/api/v1/link/entries",
           method: "POST",
+          token,
           body: request,
           headers: opId !== null ? { "X-Client-Op-Id": opId } : undefined,
           signal,
-          timeoutMs: null,
-          redirect: "error",
+          fetchImpl: this.fetchImpl,
         });
         return {
           status: response.status,
-          body: await responseBody(response),
+          body: await readOptionalJsonBody(response),
         };
       },
     };
@@ -669,24 +642,37 @@ export class HostConnection {
     signal: AbortSignal,
   ): Promise<SyncFeedEntry<unknown>[]> {
     const token = await this.resolveToken(signal);
-    const response = await this.fetchResponse(
-      `/api/v1/link/outbox?after=${encodeURIComponent(String(after))}&limit=100`,
-      { token, signal, redirect: "error" },
+    const timeout = createTimeoutSignal(
+      REMOTE_TIMEOUTS.linkOutboxRead.ms,
+      this.timer,
     );
-    if (!response.ok) throw this.httpFailure(response.status);
-    let raw: unknown;
     try {
-      raw = (await response.json()) as unknown;
-    } catch {
-      throw new HostConnectionFailure("invalid_response");
+      const requestSignal = AbortSignal.any([signal, timeout.signal]);
+      const response = await sendRemoteJsonHttp({
+        baseUrl: this.config.url,
+        path: `/api/v1/link/outbox?after=${encodeURIComponent(String(after))}&limit=100`,
+        method: "GET",
+        token,
+        signal: requestSignal,
+        fetchImpl: this.fetchImpl,
+      });
+      if (!response.ok) throw this.httpFailure(response.status);
+      let raw: unknown;
+      try {
+        raw = (await response.json()) as unknown;
+      } catch {
+        throw new HostConnectionFailure("invalid_response");
+      }
+      const parsed = z
+        .object({ entries: z.array(FeedEntrySchema) })
+        .safeParse(raw);
+      if (!parsed.success) {
+        throw new HostConnectionFailure("invalid_response");
+      }
+      return parsed.data.entries;
+    } finally {
+      timeout.dispose();
     }
-    const parsed = z
-      .object({ entries: z.array(FeedEntrySchema) })
-      .safeParse(raw);
-    if (!parsed.success) {
-      throw new HostConnectionFailure("invalid_response");
-    }
-    return parsed.data.entries;
   }
 
   private async watchLinkOutbox(input: {
@@ -700,9 +686,17 @@ export class HostConnection {
     if (input.signal.aborted) return;
     let response: Response;
     try {
-      response = await this.fetchResponse(
-        `/api/v1/link/watch?after=${encodeURIComponent(String(input.after))}`,
-        { token, signal: input.signal, timeoutMs: null, redirect: "error" },
+      response = await this.fetchImpl(
+        buildRemoteUrl(
+          this.config.url,
+          `/api/v1/link/watch?after=${encodeURIComponent(String(input.after))}`,
+        ),
+        {
+          method: "GET",
+          headers: { Authorization: `Bearer ${token}` },
+          redirect: "error",
+          signal: input.signal,
+        },
       );
     } catch (error) {
       // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- signal can abort across await
@@ -735,36 +729,6 @@ export class HostConnection {
     } finally {
       if (this.tokenCommand === command) this.tokenCommand = null;
     }
-  }
-
-  private fetchResponse(
-    path: string,
-    options: HostFetchOptions = {},
-  ): Promise<Response> {
-    const headers = new Headers(options.headers);
-    if (options.token) {
-      headers.set("Authorization", `Bearer ${options.token}`);
-    }
-    const body =
-      options.body === undefined ? undefined : JSON.stringify(options.body);
-    if (body !== undefined && !headers.has("Content-Type")) {
-      headers.set("Content-Type", "application/json");
-    }
-    const timeoutSignal =
-      options.timeoutMs === null
-        ? null
-        : AbortSignal.timeout(options.timeoutMs ?? REQUEST_TIMEOUT_MS);
-    const signal =
-      options.signal && timeoutSignal
-        ? AbortSignal.any([options.signal, timeoutSignal])
-        : (options.signal ?? timeoutSignal ?? undefined);
-    return this.fetchImpl(endpoint(this.config.url, path), {
-      method: options.method ?? "GET",
-      headers,
-      body,
-      ...(options.redirect ? { redirect: options.redirect } : {}),
-      signal,
-    });
   }
 
   private httpFailure(status: number): HostConnectionFailure {

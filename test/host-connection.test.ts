@@ -106,10 +106,10 @@ describe("host connection helpers", () => {
       "application/json",
     );
     const requestBody = requests[0]?.init?.body;
-    if (typeof requestBody !== "string") {
-      throw new Error("expected a JSON request body");
+    if (!(requestBody instanceof Uint8Array)) {
+      throw new Error("expected a UTF-8 JSON byte request body");
     }
-    assert.deepEqual(JSON.parse(requestBody), {
+    assert.deepEqual(JSON.parse(new TextDecoder().decode(requestBody)), {
       agentId: "copilot",
       parentId: "local-parent",
       title: "Child",

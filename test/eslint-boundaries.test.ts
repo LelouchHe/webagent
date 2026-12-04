@@ -949,4 +949,102 @@ describe("ESLint architecture dependency boundary matrix", () => {
       );
     }
   });
+
+  it("enforces built-in no-restricted-globals and no-restricted-properties for direct network primitives without clobbering existing rules [behavior proof]", async () => {
+    async function lintMessages(relPath: string, code: string) {
+      const [result] = await eslint.lintText(code, {
+        filePath: resolve(ROOT, relPath),
+      });
+      assert.equal(result.fatalErrorCount, 0);
+      return result.messages;
+    }
+
+    async function networkErrors(relPath: string, code: string) {
+      return (await lintMessages(relPath, code)).filter(
+        (m) =>
+          m.ruleId === "no-restricted-globals" ||
+          m.ruleId === "no-restricted-properties",
+      );
+    }
+
+    // Positive: shared/sync allowed; type-only refs and business .fetch() allowed outside shared/sync
+    assert.deepEqual(
+      await networkErrors(
+        "src/shared/sync/http.ts",
+        "export const run = (u: string) => globalThis.fetch(u);\n",
+      ),
+      [],
+    );
+    assert.deepEqual(
+      await networkErrors(
+        "public/js/commands.ts",
+        'export type F = typeof fetch;\nconst node = { fetch: (q: string) => [q] };\nexport const out = node.fetch("x");\n',
+      ),
+      [],
+    );
+
+    // Negative: no-restricted-globals (bare & capture) and no-restricted-properties
+    for (const [file, code, ruleId] of [
+      [
+        "src/host/remote/forward.ts",
+        'export const p = fetch("http://x");\n',
+        "no-restricted-globals",
+      ],
+      [
+        "public/js/api.ts",
+        "export const f = fetch;\n",
+        "no-restricted-globals",
+      ],
+      [
+        "src/host/remote/forward.ts",
+        'export const p = globalThis.fetch("http://x");\n',
+        "no-restricted-properties",
+      ],
+      [
+        "public/js/api.ts",
+        'export const ok = navigator.sendBeacon("/b", "1");\n',
+        "no-restricted-properties",
+      ],
+      [
+        "public/js/sync-worker.ts",
+        'export const p = self.fetch("/api/v1/tasks");\n',
+        "no-restricted-properties",
+      ],
+    ] as const) {
+      const hits = await networkErrors(file, code);
+      assert.ok(
+        hits.some((m) => m.ruleId === ruleId),
+        `${file} must trigger ${ruleId} on: ${code.trim()}`,
+      );
+    }
+
+    // Same-file line-level ratchet: disable silences only target line; adjacent line fails
+    const ratchetHits = await networkErrors(
+      "public/js/api-transport.ts",
+      [
+        "export async function send() {",
+        "  // eslint-disable-next-line no-restricted-globals -- ratcheted exception",
+        '  await fetch("/allowed");',
+        '  return fetch("/adjacent-violation");',
+        "}",
+        "",
+      ].join("\n"),
+    );
+    assert.equal(ratchetHits.length, 1);
+    assert.equal(ratchetHits[0]?.line, 4);
+
+    // Existing rules remain active alongside the new rules
+    const browserMsgs = await lintMessages(
+      "public/js/api-transport.ts",
+      'import { Store } from "../../src/store/index.ts";\ndeclare const dom: { input: { value: string } };\ndom.input.value = "bad";\nexport const leak = Store;\n',
+    );
+    assert.ok(browserMsgs.some((m) => m.ruleId === "no-restricted-syntax"));
+    assert.ok(browserMsgs.some((m) => m.ruleId === "no-restricted-imports"));
+
+    const viewerMsgs = await lintMessages(
+      "public/js/share/viewer.ts",
+      "export function render(ev: { type: string }) { switch (ev.type) { default: return 1; } }\n",
+    );
+    assert.ok(viewerMsgs.some((m) => m.ruleId === "no-restricted-syntax"));
+  });
 });

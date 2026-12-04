@@ -282,6 +282,103 @@ calls, or browser REST forwarded raw by task id); live events come up the
 | link | committed locally first; delivered once, in order; outcome comes back as a receipt | stays queued; resumes after reconnect |
 | request | one call, three results: success, rejected (owner `4xx`), unknown (network, timeout, `5xx`, unreadable body) | rejected is returned; unknown is retried only when the operation has an op id, otherwise returned |
 
+## Single HTTP request primitive
+
+All server-side outbound HTTP requests compose over one platform-neutral
+primitive, `sendSyncHttp` (`src/shared/sync/http.ts`). It takes a full URL,
+method, headers, optional raw byte body (`Uint8Array`), and a single
+`AbortSignal`, enforces `redirect: "error"`, and returns the unread standard
+`Response` (or throws the transport error). It does not resolve credentials,
+classify statuses, retry, read bodies, start timers, or know WebAgent headers.
+Direct network primitive usage outside `src/shared/sync/` is forbidden by the
+built-in `no-restricted-globals` and `no-restricted-properties` ESLint rules
+(`eslint.config.js`). The rules cover the Web network globals, not Node
+`http`/`https` or `undici` imports, and catch the natural ways of writing a
+request, not deliberate evasion. On the server, the only remaining ratchet is
+the default `fetch` binding in `connection.ts`, which the link watch and SSE
+relay (both until contract-14) still call directly; browser call sites carry
+their own line-level ratchet disables.
+
+```text
+ REST request, target    MCP tool / hub-internal      link push            link outbox read
+ not on this instance    command (create placement,   (link-sync)          (SyncFeedConsumer)
+        |                cancel, delete, status,          |                      |
+        |                read, agents)                    v                      |
+        v                       |                     SyncOutbox                 |
+ routing layer                  v                       one entry, same          |
+ (host/addressing.ts)      writes: caller creates       op id until handoff      |
+   planRoute, candidate      op id; reads: none           |                      |
+   edges, multi-hop        credentials (lifecycle:        |                      |
+   gateway translation       once, before fence)          |                      |
+   (401->502, ...)              +------------+------------+                      |
+ forward.ts                                  v                                   |
+   one attempt per edge,            sendSyncRequest                    credentials under
+   one hop timer, no retry            reuses op id on retry,           feed signal, then
+        |                             beforeSend, attempt signal       own 8s timer
+        |                                    |                                   |
+        +------------------+-----------------+-----------------------------------+
+                           v
+          shared/sync/http: sendSyncHttp(url, method, headers, body, signal)
+            one fetch, redirect: error, returns unread Response
+            no credentials, no timers, no classification, no retry
+                           |
+                           v
+                         owner
+```
+
+Three layers compose over `shared/sync/http`, each keeping its own rules:
+
+- **Routing-layer forwarding**: `src/host/addressing.ts` handles
+  candidate-edge fan-out, multi-hop `X-WebAgent-Parents` replacement, and
+  gateway error translation (`401 → 502`, timeout `→ 504`, network `→ 502`);
+  `src/host/remote/forward.ts` makes one raw-byte passthrough attempt per edge.
+  One per-hop timer (`REMOTE_TIMEOUTS.forwardHop`, 30s)
+  starts before credential resolution and covers credential fetch, HTTP send,
+  and response body read; disconnect is honored before/during credential
+  resolution for all requests, and in-flight only when `X-Client-Op-Id` is
+  absent.
+- **`HostConnection` commands (`src/host/remote/connection.ts`)**: compose over
+  `sendSyncRequest` (`shared/sync/request`) and `shared/sync/http` directly —
+  never through the routing layer's gateway translation (which would rewrite
+  owner `401`/`404` responses or shift generation fences). Lifecycle mutations
+  (`create`, `cancel`, `delete`) resolve credentials once up front before
+  `beforeSend` and retries (`REMOTE_TIMEOUTS.lifecycleCommand`, 8s per attempt,
+  excluding credential resolution). Reads and directory lookups resolve
+  credentials inside `transport.send` under the attempt signal
+  (`taskStatus` 2s, `commandRead` 8s, `agentProbe` 40s).
+- **Link push and outbox read (`src/host/remote/connection.ts`)**: push runs
+  through `SyncOutbox` / `sendSyncRequest` (`linkPush`, 8s including credential
+  resolution); outbox catch-up read resolves credentials under the feed signal
+  and then starts an independent 8s timer (`linkOutboxRead`), rejecting
+  `401`/`403` as `unauthorized` before reading the response body and mapping
+  2xx body read failures to `invalid_response`. Link watch remains an SSE
+  ratchet until the unified stream transport lands.
+
+Per-operation timeouts are centrally registered in
+`src/host/remote/timeouts.ts` (`REMOTE_TIMEOUTS`) with each operation's value,
+credential-budget inclusion, and rationale; values are intentionally per-policy
+rather than unified.
+
+### Routing-layer body-opacity invariant
+
+The routing layer (`src/http/task-routing.ts`) routes strictly by URL and
+request headers and does not parse request body fields (it buffers raw bytes
+only to resend them unchanged across candidate edges).
+
+Unscoped write requests carrying `X-Client-Op-Id` may hit a completed local
+result in `src/http/ops-adapter.ts` before `planRoute` and replay locally; that
+check hashes raw request bytes for idempotent replay and is byte passthrough,
+not body-field addressing.
+
+Three existing body-reading exceptions in `src/http/task-routing.ts` remain
+documented with explicit closing conditions:
+
+| Route | Body fields read | Closing condition |
+| --- | --- | --- |
+| `POST /api/v1/tasks` | `parentId`, `host` | Move addressing to URL (`POST /tasks/:parentId/children` + `?host=`) |
+| `POST /api/v1/tasks/:id/prompt` | non-empty `attachments` → `409 remote_unsupported` | Cross-host attachment transfer |
+| `POST /api/v1/tasks/:id/messages` | `targetTaskId` → `409 remote_unsupported` | Cross-host user `@` messages routed by URL source task |
+
 ## Idempotent operations
 
 All `/api/**` state-changing HTTP requests (`POST`, `PUT`, `PATCH`, `DELETE`)
@@ -1101,10 +1198,12 @@ Restarts need no catch-up pass: the outbox, cursors, and deliveries are durable.
 ## Cancel
 
 Cancellation is a synchronous `request` (`POST /api/v1/tasks/:id/cancel`), not
-an outbox entry. A shared resolver selects the target: a user caller cancels a
-live local task when present, otherwise a linked remote child whose hub parent
-is live; an agent caller (`task_cancel`) may cancel only its own direct child,
-local or remote.
+an outbox entry. User REST cancels for non-local tasks are forwarded by the
+routing layer (`taskRouter`) before reaching `TaskHost.cancel`, so
+`TaskHost.cancel`'s user branch handles only local tasks (including peer-forwarded
+cancels arriving on the owner, where an `agent` actor body records the target
+audit row). An agent caller (`task_cancel`) resolves through
+`resolveCancelTarget` and may cancel only its own direct child, local or remote.
 
 ```text
  caller (P agent or user)   hub                                     owner                      R1

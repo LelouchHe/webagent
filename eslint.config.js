@@ -944,6 +944,45 @@ export default tseslint.config(
     rules: { "max-lines": ["error", maxLines(max)] },
   })),
 
+  // Direct network primitives are allowed only under src/shared/sync/.
+  // Existing sites outside shared/sync carry line-level ratchet disables with
+  // reason and closing condition.
+  {
+    files: ["src/**/*.ts", "public/js/**/*.ts"],
+    ignores: ["src/shared/sync/**/*.ts"],
+    rules: {
+      "no-restricted-globals": [
+        "error",
+        ...["fetch", "EventSource", "WebSocket", "XMLHttpRequest"].map(
+          (name) => ({
+            name,
+            message:
+              "Direct network primitives are only allowed in src/shared/sync/.",
+          }),
+        ),
+      ],
+      "no-restricted-properties": [
+        "error",
+        ...["globalThis", "window", "self"].flatMap((object) =>
+          ["fetch", "EventSource", "WebSocket", "XMLHttpRequest"].map(
+            (property) => ({
+              object,
+              property,
+              message:
+                "Direct network primitives are only allowed in src/shared/sync/.",
+            }),
+          ),
+        ),
+        {
+          object: "navigator",
+          property: "sendBeacon",
+          message:
+            "Direct network primitives are only allowed in src/shared/sync/.",
+        },
+      ],
+    },
+  },
+
   // Final: turn off rules that conflict with prettier (formatting)
   prettier,
 );
