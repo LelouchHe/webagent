@@ -291,18 +291,48 @@ method, headers, optional raw byte body (`Uint8Array`), and a single
 `Response` (or throws the transport error). It does not resolve credentials,
 classify statuses, retry, read bodies, start timers, or know WebAgent headers.
 Direct network primitive usage outside `src/shared/sync/` is forbidden by the
-`webagent/no-direct-network` ESLint rule (`eslint.config.js`), with existing
-SSE (`connection.ts` link watch, `sse-relay.ts`) and browser sites pinned by
-line-level ratchet disables.
+built-in `no-restricted-globals` and `no-restricted-properties` ESLint rules
+(`eslint.config.js`). The rules cover the Web network globals, not Node
+`http`/`https` or `undici` imports, and catch the natural ways of writing a
+request, not deliberate evasion. On the server, the only remaining ratchet is
+the default `fetch` binding in `connection.ts`, which the link watch and SSE
+relay (both until contract-14) still call directly; browser call sites carry
+their own line-level ratchet disables.
 
-<!-- TODO(main-agent): ASCII composition diagram for shared/sync/http -->
+```text
+ REST request, target    MCP tool / hub-internal      link push            link outbox read
+ not on this instance    command (create placement,   (link-sync)          (SyncFeedConsumer)
+        |                cancel, delete, status,          |                      |
+        |                read, agents)                    v                      |
+        v                       |                     SyncOutbox                 |
+ routing layer                  v                       one entry, same          |
+ (host/addressing.ts)      writes: caller creates       op id until handoff      |
+   planRoute, candidate      op id; reads: none           |                      |
+   edges, multi-hop        credentials (lifecycle:        |                      |
+   gateway translation       once, before fence)          |                      |
+   (401->502, ...)              +------------+------------+                      |
+ forward.ts                                  v                                   |
+   one attempt per edge,            sendSyncRequest                    credentials under
+   one hop timer, no retry            reuses op id on retry,           feed signal, then
+        |                             beforeSend, attempt signal       own 8s timer
+        |                                    |                                   |
+        +------------------+-----------------+-----------------------------------+
+                           v
+          shared/sync/http: sendSyncHttp(url, method, headers, body, signal)
+            one fetch, redirect: error, returns unread Response
+            no credentials, no timers, no classification, no retry
+                           |
+                           v
+                         owner
+```
 
 Three layers compose over `shared/sync/http`, each keeping its own rules:
 
-- **Routing-layer forwarding (`src/host/remote/forward.ts`)**: handles
-  candidate-edge fan-out, multi-hop `X-WebAgent-Parents` replacement, gateway
-  error translation (`401 → 502`, timeout `→ 504`, network `→ 502`), and
-  raw-byte passthrough. One per-hop timer (`REMOTE_TIMEOUTS.forwardHop`, 30s)
+- **Routing-layer forwarding**: `src/host/addressing.ts` handles
+  candidate-edge fan-out, multi-hop `X-WebAgent-Parents` replacement, and
+  gateway error translation (`401 → 502`, timeout `→ 504`, network `→ 502`);
+  `src/host/remote/forward.ts` makes one raw-byte passthrough attempt per edge.
+  One per-hop timer (`REMOTE_TIMEOUTS.forwardHop`, 30s)
   starts before credential resolution and covers credential fetch, HTTP send,
   and response body read; disconnect is honored before/during credential
   resolution for all requests, and in-flight only when `X-Client-Op-Id` is

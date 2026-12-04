@@ -40,6 +40,11 @@ Solve the case a real path reaches; do not build for the one it cannot.
   another guard.
 - Prefer deleting code to adding guards. Extract an abstraction when its
   second caller arrives, not before.
+- Deliberately evading our own checks is not a real path. Internal checks
+  (lint rules, module boundaries, type constraints) catch the natural way of
+  writing something, not aliasing chains or dynamic imports built to slip past
+  them. Defensive handling belongs at trust boundaries: HTTP ingress, peer
+  input, and agent output.
 - Reviews follow the same rule: classify each finding by whether a real path
   reaches it before acting on it. A theoretical one ("X has no upper bound")
   is a known-limit candidate, not a defect.

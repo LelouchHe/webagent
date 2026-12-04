@@ -1040,10 +1040,10 @@ process.stdout.write("tok-run-" + n);
         (await conn.createTask({ opId: "op-create-wire", ...payload })).kind,
         "success",
       );
-      assert.equal(
-        (await conn.createTask({ opId: null, ...payload })).kind,
-        "unknown",
-      );
+      assert.deepEqual(await conn.createTask({ opId: null, ...payload }), {
+        kind: "unknown",
+        reason: "no retry",
+      });
       assert.equal(capture.captured.length, 3);
       for (const req of capture.captured.slice(0, 2)) {
         assert.equal(req.headers["x-client-op-id"], "op-create-wire");
