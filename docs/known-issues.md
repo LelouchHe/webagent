@@ -57,8 +57,9 @@ time. An entry without a "closing condition" is a wish, not an issue.
   the same logical caller.
 - **Retention windows differ between `ops` and fact-based routes.** `ops`
   retains records for a fixed 24 hours (`OPS_TTL_MS`), while fact-based routes
-  (`POST /api/v1/tasks`, `POST /api/v1/tasks/:id/messages`,
-  `POST /api/v1/link/entries`) deduplicate while the underlying fact exists.
+  (`POST /api/v1/tasks`, `POST /api/v1/tasks/:id/create`,
+  `POST /api/v1/tasks/:id/messages`, `POST /api/v1/link/entries`) deduplicate
+  while the underlying fact exists.
   *Closing:* documented contract boundary.
 - **`POST /api/v1/tokens`, `POST /api/v1/sse-ticket`, and
   `POST /api/v1/tasks/:id/attachments` reject `X-Client-Op-Id` with `400`
@@ -274,20 +275,6 @@ time. An entry without a "closing condition" is a wish, not an issue.
   the hub then records a stale child link; similarly, deleting a hub parent
   while a remote create is in flight can miss the new child. *Closing:*
   lifecycle-safe link creation.
-- **Remote task create lacks a pre-packet generation recheck after credential
-  resolution or retry.** `TaskHost.create` (`src/host/tasks.ts`) checks the
-  agent caller's generation before calling `remote.create()` and again after the
-  remote call returns, but `HostConnection.createTask()`
-  (`src/host/remote/connection.ts`) does not accept a `beforeSend` generation
-  fence (unlike `HostConnection.cancelTask()`). If the caller's execution
-  rotates while resolving host credentials or between create retry attempts,
-  the outbound `POST /api/v1/tasks` packet is still sent and — if the owner
-  actually succeeds — only fails afterward as `partial_success` when link
-  registration re-checks the generation. Deferred during the core-neutrality
-  pure refactor to preserve existing behavior unchanged. *Closing:* thread a
-  `beforeSend` caller-generation fence into `HostConnection.createTask()`
-  before every packet send (matching `HostConnection.cancelTask()`) and add a
-  rotation-during-credential-resolution test.
 - **Agent create/cancel tail and local send drain timing.** An agent
   create/cancel tail (generation recheck + caller-side record) now runs in the
   continuation right after the downstream effect, and local `task_send` kicks
@@ -465,7 +452,7 @@ time. An entry without a "closing condition" is a wish, not an issue.
   `{ taskIds }` `/visibility` payload intentionally omits dual-stack legacy
   compatibility; open tabs refresh after deploy to adopt the new wire format.
   *Closing:* protocol versioning at 1.0 if needed.
-- **Browser `POST /api/v1/tasks` (`create`) remains single-shot (`retries: 0`).**
+- **Browser `POST /api/v1/tasks/:id/create` (`create`) remains single-shot (`retries: 0`).**
   Hard-deleting an unshared child task removes its row without retaining replay
   identity, so retrying a create whose response was lost could recreate a
   deleted child. *Closing:* enable browser create retries once hard-deleted

@@ -28,6 +28,7 @@ import {
   ATTACHMENT_UPLOAD_ROUTE_RE,
   COLLABORATION_MESSAGE_ROUTE_RE,
   createRequestHandler,
+  TASK_CREATE_ACTION_PATH_RE,
   TOKEN_DELETE_ROUTE_RE,
 } from "../src/http/index.ts";
 import { SseManager } from "../src/sse-manager.ts";
@@ -51,6 +52,7 @@ const KNOWN_ROUTE_REGEX_CONSTANTS: Record<string, RegExp> = {
   TOKEN_DELETE_ROUTE_RE,
   COLLABORATION_MESSAGE_ROUTE_RE,
   ATTACHMENT_UPLOAD_ROUTE_RE,
+  TASK_CREATE_ACTION_PATH_RE,
 };
 
 function normalizePath(rawPath: string): string {

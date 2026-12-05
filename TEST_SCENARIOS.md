@@ -30,15 +30,10 @@ spot gaps, and decide what still needs to be added without reading every spec.
 
 ### Multi-host collaboration
 
-- `test/regression/scenarios/multi-host-create.ts` (two real runtimes, distinct agent directories)
-  - REST and MCP both create `agent@host` Tasks through the same `TaskOps` command
-  - tri-state `host`: `host: null` suppresses addressing and classifies
-    `parentId` as live local, local tombstone (`400`), or external parent of the
-    authenticated caller; omitted `host` or named `host: "X"` addresses
-    `parentId` first (`404 task_not_routed` when nowhere found); omitted/null
-    `parentId` defaults to Root
-  - only the executor owns the Task row; both instances persist their one-sided relation after restart
-  - executor bindings remain empty (`no-execution:`) and no remote ACP process starts
+- `test/regression/scenarios/multi-host-create.ts` (two real runtimes, distinct agent directories; owner-rejection path golden)
+  - collection `POST /api/v1/tasks` on owner accepts an external `parentId` (failing with `503` when `owner-only` ACP cannot start), defaults omitted/`null` `parentId` to Root (`201`), and rejects blank/non-string `parentId` (`400`)
+  - action `POST /api/v1/tasks/:id/create[?host=owner]` rejects an unrouted relay parent (`404 task_not_routed`) and malformed `agent@host` values (`400`) before dispatch
+  - REST (`POST /api/v1/tasks/:id/create?host=owner`) and MCP (`task_create` with `host: "owner"`) both exercise the owner rejection path (`owner-only` ACP start failure → no task row, no binding, and no relation edge written on either instance across restarts); successful eager external-parent creation, real ACP binding, and relation persistence are covered in `test/remote-addressing-create.test.ts`
 - `test/sync-http.test.ts` (single HTTP request primitive `shared/sync/http`, dead user-remote cancel unreachability proof, credential/deadline/signal ownership, non-2xx unread stream behavior, outbox body timeout, and exact wire bytes)
   - unreachability proof: hub REST `POST /api/v1/tasks/:id/cancel` for live remote children, soft-deleted-parent children, and missing tasks is handled by `taskRouter` without entering hub `TaskHost.cancel`, while local cancel and owner agent-actor audit remain intact
   - `sendSyncHttp` primitive contract: single raw attempt, fixed `redirect: "error"`, exact `AbortSignal`, unread `Response`, no WebAgent headers, no retry, GET/HEAD body omission
@@ -90,17 +85,23 @@ spot gaps, and decide what still needs to be added without reading every spec.
     `X-Client-Op-Id` makes zero outbound requests and zero writes; disconnect
     after `X-Client-Op-Id` send completes execution on owner and replays
     identically
-  - create tri-state: omitted `host` parent-routed to owner (no hub edge),
-    `host: "owner"` via REST/MCP in unidirectional and mutual topologies,
-    round-trip delegation (`B → A → B`) verifying exact outbound headers/bodies
-    (no stale `X-WebAgent-Parents` on placement leg, `host: null`) and only `N`
-    recording the child edge, chain and three-machine ring create routing and
-    placement, `host: null` with live local/external/tombstone parent,
-    `404 task_not_routed` on missing parent with zero writes, same-agent local
-    parent config inheritance vs. defaults for cross-agent/true-no-parent/external
+  - URL-addressed create (`POST /api/v1/tasks/:id/create[?host=H]`) and
+    local-only collection create (`POST /api/v1/tasks`): action create routed to
+    parent's owner (no hub edge, raw URL/query/bytes/opId forwarded on leg 1),
+    `?host=owner` via REST and `host: "owner"` via MCP in unidirectional and
+    mutual topologies, round-trip delegation (`B → A → B`) verifying exact
+    outbound headers/bodies (no stale `X-WebAgent-Parents` and no `host` field
+    on placement leg `POST /api/v1/tasks`) and only `N` recording the child
+    edge, chain and three-machine ring create routing and placement, blank
+    `?host=` returning `400 invalid_remote_host` and untrimmed non-empty host,
+    real-entry contrast showing external parent allowed only on collection
+    (ignoring `X-WebAgent-Parents`, preserving live/external/tombstone 400) and
+    rejected on action (`404 task_not_routed`, zero writes), pre-body-read `503`
+    on action create with `X-Client-Op-Id` without early buffering, same-agent
+    local parent config inheritance vs. defaults for cross-agent/true-no-parent/external
     and inbox `consumeMessage` isolation under a non-default Root, rejection of
     retired `inheritFromTaskId`, and fact-based create idempotency across lost
-    `201`
+    `201` with zero `ops` rows
   - cold deferred R1 config write while background warm-up is in flight reuses
     only the empty-slot materialization lease under its fence while still
     rejecting real execution replacement (`409`)

@@ -97,7 +97,10 @@ describe("agent hint", () => {
         });
       }
       if (url.startsWith("/api/v1/recent-paths")) return json(recents);
-      if (url.split("?")[0] === "/api/v1/tasks" && init?.method === "POST") {
+      if (
+        /^\/api\/v1\/tasks\/[^/]+\/create$/.test(url.split("?")[0]) &&
+        init?.method === "POST"
+      ) {
         return json({ id: "child-1", cwd: "/work", configOptions: [] }, 201);
       }
       if (
@@ -339,7 +342,7 @@ describe("agent hint", () => {
     );
     // The action row submits exactly that agent.
     await click(labels(list)[0], list);
-    assert.equal(bodyOf("POST", "/tasks").agentId, agentId);
+    assert.equal(bodyOf("POST", "/create").agentId, agentId);
   });
 
   // --- the settled-coordinate path (unchanged capability) ---
@@ -376,8 +379,8 @@ describe("agent hint", () => {
     calls = [];
     await open("/new copilot:");
     await click("copilot:~/work/rel");
-    assert.equal(bodyOf("POST", "/tasks").agentId, "copilot");
-    assert.equal(bodyOf("POST", "/tasks").cwd, "/work/rel");
+    assert.equal(bodyOf("POST", "/create").agentId, "copilot");
+    assert.equal(bodyOf("POST", "/create").cwd, "/work/rel");
   });
 
   it("keeps a coordinate's raw suffix byte for byte", async () => {

@@ -89,7 +89,7 @@ Write endpoints (`POST`/`PUT`/`PATCH`/`DELETE`) under `/api/**` accept an option
 - **Omitted header:** executes normally with no replay buffering.
 - **Invalid header** (empty, duplicate, or >128 chars): `400` (`code: "invalid_op_id"`).
 - **Rejected routes** (`POST /api/v1/tokens`, `POST /api/v1/sse-ticket`, `POST /api/v1/tasks/:id/attachments`, `POST /api/v1/agents/:agentId/probe`): return `400` (`code: "op_id_not_supported"`) whenever `X-Client-Op-Id` is present.
-- **Fact-based routes** (`POST /api/v1/tasks`, `POST /api/v1/tasks/:id/messages`): derive deterministic primary keys directly from `(callerScope, opId)` and replay or return `409` on payload conflict. Task
+- **Fact-based routes** (`POST /api/v1/tasks`, `POST /api/v1/tasks/:id/create`, `POST /api/v1/tasks/:id/messages`): derive deterministic primary keys directly from `(callerScope, opId)` and replay or return `409` on payload conflict. Task
   creation bypasses the generic `ops` adapter. HTTP caller scopes are
   `token:<authenticated name>` (agent callers use `agent:<task id>`).
 - **Peer link push** (`POST /api/v1/link/entries`): deduplicates by the envelope's own `id`, not `X-Client-Op-Id`.
@@ -125,11 +125,13 @@ All paths, query parameters, request/response schemas, and status codes are auth
 ### Tasks and Execution
 
 - `GET /api/v1/tasks` — list active or archived (`?archived=true`) tasks from local storage only (zero remote calls), optional `?source=` / `?agent=` filter; direct remote child placeholders (`RemoteChildTaskSummary`) are constructed from local child edges, local known titles, and the hub's `"Created task"` creation record (`agentId`, `cwd`).
-- `POST /api/v1/tasks` — create a task with tri-state `host` and task-id addressing on `parentId`:
-  - `host` omitted: address `parentId` to its owning service `N` and create locally on `N` (omitted/`null` `parentId` targets local Root; missing `parentId` anywhere returns `404 task_not_routed` with zero writes; local tombstone returns `400`).
-  - `host: "<name>"`: address `parentId` to its owning service `N`, then `N` places the child on its neighbor `<name>` by sending `{ …, host: null }` without `X-WebAgent-Parents`; only `N` records the child edge.
-  - `host: null`: suppress addressing and create on the receiving service directly (live local `parentId` becomes a local parent; local tombstone is rejected with `400`; any other non-local `parentId` becomes an external parent owned by the authenticated caller token name).
-  - Execution config (`model`, `thinking`) inherits from the live local parent when the agent matches (otherwise defaults); the legacy `inheritFromTaskId` field is removed and rejected with `400`.
+- `POST /api/v1/tasks/:id/create[?host=<neighbor>]` — create a child task under parent `:id`, addressed by single-task routing on `:id` (no `parentId` or `host` in the JSON body):
+  - Routing follows existing single-task addressing to `:id`'s owning instance `N` (forwarding raw URL including `?host=`, raw body bytes, and `X-Client-Op-Id`; replacing `X-WebAgent-Parents` on each hop). Missing or tombstoned `:id` returns `404 task_not_routed` with zero writes.
+  - `?host` omitted: create locally on `N` under live local parent `:id` (external parent is not allowed).
+  - `?host=<neighbor>`: `N` acts as initiator and places the child on its configured neighbor `<neighbor>` via `POST /api/v1/tasks` (`{ parentId: :id, ... }`, no `X-WebAgent-Parents`), then records the child edge on `N`. A present-but-blank `?host=` returns `400 invalid_remote_host`.
+  - Execution config (`model`, `thinking`) inherits from the live local parent when the agent matches (otherwise defaults).
+- `POST /api/v1/tasks` — create a task directly on the receiving instance (no routing, no `X-WebAgent-Parents`, no `host` field; used by peers for cross-host placement and by local callers):
+  - Live local `parentId` attaches under that parent; omitted/`null` `parentId` attaches under local Root; a non-local `parentId` records an external parent owned by the authenticated caller token name (requiring an explicit bare `agentId`); a local tombstone returns `400`.
 - `POST /api/v1/tasks/bootstrap` — single-flight workspace Root bootstrap
 - `GET /api/v1/tasks/:id` — task detail (`?warm=1` for background warm-up). Includes `children` (live direct local children `{ id, title, workflowStatus }` plus remote child placeholders `{ id, title, host }` without `workflowStatus`; no archive filter; zero downstream requests). `parentId` returns the external parent id when there is no local parent, and `parentAgentId` is omitted when the parent is external so the client resolves it via `GET /api/v1/tasks/:parentId`.
 - `DELETE /api/v1/tasks/:id` — delete task (or Root exit)

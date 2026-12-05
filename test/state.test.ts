@@ -315,18 +315,45 @@ describe("state", () => {
       mod.state.taskId = "existing-id";
       mod.state.pendingNavigationTaskId = "old-target";
       const previousGeneration = mod.state.taskSwitchGen;
-      mod.requestNewTask();
+      mod.requestNewTask({ parentId: "existing-id" });
       assert.equal(mod.state.awaitingNewTask, true);
       assert.equal(mod.state.pendingNavigationTaskId, null);
       assert.equal(mod.state.taskSwitchGen, previousGeneration + 1);
       await new Promise((r) => setTimeout(r, 0));
 
       assert.equal(calls.length, 1);
-      assert.equal(calls[0].url, "/api/v1/tasks");
+      assert.equal(calls[0].url, "/api/v1/tasks/existing-id/create");
       assert.equal(calls[0].init!.method, "POST");
       const body = JSON.parse(calls[0].init!.body as string);
-      assert.equal(body.parentId, "existing-id");
-      assert.equal(body.inheritFromTaskId, undefined);
+      assert.equal(body.parentId, undefined);
+      assert.equal(body.host, undefined);
+    });
+
+    it("addresses cross-host create via URL /api/v1/tasks/:id/create?host= without parentId or host in body [behavior proof]", async () => {
+      const calls: Array<{ url: string; init?: RequestInit }> = [];
+      globalThis.fetch = (async (url: string, init?: RequestInit) => {
+        calls.push({ url, init });
+        return { ok: true, text: async () => "{}", json: async () => ({}) };
+      }) as any;
+
+      mod.requestNewTask({
+        parentId: "remote-parent",
+        host: "owner",
+        agentId: "pi",
+        cwd: "/work",
+      });
+      await new Promise((r) => setTimeout(r, 0));
+
+      assert.equal(calls.length, 1);
+      assert.equal(
+        calls[0].url,
+        "/api/v1/tasks/remote-parent/create?host=owner",
+      );
+      assert.equal(calls[0].init!.method, "POST");
+      const body = JSON.parse(calls[0].init!.body as string);
+      assert.deepEqual(body, { agentId: "pi", cwd: "/work" });
+      assert.equal(Object.hasOwn(body, "parentId"), false);
+      assert.equal(Object.hasOwn(body, "host"), false);
     });
 
     it("creates a task with custom cwd", async () => {
@@ -336,7 +363,7 @@ describe("state", () => {
         return { ok: true, text: async () => "{}", json: async () => ({}) };
       }) as any;
 
-      mod.requestNewTask({ cwd: "/tmp" });
+      mod.requestNewTask({ parentId: "existing-id", cwd: "/tmp" });
       await new Promise((r) => setTimeout(r, 0));
 
       const body = JSON.parse(calls[0].init?.body as string);
@@ -350,7 +377,7 @@ describe("state", () => {
           throw new Error("network");
         };
 
-        mod.requestNewTask();
+        mod.requestNewTask({ parentId: "existing-id" });
         await new Promise((resolve) => setImmediate(resolve));
         assert.equal(mod.state.awaitingNewTask, true);
 
@@ -368,7 +395,7 @@ describe("state", () => {
           throw new Error("network");
         };
 
-        mod.requestNewTask();
+        mod.requestNewTask({ parentId: "existing-id" });
         await new Promise((resolve) => setImmediate(resolve));
         assert.ok(mod.state.pendingNewTaskOpId);
         mod.state.taskSwitchGen++;
@@ -387,8 +414,8 @@ describe("state", () => {
           createCalls++;
         });
 
-      mod.requestNewTask();
-      mod.requestNewTask();
+      mod.requestNewTask({ parentId: "existing-id" });
+      mod.requestNewTask({ parentId: "existing-id" });
       await new Promise((resolve) => setImmediate(resolve));
 
       assert.equal(createCalls, 1);

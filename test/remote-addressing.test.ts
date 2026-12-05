@@ -330,16 +330,19 @@ describe("PR ② addressing, routing, loops, D3 commands, scope, deferred, ops s
       const unrelatedArchivedId = String(asObj(unrelatedArchived.body).id);
       owner.store.archiveTask(unrelatedArchivedId);
 
-      // Create R1 via REST (host: "owner") -> immediately readable by id on hub.
-      const restR1 = await apiRequest(hub.origin, "POST", "/api/v1/tasks", {
-        token: hub.userToken,
-        body: {
-          parentId: hub.store.rootTaskId,
-          host: "owner",
-          agentId: "owner-agent",
-          title: "REST R1",
+      // Create R1 via REST (?host=owner) -> immediately readable by id on hub.
+      const restR1 = await apiRequest(
+        hub.origin,
+        "POST",
+        `/api/v1/tasks/${hub.store.rootTaskId}/create?host=owner`,
+        {
+          token: hub.userToken,
+          body: {
+            agentId: "owner-agent",
+            title: "REST R1",
+          },
         },
-      });
+      );
       assert.equal(restR1.status, 201);
       const restR1Id = String(asObj(restR1.body).id);
 
@@ -465,24 +468,30 @@ describe("PR ② addressing, routing, loops, D3 commands, scope, deferred, ops s
       ],
     });
     try {
-      const r1Res = await apiRequest(hub.origin, "POST", "/api/v1/tasks", {
-        token: hub.userToken,
-        body: {
-          parentId: hub.store.rootTaskId,
-          host: "owner1",
-          agentId: "a1",
-          title: "R1 on owner1",
+      const r1Res = await apiRequest(
+        hub.origin,
+        "POST",
+        `/api/v1/tasks/${hub.store.rootTaskId}/create?host=owner1`,
+        {
+          token: hub.userToken,
+          body: {
+            agentId: "a1",
+            title: "R1 on owner1",
+          },
         },
-      });
-      const r2Res = await apiRequest(hub.origin, "POST", "/api/v1/tasks", {
-        token: hub.userToken,
-        body: {
-          parentId: hub.store.rootTaskId,
-          host: "owner2",
-          agentId: "a2",
-          title: "R2 on owner2",
+      );
+      const r2Res = await apiRequest(
+        hub.origin,
+        "POST",
+        `/api/v1/tasks/${hub.store.rootTaskId}/create?host=owner2`,
+        {
+          token: hub.userToken,
+          body: {
+            agentId: "a2",
+            title: "R2 on owner2",
+          },
         },
-      });
+      );
       const r1Id = String(asObj(r1Res.body).id);
       const r2Id = String(asObj(r2Res.body).id);
 
@@ -656,27 +665,33 @@ describe("PR ② addressing, routing, loops, D3 commands, scope, deferred, ops s
     await nodeB.wirePeers([{ alias: "a", target: nodeA }]);
     try {
       // B has T -> X @ A; A has X -> Y @ B.
-      const xRes = await apiRequest(nodeB.origin, "POST", "/api/v1/tasks", {
-        token: nodeB.userToken,
-        body: {
-          parentId: nodeB.store.rootTaskId,
-          host: "a",
-          agentId: "mock",
-          title: "X on A",
+      const xRes = await apiRequest(
+        nodeB.origin,
+        "POST",
+        `/api/v1/tasks/${nodeB.store.rootTaskId}/create?host=a`,
+        {
+          token: nodeB.userToken,
+          body: {
+            agentId: "mock",
+            title: "X on A",
+          },
         },
-      });
+      );
       assert.equal(xRes.status, 201);
       const xId = String(asObj(xRes.body).id);
 
-      const yRes = await apiRequest(nodeA.origin, "POST", "/api/v1/tasks", {
-        token: nodeA.userToken,
-        body: {
-          parentId: xId,
-          host: "b",
-          agentId: "mock",
-          title: "Y on B",
+      const yRes = await apiRequest(
+        nodeA.origin,
+        "POST",
+        `/api/v1/tasks/${xId}/create?host=b`,
+        {
+          token: nodeA.userToken,
+          body: {
+            agentId: "mock",
+            title: "Y on B",
+          },
         },
-      });
+      );
       assert.equal(yRes.status, 201);
       const yId = String(asObj(yRes.body).id);
 
@@ -722,27 +737,40 @@ describe("PR ② addressing, routing, loops, D3 commands, scope, deferred, ops s
     await nodeB.wirePeers([{ alias: "c", target: nodeC }]);
     await nodeC.wirePeers([{ alias: "a", target: nodeA }]);
     try {
-      const rb = await apiRequest(nodeA.origin, "POST", "/api/v1/tasks", {
-        token: nodeA.userToken,
-        body: {
-          parentId: nodeA.store.rootTaskId,
-          host: "b",
-          agentId: "mock",
-          title: "R_B",
+      const rb = await apiRequest(
+        nodeA.origin,
+        "POST",
+        `/api/v1/tasks/${nodeA.store.rootTaskId}/create?host=b`,
+        {
+          token: nodeA.userToken,
+          body: {
+            agentId: "mock",
+            title: "R_B",
+          },
         },
-      });
+      );
       const rbId = String(asObj(rb.body).id);
 
-      const rc = await apiRequest(nodeB.origin, "POST", "/api/v1/tasks", {
-        token: nodeB.userToken,
-        body: { parentId: rbId, host: "c", agentId: "mock", title: "R_C" },
-      });
+      const rc = await apiRequest(
+        nodeB.origin,
+        "POST",
+        `/api/v1/tasks/${rbId}/create?host=c`,
+        {
+          token: nodeB.userToken,
+          body: { agentId: "mock", title: "R_C" },
+        },
+      );
       const rcId = String(asObj(rc.body).id);
 
-      const ra = await apiRequest(nodeC.origin, "POST", "/api/v1/tasks", {
-        token: nodeC.userToken,
-        body: { parentId: rcId, host: "a", agentId: "mock", title: "R_A" },
-      });
+      const ra = await apiRequest(
+        nodeC.origin,
+        "POST",
+        `/api/v1/tasks/${rcId}/create?host=a`,
+        {
+          token: nodeC.userToken,
+          body: { agentId: "mock", title: "R_A" },
+        },
+      );
       const raId = String(asObj(ra.body).id);
 
       const cDesc = await apiRequest(nodeC.origin, "POST", "/api/v1/tasks", {
@@ -804,26 +832,32 @@ describe("PR ② addressing, routing, loops, D3 commands, scope, deferred, ops s
       peers: [{ alias: "owner", target: owner }],
     });
     try {
-      const r1 = await apiRequest(hub.origin, "POST", "/api/v1/tasks", {
-        token: hub.userToken,
-        body: {
-          parentId: hub.store.rootTaskId,
-          host: "owner",
-          agentId: "mock",
-          title: "Chain R1",
+      const r1 = await apiRequest(
+        hub.origin,
+        "POST",
+        `/api/v1/tasks/${hub.store.rootTaskId}/create?host=owner`,
+        {
+          token: hub.userToken,
+          body: {
+            agentId: "mock",
+            title: "Chain R1",
+          },
         },
-      });
+      );
       const r1Id = String(asObj(r1.body).id);
 
-      const r2 = await apiRequest(owner.origin, "POST", "/api/v1/tasks", {
-        token: owner.userToken,
-        body: {
-          parentId: r1Id,
-          host: "owner2",
-          agentId: "mock",
-          title: "Chain R2",
+      const r2 = await apiRequest(
+        owner.origin,
+        "POST",
+        `/api/v1/tasks/${r1Id}/create?host=owner2`,
+        {
+          token: owner.userToken,
+          body: {
+            agentId: "mock",
+            title: "Chain R2",
+          },
         },
-      });
+      );
       const r2Id = String(asObj(r2.body).id);
 
       const d3 = await apiRequest(owner2.origin, "POST", "/api/v1/tasks", {
@@ -873,15 +907,18 @@ describe("PR ② addressing, routing, loops, D3 commands, scope, deferred, ops s
       });
       const localTaskId = String(asObj(localRes.body).id);
 
-      const remoteRes = await apiRequest(hub.origin, "POST", "/api/v1/tasks", {
-        token: hub.userToken,
-        body: {
-          parentId: hub.store.rootTaskId,
-          host: "owner",
-          agentId: "owner-agent",
-          title: "Remote D3 Target",
+      const remoteRes = await apiRequest(
+        hub.origin,
+        "POST",
+        `/api/v1/tasks/${hub.store.rootTaskId}/create?host=owner`,
+        {
+          token: hub.userToken,
+          body: {
+            agentId: "owner-agent",
+            title: "Remote D3 Target",
+          },
         },
-      });
+      );
       const remoteTaskId = String(asObj(remoteRes.body).id);
 
       // Run exact same D3 suite on local task, then on remote task via hub!
@@ -914,26 +951,26 @@ describe("PR ② addressing, routing, loops, D3 commands, scope, deferred, ops s
       ],
     });
     try {
-      const r1 = await apiRequest(hub.origin, "POST", "/api/v1/tasks", {
-        token: hub.userToken,
-        body: {
-          parentId: hub.store.rootTaskId,
-          host: "owner1",
-          agentId: "mock",
-          title: "Branch1 R1",
+      const r1 = await apiRequest(
+        hub.origin,
+        "POST",
+        `/api/v1/tasks/${hub.store.rootTaskId}/create?host=owner1`,
+        {
+          token: hub.userToken,
+          body: { agentId: "mock", title: "Branch1 R1" },
         },
-      });
+      );
       const r1Id = String(asObj(r1.body).id);
 
-      const r2 = await apiRequest(hub.origin, "POST", "/api/v1/tasks", {
-        token: hub.userToken,
-        body: {
-          parentId: hub.store.rootTaskId,
-          host: "owner2",
-          agentId: "mock",
-          title: "Branch2 R2",
+      const r2 = await apiRequest(
+        hub.origin,
+        "POST",
+        `/api/v1/tasks/${hub.store.rootTaskId}/create?host=owner2`,
+        {
+          token: hub.userToken,
+          body: { agentId: "mock", title: "Branch2 R2" },
         },
-      });
+      );
       const r2Id = String(asObj(r2.body).id);
 
       // Determine actual fan-out order from store.listRemoteChildren() so the
@@ -1077,15 +1114,18 @@ describe("PR ② addressing, routing, loops, D3 commands, scope, deferred, ops s
         body: { parentId: b1Id, agentId: "mock", title: "B2" },
       });
       const b2Id = String(asObj(b2.body).id);
-      const bRemote = await apiRequest(owner.origin, "POST", "/api/v1/tasks", {
-        token: owner.userToken,
-        body: {
-          parentId: b2Id,
-          host: "owner2",
-          agentId: "mock",
-          title: "B Remote",
+      const bRemote = await apiRequest(
+        owner.origin,
+        "POST",
+        `/api/v1/tasks/${b2Id}/create?host=owner2`,
+        {
+          token: owner.userToken,
+          body: {
+            agentId: "mock",
+            title: "B Remote",
+          },
         },
-      });
+      );
       const bRemoteId = String(asObj(bRemote.body).id);
 
       owner.outbound.length = 0;
@@ -1122,15 +1162,18 @@ describe("PR ② addressing, routing, loops, D3 commands, scope, deferred, ops s
       );
 
       // Now attach an in-scope direct child under A2 -> targeting aRemote under scope A1 forwards with replaced scope!
-      const aRemote = await apiRequest(owner.origin, "POST", "/api/v1/tasks", {
-        token: owner.userToken,
-        body: {
-          parentId: a2Id,
-          host: "owner2",
-          agentId: "mock",
-          title: "A Remote",
+      const aRemote = await apiRequest(
+        owner.origin,
+        "POST",
+        `/api/v1/tasks/${a2Id}/create?host=owner2`,
+        {
+          token: owner.userToken,
+          body: {
+            agentId: "mock",
+            title: "A Remote",
+          },
         },
-      });
+      );
       const aRemoteId = String(asObj(aRemote.body).id);
       owner.outbound.length = 0;
 
@@ -1227,15 +1270,18 @@ describe("PR ② addressing, routing, loops, D3 commands, scope, deferred, ops s
       peers: [{ alias: "owner", target: owner }],
     });
     try {
-      const r1 = await apiRequest(hub.origin, "POST", "/api/v1/tasks", {
-        token: hub.userToken,
-        body: {
-          parentId: hub.store.rootTaskId,
-          host: "owner",
-          agentId: "mock",
-          title: "Ops R1",
+      const r1 = await apiRequest(
+        hub.origin,
+        "POST",
+        `/api/v1/tasks/${hub.store.rootTaskId}/create?host=owner`,
+        {
+          token: hub.userToken,
+          body: {
+            agentId: "mock",
+            title: "Ops R1",
+          },
         },
-      });
+      );
       const r1Id = String(asObj(r1.body).id);
       const otherBranch = await apiRequest(
         owner.origin,
@@ -1332,26 +1378,20 @@ describe("PR ② addressing, routing, loops, D3 commands, scope, deferred, ops s
       ],
     });
     try {
-      const r1 = await apiRequest(hub.origin, "POST", "/api/v1/tasks", {
-        token: hub.userToken,
-        body: {
-          parentId: hub.store.rootTaskId,
-          host: "owner1",
-          agentId: "mock",
-          title: "Disc R1",
-        },
-      });
+      const r1 = await apiRequest(
+        hub.origin,
+        "POST",
+        `/api/v1/tasks/${hub.store.rootTaskId}/create?host=owner1`,
+        { token: hub.userToken, body: { agentId: "mock", title: "Disc R1" } },
+      );
       const r1Id = String(asObj(r1.body).id);
 
-      await apiRequest(hub.origin, "POST", "/api/v1/tasks", {
-        token: hub.userToken,
-        body: {
-          parentId: hub.store.rootTaskId,
-          host: "owner2",
-          agentId: "mock",
-          title: "Disc R2",
-        },
-      });
+      await apiRequest(
+        hub.origin,
+        "POST",
+        `/api/v1/tasks/${hub.store.rootTaskId}/create?host=owner2`,
+        { token: hub.userToken, body: { agentId: "mock", title: "Disc R2" } },
+      );
 
       // Case 1: WITHOUT X-Client-Op-Id — pause first-visited branch, abort client -> first branch aborts and second branch is NEVER opened.
       const discOrder = hub.store.listRemoteChildren();
@@ -1499,26 +1539,33 @@ describe("PR ② addressing, routing, loops, D3 commands, scope, deferred, ops s
       assert.equal(pRes.status, 201);
       const pId = String(asObj(pRes.body).id);
 
-      const r1Res = await apiRequest(hub.origin, "POST", "/api/v1/tasks", {
-        token: hub.userToken,
-        body: {
-          parentId: pId,
-          host: "owner",
-          agentId: "owner-agent",
-          title: "Remote R1",
+      const r1Res = await apiRequest(
+        hub.origin,
+        "POST",
+        `/api/v1/tasks/${pId}/create?host=owner`,
+        {
+          token: hub.userToken,
+          body: {
+            agentId: "owner-agent",
+            title: "Remote R1",
+          },
         },
-      });
+      );
       assert.equal(r1Res.status, 201);
       const r1Id = String(asObj(r1Res.body).id);
 
-      const dRes = await apiRequest(hub.origin, "POST", "/api/v1/tasks", {
-        token: hub.userToken,
-        body: {
-          parentId: r1Id,
-          agentId: "owner-agent",
-          title: "Descendant D",
+      const dRes = await apiRequest(
+        hub.origin,
+        "POST",
+        `/api/v1/tasks/${r1Id}/create`,
+        {
+          token: hub.userToken,
+          body: {
+            agentId: "owner-agent",
+            title: "Descendant D",
+          },
         },
-      });
+      );
       assert.equal(dRes.status, 201);
       const dId = String(asObj(dRes.body).id);
 
@@ -1574,15 +1621,18 @@ describe("PR ② addressing, routing, loops, D3 commands, scope, deferred, ops s
       );
 
       // 3. Deleting a local parent still cascades to its remote child.
-      const r2Res = await apiRequest(hub.origin, "POST", "/api/v1/tasks", {
-        token: hub.userToken,
-        body: {
-          parentId: pId,
-          host: "owner",
-          agentId: "owner-agent",
-          title: "Cascade R2",
+      const r2Res = await apiRequest(
+        hub.origin,
+        "POST",
+        `/api/v1/tasks/${pId}/create?host=owner`,
+        {
+          token: hub.userToken,
+          body: {
+            agentId: "owner-agent",
+            title: "Cascade R2",
+          },
         },
-      });
+      );
       assert.equal(r2Res.status, 201);
       const r2Id = String(asObj(r2Res.body).id);
       const delP = await apiRequest(

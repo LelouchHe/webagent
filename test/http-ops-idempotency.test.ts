@@ -716,7 +716,7 @@ describe("HTTP ops idempotency and fixed task create namespace", () => {
       h.port,
       "/api/v1/tasks",
       h.hostToken,
-      { agentId: "mock", parentId: "ext-p", host: null, title: "HostA Child" },
+      { agentId: "mock", parentId: "ext-p", title: "HostA Child" },
       `op-create-a-${randomUUID()}`,
     );
     assert.equal(ownedByA.status, 201);
@@ -1225,7 +1225,6 @@ describe("HTTP ops idempotency and fixed task create namespace", () => {
       {
         agentId: "mock",
         parentId: "ext-bypass",
-        host: null,
         title: "Bypass Child",
       },
       createOp,
@@ -1237,7 +1236,6 @@ describe("HTTP ops idempotency and fixed task create namespace", () => {
       {
         agentId: "mock",
         parentId: "ext-bypass",
-        host: null,
         title: "Bypass Child",
       },
       createOp,
@@ -1245,6 +1243,26 @@ describe("HTTP ops idempotency and fixed task create namespace", () => {
     assert.equal(cr1.status, 201);
     assert.equal(cr2.status, 201);
     assert.equal(cr2.body.id, cr1.body.id);
+
+    const actionCreateOp = `op-bypass-action-create-${randomUUID()}`;
+    const acr1 = await postJson(
+      h.port,
+      `/api/v1/tasks/${h.store.rootTaskId}/create`,
+      h.apiToken,
+      { agentId: "mock", title: "Bypass Action Child" },
+      actionCreateOp,
+    );
+    const acr2 = await postJson(
+      h.port,
+      `/api/v1/tasks/${h.store.rootTaskId}/create`,
+      h.apiToken,
+      { agentId: "mock", title: "Bypass Action Child" },
+      actionCreateOp,
+    );
+    assert.equal(acr1.status, 201);
+    assert.equal(acr2.status, 201);
+    assert.equal(acr2.body.id, acr1.body.id);
+    assert.equal(opsCount(), 0);
 
     const localChild = await postJson(h.port, "/api/v1/tasks", h.apiToken, {
       agentId: "mock",
@@ -1387,7 +1405,6 @@ describe("HTTP ops idempotency and fixed task create namespace", () => {
     const reqBody = {
       agentId: "mock",
       parentId: "hub-parent-1",
-      host: null,
       title: "Remote survivor",
     };
 

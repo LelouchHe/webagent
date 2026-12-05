@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 
 ## [Unreleased]
 
+### ⚠️ BREAKING
+
+- **Task creation addressing moved from the request body to the URL.** Clients now create child tasks via `POST /api/v1/tasks/:id/create[?host=<neighbor>]` (with no `parentId` or `host` fields in the JSON body), while `POST /api/v1/tasks` is narrowed to local-only creation on the receiving instance (no `host` field, no routing, and no `X-WebAgent-Parents` scoping). As a result, status codes and error precedence on `POST /api/v1/tasks/:id/create` follow standard single-task routing (for example, a missing or tombstoned parent id returns `404 task_not_routed` before body validation rather than `400`), calling `POST /api/v1/tasks` directly with a non-local `parentId` now treats it as an external parent instead of routing to its owner, and `POST /api/v1/tasks` no longer applies `X-WebAgent-Parents` (its OpenAPI contract moves `ParentsScope` and routing/placement `404`/`502`/`504` responses to `POST /api/v1/tasks/{id}/create`, retaining `404 target_deleted` for fact-based replay). See [API](docs/api.md).
+
 ## [0.14.0] - 2026-12-02
 
 > **Experimental: Multi-host collaboration may be unstable.** Keep linked instances on the same version and review the [known limitations](docs/architecture/multi-host.md#differences-from-local).

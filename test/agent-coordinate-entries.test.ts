@@ -95,7 +95,10 @@ describe("coordinate entries", () => {
         mtime: 1,
       });
     }
-    if (url.split("?")[0] === "/api/v1/tasks" && init?.method === "POST") {
+    if (
+      /^\/api\/v1\/tasks\/[^/]+\/create$/.test(url.split("?")[0]) &&
+      init?.method === "POST"
+    ) {
       return json({ id: "child-1", cwd: "/work", configOptions: [] }, 201);
     }
     if (
@@ -174,24 +177,23 @@ describe("coordinate entries", () => {
   it("/new creates in the task directory for an empty suffix", async () => {
     await commands.handleSlashCommand("/new copilot:");
     await settle();
-    const body = bodyOf("POST", "/api/v1/tasks");
+    const body = bodyOf("POST", "/api/v1/tasks/old-1/create", true);
     assert.equal(body.agentId, "copilot");
     // Same directory as `/new` with no path at all: the coordinate changes the
     // agent, never where the task runs.
     assert.equal(body.cwd, "/work");
-    assert.equal(body.parentId, "old-1");
-    assert.equal(body.inheritFromTaskId, undefined);
+    assert.equal(body.parentId, undefined);
   });
 
   it("a coordinate create and a bare create state the same directory", async () => {
     await commands.handleSlashCommand("/new");
     await settle();
-    const bare = bodyOf("POST", "/api/v1/tasks", true);
+    const bare = bodyOf("POST", "/api/v1/tasks/old-1/create", true);
 
     calls = [];
     await commands.handleSlashCommand("/new copilot:");
     await settle();
-    const coordinate = bodyOf("POST", "/api/v1/tasks", true);
+    const coordinate = bodyOf("POST", "/api/v1/tasks/child-1/create", true);
 
     assert.equal(coordinate.cwd, bare.cwd);
   });
@@ -199,18 +201,18 @@ describe("coordinate entries", () => {
   it("/new passes the coordinate's raw cwd", async () => {
     await commands.handleSlashCommand("/new copilot:~/a  b");
     await settle();
-    const body = bodyOf("POST", "/api/v1/tasks");
+    const body = bodyOf("POST", "/api/v1/tasks/old-1/create", true);
     assert.equal(body.agentId, "copilot");
     assert.equal(body.cwd, "~/a  b");
   });
 
   it("+ passes the coordinate's agent and raw cwd", async () => {
     await taskCommand.executeTaskCommand("+fix copilot:~/a  b");
-    const body = bodyOf("POST", "/api/v1/tasks");
+    const body = bodyOf("POST", "/api/v1/tasks/old-1/create", true);
     assert.equal(body.agentId, "copilot");
     assert.equal(body.cwd, "~/a  b");
     assert.equal(body.title, "fix");
-    assert.equal(body.parentId, "old-1");
+    assert.equal(body.parentId, undefined);
   });
 
   it("all three entries project to the same agent and cwd", async () => {
@@ -239,7 +241,7 @@ describe("coordinate entries", () => {
       const create = calls.find(
         (call) =>
           call.init?.method === "POST" &&
-          call.url.split("?")[0] === "/api/v1/tasks",
+          call.url.split("?")[0] === "/api/v1/tasks/old-1/create",
       );
       const clear = calls.find((call) => call.url.endsWith("/clear"));
       const body = JSON.parse((create ?? clear)!.init!.body ?? "{}");
@@ -267,12 +269,12 @@ describe("coordinate entries", () => {
   it("/new action row and Enter submit the same projection", async () => {
     await commands.handleSlashCommand("/new copilot:rel");
     await settle();
-    const enterBody = bodyOf("POST", "/api/v1/tasks", true);
+    const enterBody = bodyOf("POST", "/api/v1/tasks/old-1/create", true);
 
     calls = [];
     dom.input.value = "/new copilot:rel";
     await clickFirstMenuRow();
-    const clickBody = bodyOf("POST", "/api/v1/tasks", true);
+    const clickBody = bodyOf("POST", "/api/v1/tasks/child-1/create", true);
 
     assert.deepEqual(projection(clickBody), projection(enterBody));
     assert.deepEqual(projection(clickBody), {
@@ -292,19 +294,25 @@ describe("coordinate entries", () => {
     // Interior bytes are the path.
     await commands.handleSlashCommand("/new copilot:~/a  b");
     await settle();
-    assert.equal(bodyOf("POST", "/api/v1/tasks", true).cwd, "~/a  b");
+    assert.equal(
+      bodyOf("POST", "/api/v1/tasks/old-1/create", true).cwd,
+      "~/a  b",
+    );
 
     // A trailing separator is not part of the directory name.
     calls = [];
     await commands.handleSlashCommand("/new copilot:~/a ");
     await settle();
-    assert.equal(bodyOf("POST", "/api/v1/tasks", true).cwd, "~/a");
+    assert.equal(
+      bodyOf("POST", "/api/v1/tasks/child-1/create", true).cwd,
+      "~/a",
+    );
 
     // `copilot: ` is the same request as `copilot:`: the suffix is empty.
     calls = [];
     await commands.handleSlashCommand("/new copilot: ");
     await settle();
-    const body = bodyOf("POST", "/api/v1/tasks", true);
+    const body = bodyOf("POST", "/api/v1/tasks/child-1/create", true);
     assert.equal(body.agentId, "copilot");
     assert.equal(body.cwd, "/work");
   });
@@ -312,7 +320,7 @@ describe("coordinate entries", () => {
   it("treats an unconfigured prefix as a path", async () => {
     await commands.handleSlashCommand("/new notes:2026");
     await settle();
-    const body = bodyOf("POST", "/api/v1/tasks");
+    const body = bodyOf("POST", "/api/v1/tasks/old-1/create", true);
     assert.equal("agentId" in body, false, "no agent is inferred from a path");
     assert.equal(body.cwd, "/work/notes:2026");
   });
@@ -321,7 +329,7 @@ describe("coordinate entries", () => {
     directory.installAgentDirectory([{ id: "pi" }, { id: "notes" }], "pi");
     await commands.handleSlashCommand("/new notes:2026");
     await settle();
-    const body = bodyOf("POST", "/api/v1/tasks");
+    const body = bodyOf("POST", "/api/v1/tasks/old-1/create", true);
     assert.equal(body.agentId, "notes");
     assert.equal(body.cwd, "/work/2026");
   });
@@ -338,7 +346,12 @@ describe("coordinate entries", () => {
     assert.match(text, /directory not found: 'copliot:missing'/);
     assert.doesNotMatch(text, /not configured|未配置/);
     assert.equal(
-      calls.some((call) => call.url.split("?")[0] === "/api/v1/tasks"),
+      calls.some(
+        (call) =>
+          call.init?.method === "POST" &&
+          (call.url.split("?")[0] === "/api/v1/tasks" ||
+            /^\/api\/v1\/tasks\/[^/]+\/create$/.test(call.url.split("?")[0])),
+      ),
       false,
       "a missing directory never reaches create",
     );
@@ -347,7 +360,7 @@ describe("coordinate entries", () => {
   it("accepts a typo'd prefix as a path when the directory exists", async () => {
     await commands.handleSlashCommand("/new copliot:rel");
     await settle();
-    const body = bodyOf("POST", "/api/v1/tasks");
+    const body = bodyOf("POST", "/api/v1/tasks/old-1/create", true);
     assert.equal("agentId" in body, false);
     assert.equal(body.cwd, "/work/copliot:rel");
   });
@@ -366,7 +379,6 @@ describe("coordinate entries", () => {
 
     const pending = createNewTaskRequest({
       bootstrap: true,
-      inheritFromTaskId: null,
     });
     await settle();
     // A navigation supersedes the bootstrap while its response is pending.
@@ -399,7 +411,10 @@ describe("coordinate entries", () => {
     state.taskAgentId = "mock";
     let releaseCreate!: (response: Response) => void;
     handler = (url, init) => {
-      if (url.split("?")[0] === "/api/v1/tasks" && init?.method === "POST") {
+      if (
+        /^\/api\/v1\/tasks\/[^/]+\/create$/.test(url.split("?")[0]) &&
+        init?.method === "POST"
+      ) {
         return new Promise<Response>((resolve) => {
           releaseCreate = resolve;
         });
@@ -483,7 +498,8 @@ describe("coordinate entries", () => {
     // `/new` from a task with no binding.
     state.taskAgentId = null;
     handler = (url, init) =>
-      url.split("?")[0] === "/api/v1/tasks" && init?.method === "POST"
+      /^\/api\/v1\/tasks\/[^/]+\/create$/.test(url.split("?")[0]) &&
+      init?.method === "POST"
         ? failure("pi")
         : defaultHandler(url, init);
     await commands.handleSlashCommand("/new");
@@ -501,7 +517,8 @@ describe("coordinate entries", () => {
     state.taskId = "old-1";
     state.taskAgentId = "removed";
     handler = (url, init) =>
-      url.split("?")[0] === "/api/v1/tasks" && init?.method === "POST"
+      /^\/api\/v1\/tasks\/[^/]+\/create$/.test(url.split("?")[0]) &&
+      init?.method === "POST"
         ? failure("pi")
         : defaultHandler(url, init);
     await taskCommand.executeTaskCommand("+next");
@@ -569,7 +586,10 @@ describe("coordinate entries", () => {
 
   it("offers the same rescue when a create fails to start", async () => {
     handler = (url, init) => {
-      if (url.split("?")[0] === "/api/v1/tasks" && init?.method === "POST") {
+      if (
+        /^\/api\/v1\/tasks\/[^/]+\/create$/.test(url.split("?")[0]) &&
+        init?.method === "POST"
+      ) {
         return json({ error: "Agent copilot is not available: nope" }, 503);
       }
       return defaultHandler(url, init);

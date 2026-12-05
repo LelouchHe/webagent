@@ -42,13 +42,15 @@ unsupported.
 REST task commands address any task solely by its Task id. Addressing follows
 six principles:
 
-1. **`parentId` finds the owning service.** Like any Task id, `parentId` means
-   "find the service `N` that holds this task locally".
-2. **`host` on create is tri-state and interpreted by `N`.** Omitted creates
-   locally on `N`; `"X"` makes `N` place on its configured neighbor `X` by
-   sending `{ …, host: null }` with no `X-WebAgent-Parents` header; `null`
-   suppresses addressing and creates directly on the receiving service (local
-   parent if live locally, otherwise external parent on the caller's side).
+1. **The path id finds the owning service.** Like any Task id, `:id` in
+   `POST /api/v1/tasks/:id/create` means "find the service `N` that holds this
+   task locally"; the new task becomes its child.
+2. **`?host=` on create is interpreted by `N`.** Omitted creates locally on
+   `N`; `?host=X` makes `N` place on its configured neighbor `X` by sending
+   `POST /api/v1/tasks {parentId, …}` with no `X-WebAgent-Parents` header.
+   `POST /api/v1/tasks` never routes: it creates on the receiving service
+   (local parent if live locally, otherwise external parent on the caller's
+   side).
 3. **Routing knows only direct children.** Each service inspects only its own
    live local `tasks` and its own direct `remote_tasks` `child` edges — never
    global topology.
@@ -113,10 +115,12 @@ REST routes follow one ownership rule:
   only a location marker, not an operation target; the router strips `at` and
   `host` before local dispatch or stage-2 forwarding so business handlers stay
   unchanged.
-- **`POST /api/v1/tasks`** keeps `parentId` and `host` in the request body:
-  both are domain inputs (`parentId` records the parent relation and may be an
-  external parent on the second hop or omitted under Root; `host` selects
-  placement), and the router reuses `parentId` to locate `N`.
+- **Task creation** is a task action, `POST /api/v1/tasks/:id/create`: `:id`
+  plays the role of `at` (locate `N`, the parent's owner) and `?host=` has the
+  same meaning as above, except that the second stage is a placement `N`
+  originates (it records the relation edge), not a byte forward. That second
+  hop uses the instance-level `POST /api/v1/tasks`, which never routes and
+  takes `parentId` only as data.
 
 Two-stage addressing for a machine-level read, here the success path of a
 directory listing on `X`, a neighbor of the instance `N` that owns task `T`
@@ -370,12 +374,11 @@ result in `src/http/ops-adapter.ts` before `planRoute` and replay locally; that
 check hashes raw request bytes for idempotent replay and is byte passthrough,
 not body-field addressing.
 
-Three existing body-reading exceptions in `src/http/task-routing.ts` remain
+Two existing body-reading exceptions in `src/http/task-routing.ts` remain
 documented with explicit closing conditions:
 
 | Route | Body fields read | Closing condition |
 | --- | --- | --- |
-| `POST /api/v1/tasks` | `parentId`, `host` | Move addressing to URL (`POST /tasks/:parentId/children` + `?host=`) |
 | `POST /api/v1/tasks/:id/prompt` | non-empty `attachments` → `409 remote_unsupported` | Cross-host attachment transfer |
 | `POST /api/v1/tasks/:id/messages` | `targetTaskId` → `409 remote_unsupported` | Cross-host user `@` messages routed by URL source task |
 
@@ -390,8 +393,8 @@ headers return `400 invalid_op_id`):
   `POST /api/v1/sse-ticket`, `POST /api/v1/tasks/:id/attachments`, and
   `POST /api/v1/agents/:agentId/probe`
   (one-time credentials, streaming multipart upload, and live in-memory capability probes).
-- **Bypassed (fact-based primary keys)**: `POST /api/v1/tasks`
-  (`TASK_CREATE_NAMESPACE`), `POST /api/v1/tasks/:id/messages`
+- **Bypassed (fact-based primary keys)**: `POST /api/v1/tasks` and
+  `POST /api/v1/tasks/:id/create` (`TASK_CREATE_NAMESPACE`), `POST /api/v1/tasks/:id/messages`
   (`COLLABORATION_MESSAGE_NAMESPACE`), and `POST /api/v1/link/entries`
   (envelope `entry_id`).
 - **Default (`ops` table, 24h TTL)**: every other `/api/**` write route enters
@@ -906,59 +909,62 @@ link.
 
 ## Create
 
-MCP `task_create` and REST `POST /api/v1/tasks` share the same Core command
-with separate `agentId` and tri-state `host` fields and fact-based idempotency
-(`opId` from `X-Client-Op-Id` or MCP).
+MCP `task_create`, REST `POST /api/v1/tasks/:id/create`, and REST
+`POST /api/v1/tasks` share the same Core command with fact-based idempotency
+(`opId` from `X-Client-Op-Id` or MCP). The two REST entries differ only in
+addressing and in whether an external parent is allowed.
 
-- **Omitted `host`:** `parentId` is addressed via D2 to the service `N` that
-  holds the parent locally (omitted/`null` `parentId` targets local Root; a
-  parent found nowhere returns `404 task_not_routed` with zero writes; a local
-  tombstone parent returns `400`). `N` creates the child locally with a local
-  `parent_id`; intermediate forwarding hops record no edge.
-- **Named `host: "X"`:** `parentId` is addressed via D2 to `N`. `N` then places
-  the child on its configured neighbor `X` via `HostConnection.createTask`
-  (8-second timeout, up to 2 bounded retries on unknown with the same op id),
-  sending `{ …, host: null }` with `N`'s bearer credential for `X` and **no**
-  `X-WebAgent-Parents` header (the parent id is not local on `X`). **Only `N`**
-  records the symmetric `child` edge after receiving a `201` with
-  `parentId: null`; intermediate hops return the response unchanged and record
-  no edge.
-- **`host: null`:** suppresses addressing and creates directly on the receiving
-  service. A live local `parentId` becomes a local parent; a local tombstone is
-  refused (`400`); any other non-local `parentId` becomes an external parent
-  owned by the authenticated caller token name (eager ACP `session/new` through
-  the same execution path as a local create, atomic Task + real execution
-  binding + creation anchor + `parent` relation).
+- **`POST /api/v1/tasks/:id/create`** (clients): `:id` is addressed via D2 to
+  the service `N` that holds the parent locally, with the ordinary single-task
+  routing statuses (a parent found nowhere, or a tombstone, returns
+  `404 task_not_routed` with zero writes). The body has no `parentId` or
+  `host`.
+  - **No `?host=`:** `N` creates the child locally with a local `parent_id`;
+    intermediate forwarding hops record no edge.
+  - **`?host=X`:** `N` places the child on its configured neighbor `X` via
+    `HostConnection.createTask` (8-second timeout, up to 2 bounded retries on
+    unknown with the same op id), sending `POST /api/v1/tasks {parentId, …}`
+    with `N`'s bearer credential for `X` and **no** `X-WebAgent-Parents` header
+    (the parent id is not local on `X`). **Only `N`** records the symmetric
+    `child` edge after receiving a `201` with `parentId: null`; intermediate
+    hops return the response unchanged and record no edge. A blank `?host=`
+    returns `400 invalid_remote_host`.
+- **`POST /api/v1/tasks`** (instance-level): never routes and ignores
+  `X-WebAgent-Parents`; the body has no `host`. A live local `parentId` becomes
+  a local parent, an omitted one means Root, a local tombstone is refused
+  (`400`), and any other `parentId` becomes an external parent owned by the
+  authenticated caller token name (eager ACP `session/new` through the same
+  execution path as a local create, atomic Task + real execution binding +
+  creation anchor + `parent` relation).
 
-External parent creation requires an explicit `host: null`, so an ordinary
-create whose parent is missing returns `404 task_not_routed` instead of creating
-an orphaned external task. In MCP `task_create`, omitting `host` or passing
-`null` means "create locally on the parent's host", not REST's
-placement-suppression `host: null`.
+Only the instance-level entry allows an external parent, so an ordinary client
+create whose parent is missing returns `404 task_not_routed` instead of
+creating an orphaned external task. MCP `task_create` always creates under the
+calling Task; omitting `host` or passing `null` creates on the caller's
+instance.
 
 ```text
- host omitted: create next to the parent (T on owner)
-   Browser ──POST /tasks {parentId: T}──▶ hub ──same request, Parents: R1──▶ owner
-                                          owner: T local → create here, local parent T
+ no ?host=: create next to the parent (T on owner)
+   Browser ──POST /tasks/T/create──▶ hub ──same request, Parents: R1──▶ owner
+                                     owner: T local → create here, local parent T
    Browser ◀──201── hub ◀──201 {parentId: T}── owner      (hub records no edge)
 
- host named: N places on its neighbor (P on hub)
-   Browser ──POST /tasks {parentId: P, host: "owner"}──▶ hub   P local → N = hub
-   hub ──POST /tasks {parentId: P, host: null}, no Parents──▶ owner
-                                          owner: P not local → external parent of caller
+ ?host=owner: N places on its neighbor (P on hub)
+   Browser ──POST /tasks/P/create?host=owner──▶ hub   P local → N = hub
+   hub ──POST /tasks {parentId: P}, no Parents──▶ owner
+                                     owner: P not local → external parent of caller
    hub ◀──201 {parentId: null}── owner;  hub records child edge P → new @ owner
    Browser ◀──201── hub
 ```
 
-In a round trip (B's `T` created `X` on A; `X` asks for `host: "b"`), A is N
-and sends `host: null` to B, so B creates locally with external parent `X`
-even though B's own edge `T → X @ A` would route `X` back to A.
+In a round trip (B's `T` created `X` on A; `X` asks for `?host=b`), A is N and
+sends the instance-level create to B, so B creates locally with external parent
+`X` even though B's own edge `T → X @ A` would route `X` back to A.
 
-**Execution config inheritance:** `inheritFromTaskId` is removed from create
-requests and rejected with `400`. A newly created local child inherits `model`
+**Execution config inheritance:** a newly created local child inherits `model`
 and `thinking` from its live local parent when the target agent matches;
 cross-agent, root, and external-parent creates start from defaults. (Inbox
-`consumeMessage` retains its separate inheritance source.)
+`consumeMessage` takes its own `inheritFromTaskId` source.)
 
 Classification and commit share the corresponding write critical section, and
 all creates (local-parent and external-parent) share one in-memory in-flight
@@ -967,7 +973,7 @@ concurrent duplicate with matching relation and agent waits and shares the
 result, while a mismatched relation or agent fails immediately with `409`. A
 live local parent is rechecked after ACP/session work and under the tree
 mutation lock: if it died meanwhile, creation is rejected and is never
-reclassified as external. The `host: null` external branch starts ACP eagerly
+reclassified as external. The external-parent branch starts ACP eagerly
 and rechecks that the parent id is still absent from local facts inside the same
 transaction that inserts the Task, real execution binding, creation anchor, and
 `parent` relation. It requires a bare explicit agent and does not inherit config
@@ -979,8 +985,8 @@ including credential preparation, browser `30s`): measured cold create
 the shared in-flight occupation: a retried placement joins the create already
 running on the owner instead of starting another session; past the retries the
 outcome is unknown and a same-op-id replay completes the edge. Replays check the surviving
-Task, external parent id, authenticated name, and agent. `POST /api/v1/tasks`
-remains fact-idempotent and bypasses the generic `ops` table.
+Task, external parent id, authenticated name, and agent. Both REST create
+entries remain fact-idempotent and bypass the generic `ops` table.
 
 After a `201` from placement, `N` records its symmetric `child` row through a
 caller-generation fence and writes the same `Created task` row as a local
@@ -1540,7 +1546,7 @@ Two rules follow from it:
 | --- | --- |
 | UI `agent@host` create address | Yes |
 | Task-id addressing (`X-WebAgent-Parents`) & cross-host D3 REST commands (including remote rename) | Yes |
-| Tri-state `host` create (parent-routed, neighbor placement, `host: null` direct) | Yes |
+| URL-addressed create (`/tasks/:id/create`, `?host=` neighbor placement, instance-level `POST /tasks`) | Yes |
 | Remote create | Yes, eager ACP start, shared in-flight occupation, fact-idempotent by op id, general timeouts |
 | REST local-only `GET /tasks` placeholders & MCP live `task_list` `/status` | Yes |
 | Remote `task_query` / `task_read` | Yes, cold owner history |

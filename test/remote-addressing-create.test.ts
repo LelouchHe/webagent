@@ -15,8 +15,8 @@ function asObj(value: unknown): Record<string, unknown> {
   return value as Record<string, unknown>;
 }
 
-describe("PR ② create tri-state host, round-trip delegation, rings/chains, inheritance, and fact-based idempotency", () => {
-  it("routes omitted-host create to the parent's owner without recording a hub edge [behavior proof]", async () => {
+describe("PR ② URL-addressed create, collection external parent, round-trip delegation, rings/chains, inheritance, and fact-based idempotency", () => {
+  it("routes action create to the parent's owner without recording a hub edge [behavior proof]", async () => {
     const owner = await createAddressingNode({
       name: "cr-owner",
       agentIds: ["owner-agent"],
@@ -27,28 +27,35 @@ describe("PR ② create tri-state host, round-trip delegation, rings/chains, inh
       peers: [{ alias: "owner", target: owner }],
     });
     try {
-      const r1 = await apiRequest(hub.origin, "POST", "/api/v1/tasks", {
-        token: hub.userToken,
-        body: {
-          parentId: hub.store.rootTaskId,
-          host: "owner",
-          agentId: "owner-agent",
-          title: "R1",
+      const r1 = await apiRequest(
+        hub.origin,
+        "POST",
+        `/api/v1/tasks/${hub.store.rootTaskId}/create?host=owner`,
+        {
+          token: hub.userToken,
+          body: {
+            agentId: "owner-agent",
+            title: "R1",
+          },
         },
-      });
+      );
       assert.equal(r1.status, 201);
       const r1Id = String(asObj(r1.body).id);
       const hubEdgesBefore = hub.store.listRemoteChildren().length;
 
       hub.outbound.length = 0;
-      const grandChild = await apiRequest(hub.origin, "POST", "/api/v1/tasks", {
-        token: hub.userToken,
-        body: {
-          parentId: r1Id,
-          agentId: "owner-agent",
-          title: "Owner Local Child via Hub",
+      const grandChild = await apiRequest(
+        hub.origin,
+        "POST",
+        `/api/v1/tasks/${r1Id}/create`,
+        {
+          token: hub.userToken,
+          body: {
+            agentId: "owner-agent",
+            title: "Owner Local Child via Hub",
+          },
         },
-      });
+      );
       assert.equal(grandChild.status, 201);
       const gcId = String(asObj(grandChild.body).id);
 
@@ -60,6 +67,7 @@ describe("PR ② create tri-state host, round-trip delegation, rings/chains, inh
 
       // Outbound leg forwarded unchanged with X-WebAgent-Parents: r1Id.
       assert.equal(hub.outbound.length, 1);
+      assert.equal(hub.outbound[0]?.path, `/api/v1/tasks/${r1Id}/create`);
       assert.equal(hub.outbound[0]?.parentsScope, r1Id);
     } finally {
       await hub.close();
@@ -67,7 +75,7 @@ describe("PR ② create tri-state host, round-trip delegation, rings/chains, inh
     }
   });
 
-  it("places host: 'owner' via REST and MCP in both unidirectional and mutual topologies [behavior proof]", async () => {
+  it("places ?host=owner via REST and host: 'owner' via MCP in both unidirectional and mutual topologies [behavior proof]", async () => {
     // 1. Unidirectional (hub -> owner)
     const owner = await createAddressingNode({
       name: "uni-owner",
@@ -80,15 +88,18 @@ describe("PR ② create tri-state host, round-trip delegation, rings/chains, inh
     });
     try {
       hub.outbound.length = 0;
-      const restPlaced = await apiRequest(hub.origin, "POST", "/api/v1/tasks", {
-        token: hub.userToken,
-        body: {
-          parentId: hub.store.rootTaskId,
-          host: "owner",
-          agentId: "owner-agent",
-          title: "Uni REST Child",
+      const restPlaced = await apiRequest(
+        hub.origin,
+        "POST",
+        `/api/v1/tasks/${hub.store.rootTaskId}/create?host=owner`,
+        {
+          token: hub.userToken,
+          body: {
+            agentId: "owner-agent",
+            title: "Uni REST Child",
+          },
         },
-      });
+      );
       assert.equal(restPlaced.status, 201);
       const restId = String(asObj(restPlaced.body).id);
       assert.equal(owner.store.getTask(restId)?.parent_id, null);
@@ -106,12 +117,16 @@ describe("PR ② create tri-state host, round-trip delegation, rings/chains, inh
               e.remote_host === "owner",
           ),
       );
-      // Placement leg sends host: null and NO X-WebAgent-Parents.
+      // Placement leg sends POST /api/v1/tasks with NO host and NO X-WebAgent-Parents.
       assert.equal(hub.outbound.length, 1);
+      assert.equal(hub.outbound[0]?.path, "/api/v1/tasks");
       assert.equal(hub.outbound[0]?.parentsScope, null);
       assert.equal(
-        asObj(JSON.parse(hub.outbound[0]?.bodyText ?? "{}")).host,
-        null,
+        Object.hasOwn(
+          asObj(JSON.parse(hub.outbound[0]?.bodyText ?? "{}")),
+          "host",
+        ),
+        false,
       );
 
       // MCP task_create with host: "owner"
@@ -148,15 +163,18 @@ describe("PR ② create tri-state host, round-trip delegation, rings/chains, inh
     await nodeA.wirePeers([{ alias: "b", target: nodeB }]);
     await nodeB.wirePeers([{ alias: "a", target: nodeA }]);
     try {
-      const aToB = await apiRequest(nodeA.origin, "POST", "/api/v1/tasks", {
-        token: nodeA.userToken,
-        body: {
-          parentId: nodeA.store.rootTaskId,
-          host: "b",
-          agentId: "mock",
-          title: "Mutual A->B",
+      const aToB = await apiRequest(
+        nodeA.origin,
+        "POST",
+        `/api/v1/tasks/${nodeA.store.rootTaskId}/create?host=b`,
+        {
+          token: nodeA.userToken,
+          body: {
+            agentId: "mock",
+            title: "Mutual A->B",
+          },
         },
-      });
+      );
       assert.equal(aToB.status, 201);
       const bChildId = String(asObj(aToB.body).id);
       assert.equal(nodeB.store.getTask(bChildId)?.parent_id, null);
@@ -172,22 +190,25 @@ describe("PR ② create tri-state host, round-trip delegation, rings/chains, inh
     }
   });
 
-  it("handles round-trip delegation (B creates X @ A, then X delegates host: 'b' via B) with exact outbound headers/bodies and only N recording the edge [behavior proof]", async () => {
+  it("handles round-trip delegation (B creates X @ A, then X delegates ?host=b via B) with exact outbound headers/bodies and only N recording the edge [behavior proof]", async () => {
     const nodeA = await createAddressingNode({ name: "rt-a" });
     const nodeB = await createAddressingNode({ name: "rt-b" });
     await nodeA.wirePeers([{ alias: "b", target: nodeB }]);
     await nodeB.wirePeers([{ alias: "a", target: nodeA }]);
     try {
       // Step 1: B creates X on A.
-      const xRes = await apiRequest(nodeB.origin, "POST", "/api/v1/tasks", {
-        token: nodeB.userToken,
-        body: {
-          parentId: nodeB.store.rootTaskId,
-          host: "a",
-          agentId: "mock",
-          title: "X on A",
+      const xRes = await apiRequest(
+        nodeB.origin,
+        "POST",
+        `/api/v1/tasks/${nodeB.store.rootTaskId}/create?host=a`,
+        {
+          token: nodeB.userToken,
+          body: {
+            agentId: "mock",
+            title: "X on A",
+          },
         },
-      });
+      );
       assert.equal(xRes.status, 201);
       const xId = String(asObj(xRes.body).id);
       const bEdgesBefore = nodeB.store.listRemoteChildren().slice();
@@ -195,41 +216,47 @@ describe("PR ② create tri-state host, round-trip delegation, rings/chains, inh
       nodeA.outbound.length = 0;
       nodeB.outbound.length = 0;
 
-      // Step 2: Sent to B (the original entry!), parentId=X (which lives on A), host="b".
-      const yRes = await apiRequest(nodeB.origin, "POST", "/api/v1/tasks", {
-        token: nodeB.userToken,
-        body: {
-          parentId: xId,
-          host: "b",
-          agentId: "mock",
-          title: "Roundtrip Y on B",
+      // Step 2: Sent to B (the original entry!), parent X (which lives on A), ?host=b.
+      const yRes = await apiRequest(
+        nodeB.origin,
+        "POST",
+        `/api/v1/tasks/${xId}/create?host=b`,
+        {
+          token: nodeB.userToken,
+          body: {
+            agentId: "mock",
+            title: "Roundtrip Y on B",
+          },
         },
-      });
+      );
       assert.equal(yRes.status, 201);
       const yId = String(asObj(yRes.body).id);
 
       // Verify exact outbound sequence:
-      // Leg 1 (B -> A): forwarded addressing leg with X-WebAgent-Parents: xId and original host: "b".
+      // Leg 1 (B -> A): forwarded addressing leg with X-WebAgent-Parents: xId and original URL/query & body.
       assert.equal(nodeB.outbound.length, 1);
       assert.equal(nodeB.outbound[0]?.toHost, "a");
+      assert.equal(
+        nodeB.outbound[0]?.path,
+        `/api/v1/tasks/${xId}/create?host=b`,
+      );
       assert.equal(nodeB.outbound[0]?.parentsScope, xId);
       assert.deepEqual(JSON.parse(nodeB.outbound[0]?.bodyText ?? "{}"), {
-        parentId: xId,
-        host: "b",
         agentId: "mock",
         title: "Roundtrip Y on B",
       });
 
-      // Leg 2 (A -> B): placement leg with NO X-WebAgent-Parents and host: null!
+      // Leg 2 (A -> B): placement leg via POST /api/v1/tasks with NO X-WebAgent-Parents and NO host!
       assert.equal(nodeA.outbound.length, 1);
       assert.equal(nodeA.outbound[0]?.toHost, "b");
+      assert.equal(nodeA.outbound[0]?.path, "/api/v1/tasks");
       assert.equal(
         nodeA.outbound[0]?.parentsScope,
         null,
         "placement leg must NOT carry stale X-WebAgent-Parents from addressing leg",
       );
       const leg2Body = asObj(JSON.parse(nodeA.outbound[0]?.bodyText ?? "{}"));
-      assert.equal(leg2Body.host, null);
+      assert.equal(Object.hasOwn(leg2Body, "host"), false);
       assert.equal(leg2Body.parentId, xId);
 
       // Verify persisted facts on BOTH sides:
@@ -269,29 +296,35 @@ describe("PR ② create tri-state host, round-trip delegation, rings/chains, inh
       peers: [{ alias: "owner", target: owner }],
     });
     try {
-      const r1 = await apiRequest(hub.origin, "POST", "/api/v1/tasks", {
-        token: hub.userToken,
-        body: {
-          parentId: hub.store.rootTaskId,
-          host: "owner",
-          agentId: "mock",
-          title: "R1",
+      const r1 = await apiRequest(
+        hub.origin,
+        "POST",
+        `/api/v1/tasks/${hub.store.rootTaskId}/create?host=owner`,
+        {
+          token: hub.userToken,
+          body: {
+            agentId: "mock",
+            title: "R1",
+          },
         },
-      });
+      );
       const r1Id = String(asObj(r1.body).id);
 
-      // Placement create sent to hub targeting parent R1 on owner with host: "owner2".
+      // Placement create sent to hub targeting parent R1 on owner with ?host=owner2.
       hub.outbound.length = 0;
       owner.outbound.length = 0;
-      const r2 = await apiRequest(hub.origin, "POST", "/api/v1/tasks", {
-        token: hub.userToken,
-        body: {
-          parentId: r1Id,
-          host: "owner2",
-          agentId: "mock",
-          title: "R2 via hub",
+      const r2 = await apiRequest(
+        hub.origin,
+        "POST",
+        `/api/v1/tasks/${r1Id}/create?host=owner2`,
+        {
+          token: hub.userToken,
+          body: {
+            agentId: "mock",
+            title: "R2 via hub",
+          },
         },
-      });
+      );
       assert.equal(r2.status, 201);
       const r2Id = String(asObj(r2.body).id);
 
@@ -307,14 +340,18 @@ describe("PR ② create tri-state host, round-trip delegation, rings/chains, inh
       assert.equal(owner.outbound[0]?.parentsScope, null);
 
       // Parent-routed create (omitted host) sent to hub targeting parent R2 on owner2.
-      const d3 = await apiRequest(hub.origin, "POST", "/api/v1/tasks", {
-        token: hub.userToken,
-        body: {
-          parentId: r2Id,
-          agentId: "mock",
-          title: "D3 local on owner2",
+      const d3 = await apiRequest(
+        hub.origin,
+        "POST",
+        `/api/v1/tasks/${r2Id}/create`,
+        {
+          token: hub.userToken,
+          body: {
+            agentId: "mock",
+            title: "D3 local on owner2",
+          },
         },
-      });
+      );
       assert.equal(d3.status, 201);
       const d3Id = String(asObj(d3.body).id);
       assert.equal(owner2.store.getTask(d3Id)?.parent_id, r2Id);
@@ -334,27 +371,40 @@ describe("PR ② create tri-state host, round-trip delegation, rings/chains, inh
     await b.wirePeers([{ alias: "c", target: c }]);
     await c.wirePeers([{ alias: "a", target: a }]);
     try {
-      const rb = await apiRequest(a.origin, "POST", "/api/v1/tasks", {
-        token: a.userToken,
-        body: {
-          parentId: a.store.rootTaskId,
-          host: "b",
-          agentId: "mock",
-          title: "RB",
+      const rb = await apiRequest(
+        a.origin,
+        "POST",
+        `/api/v1/tasks/${a.store.rootTaskId}/create?host=b`,
+        {
+          token: a.userToken,
+          body: {
+            agentId: "mock",
+            title: "RB",
+          },
         },
-      });
+      );
       const rbId = String(asObj(rb.body).id);
-      const rc = await apiRequest(b.origin, "POST", "/api/v1/tasks", {
-        token: b.userToken,
-        body: { parentId: rbId, host: "c", agentId: "mock", title: "RC" },
-      });
+      const rc = await apiRequest(
+        b.origin,
+        "POST",
+        `/api/v1/tasks/${rbId}/create?host=c`,
+        {
+          token: b.userToken,
+          body: { agentId: "mock", title: "RC" },
+        },
+      );
       const rcId = String(asObj(rc.body).id);
 
       // Parent-routed create from A targeting RC on C -> lands locally on C; A and B write no new edge.
-      const cLocal = await apiRequest(a.origin, "POST", "/api/v1/tasks", {
-        token: a.userToken,
-        body: { parentId: rcId, agentId: "mock", title: "C Local Child" },
-      });
+      const cLocal = await apiRequest(
+        a.origin,
+        "POST",
+        `/api/v1/tasks/${rcId}/create`,
+        {
+          token: a.userToken,
+          body: { agentId: "mock", title: "C Local Child" },
+        },
+      );
       assert.equal(cLocal.status, 201);
       const cLocalId = String(asObj(cLocal.body).id);
       assert.equal(c.store.getTask(cLocalId)?.parent_id, rcId);
@@ -362,17 +412,15 @@ describe("PR ② create tri-state host, round-trip delegation, rings/chains, inh
       assert.equal(b.store.listRemoteChildren().length, 1);
       assert.equal(c.store.listRemoteChildren().length, 0);
 
-      // Placement create from A targeting RC on C with host: "a" -> routes A->B->C, C places on A with host: null!
+      // Placement create from A targeting RC on C with ?host=a -> routes A->B->C, C places on A via POST /api/v1/tasks!
       c.outbound.length = 0;
       const placedBackOnA = await apiRequest(
         a.origin,
         "POST",
-        "/api/v1/tasks",
+        `/api/v1/tasks/${rcId}/create?host=a`,
         {
           token: a.userToken,
           body: {
-            parentId: rcId,
-            host: "a",
             agentId: "mock",
             title: "Ring Back on A",
           },
@@ -398,14 +446,14 @@ describe("PR ② create tri-state host, round-trip delegation, rings/chains, inh
     }
   });
 
-  it("handles host: null with live local parent, external parent, and local tombstone, and rejects ordinary create with missing parent as 404 task_not_routed [behavior proof][regression guard]", async () => {
+  it("handles collection POST /api/v1/tasks with live local parent, external parent, and local tombstone, and rejects action create with missing parent as 404 task_not_routed [behavior proof][regression guard]", async () => {
     const owner = await createAddressingNode({ name: "null-owner" });
     const hub = await createAddressingNode({
       name: "null-hub",
       peers: [{ alias: "owner", target: owner }],
     });
     try {
-      // (a) host: null + live local parent -> local parent, 0 outbound calls.
+      // (a) collection + live local parent -> local parent, 0 outbound calls.
       hub.outbound.length = 0;
       const localParentRes = await apiRequest(
         hub.origin,
@@ -415,9 +463,8 @@ describe("PR ② create tri-state host, round-trip delegation, rings/chains, inh
           token: hub.userToken,
           body: {
             parentId: hub.store.rootTaskId,
-            host: null,
             agentId: "mock",
-            title: "Null Host Local Parent",
+            title: "Collection Local Parent",
           },
         },
       );
@@ -430,14 +477,13 @@ describe("PR ② create tri-state host, round-trip delegation, rings/chains, inh
       assert.equal(hub.store.getExternalParentLink(localChildId), undefined);
       assert.equal(hub.outbound.length, 0);
 
-      // (b) host: null + non-local parent -> external parent of direct caller, 0 outbound calls.
+      // (b) collection + non-local parent -> external parent of direct caller, 0 outbound calls.
       const extRes = await apiRequest(hub.origin, "POST", "/api/v1/tasks", {
         token: hub.userToken,
         body: {
           parentId: "some-external-parent",
-          host: null,
           agentId: "mock",
-          title: "Null Host External Parent",
+          title: "Collection External Parent",
         },
       });
       assert.equal(extRes.status, 201);
@@ -449,7 +495,7 @@ describe("PR ② create tri-state host, round-trip delegation, rings/chains, inh
       });
       assert.equal(hub.outbound.length, 0);
 
-      // (c) host: null + local tombstone -> 400 Parent task not found, zero writes.
+      // (c) collection + local tombstone -> 400 Parent task not found, zero writes.
       hub.store.insertSharePreview({
         token: "tomb-share",
         taskId: localChildId,
@@ -462,7 +508,6 @@ describe("PR ② create tri-state host, round-trip delegation, rings/chains, inh
         token: hub.userToken,
         body: {
           parentId: localChildId,
-          host: null,
           agentId: "mock",
           title: "Must Reject Tombstone",
         },
@@ -471,19 +516,22 @@ describe("PR ② create tri-state host, round-trip delegation, rings/chains, inh
       assert.equal(hub.store.listTasks().length, tasksBeforeTomb);
       assert.equal(hub.outbound.length, 0);
 
-      // Ordinary create (host omitted or host: "owner") whose parent is nowhere -> 404 task_not_routed, zero writes!
+      // Action create (with or without ?host=owner) whose parent is nowhere -> 404 task_not_routed, zero writes!
       const hubTasksBefore = hub.store.listTasks().length;
       const ownerTasksBefore = owner.store.listTasks().length;
-      for (const extra of [{}, { host: "owner" }]) {
-        const missing = await apiRequest(hub.origin, "POST", "/api/v1/tasks", {
-          token: hub.userToken,
-          body: {
-            parentId: "nowhere-parent-id",
-            agentId: "mock",
-            title: "Should Not Create",
-            ...extra,
+      for (const query of ["", "?host=owner"]) {
+        const missing = await apiRequest(
+          hub.origin,
+          "POST",
+          `/api/v1/tasks/nowhere-parent-id/create${query}`,
+          {
+            token: hub.userToken,
+            body: {
+              agentId: "mock",
+              title: "Should Not Create",
+            },
           },
-        });
+        );
         assert.equal(missing.status, 404);
         assert.equal(asObj(missing.body).code, "task_not_routed");
       }
@@ -497,7 +545,7 @@ describe("PR ② create tri-state host, round-trip delegation, rings/chains, inh
     }
   });
 
-  it("inherits non-default model/thinking from same-agent local parent, uses defaults for different agent/no parent/external parent, and rejects retired inheritFromTaskId [behavior proof][regression guard]", async () => {
+  it("inherits non-default model/thinking from same-agent local parent, uses defaults for different agent/no parent/external parent [behavior proof][regression guard]", async () => {
     const node = await createAddressingNode({
       name: "inherit-node",
       agentIds: ["agent-a", "agent-b"],
@@ -682,12 +730,11 @@ describe("PR ② create tri-state host, round-trip delegation, rings/chains, inh
         await noRootNode.close();
       }
 
-      // 4. External parent (host: null) -> defaults (null stored before activation, no parent inheritance).
+      // 4. External parent (collection POST /api/v1/tasks) -> defaults (no parent inheritance).
       const extChild = await apiRequest(node.origin, "POST", "/api/v1/tasks", {
         token: node.userToken,
         body: {
           parentId: "ext-parent-xyz",
-          host: null,
           agentId: "agent-a",
           title: "External Parent Child",
         },
@@ -696,20 +743,6 @@ describe("PR ② create tri-state host, round-trip delegation, rings/chains, inh
       const extId = String(asObj(extChild.body).id);
       assert.equal(node.store.getTask(extId)?.model, "agent-a-default-model");
       assert.equal(node.store.getTask(extId)?.reasoning_effort, "medium");
-
-      // 5. Retired inheritFromTaskId field -> rejected with 400 and zero writes!
-      const countBefore = node.store.listTasks().length;
-      const retired = await apiRequest(node.origin, "POST", "/api/v1/tasks", {
-        token: node.userToken,
-        body: {
-          parentId,
-          inheritFromTaskId: parentId,
-          agentId: "agent-a",
-          title: "Retired Field",
-        },
-      });
-      assert.equal(retired.status, 400);
-      assert.equal(node.store.listTasks().length, countBefore);
     } finally {
       await node.close();
     }
@@ -737,13 +770,11 @@ describe("PR ② create tri-state host, round-trip delegation, rings/chains, inh
       const placedFirst = await apiRequest(
         hub.origin,
         "POST",
-        "/api/v1/tasks",
+        `/api/v1/tasks/${hub.store.rootTaskId}/create?host=owner`,
         {
           token: hub.userToken,
           opId: placedOpId,
           body: {
-            parentId: hub.store.rootTaskId,
-            host: "owner",
             agentId: "mock",
             title: "Idempotent R1",
           },
@@ -755,13 +786,11 @@ describe("PR ② create tri-state host, round-trip delegation, rings/chains, inh
       const placedRetry = await apiRequest(
         hub.origin,
         "POST",
-        "/api/v1/tasks",
+        `/api/v1/tasks/${hub.store.rootTaskId}/create?host=owner`,
         {
           token: hub.userToken,
           opId: placedOpId,
           body: {
-            parentId: hub.store.rootTaskId,
-            host: "owner",
             agentId: "mock",
             title: "Idempotent R1",
           },
@@ -794,12 +823,11 @@ describe("PR ② create tri-state host, round-trip delegation, rings/chains, inh
       const routedFirst = await apiRequest(
         hub.origin,
         "POST",
-        "/api/v1/tasks",
+        `/api/v1/tasks/${r1Id}/create`,
         {
           token: hub.userToken,
           opId: routedOpId,
           body: {
-            parentId: r1Id,
             agentId: "mock",
             title: "Idempotent Routed Child",
           },
@@ -810,12 +838,11 @@ describe("PR ② create tri-state host, round-trip delegation, rings/chains, inh
       const routedRetry = await apiRequest(
         hub.origin,
         "POST",
-        "/api/v1/tasks",
+        `/api/v1/tasks/${r1Id}/create`,
         {
           token: hub.userToken,
           opId: routedOpId,
           body: {
-            parentId: r1Id,
             agentId: "mock",
             title: "Idempotent Routed Child",
           },
@@ -850,15 +877,18 @@ describe("PR ② create tri-state host, round-trip delegation, rings/chains, inh
       peers: [{ alias: "owner", target: owner }],
     });
     try {
-      const r1 = await apiRequest(hub.origin, "POST", "/api/v1/tasks", {
-        token: hub.userToken,
-        body: {
-          parentId: hub.store.rootTaskId,
-          host: "owner",
-          agentId: "owner-agent",
-          title: "Eager R1",
+      const r1 = await apiRequest(
+        hub.origin,
+        "POST",
+        `/api/v1/tasks/${hub.store.rootTaskId}/create?host=owner`,
+        {
+          token: hub.userToken,
+          body: {
+            agentId: "owner-agent",
+            title: "Eager R1",
+          },
         },
-      });
+      );
       assert.equal(r1.status, 201);
       const body = asObj(r1.body);
       const r1Id = String(body.id);
@@ -934,7 +964,6 @@ describe("PR ② create tri-state host, round-trip delegation, rings/chains, inh
         opId: sharedOp,
         body: {
           parentId: hub.store.rootTaskId,
-          host: null,
           agentId: "a1",
           title: "Concurrent R1",
         },
@@ -947,7 +976,6 @@ describe("PR ② create tri-state host, round-trip delegation, rings/chains, inh
         opId: sharedOp,
         body: {
           parentId: hub.store.rootTaskId,
-          host: null,
           agentId: "a1",
           title: "Concurrent R1",
         },
@@ -962,7 +990,6 @@ describe("PR ② create tri-state host, round-trip delegation, rings/chains, inh
           opId: sharedOp,
           body: {
             parentId: hub.store.rootTaskId,
-            host: null,
             agentId: "a2",
             title: "Concurrent R1",
           },
@@ -980,7 +1007,6 @@ describe("PR ② create tri-state host, round-trip delegation, rings/chains, inh
           opId: sharedOp,
           body: {
             parentId: "other-ext-parent",
-            host: null,
             agentId: "a1",
             title: "Concurrent R1",
           },
@@ -998,7 +1024,6 @@ describe("PR ② create tri-state host, round-trip delegation, rings/chains, inh
           opId: sharedOp,
           body: {
             parentId: owner.store.rootTaskId,
-            host: null,
             agentId: "a1",
             title: "Local Race",
           },
@@ -1049,7 +1074,6 @@ describe("PR ② create tri-state host, round-trip delegation, rings/chains, inh
           opId: failOp,
           body: {
             parentId: hub.store.rootTaskId,
-            host: null,
             agentId: "a1",
             title: "Fail Then Retry",
           },
@@ -1087,7 +1111,6 @@ describe("PR ② create tri-state host, round-trip delegation, rings/chains, inh
         opId: failOp,
         body: {
           parentId: hub.store.rootTaskId,
-          host: null,
           agentId: "a1",
           title: "Fail Then Retry",
         },
@@ -1199,6 +1222,274 @@ describe("PR ② create tri-state host, round-trip delegation, rings/chains, inh
       );
     } finally {
       await node.close();
+    }
+  });
+
+  it("URL-addressed action forwards raw bytes, query, and opId on leg 1 and places without host or X-WebAgent-Parents on leg 2 [behavior proof][regression guard]", async () => {
+    const owner2 = await createAddressingNode({ name: "act-owner2" });
+    const owner = await createAddressingNode({
+      name: "act-owner",
+      peers: [{ alias: "owner2", target: owner2 }],
+    });
+    const hub = await createAddressingNode({
+      name: "act-hub",
+      peers: [{ alias: "owner", target: owner }],
+    });
+    try {
+      const r1Res = await apiRequest(
+        hub.origin,
+        "POST",
+        `/api/v1/tasks/${hub.store.rootTaskId}/create?host=owner`,
+        {
+          token: hub.userToken,
+          body: { agentId: "mock", title: "Act R1" },
+        },
+      );
+      assert.equal(r1Res.status, 201);
+      const r1Id = String(asObj(r1Res.body).id);
+
+      hub.outbound.length = 0;
+      owner.outbound.length = 0;
+
+      const opId = `op-action-multihop-${randomUUID()}`;
+      const rawBody = '{  "title" : "Raw Multi-Hop",  "agentId" : "mock"  }';
+      const r2Res = await apiRequest(
+        hub.origin,
+        "POST",
+        `/api/v1/tasks/${r1Id}/create?host=owner2`,
+        {
+          token: hub.userToken,
+          opId,
+          rawBody,
+        },
+      );
+      assert.equal(r2Res.status, 201);
+      const r2Id = String(asObj(r2Res.body).id);
+
+      // Leg 1 (hub -> owner): unchanged URL with ?host=, exact raw body bytes, opId, and replaced X-WebAgent-Parents.
+      assert.equal(hub.outbound.length, 1);
+      assert.equal(hub.outbound[0]?.toHost, "owner");
+      assert.equal(
+        hub.outbound[0]?.path,
+        `/api/v1/tasks/${r1Id}/create?host=owner2`,
+      );
+      assert.equal(hub.outbound[0]?.bodyText, rawBody);
+      assert.equal(hub.outbound[0]?.clientOpId, opId);
+      assert.equal(hub.outbound[0]?.parentsScope, r1Id);
+
+      // Leg 2 (owner -> owner2): placement via POST /api/v1/tasks with NO X-WebAgent-Parents and NO host field.
+      assert.equal(owner.outbound.length, 1);
+      assert.equal(owner.outbound[0]?.toHost, "owner2");
+      assert.equal(owner.outbound[0]?.path, "/api/v1/tasks");
+      assert.equal(owner.outbound[0]?.parentsScope, null);
+      assert.equal(owner.outbound[0]?.clientOpId, opId);
+      const leg2Body = asObj(JSON.parse(owner.outbound[0]?.bodyText ?? "{}"));
+      assert.equal(Object.hasOwn(leg2Body, "host"), false);
+      assert.equal(leg2Body.parentId, r1Id);
+      assert.equal(leg2Body.agentId, "mock");
+      assert.equal(leg2Body.title, "Raw Multi-Hop");
+
+      assert.equal(owner2.store.getTask(r2Id)?.parent_id, null);
+      assert.deepEqual(owner.store.listRemoteChildren(), [
+        { local_task_id: r1Id, remote_task_id: r2Id, remote_host: "owner2" },
+      ]);
+      assert.equal(hub.opsCount(), 0);
+      assert.equal(owner.opsCount(), 0);
+      assert.equal(owner2.opsCount(), 0);
+    } finally {
+      await hub.close();
+      await owner.close();
+      await owner2.close();
+    }
+  });
+
+  it("rejects blank ?host= on action create with 400 invalid_remote_host and does not trim non-empty host [behavior proof]", async () => {
+    const owner = await createAddressingNode({ name: "blank-host-owner" });
+    const hub = await createAddressingNode({
+      name: "blank-host-hub",
+      peers: [{ alias: "owner", target: owner }],
+    });
+    try {
+      const r1Res = await apiRequest(
+        hub.origin,
+        "POST",
+        `/api/v1/tasks/${hub.store.rootTaskId}/create?host=owner`,
+        {
+          token: hub.userToken,
+          body: { agentId: "mock", title: "Remote Parent" },
+        },
+      );
+      assert.equal(r1Res.status, 201);
+      const r1Id = String(asObj(r1Res.body).id);
+
+      const hubTasksBefore = hub.store.listTasks().length;
+      const ownerTasksBefore = owner.store.listTasks().length;
+      hub.outbound.length = 0;
+
+      for (const query of ["?host=", "?host=%20%20"]) {
+        const res = await apiRequest(
+          hub.origin,
+          "POST",
+          `/api/v1/tasks/${hub.store.rootTaskId}/create${query}`,
+          {
+            token: hub.userToken,
+            body: { agentId: "mock", title: "Blank Host Local" },
+          },
+        );
+        assert.equal(res.status, 400);
+        assert.equal(asObj(res.body).code, "invalid_remote_host");
+      }
+      assert.equal(hub.outbound.length, 0);
+
+      // Remote-routed blank ?host= reaches owner and returns 400 invalid_remote_host.
+      const remoteBlank = await apiRequest(
+        hub.origin,
+        "POST",
+        `/api/v1/tasks/${r1Id}/create?host=%20`,
+        {
+          token: hub.userToken,
+          body: { agentId: "mock", title: "Blank Host Remote" },
+        },
+      );
+      assert.equal(remoteBlank.status, 400);
+      assert.equal(asObj(remoteBlank.body).code, "invalid_remote_host");
+
+      // Non-empty host with whitespace is NOT trimmed to match "owner".
+      const paddedHost = await apiRequest(
+        hub.origin,
+        "POST",
+        `/api/v1/tasks/${hub.store.rootTaskId}/create?host=%20owner%20`,
+        {
+          token: hub.userToken,
+          body: { agentId: "mock", title: "Padded Host" },
+        },
+      );
+      assert.equal(paddedHost.status, 400);
+      assert.match(
+        String(asObj(paddedHost.body).error),
+        /owner.*not configured/,
+      );
+
+      assert.equal(hub.store.listTasks().length, hubTasksBefore);
+      assert.equal(owner.store.listTasks().length, ownerTasksBefore);
+    } finally {
+      await hub.close();
+      await owner.close();
+    }
+  });
+
+  it("allows external parent only on collection POST /api/v1/tasks (ignoring X-WebAgent-Parents) and rejects it on action POST /api/v1/tasks/:id/create [behavior proof]", async () => {
+    const owner = await createAddressingNode({ name: "ext-contrast-owner" });
+    const hub = await createAddressingNode({
+      name: "ext-contrast-hub",
+      peers: [{ alias: "owner", target: owner }],
+    });
+    try {
+      const nonLocalParentId = "non-local-parent-contrast";
+      const hubTasksBefore = hub.store.listTasks().length;
+      const ownerTasksBefore = owner.store.listTasks().length;
+
+      // Same non-local parent on action route -> 404 task_not_routed, zero tasks created.
+      const actionRes = await apiRequest(
+        hub.origin,
+        "POST",
+        `/api/v1/tasks/${nonLocalParentId}/create`,
+        {
+          token: hub.userToken,
+          body: { agentId: "mock", title: "Action External Denied" },
+        },
+      );
+      assert.equal(actionRes.status, 404);
+      assert.equal(asObj(actionRes.body).code, "task_not_routed");
+      assert.equal(hub.store.listTasks().length, hubTasksBefore);
+      assert.equal(owner.store.listTasks().length, ownerTasksBefore);
+
+      // Same non-local parent on collection route -> 201 external parent under authenticated caller.
+      hub.outbound.length = 0;
+      const collectionRes = await apiRequest(
+        hub.origin,
+        "POST",
+        "/api/v1/tasks",
+        {
+          token: hub.userToken,
+          body: {
+            parentId: nonLocalParentId,
+            agentId: "mock",
+            title: "Collection External Allowed",
+          },
+        },
+      );
+      assert.equal(collectionRes.status, 201);
+      const extId = String(asObj(collectionRes.body).id);
+      assert.equal(hub.store.getTask(extId)?.parent_id, null);
+      assert.deepEqual(hub.store.getExternalParentLink(extId), {
+        remote_task_id: nonLocalParentId,
+        remote_host: "browser",
+      });
+      assert.equal(hub.outbound.length, 0);
+
+      // Collection ignores X-WebAgent-Parents (does not apply routing scope).
+      const scopedCollection = await apiRequest(
+        hub.origin,
+        "POST",
+        "/api/v1/tasks",
+        {
+          token: hub.userToken,
+          parentsScope: "nonexistent-scope-root",
+          body: {
+            parentId: hub.store.rootTaskId,
+            agentId: "mock",
+            title: "Collection Ignores Scope",
+          },
+        },
+      );
+      assert.equal(scopedCollection.status, 201);
+      const localChildId = String(asObj(scopedCollection.body).id);
+      assert.equal(
+        hub.store.getTask(localChildId)?.parent_id,
+        hub.store.rootTaskId,
+      );
+      assert.equal(hub.outbound.length, 0);
+
+      // Local tombstone contrast: action -> 404 task_not_routed; collection -> 400 Parent task not found.
+      hub.store.insertSharePreview({
+        token: "contrast-tomb-share",
+        taskId: localChildId,
+        snapshotSeq: 0,
+      });
+      hub.store.activateShare("contrast-tomb-share", {});
+      hub.store.deleteTask(localChildId);
+
+      const actionTomb = await apiRequest(
+        hub.origin,
+        "POST",
+        `/api/v1/tasks/${localChildId}/create`,
+        {
+          token: hub.userToken,
+          body: { agentId: "mock", title: "Action Tombstone" },
+        },
+      );
+      assert.equal(actionTomb.status, 404);
+      assert.equal(asObj(actionTomb.body).code, "task_not_routed");
+
+      const collectionTomb = await apiRequest(
+        hub.origin,
+        "POST",
+        "/api/v1/tasks",
+        {
+          token: hub.userToken,
+          body: {
+            parentId: localChildId,
+            agentId: "mock",
+            title: "Collection Tombstone",
+          },
+        },
+      );
+      assert.equal(collectionTomb.status, 400);
+      assert.deepEqual(collectionTomb.body, { error: "Parent task not found" });
+    } finally {
+      await hub.close();
+      await owner.close();
     }
   });
 });

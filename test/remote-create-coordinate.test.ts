@@ -252,7 +252,10 @@ describe("contract-15 unified coordinate input component", () => {
           mtime: 1,
         });
       }
-      if (url.split("?")[0] === "/api/v1/tasks" && init?.method === "POST") {
+      if (
+        /^\/api\/v1\/tasks\/[^/]+\/create$/.test(url.split("?")[0]) &&
+        init?.method === "POST"
+      ) {
         return json({ id: "c1", cwd: "/hub/work/sub" }, 201);
       }
       return json({});
@@ -269,10 +272,11 @@ describe("contract-15 unified coordinate input component", () => {
     releaseProbe();
     await p1;
     const post1 = calls.find(
-      (c) => c.url === "/api/v1/tasks" && c.init?.method === "POST",
+      (c) =>
+        c.url === "/api/v1/tasks/task-a/create" && c.init?.method === "POST",
     );
     assert.ok(post1, "+ should still create for captured parent A");
-    assert.equal(JSON.parse(post1.init.body).parentId, "task-a");
+    assert.equal(JSON.parse(post1.init.body).parentId, undefined);
 
     // 2. connectionEpoch change cancels + before POST
     calls = [];
@@ -287,7 +291,12 @@ describe("contract-15 unified coordinate input component", () => {
     releaseProbe();
     await p2;
     assert.equal(
-      calls.some((c) => c.url === "/api/v1/tasks" && c.init?.method === "POST"),
+      calls.some(
+        (c) =>
+          (c.url.split("?")[0] === "/api/v1/tasks" ||
+            /^\/api\/v1\/tasks\/[^/]+\/create$/.test(c.url.split("?")[0])) &&
+          c.init?.method === "POST",
+      ),
       false,
       "connectionEpoch bump must cancel pending + POST",
     );

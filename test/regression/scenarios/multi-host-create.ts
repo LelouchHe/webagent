@@ -83,7 +83,6 @@ export default scenario<State>({
         action: (client) =>
           client.instance("owner").rest("POST", "/api/v1/tasks", {
             agentId: "owner-only",
-            host: null,
             parentId: "external-only-parent",
             title: "API external child",
           }),
@@ -130,11 +129,9 @@ export default scenario<State>({
           responses.push(
             await client.instance("owner").rest(
               "POST",
-              "/api/v1/tasks",
+              "/api/v1/tasks/external-parent/create?host=owner",
               {
                 agentId: "owner-only",
-                host: "owner",
-                parentId: "external-parent",
                 title: "Attempted relay",
               },
               readHostToken(state.provisioned),
@@ -159,32 +156,39 @@ export default scenario<State>({
         name: "initiator-rejects-malformed-targets-before-dispatch",
         action: (client) =>
           Promise.all([
-            client.instance("hub").rest("POST", "/api/v1/tasks", {
-              agentId: "@owner",
-              parentId: state.hubParentId,
-              title: "Missing agent",
-            }),
-            client.instance("hub").rest("POST", "/api/v1/tasks", {
-              agentId: "owner-only@",
-              parentId: state.hubParentId,
-              title: "Missing host",
-            }),
-            client.instance("hub").rest("POST", "/api/v1/tasks", {
-              agentId: "owner-only@@owner",
-              parentId: state.hubParentId,
-              title: "Extra separator",
-            }),
+            client
+              .instance("hub")
+              .rest("POST", `/api/v1/tasks/${state.hubParentId}/create`, {
+                agentId: "@owner",
+                title: "Missing agent",
+              }),
+            client
+              .instance("hub")
+              .rest("POST", `/api/v1/tasks/${state.hubParentId}/create`, {
+                agentId: "owner-only@",
+                title: "Missing host",
+              }),
+            client
+              .instance("hub")
+              .rest("POST", `/api/v1/tasks/${state.hubParentId}/create`, {
+                agentId: "owner-only@@owner",
+                title: "Extra separator",
+              }),
           ]),
       },
       {
         name: "rest-creates-remote-task",
         action: (client) =>
-          client.instance("hub").rest("POST", "/api/v1/tasks", {
-            agentId: "owner-only",
-            host: "owner",
-            parentId: state.hubParentId,
-            title: "REST remote child",
-          }),
+          client
+            .instance("hub")
+            .rest(
+              "POST",
+              `/api/v1/tasks/${state.hubParentId}/create?host=owner`,
+              {
+                agentId: "owner-only",
+                title: "REST remote child",
+              },
+            ),
       },
       {
         name: "mcp-creates-remote-task",

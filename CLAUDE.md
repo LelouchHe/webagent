@@ -40,6 +40,9 @@ Solve the case a real path reaches; do not build for the one it cannot.
   another guard.
 - Prefer deleting code to adding guards. Extract an abstraction when its
   second caller arrives, not before.
+- Before 1.0 there is no compatibility code. When a field, route, or behavior
+  goes away, delete it: no fallback for the old form and no check that rejects
+  it. Record the break in the changelog.
 - Deliberately evading our own checks is not a real path. Internal checks
   (lint rules, module boundaries, type constraints) catch the natural way of
   writing something, not aliasing chains or dynamic imports built to slip past

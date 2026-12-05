@@ -94,22 +94,9 @@ export type ForwardHostResponse =
   | { readonly kind: "aborted" }
   | ForwardGatewayError;
 
-export interface TaskRoutePlanOptions {
-  /**
-   * When true and scope is `"all"`, a local tombstone resolves as `"local"` in
-   * the same lookup (used by create to reject local tombstones as 400).
-   */
-  readonly treatUnscopedTombstoneAsLocal?: boolean;
-}
-
 export interface TaskRoutingPort {
-  planRoute(
-    taskId: string,
-    scope: TaskRoutingScope,
-    options?: TaskRoutePlanOptions,
-  ): TaskRoutePlan;
+  planRoute(taskId: string, scope: TaskRoutingScope): TaskRoutePlan;
   hasCandidateEdges(scope: TaskRoutingScope): boolean;
-  rootTaskId(): string;
   forwardRequest(input: ForwardTaskRequestInput): Promise<ForwardTaskResponse>;
   forwardToHost(input: ForwardHostRequestInput): Promise<ForwardHostResponse>;
 }

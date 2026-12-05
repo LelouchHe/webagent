@@ -24,6 +24,8 @@ export const ATTACHMENT_UPLOAD_ROUTE_RE =
   /^\/api\/v1\/tasks\/([^/]+)\/attachments\/?$/;
 export const COLLABORATION_MESSAGE_ROUTE_RE =
   /^\/api\/v1\/tasks\/([^/]+)\/messages\/?(?:\?.*)?$/;
+export const TASK_CREATE_ACTION_PATH_RE =
+  /^\/api\/v1\/tasks\/([^/]+)\/create\/?$/;
 
 const EXCLUDED_RESPONSE_HEADERS = new Set([
   "connection",
@@ -111,6 +113,7 @@ export function isOpsBypassedRoute(
   return (
     method === "POST" &&
     (url === "/api/v1/tasks" ||
+      TASK_CREATE_ACTION_PATH_RE.test(path) ||
       COLLABORATION_MESSAGE_ROUTE_RE.test(url) ||
       path === "/api/v1/link/entries")
   );

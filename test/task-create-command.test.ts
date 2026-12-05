@@ -98,7 +98,10 @@ describe("+ title-first create", () => {
       if (url.startsWith("/api/v1/recent-paths")) {
         return new Response(JSON.stringify([]), { status: 200 });
       }
-      if (url.split("?")[0] === "/api/v1/tasks" && init?.method === "POST") {
+      if (
+        /^\/api\/v1\/tasks\/[^/]+\/create$/.test(url.split("?")[0]) &&
+        init?.method === "POST"
+      ) {
         const body = JSON.parse(init.body);
         return new Response(
           JSON.stringify({
@@ -121,7 +124,8 @@ describe("+ title-first create", () => {
   function createCall(): { url: string; init: any } | undefined {
     const found = fetchCalls.find(
       (c) =>
-        c.url.split("?")[0] === "/api/v1/tasks" && c.init?.method === "POST",
+        /^\/api\/v1\/tasks\/[^/]+\/create$/.test(c.url.split("?")[0]) &&
+        c.init?.method === "POST",
     );
     return found ? { url: found.url, init: found.init } : undefined;
   }
@@ -148,9 +152,9 @@ describe("+ title-first create", () => {
     await taskCommand.executeTaskCommand("+api-fix");
 
     const call = createCall();
-    assert.ok(call, "expected POST /api/v1/tasks");
+    assert.ok(call, "expected POST /api/v1/tasks/s1/create");
+    assert.equal(call.url, "/api/v1/tasks/s1/create");
     assert.deepEqual(JSON.parse(call.init.body), {
-      parentId: "s1",
       cwd: "/work",
       title: "api-fix",
     });

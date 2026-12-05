@@ -310,6 +310,7 @@ function shareRowSpec(s: ShareListRow, kind: "open" | "revoke") {
  * recents row, Enter) so click and Enter reset and request identically.
  */
 function startChildTask(
+  parentId: string,
   cwd: string | undefined,
   agentId: string | null,
   host: string | null,
@@ -322,7 +323,7 @@ function startChildTask(
     cwd,
     agentId,
     host,
-    parentId: ctx.sourceTaskId,
+    parentId,
     onError: (err) => {
       for (const line of taskAgentFailureLines(
         "create",
@@ -368,7 +369,13 @@ export async function submitCreateField(raw: string): Promise<void> {
     }
     if (!isNavCurrent(ctx)) return;
   }
-  startChildTask(resolved.cwd, resolved.agentId, resolved.host, ctx);
+  startChildTask(
+    ctx.sourceTaskId,
+    resolved.cwd,
+    resolved.agentId,
+    resolved.host,
+    ctx,
+  );
 }
 
 /**

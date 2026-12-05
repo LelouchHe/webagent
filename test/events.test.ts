@@ -138,7 +138,7 @@ describe("events", () => {
           });
         });
 
-        stateMod.requestNewTask();
+        stateMod.requestNewTask({ parentId: "parent-task" });
         assert.ok(clientOpId);
         events.handleEvent({
           type: "task_created",
@@ -165,7 +165,7 @@ describe("events", () => {
           });
         });
 
-        stateMod.requestNewTask();
+        stateMod.requestNewTask({ parentId: "parent-task" });
         rejectCreate(new Error("response interrupted"));
         await new Promise((resolve) => setImmediate(resolve));
         events.handleEvent({
@@ -6700,7 +6700,10 @@ describe("events", () => {
           text: async () => JSON.stringify(body),
           json: async () => body,
         });
-        if (url.split("?")[0] === "/api/v1/tasks" && init?.method === "POST") {
+        if (
+          url.split("?")[0] === `/api/v1/tasks/${ROOT_ID}/create` &&
+          init?.method === "POST"
+        ) {
           return response({
             id: "t-created",
             rootTaskId: ROOT_ID,
@@ -6713,7 +6716,10 @@ describe("events", () => {
         return response({});
       });
 
-      assert.equal(await stateMod.createNewTaskRequest({}), true);
+      assert.equal(
+        await stateMod.createNewTaskRequest({ parentId: ROOT_ID }),
+        true,
+      );
       assert.equal(state.taskId, "t-created");
       assert.equal(state.taskAgentId, "agent-c");
 

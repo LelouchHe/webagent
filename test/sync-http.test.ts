@@ -1032,9 +1032,7 @@ process.stdout.write("tok-run-" + n);
         title: "Child",
         source: "agent",
       };
-      const createBytes = Buffer.from(
-        JSON.stringify({ ...payload, host: null }),
-      );
+      const createBytes = Buffer.from(JSON.stringify(payload));
 
       assert.equal(
         (await conn.createTask({ opId: "op-create-wire", ...payload })).kind,

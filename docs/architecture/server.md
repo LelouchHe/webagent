@@ -137,7 +137,7 @@ never enter Core.
    replay.
 3. **Task routing layer** (`src/http/task-routing.ts`, decisions from
    `src/host/addressing.ts`) — for REST routes addressed by a task id
-   (including `POST /api/v1/tasks` by `parentId`), decides before any `ops`
+   (including `POST /api/v1/tasks/:id/create[?host=H]`), decides before any `ops`
    claim whether the target is local, forwarded to a direct child edge, or
    fanned out to child edges with `X-WebAgent-Parents`. Local requests fall
    through to the steps below; forwarded requests reuse the raw URL and body
@@ -413,27 +413,29 @@ Activating push on a device and troubleshooting are in
 
 ## Request paths
 
-**A browser creates a task** (`/new`, `+`): `POST /api/v1/tasks` → the HTTP
-entry checks `taskOps.executionAvailable`, parses its REST fields, and calls
+**A browser creates a task** (`/new`, `+`): `POST /api/v1/tasks/:id/create` →
+single-task routing addresses `:id` to its owner → the HTTP entry checks
+`taskOps.executionAvailable`, parses its REST fields, and calls
 `TaskOps.createFromRest()` with a `UserCaller` → `src/commands/lifecycle.ts` validates title/parent defaults and
 target coordinates and calls `TaskHost.create()` once → Host selects
 LocalHost (`src/host/local/adapter.ts`) → LocalHost chooses the target agent,
 resolves its transport, and calls `TaskManager.createTask()` → the task row,
 binding, and creation record are persisted → `task_created` is broadcast.
 
-**A browser or agent creates a remote task** (`agent@host` in UI, split fields
-on the wire): REST calls `TaskOps.createFromRest()` and MCP calls
-`TaskOps.create()`, both delegating to `TaskHost.create()` → Host validates
-the initiating caller/parent before dispatch and sends one request through the
-configured `HostConnection` with `host: null` → the peer executes its
-`POST /api/v1/tasks` locally without addressing (carrying a short agent id, so
-it enters LocalHost without another remote dispatch) and commits a Task, empty execution binding, and
-external-parent link without ACP before answering with the effective `task`
+**A browser or agent creates a remote task** (`agent@host` in UI, `?host=<neighbor>`
+on `POST /api/v1/tasks/:id/create` or `host` in MCP `task_create`): REST calls
+`TaskOps.createFromRest()` and MCP calls `TaskOps.create()`, both delegating to
+`TaskHost.create()` → Host validates the initiating caller/parent before
+dispatch and sends `POST /api/v1/tasks` through the configured `HostConnection`
+(with `{ parentId, agentId, ... }` and no `X-WebAgent-Parents`), checking the
+`beforeSend` caller/parent fence after credential resolution before the initial
+send and before every retry → the peer executes `POST /api/v1/tasks` locally
+without addressing (external parent allowed) and commits a Task, execution
+binding, and external-parent link before answering with the effective `task`
 plus optional `session` result → back on the initiator, Host re-checks the
-caller/parent after the peer response before recording its child link (see
-[Known Issues](../known-issues.md) for the missing pre-packet generation
-recheck during credential resolution/retry) and preserves the REST or MCP
-response shape.
+caller/parent after the peer response before recording its child link (failing
+with `partial_success` if the caller rotated or the parent disappeared while the
+placement request was in flight) and preserves the REST or MCP response shape.
 
 **An agent creates a task** (`task_create`): MCP → `TaskOps.create()` with an
 `AgentCaller` → `src/commands/lifecycle.ts` validates target coordinates and
@@ -566,8 +568,9 @@ Protocol-specific mechanics remain intentionally in `src/http/**` and
   `clear`, `compact`, `startBash`, `setTitle`) pass a neutral `readInput`
   callback; all other commands (including all MCP tools) receive already-parsed
   values synchronously with no extra input-acquisition microtask yield.
-- **Pre-body availability gates & response seams**: `POST /api/v1/tasks` and
-  `POST /api/v1/tasks/:id/messages` check `taskOps.executionAvailable` before
+- **Pre-body availability gates & response seams**: `POST /api/v1/tasks`,
+  `POST /api/v1/tasks/:id/create`, and `POST /api/v1/tasks/:id/messages` check
+  `taskOps.executionAvailable` before
   reading the request body; `submitPrompt` uses a synchronous typed `respond`
   callback before releasing its slot; `compact` uses a synchronous `onAccepted`
   seam to emit 202 before background continuation errors; and
