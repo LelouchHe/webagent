@@ -738,47 +738,32 @@ export function setBusy(on: boolean) {
   refreshInputActions();
 }
 
-export function requestNewTask({
-  cwd,
-  parentId = state.taskId,
-  agentId,
-  host,
-  onError,
-}: {
+export function requestNewTask(opts: {
+  parentId: string;
   cwd?: string;
-  parentId?: string | null;
   agentId?: string | null;
   host?: string | null;
   onError?: (err: unknown) => void;
-} = {}) {
-  void createNewTaskRequest({
-    cwd,
-    parentId,
-    agentId,
-    host,
-    onError,
-  });
+}) {
+  void createNewTaskRequest(opts);
 }
 
 export function requestBootstrapTask(): void {
   void createNewTaskRequest({ bootstrap: true });
 }
 
-export async function createNewTaskRequest({
-  cwd,
-  parentId = state.taskId,
-  agentId,
-  host,
-  bootstrap = false,
-  onError,
-}: {
-  cwd?: string;
-  parentId?: string | null;
-  agentId?: string | null;
-  host?: string | null;
-  bootstrap?: boolean;
-  onError?: (err: unknown) => void;
-} = {}): Promise<boolean> {
+export async function createNewTaskRequest(
+  opts:
+    | { bootstrap: true; onError?: (err: unknown) => void }
+    | {
+        bootstrap?: false;
+        parentId: string;
+        cwd?: string;
+        agentId?: string | null;
+        host?: string | null;
+        onError?: (err: unknown) => void;
+      },
+): Promise<boolean> {
   if (state.newTaskRequestInFlight || state.pendingNewTaskOpId) return false;
   invalidateNavigationLoads();
   state.taskSwitchGen++;
@@ -795,10 +780,19 @@ export async function createNewTaskRequest({
   state.newTaskRequestInFlight = true;
   const clientOpId = api.newOpId();
   state.pendingNewTaskOpId = clientOpId;
+  const { onError } = opts;
   try {
-    const task = bootstrap
+    const task = opts.bootstrap
       ? await api.bootstrapTask(clientOpId)
-      : await api.createTask({ cwd, parentId, agentId, host }, clientOpId);
+      : await api.createTask(
+          {
+            cwd: opts.cwd,
+            parentId: opts.parentId,
+            agentId: opts.agentId,
+            host: opts.host,
+          },
+          clientOpId,
+        );
     state.newTaskRequestInFlight = false;
     if (!isCurrentRequest()) {
       // A superseded create (or a new connection) owns the metadata now; its
@@ -818,7 +812,7 @@ export async function createNewTaskRequest({
     confirmedNewTaskOps.delete(clientOpId);
     finishNewTaskRequest();
     createdTaskActivator(task);
-    if (host) {
+    if (!opts.bootstrap && opts.host) {
       refreshCurrentTaskParent(task.id);
     }
     return true;

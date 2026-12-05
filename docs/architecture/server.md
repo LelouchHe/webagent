@@ -426,15 +426,16 @@ binding, and creation record are persisted → `task_created` is broadcast.
 on `POST /api/v1/tasks/:id/create` or `host` in MCP `task_create`): REST calls
 `TaskOps.createFromRest()` and MCP calls `TaskOps.create()`, both delegating to
 `TaskHost.create()` → Host validates the initiating caller/parent before
-dispatch and sends one `POST /api/v1/tasks` request through the configured
-`HostConnection` (with `{ parentId, agentId, ... }` and no `X-WebAgent-Parents`)
-→ the peer executes `POST /api/v1/tasks` locally without addressing (external
-parent allowed) and commits a Task, execution binding, and external-parent link
-before answering with the effective `task` plus optional `session` result →
-back on the initiator, Host re-checks the caller/parent after the peer response
-before recording its child link (see [Known Issues](../known-issues.md) for the
-missing pre-packet generation recheck during credential resolution/retry) and
-preserves the REST or MCP response shape.
+dispatch and sends `POST /api/v1/tasks` through the configured `HostConnection`
+(with `{ parentId, agentId, ... }` and no `X-WebAgent-Parents`), checking the
+`beforeSend` caller/parent fence after credential resolution before the initial
+send and before every retry → the peer executes `POST /api/v1/tasks` locally
+without addressing (external parent allowed) and commits a Task, execution
+binding, and external-parent link before answering with the effective `task`
+plus optional `session` result → back on the initiator, Host re-checks the
+caller/parent after the peer response before recording its child link (failing
+with `partial_success` if the caller rotated or the parent disappeared while the
+placement request was in flight) and preserves the REST or MCP response shape.
 
 **An agent creates a task** (`task_create`): MCP → `TaskOps.create()` with an
 `AgentCaller` → `src/commands/lifecycle.ts` validates target coordinates and

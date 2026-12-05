@@ -275,20 +275,6 @@ time. An entry without a "closing condition" is a wish, not an issue.
   the hub then records a stale child link; similarly, deleting a hub parent
   while a remote create is in flight can miss the new child. *Closing:*
   lifecycle-safe link creation.
-- **Remote task create lacks a pre-packet generation recheck after credential
-  resolution or retry.** `TaskHost.create` (`src/host/tasks.ts`) checks the
-  agent caller's generation before calling `remote.create()` and again after the
-  remote call returns, but `HostConnection.createTask()`
-  (`src/host/remote/connection.ts`) does not accept a `beforeSend` generation
-  fence (unlike `HostConnection.cancelTask()`). If the caller's execution
-  rotates while resolving host credentials or between create retry attempts,
-  the outbound `POST /api/v1/tasks` packet is still sent and — if the owner
-  actually succeeds — only fails afterward as `partial_success` when link
-  registration re-checks the generation. Deferred during the core-neutrality
-  pure refactor to preserve existing behavior unchanged. *Closing:* thread a
-  `beforeSend` caller-generation fence into `HostConnection.createTask()`
-  before every packet send (matching `HostConnection.cancelTask()`) and add a
-  rotation-during-credential-resolution test.
 - **Agent create/cancel tail and local send drain timing.** An agent
   create/cancel tail (generation recheck + caller-side record) now runs in the
   continuation right after the downstream effect, and local `task_send` kicks

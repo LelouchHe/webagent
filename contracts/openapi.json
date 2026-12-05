@@ -1052,6 +1052,16 @@
               }
             }
           },
+          "400": {
+            "description": "Invalid request payload, blank/non-string parentId, unconfigured agent, or local tombstoned parentId (Parent task not found)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas/common.json#/$defs/ErrorResponse"
+                }
+              }
+            }
+          },
           "404": {
             "description": "Soft-deleted create replay target (error: target_deleted)",
             "content": {
@@ -1061,6 +1071,12 @@
                 }
               }
             }
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
           }
         },
         "parameters": [
@@ -1121,6 +1137,16 @@
               }
             }
           },
+          "400": {
+            "description": "Invalid request payload, blank ?host= (code: invalid_remote_host), invalid X-Client-Op-Id / X-WebAgent-Parents header, or unconfigured agent/host",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas/common.json#/$defs/ErrorResponse"
+                }
+              }
+            }
+          },
           "404": {
             "description": "Parent task was not routed within scope (code: task_not_routed) or soft-deleted create replay target (error: target_deleted)",
             "content": {
@@ -1134,6 +1160,16 @@
                       "$ref": "./schemas/common.json#/$defs/ErrorResponse"
                     }
                   ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Fact-based create replay conflict (X-Client-Op-Id reused with different parent or agent)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas/common.json#/$defs/ErrorResponse"
                 }
               }
             }
@@ -1154,6 +1190,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
           },
           "504": {
             "$ref": "#/components/responses/GatewayTimeout"

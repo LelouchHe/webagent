@@ -315,7 +315,7 @@ describe("state", () => {
       mod.state.taskId = "existing-id";
       mod.state.pendingNavigationTaskId = "old-target";
       const previousGeneration = mod.state.taskSwitchGen;
-      mod.requestNewTask();
+      mod.requestNewTask({ parentId: "existing-id" });
       assert.equal(mod.state.awaitingNewTask, true);
       assert.equal(mod.state.pendingNavigationTaskId, null);
       assert.equal(mod.state.taskSwitchGen, previousGeneration + 1);
@@ -364,7 +364,7 @@ describe("state", () => {
         return { ok: true, text: async () => "{}", json: async () => ({}) };
       }) as any;
 
-      mod.requestNewTask({ cwd: "/tmp" });
+      mod.requestNewTask({ parentId: "existing-id", cwd: "/tmp" });
       await new Promise((r) => setTimeout(r, 0));
 
       const body = JSON.parse(calls[0].init?.body as string);
@@ -378,7 +378,7 @@ describe("state", () => {
           throw new Error("network");
         };
 
-        mod.requestNewTask();
+        mod.requestNewTask({ parentId: "existing-id" });
         await new Promise((resolve) => setImmediate(resolve));
         assert.equal(mod.state.awaitingNewTask, true);
 
@@ -396,7 +396,7 @@ describe("state", () => {
           throw new Error("network");
         };
 
-        mod.requestNewTask();
+        mod.requestNewTask({ parentId: "existing-id" });
         await new Promise((resolve) => setImmediate(resolve));
         assert.ok(mod.state.pendingNewTaskOpId);
         mod.state.taskSwitchGen++;
@@ -415,8 +415,8 @@ describe("state", () => {
           createCalls++;
         });
 
-      mod.requestNewTask();
-      mod.requestNewTask();
+      mod.requestNewTask({ parentId: "existing-id" });
+      mod.requestNewTask({ parentId: "existing-id" });
       await new Promise((resolve) => setImmediate(resolve));
 
       assert.equal(createCalls, 1);

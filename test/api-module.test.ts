@@ -89,9 +89,12 @@ describe("api module", () => {
       json: () => Promise.resolve({ id: "s1" }),
       text: () => Promise.resolve('{"id":"s1"}'),
     };
-    await api.createTask();
+    await api.createTask({ parentId: "p-1" });
+    assert.equal(fetchCalls[0].url, "/api/v1/tasks/p-1/create");
     const body = JSON.parse(fetchCalls[0].init!.body as string);
     assert.equal(body.cwd, undefined);
+    assert.equal(body.parentId, undefined);
+    assert.equal(body.host, undefined);
     assert.equal(body.inheritFromTaskId, undefined);
   });
 
@@ -102,20 +105,20 @@ describe("api module", () => {
       json: () => Promise.resolve({ id: "s1" }),
       text: () => Promise.resolve('{"id":"s1"}'),
     };
-    await api.createTask({ cwd: "/tmp", agentId: "copilot" });
+    await api.createTask({ parentId: "p-1", cwd: "/tmp", agentId: "copilot" });
     assert.equal(
       JSON.parse(fetchCalls[0].init!.body as string).agentId,
       "copilot",
     );
 
     fetchCalls = [];
-    await api.createTask({ cwd: "/tmp", agentId: null });
+    await api.createTask({ parentId: "p-1", cwd: "/tmp", agentId: null });
     assert.equal(
       "agentId" in JSON.parse(fetchCalls[0].init!.body as string),
       false,
     );
     fetchCalls = [];
-    await api.createTask({ cwd: "/tmp" });
+    await api.createTask({ parentId: "p-1", cwd: "/tmp" });
     assert.equal(
       "agentId" in JSON.parse(fetchCalls[0].init!.body as string),
       false,
@@ -124,7 +127,7 @@ describe("api module", () => {
 
   it("createTask refuses an empty agentId without sending anything", async () => {
     assert.throws(
-      () => api.createTask({ cwd: "/tmp", agentId: "" }),
+      () => api.createTask({ parentId: "p-1", cwd: "/tmp", agentId: "" }),
       (err: unknown) => {
         assert.ok(err instanceof api.InvalidRequestError);
         assert.match(err.message, /empty string/);
@@ -136,24 +139,33 @@ describe("api module", () => {
     assert.equal(fetchCalls.length, 0, "no request may leave the client");
   });
 
-  it("createTask splits an agent@host UI coordinate into URL ?host= and body agentId", async () => {
+  it("createTask encodes parentId and optional ?host= in URL with bare fields in body [regression guard]", async () => {
     fetchResponse = {
       status: 201,
       ok: true,
       json: () => Promise.resolve({ id: "s1" }),
       text: () => Promise.resolve('{"id":"s1"}'),
     };
-    await api.createTask({ parentId: "p-1", agentId: "pi@owner" });
-    assert.equal(fetchCalls[0].url, "/api/v1/tasks/p-1/create?host=owner");
+    await api.createTask({
+      parentId: "p/1",
+      host: "owner",
+      agentId: "pi",
+      cwd: "/work",
+      title: "child",
+    });
+    assert.equal(fetchCalls[0].url, "/api/v1/tasks/p%2F1/create?host=owner");
+    assert.deepEqual(JSON.parse(fetchCalls[0].init!.body as string), {
+      agentId: "pi",
+      cwd: "/work",
+      title: "child",
+    });
+
+    fetchCalls = [];
+    await api.createTask({ parentId: "p-1", host: null, agentId: "pi" });
+    assert.equal(fetchCalls[0].url, "/api/v1/tasks/p-1/create");
     assert.deepEqual(JSON.parse(fetchCalls[0].init!.body as string), {
       agentId: "pi",
     });
-    assert.throws(
-      () => api.createTask({ agentId: "pi@owner" }),
-      (err: unknown) =>
-        err instanceof api.InvalidRequestError &&
-        /host requires parentId/.test(err.message),
-    );
   });
 
   it("clearTask sends a named agent, omits an inherited one, and refuses an empty one", async () => {

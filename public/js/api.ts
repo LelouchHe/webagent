@@ -186,9 +186,9 @@ export function newOpId(): string {
 // --- Task CRUD ---
 
 export function createTask(
-  opts?: {
+  opts: {
+    parentId: string;
     cwd?: string;
-    parentId?: string | null;
     title?: string;
     /**
      * Explicit execution environment. `null`/omitted = the server's inheritance
@@ -201,31 +201,14 @@ export function createTask(
   clientOpId?: string,
 ): Promise<CreateTaskResponse> {
   // An empty `agentId` throws before the request is built.
-  let agent = opts?.agentId;
-  let host = opts?.host;
-  if (agent?.includes("@")) {
-    const coordinate = agent.split("@");
-    if (coordinate.length !== 2 || !coordinate[0] || !coordinate[1]) {
-      throw new InvalidRequestError("createTask: invalid agent@host");
-    }
-    [agent, host] = coordinate;
-  }
   const body: Record<string, unknown> = {
-    ...agentIdField(agent, "createTask"),
+    ...agentIdField(opts.agentId, "createTask"),
   };
-  if (opts?.cwd) body.cwd = opts.cwd;
-  if (opts?.title !== undefined) body.title = opts.title;
+  if (opts.cwd) body.cwd = opts.cwd;
+  if (opts.title !== undefined) body.title = opts.title;
 
-  let path = "/api/v1/tasks";
-  if (opts?.parentId !== undefined && opts.parentId !== null) {
-    if (opts.parentId.trim() === "") {
-      throw new InvalidRequestError("createTask: parentId must be non-empty");
-    }
-    const query = host ? `?host=${encodeURIComponent(host)}` : "";
-    path = `/api/v1/tasks/${encodeURIComponent(opts.parentId)}/create${query}`;
-  } else if (host) {
-    throw new InvalidRequestError("createTask: host requires parentId");
-  }
+  const query = opts.host ? `?host=${encodeURIComponent(opts.host)}` : "";
+  const path = `/api/v1/tasks/${encodeURIComponent(opts.parentId)}/create${query}`;
 
   // Create stays single-shot (retries: 0) until hard-deleted tasks retain replay identity.
   return postWrite<CreateTaskResponse>(

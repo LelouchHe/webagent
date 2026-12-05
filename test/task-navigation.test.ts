@@ -531,7 +531,10 @@ describe("shared task navigation", () => {
       if (url === "/api/v1/tasks/message-task/events?flush=1&limit=500") {
         return historyResponse;
       }
-      if (url.split("?")[0] === "/api/v1/tasks" && init?.method === "POST") {
+      if (
+        url.split("?")[0] === "/api/v1/tasks/current-task/create" &&
+        init?.method === "POST"
+      ) {
         return response({
           id: "new-task",
           cwd: "/new",
@@ -543,7 +546,7 @@ describe("shared task navigation", () => {
     }) as typeof fetch;
 
     const staleSwitch = navigation.switchToTask("message-task");
-    requestNewTask();
+    requestNewTask({ parentId: "current-task" });
     await new Promise((resolve) => setImmediate(resolve));
     releaseHistory(
       response([
