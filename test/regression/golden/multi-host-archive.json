@@ -1253,175 +1253,6 @@
                       }
                     }
                   }
-                },
-                {
-                  "type": "resync",
-                  "taskId": "00000000-0000-4000-8001-000000000005"
-                },
-                {
-                  "type": "state_patch",
-                  "taskId": "00000000-0000-4000-8001-000000000005",
-                  "seq": 10,
-                  "patch": {
-                    "runtime": {
-                      "streaming": {
-                        "assistant": true,
-                        "thinking": false
-                      }
-                    }
-                  }
-                },
-                {
-                  "type": "message_chunk",
-                  "taskId": "00000000-0000-4000-8001-000000000005",
-                  "text": "Received pre-unarchive note.",
-                  "epoch": "00000000-0000-4000-8001-000000000002",
-                  "segmentId": 3,
-                  "offset": 0,
-                  "endOffset": 28
-                },
-                {
-                  "type": "state_patch",
-                  "taskId": "00000000-0000-4000-8001-000000000005",
-                  "seq": 11,
-                  "patch": {
-                    "runtime": {
-                      "busy": null
-                    }
-                  }
-                },
-                {
-                  "type": "state_patch",
-                  "taskId": "00000000-0000-4000-8001-000000000005",
-                  "seq": 12,
-                  "patch": {
-                    "runtime": {
-                      "streaming": {
-                        "assistant": false,
-                        "thinking": false
-                      }
-                    }
-                  }
-                },
-                {
-                  "type": "state_patch",
-                  "taskId": "00000000-0000-4000-8001-000000000005",
-                  "seq": 13,
-                  "patch": {
-                    "runtime": {
-                      "busy": {
-                        "kind": "agent",
-                        "since": "2026-09-13T21:00:00.000Z",
-                        "promptId": "prompt-4",
-                        "cancelStatus": null
-                      }
-                    }
-                  }
-                },
-                {
-                  "type": "state_patch",
-                  "taskId": "00000000-0000-4000-8001-000000000005",
-                  "seq": 14,
-                  "patch": {
-                    "runtime": {
-                      "streaming": {
-                        "assistant": true,
-                        "thinking": false
-                      }
-                    }
-                  }
-                },
-                {
-                  "type": "message_chunk",
-                  "taskId": "00000000-0000-4000-8001-000000000005",
-                  "text": "Received target removed.",
-                  "epoch": "00000000-0000-4000-8001-000000000002",
-                  "segmentId": 4,
-                  "offset": 0,
-                  "endOffset": 24
-                },
-                {
-                  "type": "state_patch",
-                  "taskId": "00000000-0000-4000-8001-000000000005",
-                  "seq": 15,
-                  "patch": {
-                    "runtime": {
-                      "busy": null
-                    }
-                  }
-                },
-                {
-                  "type": "state_patch",
-                  "taskId": "00000000-0000-4000-8001-000000000005",
-                  "seq": 16,
-                  "patch": {
-                    "runtime": {
-                      "streaming": {
-                        "assistant": false,
-                        "thinking": false
-                      }
-                    }
-                  }
-                },
-                {
-                  "type": "state_patch",
-                  "taskId": "00000000-0000-4000-8001-000000000005",
-                  "seq": 17,
-                  "patch": {
-                    "runtime": {
-                      "busy": {
-                        "kind": "agent",
-                        "since": "2026-09-13T21:00:00.000Z",
-                        "promptId": "prompt-5",
-                        "cancelStatus": null
-                      }
-                    }
-                  }
-                },
-                {
-                  "type": "state_patch",
-                  "taskId": "00000000-0000-4000-8001-000000000005",
-                  "seq": 18,
-                  "patch": {
-                    "runtime": {
-                      "streaming": {
-                        "assistant": true,
-                        "thinking": false
-                      }
-                    }
-                  }
-                },
-                {
-                  "type": "message_chunk",
-                  "taskId": "00000000-0000-4000-8001-000000000005",
-                  "text": "Attempted send after unarchive.",
-                  "epoch": "00000000-0000-4000-8001-000000000002",
-                  "segmentId": 5,
-                  "offset": 0,
-                  "endOffset": 31
-                },
-                {
-                  "type": "state_patch",
-                  "taskId": "00000000-0000-4000-8001-000000000005",
-                  "seq": 19,
-                  "patch": {
-                    "runtime": {
-                      "busy": null
-                    }
-                  }
-                },
-                {
-                  "type": "state_patch",
-                  "taskId": "00000000-0000-4000-8001-000000000005",
-                  "seq": 20,
-                  "patch": {
-                    "runtime": {
-                      "streaming": {
-                        "assistant": false,
-                        "thinking": false
-                      }
-                    }
-                  }
                 }
               ]
             },
@@ -2340,7 +2171,7 @@
                 }
               ]
             ],
-            "reads": 194
+            "reads": 195
           }
         }
       ]
@@ -3011,399 +2842,7 @@
         },
         {
           "name": "hub",
-          "sse": [
-            {
-              "taskId": "00000000-0000-4000-8001-00000000000f",
-              "events": [
-                {
-                  "type": "available_commands_update",
-                  "taskId": "00000000-0000-4000-8001-00000000000f",
-                  "commands": [
-                    {
-                      "name": "context",
-                      "description": "Show context usage"
-                    },
-                    {
-                      "name": "compact",
-                      "description": "Compact conversation",
-                      "input": {
-                        "hint": "focus instructions"
-                      }
-                    }
-                  ],
-                  "epoch": "00000000-0000-4000-8001-000000000004",
-                  "revision": 1
-                },
-                {
-                  "type": "task_created",
-                  "taskId": "00000000-0000-4000-8001-00000000000f",
-                  "agentId": "mock",
-                  "cwd": "/",
-                  "cwdDisplay": "/",
-                  "title": "Archive Parent",
-                  "parentId": "00000000-0000-4000-8001-000000000001",
-                  "parentAgentId": "mock",
-                  "configOptions": [
-                    {
-                      "type": "select",
-                      "id": "model",
-                      "name": "Model",
-                      "category": "model",
-                      "currentValue": "mock-model",
-                      "options": [
-                        {
-                          "value": "mock-model",
-                          "name": "Mock Model"
-                        },
-                        {
-                          "value": "mock-model-2",
-                          "name": "Mock Model 2"
-                        }
-                      ]
-                    },
-                    {
-                      "type": "select",
-                      "id": "mode",
-                      "name": "Mode",
-                      "category": "mode",
-                      "currentValue": "agent",
-                      "options": [
-                        {
-                          "value": "agent",
-                          "name": "Agent"
-                        },
-                        {
-                          "value": "chat#plan",
-                          "name": "Plan"
-                        },
-                        {
-                          "value": "chat#autopilot",
-                          "name": "Autopilot"
-                        }
-                      ]
-                    },
-                    {
-                      "type": "select",
-                      "id": "reasoning_effort",
-                      "name": "Reasoning",
-                      "category": "thought_level",
-                      "currentValue": "medium",
-                      "options": [
-                        {
-                          "value": "low",
-                          "name": "Low"
-                        },
-                        {
-                          "value": "medium",
-                          "name": "Medium"
-                        },
-                        {
-                          "value": "high",
-                          "name": "High"
-                        }
-                      ]
-                    }
-                  ],
-                  "agentCommands": {
-                    "epoch": "00000000-0000-4000-8001-000000000004",
-                    "revision": 1,
-                    "commands": [
-                      {
-                        "name": "context",
-                        "description": "Show context usage"
-                      },
-                      {
-                        "name": "compact",
-                        "description": "Compact conversation",
-                        "input": {
-                          "hint": "focus instructions"
-                        }
-                      }
-                    ]
-                  }
-                },
-                {
-                  "type": "config_option_update",
-                  "taskId": "00000000-0000-4000-8001-00000000000f",
-                  "configOptions": [
-                    {
-                      "type": "select",
-                      "id": "model",
-                      "name": "Model",
-                      "category": "model",
-                      "currentValue": "mock-model",
-                      "options": [
-                        {
-                          "value": "mock-model",
-                          "name": "Mock Model"
-                        },
-                        {
-                          "value": "mock-model-2",
-                          "name": "Mock Model 2"
-                        }
-                      ]
-                    },
-                    {
-                      "type": "select",
-                      "id": "mode",
-                      "name": "Mode",
-                      "category": "mode",
-                      "currentValue": "agent",
-                      "options": [
-                        {
-                          "value": "agent",
-                          "name": "Agent"
-                        },
-                        {
-                          "value": "chat#plan",
-                          "name": "Plan"
-                        },
-                        {
-                          "value": "chat#autopilot",
-                          "name": "Autopilot"
-                        }
-                      ]
-                    },
-                    {
-                      "type": "select",
-                      "id": "reasoning_effort",
-                      "name": "Reasoning",
-                      "category": "thought_level",
-                      "currentValue": "medium",
-                      "options": [
-                        {
-                          "value": "low",
-                          "name": "Low"
-                        },
-                        {
-                          "value": "medium",
-                          "name": "Medium"
-                        },
-                        {
-                          "value": "high",
-                          "name": "High"
-                        }
-                      ]
-                    }
-                  ]
-                },
-                {
-                  "type": "state_patch",
-                  "taskId": "00000000-0000-4000-8001-00000000000f",
-                  "seq": 1,
-                  "patch": {
-                    "runtime": {
-                      "busy": {
-                        "kind": "agent",
-                        "since": "2026-09-13T21:00:00.000Z",
-                        "promptId": "prompt-6",
-                        "cancelStatus": null
-                      }
-                    }
-                  }
-                },
-                {
-                  "type": "state_patch",
-                  "taskId": "00000000-0000-4000-8001-00000000000f",
-                  "seq": 2,
-                  "patch": {
-                    "runtime": {
-                      "streaming": {
-                        "assistant": true,
-                        "thinking": false
-                      }
-                    }
-                  }
-                },
-                {
-                  "type": "message_chunk",
-                  "taskId": "00000000-0000-4000-8001-00000000000f",
-                  "text": "Created archive child.",
-                  "epoch": "00000000-0000-4000-8001-000000000002",
-                  "segmentId": 1,
-                  "offset": 0,
-                  "endOffset": 22
-                },
-                {
-                  "type": "state_patch",
-                  "taskId": "00000000-0000-4000-8001-00000000000f",
-                  "seq": 3,
-                  "patch": {
-                    "runtime": {
-                      "busy": null
-                    }
-                  }
-                },
-                {
-                  "type": "state_patch",
-                  "taskId": "00000000-0000-4000-8001-00000000000f",
-                  "seq": 4,
-                  "patch": {
-                    "runtime": {
-                      "streaming": {
-                        "assistant": false,
-                        "thinking": false
-                      }
-                    }
-                  }
-                },
-                {
-                  "type": "state_patch",
-                  "taskId": "00000000-0000-4000-8001-00000000000f",
-                  "seq": 5,
-                  "patch": {
-                    "runtime": {
-                      "busy": {
-                        "kind": "agent",
-                        "since": "2026-09-13T21:00:00.000Z",
-                        "promptId": "prompt-7",
-                        "cancelStatus": null
-                      }
-                    }
-                  }
-                },
-                {
-                  "type": "state_patch",
-                  "taskId": "00000000-0000-4000-8001-00000000000f",
-                  "seq": 6,
-                  "patch": {
-                    "runtime": {
-                      "streaming": {
-                        "assistant": true,
-                        "thinking": false
-                      }
-                    }
-                  }
-                },
-                {
-                  "type": "message_chunk",
-                  "taskId": "00000000-0000-4000-8001-00000000000f",
-                  "text": "REGRESSION_WAIT: hold-parent-before-archive",
-                  "epoch": "00000000-0000-4000-8001-000000000002",
-                  "segmentId": 2,
-                  "offset": 0,
-                  "endOffset": 43
-                },
-                {
-                  "type": "collaboration_delivery",
-                  "taskId": "00000000-0000-4000-8001-00000000000f",
-                  "messageId": "00000000-0000-4000-8001-000000000013",
-                  "status": "delivered",
-                  "deliveredAt": "2026-09-13T21:00:00.000Z"
-                },
-                {
-                  "type": "state_patch",
-                  "taskId": "00000000-0000-4000-8001-00000000000f",
-                  "seq": 7,
-                  "patch": {
-                    "runtime": {
-                      "busy": {
-                        "kind": "agent",
-                        "since": "2026-09-13T21:00:00.000Z",
-                        "promptId": "prompt-7",
-                        "cancelStatus": "requested"
-                      }
-                    }
-                  }
-                },
-                {
-                  "type": "state_patch",
-                  "taskId": "00000000-0000-4000-8001-00000000000f",
-                  "seq": 8,
-                  "patch": {
-                    "runtime": {
-                      "busy": null
-                    }
-                  }
-                },
-                {
-                  "type": "state_patch",
-                  "taskId": "00000000-0000-4000-8001-00000000000f",
-                  "seq": 9,
-                  "patch": {
-                    "runtime": {
-                      "streaming": {
-                        "assistant": false,
-                        "thinking": false
-                      }
-                    }
-                  }
-                },
-                {
-                  "type": "state_patch",
-                  "taskId": "00000000-0000-4000-8001-00000000000f",
-                  "seq": 10,
-                  "patch": {
-                    "runtime": {
-                      "busy": {
-                        "kind": "agent",
-                        "since": "2026-09-13T21:00:00.000Z",
-                        "promptId": "prompt-8",
-                        "cancelStatus": null
-                      }
-                    }
-                  }
-                },
-                {
-                  "type": "state_patch",
-                  "taskId": "00000000-0000-4000-8001-00000000000f",
-                  "seq": 11,
-                  "patch": {
-                    "runtime": {
-                      "streaming": {
-                        "assistant": true,
-                        "thinking": false
-                      }
-                    }
-                  }
-                },
-                {
-                  "type": "message_chunk",
-                  "taskId": "00000000-0000-4000-8001-00000000000f",
-                  "text": "Archived parent received report.",
-                  "epoch": "00000000-0000-4000-8001-000000000002",
-                  "segmentId": 3,
-                  "offset": 0,
-                  "endOffset": 32
-                },
-                {
-                  "type": "state_patch",
-                  "taskId": "00000000-0000-4000-8001-00000000000f",
-                  "seq": 12,
-                  "patch": {
-                    "runtime": {
-                      "busy": null
-                    }
-                  }
-                },
-                {
-                  "type": "state_patch",
-                  "taskId": "00000000-0000-4000-8001-00000000000f",
-                  "seq": 13,
-                  "patch": {
-                    "runtime": {
-                      "streaming": {
-                        "assistant": false,
-                        "thinking": false
-                      }
-                    }
-                  }
-                }
-              ]
-            },
-            {
-              "taskId": "24a48001-81f7-5f72-bb3f-a88960fc921a",
-              "events": [
-                {
-                  "type": "collaboration_delivery",
-                  "taskId": "24a48001-81f7-5f72-bb3f-a88960fc921a",
-                  "messageId": "00000000-0000-4000-8000-00000000000a",
-                  "status": "delivered",
-                  "deliveredAt": "2026-09-13T21:00:00.000Z"
-                }
-              ]
-            }
-          ],
+          "sse": [],
           "mock": [
             {
               "sessionId": "00000000-0000-4000-8001-000000000003",
@@ -4938,6 +4377,185 @@
           }
         ]
       }
+    }
+  ],
+  "reconnectSse": [
+    {
+      "name": "hub",
+      "events": [
+        {
+          "type": "available_commands_update",
+          "taskId": "00000000-0000-4000-8001-00000000000f",
+          "commands": [
+            {
+              "name": "context",
+              "description": "Show context usage"
+            },
+            {
+              "name": "compact",
+              "description": "Compact conversation",
+              "input": {
+                "hint": "focus instructions"
+              }
+            }
+          ],
+          "epoch": "00000000-0000-4000-8001-000000000004",
+          "revision": 1
+        },
+        {
+          "type": "config_option_update",
+          "taskId": "00000000-0000-4000-8001-00000000000f",
+          "configOptions": [
+            {
+              "type": "select",
+              "id": "model",
+              "name": "Model",
+              "category": "model",
+              "currentValue": "mock-model",
+              "options": [
+                {
+                  "value": "mock-model",
+                  "name": "Mock Model"
+                },
+                {
+                  "value": "mock-model-2",
+                  "name": "Mock Model 2"
+                }
+              ]
+            },
+            {
+              "type": "select",
+              "id": "mode",
+              "name": "Mode",
+              "category": "mode",
+              "currentValue": "agent",
+              "options": [
+                {
+                  "value": "agent",
+                  "name": "Agent"
+                },
+                {
+                  "value": "chat#plan",
+                  "name": "Plan"
+                },
+                {
+                  "value": "chat#autopilot",
+                  "name": "Autopilot"
+                }
+              ]
+            },
+            {
+              "type": "select",
+              "id": "reasoning_effort",
+              "name": "Reasoning",
+              "category": "thought_level",
+              "currentValue": "medium",
+              "options": [
+                {
+                  "value": "low",
+                  "name": "Low"
+                },
+                {
+                  "value": "medium",
+                  "name": "Medium"
+                },
+                {
+                  "value": "high",
+                  "name": "High"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "task_created",
+          "taskId": "00000000-0000-4000-8001-00000000000f",
+          "agentId": "mock",
+          "cwd": "/",
+          "cwdDisplay": "/",
+          "title": "Archive Parent",
+          "parentId": "00000000-0000-4000-8001-000000000001",
+          "parentAgentId": "mock",
+          "configOptions": [
+            {
+              "type": "select",
+              "id": "model",
+              "name": "Model",
+              "category": "model",
+              "currentValue": "mock-model",
+              "options": [
+                {
+                  "value": "mock-model",
+                  "name": "Mock Model"
+                },
+                {
+                  "value": "mock-model-2",
+                  "name": "Mock Model 2"
+                }
+              ]
+            },
+            {
+              "type": "select",
+              "id": "mode",
+              "name": "Mode",
+              "category": "mode",
+              "currentValue": "agent",
+              "options": [
+                {
+                  "value": "agent",
+                  "name": "Agent"
+                },
+                {
+                  "value": "chat#plan",
+                  "name": "Plan"
+                },
+                {
+                  "value": "chat#autopilot",
+                  "name": "Autopilot"
+                }
+              ]
+            },
+            {
+              "type": "select",
+              "id": "reasoning_effort",
+              "name": "Reasoning",
+              "category": "thought_level",
+              "currentValue": "medium",
+              "options": [
+                {
+                  "value": "low",
+                  "name": "Low"
+                },
+                {
+                  "value": "medium",
+                  "name": "Medium"
+                },
+                {
+                  "value": "high",
+                  "name": "High"
+                }
+              ]
+            }
+          ],
+          "agentCommands": {
+            "epoch": "00000000-0000-4000-8001-000000000004",
+            "revision": 1,
+            "commands": [
+              {
+                "name": "context",
+                "description": "Show context usage"
+              },
+              {
+                "name": "compact",
+                "description": "Compact conversation",
+                "input": {
+                  "hint": "focus instructions"
+                }
+              }
+            ]
+          }
+        }
+      ]
     }
   ]
 }

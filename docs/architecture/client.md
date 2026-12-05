@@ -1113,9 +1113,8 @@ means:
 - One physical connection per SharedWorker scope, normally shared by multiple
   tabs; each tab still owns its focus and visibility intent
 - No per-task SSE URL, event-id replay branch, or `Last-Event-ID` framing
-- A `resync` control frame runs the same local disconnect/reconnect recovery as
-  a replaced stream without changing `clientId`, connection UI, visibility,
-  push registration, or the physical SSE transport
+- Continuity recovery uses the normal physical stream close/reconnect path;
+  `tasks` subscribers do not interpret an in-band `resync` frame
 
 ### Optimistic UI + Retry
 

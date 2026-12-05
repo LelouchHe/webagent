@@ -500,8 +500,8 @@ export async function createAddressingNode(
                 retryDelay: options.sseRetryDelay ?? (() => 50),
                 clock: options.sseClock,
                 effects: {
-                  resyncLocalTasks: (taskId) => {
-                    sseManager.emitLocalResync(taskId);
+                  resyncLocalTasks: () => {
+                    sseManager.emitLocalResync();
                   },
                 },
               });

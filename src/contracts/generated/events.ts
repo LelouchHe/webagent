@@ -333,8 +333,8 @@ export const SseErrorFrameSchema = z.strictObject({
 });
 export type SseErrorFrame = z.infer<typeof SseErrorFrameSchema>;
 
-export const SseResyncFrameSchema = z.union([
-  z.strictObject({ type: z.literal("resync"), taskId: z.string().min(1) }),
-  z.strictObject({ type: z.literal("resync"), root: z.string().min(1) }),
-]);
+export const SseResyncFrameSchema = z.strictObject({
+  type: z.literal("resync"),
+  root: z.string().min(1),
+});
 export type SseResyncFrame = z.infer<typeof SseResyncFrameSchema>;

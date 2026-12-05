@@ -110,11 +110,11 @@ async function startBareStreamServer(opts?: {
 }
 
 describe("14a one-stream server acceptance (1, 2, 3, 4, 9)", () => {
-  it("resync contract requires exactly one taskId or root address", () => {
+  it("resync contract only accepts the linked-tasks root address", () => {
     assert.equal(
       SseResyncFrameSchema.safeParse({ type: "resync", taskId: "task" })
         .success,
-      true,
+      false,
     );
     assert.equal(
       SseResyncFrameSchema.safeParse({ type: "resync", root: "root" }).success,
@@ -125,11 +125,8 @@ describe("14a one-stream server acceptance (1, 2, 3, 4, 9)", () => {
       false,
     );
     assert.equal(
-      SseResyncFrameSchema.safeParse({
-        type: "resync",
-        taskId: "task",
-        root: "root",
-      }).success,
+      SseResyncFrameSchema.safeParse({ type: "resync", taskId: "task" })
+        .success,
       false,
     );
   });
@@ -304,6 +301,9 @@ describe("14a one-stream server acceptance (1, 2, 3, 4, 9)", () => {
       // Validate handshake + heartbeat + feed entry + message_chunk + resync against strict schemas
       SseConnectedFrameSchema.parse(JSON.parse(tasksFrames[0].data!));
       SseConnectedFrameSchema.parse(JSON.parse(linkedFrames[0].data!));
+      const tasksFramesClientId = (
+        JSON.parse(tasksFrames[0].data!) as { clientId: string }
+      ).clientId;
       assert.equal(tasksFrames[1].event, "heartbeat");
 
       const row = srv.store.saveEvent(
@@ -334,9 +334,11 @@ describe("14a one-stream server acceptance (1, 2, 3, 4, 9)", () => {
       srv.sseManager.emitResync(extTask.id);
 
       await waitUntil(
-        () =>
-          tasksFrames.some((f) => f.data?.includes('"type":"resync"')) &&
-          linkedFrames.some((f) => f.data?.includes('"type":"resync"')),
+        () => linkedFrames.some((f) => f.data?.includes('"type":"resync"')),
+        2_000,
+      );
+      await waitUntil(
+        () => !srv.sseManager.clients.has(tasksFramesClientId),
         2_000,
       );
       tasksController.abort();
@@ -351,7 +353,10 @@ describe("14a one-stream server acceptance (1, 2, 3, 4, 9)", () => {
       SseMessageChunkFrameSchema.parse(
         taskData.find((d) => d.type === "message_chunk"),
       );
-      SseResyncFrameSchema.parse(taskData.find((d) => d.type === "resync"));
+      assert.equal(
+        taskData.some((d) => d.type === "resync"),
+        false,
+      );
 
       // Validate linked-tasks frames: strip sibling `root`, then validate against strict schemas
       const linkedData = linkedFrames

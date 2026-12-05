@@ -254,8 +254,8 @@ const hostRegistry = new HostRegistry(config.hosts, {
         pushed: (position) => {
           pusher.handedOffPosition(position);
         },
-        resyncLocalTasks: (taskId) => {
-          sseManager.emitLocalResync(taskId);
+        resyncLocalTasks: () => {
+          sseManager.emitLocalResync();
         },
       },
     });

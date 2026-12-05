@@ -261,9 +261,10 @@ revocation checks, and writes for all three sources.
   The server writes `connected` before subscribing so a single quiet backlog
   entry cannot be missed.
 - **`resync`:** means persisted continuity was lost for a subtree. A browser
-  refreshes the task-list baseline and catches up every open feed on the same
-  connections; a hub rewrites `root` through the local parent and emits the
-  same signal upward. Reconnection never disconnects downstream subscribers.
+  receives no in-band `resync` frame for `source=tasks`: the server closes its
+  stream so the existing EOF path performs normal physical reconnect recovery.
+  A `linked-tasks` peer receives `{type:"resync", root}` and rewrites `root`
+  through its local parent edge.
 - **Heartbeat and cleanup:** all sources share one named heartbeat timer. It
   refreshes liveness, checks the credential hash, and closes revoked
   connections. Closing or write failure removes the SSE client and unsubscribes

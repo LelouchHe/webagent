@@ -699,37 +699,19 @@
       }
     },
     "SseResyncFrame": {
-      "description": "source=tasks uses taskId; source=linked-tasks uses root. Exactly one address is present.",
-      "oneOf": [
-        {
-          "type": "object",
-          "additionalProperties": false,
-          "required": ["type", "taskId"],
-          "properties": {
-            "type": {
-              "const": "resync"
-            },
-            "taskId": {
-              "type": "string",
-              "minLength": 1
-            }
-          }
+      "description": "Only source=linked-tasks emits resync; root names the delegated subtree mount point.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "root"],
+      "properties": {
+        "type": {
+          "const": "resync"
         },
-        {
-          "type": "object",
-          "additionalProperties": false,
-          "required": ["type", "root"],
-          "properties": {
-            "type": {
-              "const": "resync"
-            },
-            "root": {
-              "type": "string",
-              "minLength": 1
-            }
-          }
+        "root": {
+          "type": "string",
+          "minLength": 1
         }
-      ]
+      }
     }
   }
 }

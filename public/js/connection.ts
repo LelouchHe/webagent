@@ -5,18 +5,25 @@
 
 import {
   state,
+  setBusy,
   getHashTaskId,
   requestBootstrapTask,
   resetTaskUI,
   onTaskReset,
   setConnectionStatus,
+  clearCancelTimer,
   applyAgentDirectory,
   applySnapshot,
   updateInboxCount,
   beginConnectionEpoch,
   type TaskSnapshot,
 } from "./state.ts";
-import { addSystem, scrollToBottom } from "./render.ts";
+import {
+  addSystem,
+  discardAssistantPreview,
+  discardThinkingPreview,
+  scrollToBottom,
+} from "./render.ts";
 import {
   handleEvent,
   applyPersistedEvent,
@@ -24,7 +31,9 @@ import {
   loadHistory,
   fallbackToNextTask,
   reconcileReplayedPendingTools,
+  discardInFlightReplays,
   markReplayCompletion,
+  previewReconciler,
   setTaskFocusNotifier,
   setStatePatchGapRecovery,
   setRouteAnnouncer,
@@ -36,15 +45,13 @@ import {
   onStoredTokenChange,
 } from "./auth-fetch.ts";
 import {
+  beginTaskTopologyGeneration,
   loadStartupTaskList,
   loadTaskList,
-  rehydrateViewedTask,
   refreshTaskListBaseline,
   setViewedTaskArchived,
 } from "./task-topology.ts";
 import { handleHubControlEvent } from "./persisted-event.ts";
-import { runConnectionRecovery } from "./connection-recovery.ts";
-import { cleanupConnectionRecoveryState } from "./connection-cleanup.ts";
 import { applyConnectedLogLevel, log } from "./log.ts";
 import type { AgentEvent, TaskDetail } from "../../src/types.ts";
 import {
@@ -414,20 +421,8 @@ setRouteAnnouncer((taskId) => {
 
 setStatePatchGapRecovery(() => triggerCatchUp());
 
-export function handleControlEvent(raw: Record<string, unknown>): void {
-  if (raw.type !== "resync") {
-    handleHubControlEvent(raw, handleEvent);
-    return;
-  }
-  recoverLocalConnection();
-}
-
-function resetPhysicalConsumer(): void {
-  watchDualGateFired = false;
-  physicalConnectionGen += 1;
-  activeConsumer?.stop();
-  activeConsumer = null;
-  watchHooks = null;
+function handleControlEvent(raw: Record<string, unknown>): void {
+  handleHubControlEvent(raw, handleEvent);
 }
 
 function handleHubConnected(
@@ -439,7 +434,14 @@ function handleHubConnected(
   hubClientId = msg.clientId;
   hubAuthGen = msg.authGen;
   state.clientId = msg.clientId;
-  if (clientChanged) resetPhysicalConsumer();
+  if (clientChanged) {
+    // Each newly registered server clientId owns a fresh watch/recovery attempt.
+    physicalConnectionGen += 1;
+    watchDualGateFired = false;
+    activeConsumer?.stop();
+    activeConsumer = null;
+    watchHooks = null;
+  }
   applyConnectedLogLevel(msg.debugLevel);
   updateInboxCount(msg.pendingCount);
   if (msg.clientId !== prevClientId) {
@@ -448,70 +450,52 @@ function handleHubConnected(
   void refreshTaskListBaseline().catch(() => {});
   if (!initializedOnce) initializedOnce = true;
   setConnectionStatus("connected", "connected");
-  resumeAfterRecovery(true, clientChanged, false);
-}
-
-const resumeAfterRecovery = (
-  v: boolean,
-  r: boolean,
-  restart: boolean,
-): void => {
-  runConnectionRecovery({
-    resumeNavigation: disconnectedDuringPendingNav,
-    pendingTaskId: state.pendingNavigationTaskId,
-    activeTaskId: activeConsumerTaskId,
-    taskId: state.taskId,
-    hasConsumer: activeConsumer !== null,
-    sendVisibility: v,
-    forceRestart: r,
-    navigate: async (taskId) => {
-      const epoch = state.connectionEpoch;
-      const generation = state.taskSwitchGen;
-      await resumeAndLoad(taskId, false, generation, epoch);
-      if (
-        epoch === state.connectionEpoch &&
-        generation === state.taskSwitchGen
-      ) {
-        await processStartupMessageIntent();
-      }
-    },
-    visibility: sendVisibility,
-    start: (taskId) => {
-      startTaskFeedConsumer(taskId, {
+  // R3: If a physical disconnect interrupted an initial navigation before
+  // state.taskId was activated, resume that pending navigation now.
+  const resumeInterruptedNav = disconnectedDuringPendingNav;
+  disconnectedDuringPendingNav = false;
+  if (
+    resumeInterruptedNav &&
+    state.taskId === null &&
+    state.pendingNavigationTaskId !== null
+  ) {
+    const pendingId = state.pendingNavigationTaskId;
+    void resumeAndLoad(
+      pendingId,
+      false,
+      state.taskSwitchGen,
+      state.connectionEpoch,
+    );
+    return;
+  }
+  const resumeTaskId = activeConsumerTaskId ?? state.taskId;
+  if (resumeTaskId && state.taskId === resumeTaskId) {
+    sendVisibility();
+    if (!activeConsumer || clientChanged) {
+      startTaskFeedConsumer(resumeTaskId, {
         needTailLoad: false,
         forceRestart: true,
       });
-    },
-    gate: () => {
+    } else {
       watchDualGateFired = false;
       maybeFireDualGate();
-    },
-    beforeStart: restart
-      ? (taskId) => {
-          void rehydrateViewedTask(taskId, () => state.taskId === taskId);
-        }
-      : undefined,
-  });
-  disconnectedDuringPendingNav = false;
-  if (
-    restart &&
-    activeConsumerTaskId === null &&
-    state.taskId === null &&
-    state.pendingNavigationTaskId === null
-  ) {
-    void initializeTaskAndIntent(state.connectionEpoch);
+    }
   }
-};
+}
 
 function handleHubDisconnected(): void {
   hubConnected = false;
   hubClientId = null;
+  watchDualGateFired = false;
+  physicalConnectionGen += 1;
   disconnectedDuringPendingNav =
     state.taskId === null && state.pendingNavigationTaskId !== null;
-  resetPhysicalConsumer();
+  const savedTaskId = activeConsumerTaskId;
+  activeConsumer?.stop();
+  activeConsumer = null;
+  watchHooks = null;
+  activeConsumerTaskId = savedTaskId;
   cleanup();
-  setConnectionStatus("disconnected", "disconnected");
-  state.clientId = null;
 }
 
 function handleHubAuthInvalid(
@@ -829,16 +813,28 @@ async function resumeAndLoad(
 }
 
 function cleanup(): void {
-  cleanupConnectionRecoveryState();
-}
-
-function recoverLocalConnection(): void {
-  disconnectedDuringPendingNav =
-    !state.taskId && Boolean(state.pendingNavigationTaskId);
-  resetPhysicalConsumer();
-  cleanup();
-  void refreshTaskListBaseline().catch(() => undefined);
-  resumeAfterRecovery(false, true, true);
+  beginConnectionEpoch();
+  beginTaskTopologyGeneration();
+  discardInFlightReplays();
+  setConnectionStatus("disconnected", "disconnected");
+  state.clientId = null;
+  // Discard unsealed preview DOM on disconnect without creating duplicate transcript rows.
+  previewReconciler.clearActive();
+  discardThinkingPreview();
+  discardAssistantPreview();
+  if (state.currentBashEl) {
+    // Keep the rendered command block addressable across disconnect so
+    // bash_result on recovery fills canonical output & exit status.
+    state.currentBashEl.dataset.bashDisconnected = "1";
+  }
+  state.pendingToolCallIds.clear();
+  state.pendingPermissionRequestIds.clear();
+  state.pendingPromptDone = false;
+  state.turnEnded = false;
+  state.currentPromptId = null;
+  state.lastStateSeq = 0;
+  clearCancelTimer();
+  setBusy(false);
 }
 
 document.addEventListener("visibilitychange", () => {
@@ -859,8 +855,12 @@ window.addEventListener("pagehide", () => {
   // connected + focus_ack (even if the 5s grace elapsed and SSE tore down).
   hubConnected = false;
   hubClientId = null;
+  watchDualGateFired = false;
+  physicalConnectionGen += 1;
   const savedTaskId = activeConsumerTaskId;
-  resetPhysicalConsumer();
+  activeConsumer?.stop();
+  activeConsumer = null;
+  watchHooks = null;
   activeConsumerTaskId = savedTaskId;
   sendToHub({ type: "bye" });
   postFallbackClearVisibilityBeacon(fallbackHub);

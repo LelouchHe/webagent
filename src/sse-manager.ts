@@ -266,7 +266,8 @@ export class SseManager {
 
     let encoded: readonly string[] | null = null;
     const frames = (): readonly string[] => (encoded ??= encode());
-    const linkedFrames = new Map<string, readonly string[]>();
+    let linkedRoot: string | null = null;
+    let linkedFrames: readonly string[] | null = null;
     for (const client of snapshot) {
       if (client.res.writableEnded || client.source === "link") continue;
       if (client.source === "tasks") {
@@ -274,13 +275,16 @@ export class SseManager {
           this.writeFrame(client, `data: ${data}\n\n`);
         continue;
       }
-      const linkedRoot = resolveRoot();
-      if (!linkedRoot || client.tokenName !== linkedRoot.remoteHost) continue;
-      const withRoots =
-        linkedFrames.get(linkedRoot.root) ??
-        frames().map((data) => withRootField(data, linkedRoot.root));
-      linkedFrames.set(linkedRoot.root, withRoots);
-      for (const data of withRoots)
+      const resolvedRoot = resolveRoot();
+      if (!resolvedRoot || client.tokenName !== resolvedRoot.remoteHost)
+        continue;
+      if (linkedRoot !== resolvedRoot.root || linkedFrames === null) {
+        linkedRoot = resolvedRoot.root;
+        linkedFrames = frames().map((data) =>
+          withRootField(data, resolvedRoot.root),
+        );
+      }
+      for (const data of linkedFrames)
         this.writeFrame(client, `data: ${data}\n\n`);
     }
   }
@@ -334,12 +338,8 @@ export class SseManager {
     );
   }
 
-  /**
-   * Emit `resync` for one or more local parent task IDs to both `tasks`
-   * subscribers (`{type:"resync", taskId}`) and matching `linked-tasks`
-   * subscribers (`{type:"resync", root}`), coalesced per mount point within
-   * this batch.
-   */
+  /** Notify linked peers and force local browser consumers through physical
+   * reconnect recovery. */
   emitResync(taskIds: string | readonly string[]): void {
     const uniqueTaskIds = new Set(
       typeof taskIds === "string" ? [taskIds] : taskIds,
@@ -348,23 +348,17 @@ export class SseManager {
     const snapshot = [...this.clients.values()];
     if (snapshot.length === 0) return;
 
-    let tasksFrames: string[] | null = null;
     let rootsByHost: Map<string, Set<string>> | null = null;
 
     for (const client of snapshot) {
       if (client.res.writableEnded || client.source === "link") continue;
       if (client.source === "tasks") {
-        if (!tasksFrames) {
-          tasksFrames = [];
-          for (const taskId of uniqueTaskIds) {
-            tasksFrames.push(
-              `data: ${JSON.stringify({ type: "resync", taskId })}\n\n`,
-            );
-          }
+        try {
+          client.res.end();
+        } catch {
+          // The close listener owns teardown for an already-dead socket.
         }
-        for (const frame of tasksFrames) {
-          this.writeFrame(client, frame);
-        }
+        this.remove(client.id, "resync");
         continue;
       }
       if (!client.tokenName) continue;
@@ -392,17 +386,18 @@ export class SseManager {
     }
   }
 
-  /**
-   * Emit `resync` to local `tasks` subscribers only (used when hub applies
-   * list-affecting link facts such as `child_title` or `child_left`).
-   */
-  emitLocalResync(taskId: string): void {
+  /** Force local task subscribers to recover after a list-affecting link fact. */
+  emitLocalResync(): void {
     const snapshot = [...this.clients.values()];
     if (snapshot.length === 0) return;
-    const frame = `data: ${JSON.stringify({ type: "resync", taskId })}\n\n`;
     for (const client of snapshot) {
       if (client.res.writableEnded || client.source !== "tasks") continue;
-      this.writeFrame(client, frame);
+      try {
+        client.res.end();
+      } catch {
+        // The close listener owns teardown for an already-dead socket.
+      }
+      this.remove(client.id, "resync");
     }
   }
 

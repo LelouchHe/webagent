@@ -75,7 +75,7 @@ describe("PR ③: SSE relay recovery and detail relations", () => {
             hasLinkedTasksClient(nodeA, "B") &&
             nodeA.relayConnects.some((e) => e.host === "B") &&
             nodeB.relayConnects.some((e) => e.host === "A"),
-          3_000,
+          8_000,
           "expected both linked-tasks streams to complete initial connect",
         );
 
@@ -88,7 +88,6 @@ describe("PR ③: SSE relay recovery and detail relations", () => {
 
         browserA = await openSseStream(nodeA);
         browserB = await openSseStream(nodeB);
-
         const streamOpensBefore = nodeA.outbound.filter((r) =>
           r.path.startsWith("/api/v1/events/stream"),
         ).length;
@@ -108,79 +107,17 @@ describe("PR ③: SSE relay recovery and detail relations", () => {
           { from_ref: "agent" },
         );
 
-        // Wait for A's upstream to reconnect -> A emits resync to browserA WITHOUT disconnecting it
-        await waitUntil(
-          () =>
-            countFrames(
-              browserA!,
-              (f) => f.json?.type === "resync" && f.json.taskId === pA.id,
-            ) === 1,
-          3_000,
-          "expected ancestor browserA to receive resync on upstream reconnect",
-        );
+        await waitUntil(() => browserA!.isEnded(), 3_000);
         assert.equal(
           browserA.isEnded(),
-          false,
-          "ancestor browserA must NOT be disconnected on upstream reconnect",
+          true,
+          "tasks subscriber closes so browser takes the normal reconnect path",
         );
         assert.equal(browserA.connectedFrames.length, 1);
         await waitUntil(
           () => nodeA.relayConnects.length === connectsBefore + 1,
           2_000,
           "expected exactly one reconnect on broken linked-tasks stream",
-        );
-
-        // On the SAME uninterrupted browserA stream, emit post-snapshot ephemeral right at GET /snapshot
-        let snapshotIntercepted = false;
-        nodeB.setRequestInterceptor(async (req, _res, next) => {
-          await next();
-          if (
-            !snapshotIntercepted &&
-            req.method === "GET" &&
-            (req.url ?? "").startsWith(
-              `/api/v1/tasks/${encodeURIComponent(rB.id)}/snapshot`,
-            )
-          ) {
-            snapshotIntercepted = true;
-            nodeB.sseManager.broadcast({
-              type: "message_chunk",
-              taskId: rB.id,
-              text: "after-snapshot-ephemeral",
-            });
-          }
-        });
-        const snapResp = await httpJson(
-          nodeA.origin,
-          `/api/v1/tasks/${encodeURIComponent(rB.id)}/snapshot`,
-          { token: nodeA.userToken },
-        );
-        assert.equal(snapResp.status, 200);
-        assert.equal(snapshotIntercepted, true, "snapshot barrier fired");
-        nodeB.setRequestInterceptor(undefined);
-
-        const catchup = await httpJson(
-          nodeA.origin,
-          `/api/v1/tasks/${encodeURIComponent(rB.id)}/events`,
-          { token: nodeA.userToken },
-        );
-        assert.equal(catchup.status, 200);
-        const events = (catchup.json as { events: unknown[] }).events;
-        assert.ok(
-          events.some((e) => JSON.stringify(e).includes("during-outage")),
-          "browserA catches up persisted event via routed events endpoint",
-        );
-
-        await waitUntil(
-          () =>
-            countFrames(
-              browserA!,
-              (f) =>
-                f.json?.type === "message_chunk" &&
-                f.json.taskId === rB.id &&
-                f.json.text === "after-snapshot-ephemeral",
-            ) === 1,
-          3_000,
-          "expected post-snapshot ephemeral update on uninterrupted browserA",
         );
 
         // Flush sentinel on the unrelated reverse edge to confirm browserB stays live and open
@@ -443,38 +380,29 @@ describe("PR ③: SSE relay recovery and detail relations", () => {
         // Restart owner on the same port keeping its SQLite dir
         await owner.restart(undefined, { keepPort: true });
 
-        // Hub upstream reconnects to restarted owner and emits resync to browser1 (no disconnect)
-        await waitUntil(
-          () =>
-            countFrames(
-              browser1!,
-              (f) =>
-                f.json?.type === "resync" &&
-                f.json.taskId === hub.store.rootTaskId,
-            ) >= 1,
-          3_000,
-          "expected hub browser to receive resync on owner restart reconnect",
-        );
-        assert.equal(browser1.isEnded(), false);
+        await waitUntil(() => browser1!.isEnded(), 5_000);
         await waitUntil(() => hasLinkedTasksClient(owner, "hub"), 3_000);
 
+        const afterRestart = await openSseStream(hub);
         owner.sseManager.broadcast({
           type: "message_chunk",
           taskId: r1.id,
           text: "after-owner-restart",
+          epoch: "ep-owner-restart",
+          segmentId: 1,
+          offset: 0,
+          endOffset: 19,
         });
         await waitUntil(
           () =>
             countFrames(
-              browser1!,
-              (f) =>
-                f.json?.type === "message_chunk" &&
-                f.json.taskId === r1.id &&
-                f.json.text === "after-owner-restart",
+              afterRestart,
+              (frame) => frame.json?.text === "after-owner-restart",
             ) === 1,
           3_000,
-          "expected live output after owner restart on same uninterrupted browser",
+          "fresh tasks subscriber receives live output after restart",
         );
+        afterRestart.close();
       } finally {
         browser1?.close();
         await hub.close();

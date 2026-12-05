@@ -174,27 +174,47 @@ time. An entry without a "closing condition" is a wish, not an issue.
   to contract-12.
 - **A frame emitted before the hub records a new child edge has no live route.**
   The owner can commit and emit the frame before the create response lets the
-  hub persist its direct-child relation. Ephemeral loss is possible only in
-  that window; once the edge exists, its next `linked-tasks` connect receives
-  `resync`, and a reopened task uses the normal snapshot to cover durable state.
-  *Closing:* accepted fourth-version window; if a real workflow needs edge
+  hub persist its direct-child relation. A reopened task uses the normal
+  snapshot to cover durable state. Once the hub receives the upstream
+  `linked-tasks` handshake, it emits `resync` downstream for the established
+  relation. *Closing:* accepted fourth-version window; if a real workflow needs edge
   reservation before owner output, revisit create ordering.
-- **A `resync` re-runs full reconnect recovery for the current browser view.**
-  It refreshes the task-list baseline and restarts the current feed consumer
-  even when only one subtree changed, favoring the established recovery path
-  over precise routing. *Closing:* add per-task filtering only if measured
-  recovery load becomes material.
+- **A local `resync` closes every browser `tasks` stream.** It refreshes all
+  browser views through the established physical reconnect path even when only
+  one subtree changed. An in-flight `/new`, `+`, or `/clear` can be invalidated
+  by that real disconnect (the same behavior as a normal upstream reconnect,
+  explicit rename, or remote-child departure). *Closing:* add per-task
+  filtering only if measured reconnect load becomes material.
+- **A reconnect can invalidate an in-flight browser write.** A real disconnect
+  caused by upstream reconnect, explicit rename, or a remote child departure
+  advances the connection epoch, so an in-flight `/new`, `+`, or `/clear`
+  command may be treated as abandoned. *Closing:* separate command lifetime
+  from physical connection lifetime only if real workflows show this legacy
+  behavior loses committed work.
+- **Physical reconnect can leave presentation or tail state stale.** The
+  pre-14a reconnect path may retain a prior active-task title/cwd after their
+  last live update, or append a duplicate tail when a navigation's history read
+  was interrupted after rendering but before detail activation. A disconnect
+  during cold task selection can also cancel that selection and leave the tab
+  without an active task. Local `resync` reaches these ordinary EOF behaviors
+  more often because it closes every browser `tasks` stream. *Closing:* improve
+  ordinary disconnect recovery if real usage shows these stale, empty, or
+  duplicate UI states are material.
+- **Multiple delegated roots can emit several `resync` frames on one upstream
+  handshake.** Each tab currently runs its own reconnect-style recovery for
+  every signal; no cross-signal or cross-tab coalescing is implemented.
+  *Closing:* measure load in a workload with many delegated roots before
+  choosing a coalescing primitive.
 - **The SSE handshake and agent state both use the name `connected`.** The
   handshake has `clientId`; agent `connected` frames have `agent`. The
   `linked-tasks` stream never carries instance frames, so peer classification
   remains stable. *Closing:* rename only if a future caller needs a distinct
   event name.
-- **A failed task-list GET consumes the corresponding `resync` signal.** Feed
-  recovery remains queued independently, but a healthy SSE plus a failing GET
-  to the browser's own instance indicates a separate local server failure; the
-  signal is not retained for retry. *Closing:* add an at-least-on-success
-  obligation only if real traces show healthy SSE with transient list GET
-  failures.
+- **A failed task-list GET after a reconnect leaves the view on its prior
+  baseline.** The stream may reconnect while the local list read still fails;
+  the client does not retain a separate at-least-on-success obligation beyond
+  its normal reconnect/list behavior. *Closing:* add explicit retry only if
+  real traces show healthy SSE with transient local list GET failures.
 - **Reconnect reference marks are based only on the local task list.** A task
   not covered by that list — including a deeper remote descendant or a
   round-trip external-parent task such as Z — has its `@` reference marked

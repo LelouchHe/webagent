@@ -270,9 +270,7 @@ interface RefState {
 
 function deriveState(ref: RegisteredRef): RefState {
   if (live === null) return { state: "unknown", currentTitle: null };
-  if (!live.has(ref.taskId)) {
-    return { state: "exited", currentTitle: null };
-  }
+  if (!live.has(ref.taskId)) return { state: "exited", currentTitle: null };
   const currentTitle = live.get(ref.taskId) ?? null;
   // A listed task without a title cannot prove the recorded name is current,
   // so it is left alone instead of being called renamed.

@@ -3461,121 +3461,6 @@
                   "messageId": "00000000-0000-4000-8001-000000000015",
                   "status": "delivered",
                   "deliveredAt": "2026-09-13T21:00:00.000Z"
-                },
-                {
-                  "type": "resync",
-                  "taskId": "00000000-0000-4000-8001-00000000000d"
-                },
-                {
-                  "type": "state_patch",
-                  "taskId": "00000000-0000-4000-8001-00000000000d",
-                  "seq": 14,
-                  "patch": {
-                    "runtime": {
-                      "streaming": {
-                        "assistant": true,
-                        "thinking": false
-                      }
-                    }
-                  }
-                },
-                {
-                  "type": "message_chunk",
-                  "taskId": "00000000-0000-4000-8001-00000000000d",
-                  "text": "Noted ordinary message.",
-                  "epoch": "00000000-0000-4000-8001-000000000002",
-                  "segmentId": 4,
-                  "offset": 0,
-                  "endOffset": 23
-                },
-                {
-                  "type": "state_patch",
-                  "taskId": "00000000-0000-4000-8001-00000000000d",
-                  "seq": 15,
-                  "patch": {
-                    "runtime": {
-                      "busy": null
-                    }
-                  }
-                },
-                {
-                  "type": "state_patch",
-                  "taskId": "00000000-0000-4000-8001-00000000000d",
-                  "seq": 16,
-                  "patch": {
-                    "runtime": {
-                      "streaming": {
-                        "assistant": false,
-                        "thinking": false
-                      }
-                    }
-                  }
-                },
-                {
-                  "type": "state_patch",
-                  "taskId": "00000000-0000-4000-8001-00000000000d",
-                  "seq": 17,
-                  "patch": {
-                    "runtime": {
-                      "busy": {
-                        "kind": "agent",
-                        "since": "2026-09-13T21:00:00.000Z",
-                        "promptId": "prompt-7",
-                        "cancelStatus": null
-                      }
-                    }
-                  }
-                },
-                {
-                  "type": "state_patch",
-                  "taskId": "00000000-0000-4000-8001-00000000000d",
-                  "seq": 18,
-                  "patch": {
-                    "runtime": {
-                      "streaming": {
-                        "assistant": true,
-                        "thinking": false
-                      }
-                    }
-                  }
-                },
-                {
-                  "type": "message_chunk",
-                  "taskId": "00000000-0000-4000-8001-00000000000d",
-                  "text": "Noted target removed.",
-                  "epoch": "00000000-0000-4000-8001-000000000002",
-                  "segmentId": 5,
-                  "offset": 0,
-                  "endOffset": 21
-                },
-                {
-                  "type": "state_patch",
-                  "taskId": "00000000-0000-4000-8001-00000000000d",
-                  "seq": 19,
-                  "patch": {
-                    "runtime": {
-                      "busy": null
-                    }
-                  }
-                },
-                {
-                  "type": "state_patch",
-                  "taskId": "00000000-0000-4000-8001-00000000000d",
-                  "seq": 20,
-                  "patch": {
-                    "runtime": {
-                      "streaming": {
-                        "assistant": false,
-                        "thinking": false
-                      }
-                    }
-                  }
-                },
-                {
-                  "type": "task_deleted",
-                  "taskId": "00000000-0000-4000-8001-00000000000d",
-                  "agentId": "mock",
-                  "parentId": "00000000-0000-4000-8001-000000000001"
                 }
               ]
             },
@@ -4663,7 +4548,7 @@
                 }
               ]
             ],
-            "reads": 257
+            "reads": 258
           }
         }
       ]
@@ -5610,523 +5495,7 @@
         },
         {
           "name": "hub",
-          "sse": [
-            {
-              "taskId": "00000000-0000-4000-8001-00000000001d",
-              "events": [
-                {
-                  "type": "available_commands_update",
-                  "taskId": "00000000-0000-4000-8001-00000000001d",
-                  "commands": [
-                    {
-                      "name": "context",
-                      "description": "Show context usage"
-                    },
-                    {
-                      "name": "compact",
-                      "description": "Compact conversation",
-                      "input": {
-                        "hint": "focus instructions"
-                      }
-                    }
-                  ],
-                  "epoch": "00000000-0000-4000-8001-000000000004",
-                  "revision": 1
-                },
-                {
-                  "type": "task_created",
-                  "taskId": "00000000-0000-4000-8001-00000000001d",
-                  "agentId": "mock",
-                  "cwd": "/",
-                  "cwdDisplay": "/",
-                  "title": "Recurse Parent",
-                  "parentId": "00000000-0000-4000-8001-000000000001",
-                  "parentAgentId": "mock",
-                  "configOptions": [
-                    {
-                      "type": "select",
-                      "id": "model",
-                      "name": "Model",
-                      "category": "model",
-                      "currentValue": "mock-model",
-                      "options": [
-                        {
-                          "value": "mock-model",
-                          "name": "Mock Model"
-                        },
-                        {
-                          "value": "mock-model-2",
-                          "name": "Mock Model 2"
-                        }
-                      ]
-                    },
-                    {
-                      "type": "select",
-                      "id": "mode",
-                      "name": "Mode",
-                      "category": "mode",
-                      "currentValue": "agent",
-                      "options": [
-                        {
-                          "value": "agent",
-                          "name": "Agent"
-                        },
-                        {
-                          "value": "chat#plan",
-                          "name": "Plan"
-                        },
-                        {
-                          "value": "chat#autopilot",
-                          "name": "Autopilot"
-                        }
-                      ]
-                    },
-                    {
-                      "type": "select",
-                      "id": "reasoning_effort",
-                      "name": "Reasoning",
-                      "category": "thought_level",
-                      "currentValue": "medium",
-                      "options": [
-                        {
-                          "value": "low",
-                          "name": "Low"
-                        },
-                        {
-                          "value": "medium",
-                          "name": "Medium"
-                        },
-                        {
-                          "value": "high",
-                          "name": "High"
-                        }
-                      ]
-                    }
-                  ],
-                  "agentCommands": {
-                    "epoch": "00000000-0000-4000-8001-000000000004",
-                    "revision": 1,
-                    "commands": [
-                      {
-                        "name": "context",
-                        "description": "Show context usage"
-                      },
-                      {
-                        "name": "compact",
-                        "description": "Compact conversation",
-                        "input": {
-                          "hint": "focus instructions"
-                        }
-                      }
-                    ]
-                  }
-                },
-                {
-                  "type": "config_option_update",
-                  "taskId": "00000000-0000-4000-8001-00000000001d",
-                  "configOptions": [
-                    {
-                      "type": "select",
-                      "id": "model",
-                      "name": "Model",
-                      "category": "model",
-                      "currentValue": "mock-model",
-                      "options": [
-                        {
-                          "value": "mock-model",
-                          "name": "Mock Model"
-                        },
-                        {
-                          "value": "mock-model-2",
-                          "name": "Mock Model 2"
-                        }
-                      ]
-                    },
-                    {
-                      "type": "select",
-                      "id": "mode",
-                      "name": "Mode",
-                      "category": "mode",
-                      "currentValue": "agent",
-                      "options": [
-                        {
-                          "value": "agent",
-                          "name": "Agent"
-                        },
-                        {
-                          "value": "chat#plan",
-                          "name": "Plan"
-                        },
-                        {
-                          "value": "chat#autopilot",
-                          "name": "Autopilot"
-                        }
-                      ]
-                    },
-                    {
-                      "type": "select",
-                      "id": "reasoning_effort",
-                      "name": "Reasoning",
-                      "category": "thought_level",
-                      "currentValue": "medium",
-                      "options": [
-                        {
-                          "value": "low",
-                          "name": "Low"
-                        },
-                        {
-                          "value": "medium",
-                          "name": "Medium"
-                        },
-                        {
-                          "value": "high",
-                          "name": "High"
-                        }
-                      ]
-                    }
-                  ]
-                },
-                {
-                  "type": "state_patch",
-                  "taskId": "00000000-0000-4000-8001-00000000001d",
-                  "seq": 1,
-                  "patch": {
-                    "runtime": {
-                      "busy": {
-                        "kind": "agent",
-                        "since": "2026-09-13T21:00:00.000Z",
-                        "promptId": "prompt-8",
-                        "cancelStatus": null
-                      }
-                    }
-                  }
-                },
-                {
-                  "type": "state_patch",
-                  "taskId": "00000000-0000-4000-8001-00000000001d",
-                  "seq": 2,
-                  "patch": {
-                    "runtime": {
-                      "streaming": {
-                        "assistant": true,
-                        "thinking": false
-                      }
-                    }
-                  }
-                },
-                {
-                  "type": "message_chunk",
-                  "taskId": "00000000-0000-4000-8001-00000000001d",
-                  "text": "Created hop middle.",
-                  "epoch": "00000000-0000-4000-8001-000000000002",
-                  "segmentId": 1,
-                  "offset": 0,
-                  "endOffset": 19
-                },
-                {
-                  "type": "state_patch",
-                  "taskId": "00000000-0000-4000-8001-00000000001d",
-                  "seq": 3,
-                  "patch": {
-                    "runtime": {
-                      "busy": null
-                    }
-                  }
-                },
-                {
-                  "type": "state_patch",
-                  "taskId": "00000000-0000-4000-8001-00000000001d",
-                  "seq": 4,
-                  "patch": {
-                    "runtime": {
-                      "streaming": {
-                        "assistant": false,
-                        "thinking": false
-                      }
-                    }
-                  }
-                },
-                {
-                  "type": "task_deleted",
-                  "taskId": "00000000-0000-4000-8001-00000000001d",
-                  "agentId": "mock",
-                  "parentId": "00000000-0000-4000-8001-000000000001"
-                }
-              ]
-            },
-            {
-              "taskId": "23350856-2a84-54e7-ad97-1df5732dc0f2",
-              "events": [
-                {
-                  "type": "collaboration_delivery",
-                  "taskId": "23350856-2a84-54e7-ad97-1df5732dc0f2",
-                  "messageId": "00000000-0000-4000-8000-000000000010",
-                  "status": "delivered",
-                  "deliveredAt": "2026-09-13T21:00:00.000Z"
-                }
-              ]
-            },
-            {
-              "taskId": "8fcbdd2d-2113-5ba1-85d0-efb54bc5d58f",
-              "events": [
-                {
-                  "type": "available_commands_update",
-                  "taskId": "8fcbdd2d-2113-5ba1-85d0-efb54bc5d58f",
-                  "commands": [
-                    {
-                      "name": "context",
-                      "description": "Show context usage"
-                    },
-                    {
-                      "name": "compact",
-                      "description": "Compact conversation",
-                      "input": {
-                        "hint": "focus instructions"
-                      }
-                    }
-                  ],
-                  "epoch": "00000000-0000-4000-8001-000000000004",
-                  "revision": 1
-                },
-                {
-                  "type": "task_created",
-                  "taskId": "8fcbdd2d-2113-5ba1-85d0-efb54bc5d58f",
-                  "agentId": "mock",
-                  "cwd": "/",
-                  "cwdDisplay": "/",
-                  "title": "Hop Leaf",
-                  "parentId": null,
-                  "parentAgentId": null,
-                  "configOptions": [
-                    {
-                      "type": "select",
-                      "id": "model",
-                      "name": "Model",
-                      "category": "model",
-                      "currentValue": "mock-model",
-                      "options": [
-                        {
-                          "value": "mock-model",
-                          "name": "Mock Model"
-                        },
-                        {
-                          "value": "mock-model-2",
-                          "name": "Mock Model 2"
-                        }
-                      ]
-                    },
-                    {
-                      "type": "select",
-                      "id": "mode",
-                      "name": "Mode",
-                      "category": "mode",
-                      "currentValue": "agent",
-                      "options": [
-                        {
-                          "value": "agent",
-                          "name": "Agent"
-                        },
-                        {
-                          "value": "chat#plan",
-                          "name": "Plan"
-                        },
-                        {
-                          "value": "chat#autopilot",
-                          "name": "Autopilot"
-                        }
-                      ]
-                    },
-                    {
-                      "type": "select",
-                      "id": "reasoning_effort",
-                      "name": "Reasoning",
-                      "category": "thought_level",
-                      "currentValue": "medium",
-                      "options": [
-                        {
-                          "value": "low",
-                          "name": "Low"
-                        },
-                        {
-                          "value": "medium",
-                          "name": "Medium"
-                        },
-                        {
-                          "value": "high",
-                          "name": "High"
-                        }
-                      ]
-                    }
-                  ],
-                  "agentCommands": {
-                    "epoch": "00000000-0000-4000-8001-000000000004",
-                    "revision": 1,
-                    "commands": [
-                      {
-                        "name": "context",
-                        "description": "Show context usage"
-                      },
-                      {
-                        "name": "compact",
-                        "description": "Compact conversation",
-                        "input": {
-                          "hint": "focus instructions"
-                        }
-                      }
-                    ]
-                  },
-                  "clientOpId": "00000000-0000-4000-8000-00000000000e"
-                },
-                {
-                  "type": "config_option_update",
-                  "taskId": "8fcbdd2d-2113-5ba1-85d0-efb54bc5d58f",
-                  "configOptions": [
-                    {
-                      "type": "select",
-                      "id": "model",
-                      "name": "Model",
-                      "category": "model",
-                      "currentValue": "mock-model",
-                      "options": [
-                        {
-                          "value": "mock-model",
-                          "name": "Mock Model"
-                        },
-                        {
-                          "value": "mock-model-2",
-                          "name": "Mock Model 2"
-                        }
-                      ]
-                    },
-                    {
-                      "type": "select",
-                      "id": "mode",
-                      "name": "Mode",
-                      "category": "mode",
-                      "currentValue": "agent",
-                      "options": [
-                        {
-                          "value": "agent",
-                          "name": "Agent"
-                        },
-                        {
-                          "value": "chat#plan",
-                          "name": "Plan"
-                        },
-                        {
-                          "value": "chat#autopilot",
-                          "name": "Autopilot"
-                        }
-                      ]
-                    },
-                    {
-                      "type": "select",
-                      "id": "reasoning_effort",
-                      "name": "Reasoning",
-                      "category": "thought_level",
-                      "currentValue": "medium",
-                      "options": [
-                        {
-                          "value": "low",
-                          "name": "Low"
-                        },
-                        {
-                          "value": "medium",
-                          "name": "Medium"
-                        },
-                        {
-                          "value": "high",
-                          "name": "High"
-                        }
-                      ]
-                    }
-                  ]
-                },
-                {
-                  "type": "state_patch",
-                  "taskId": "8fcbdd2d-2113-5ba1-85d0-efb54bc5d58f",
-                  "seq": 1,
-                  "patch": {
-                    "runtime": {
-                      "busy": {
-                        "kind": "agent",
-                        "since": "2026-09-13T21:00:00.000Z",
-                        "promptId": "prompt-9",
-                        "cancelStatus": null
-                      }
-                    }
-                  }
-                },
-                {
-                  "type": "state_patch",
-                  "taskId": "8fcbdd2d-2113-5ba1-85d0-efb54bc5d58f",
-                  "seq": 2,
-                  "patch": {
-                    "runtime": {
-                      "streaming": {
-                        "assistant": true,
-                        "thinking": false
-                      }
-                    }
-                  }
-                },
-                {
-                  "type": "message_chunk",
-                  "taskId": "8fcbdd2d-2113-5ba1-85d0-efb54bc5d58f",
-                  "text": "REGRESSION_WAIT: hop-leaf",
-                  "epoch": "00000000-0000-4000-8001-000000000002",
-                  "segmentId": 1,
-                  "offset": 0,
-                  "endOffset": 25
-                },
-                {
-                  "type": "state_patch",
-                  "taskId": "8fcbdd2d-2113-5ba1-85d0-efb54bc5d58f",
-                  "seq": 3,
-                  "patch": {
-                    "runtime": {
-                      "busy": {
-                        "kind": "agent",
-                        "since": "2026-09-13T21:00:00.000Z",
-                        "promptId": "prompt-9",
-                        "cancelStatus": "requested"
-                      }
-                    }
-                  }
-                },
-                {
-                  "type": "state_patch",
-                  "taskId": "8fcbdd2d-2113-5ba1-85d0-efb54bc5d58f",
-                  "seq": 4,
-                  "patch": {
-                    "runtime": {
-                      "busy": null
-                    }
-                  }
-                },
-                {
-                  "type": "state_patch",
-                  "taskId": "8fcbdd2d-2113-5ba1-85d0-efb54bc5d58f",
-                  "seq": 5,
-                  "patch": {
-                    "runtime": {
-                      "streaming": {
-                        "assistant": false,
-                        "thinking": false
-                      }
-                    }
-                  }
-                },
-                {
-                  "type": "task_deleted",
-                  "taskId": "8fcbdd2d-2113-5ba1-85d0-efb54bc5d58f",
-                  "agentId": "mock",
-                  "parentId": null,
-                  "clientOpId": "00000000-0000-4000-8000-000000000013"
-                }
-              ]
-            }
-          ],
+          "sse": [],
           "mock": [
             {
               "sessionId": "00000000-0000-4000-8001-000000000004",
@@ -7092,309 +6461,7 @@
         },
         {
           "name": "hub",
-          "sse": [
-            {
-              "taskId": "00000000-0000-4000-8001-000000000024",
-              "events": [
-                {
-                  "type": "available_commands_update",
-                  "taskId": "00000000-0000-4000-8001-000000000024",
-                  "commands": [
-                    {
-                      "name": "context",
-                      "description": "Show context usage"
-                    },
-                    {
-                      "name": "compact",
-                      "description": "Compact conversation",
-                      "input": {
-                        "hint": "focus instructions"
-                      }
-                    }
-                  ],
-                  "epoch": "00000000-0000-4000-8001-000000000004",
-                  "revision": 1
-                },
-                {
-                  "type": "task_created",
-                  "taskId": "00000000-0000-4000-8001-000000000024",
-                  "agentId": "mock",
-                  "cwd": "/",
-                  "cwdDisplay": "/",
-                  "title": "Owner Delete Parent",
-                  "parentId": "00000000-0000-4000-8001-000000000001",
-                  "parentAgentId": "mock",
-                  "configOptions": [
-                    {
-                      "type": "select",
-                      "id": "model",
-                      "name": "Model",
-                      "category": "model",
-                      "currentValue": "mock-model",
-                      "options": [
-                        {
-                          "value": "mock-model",
-                          "name": "Mock Model"
-                        },
-                        {
-                          "value": "mock-model-2",
-                          "name": "Mock Model 2"
-                        }
-                      ]
-                    },
-                    {
-                      "type": "select",
-                      "id": "mode",
-                      "name": "Mode",
-                      "category": "mode",
-                      "currentValue": "agent",
-                      "options": [
-                        {
-                          "value": "agent",
-                          "name": "Agent"
-                        },
-                        {
-                          "value": "chat#plan",
-                          "name": "Plan"
-                        },
-                        {
-                          "value": "chat#autopilot",
-                          "name": "Autopilot"
-                        }
-                      ]
-                    },
-                    {
-                      "type": "select",
-                      "id": "reasoning_effort",
-                      "name": "Reasoning",
-                      "category": "thought_level",
-                      "currentValue": "medium",
-                      "options": [
-                        {
-                          "value": "low",
-                          "name": "Low"
-                        },
-                        {
-                          "value": "medium",
-                          "name": "Medium"
-                        },
-                        {
-                          "value": "high",
-                          "name": "High"
-                        }
-                      ]
-                    }
-                  ],
-                  "agentCommands": {
-                    "epoch": "00000000-0000-4000-8001-000000000004",
-                    "revision": 1,
-                    "commands": [
-                      {
-                        "name": "context",
-                        "description": "Show context usage"
-                      },
-                      {
-                        "name": "compact",
-                        "description": "Compact conversation",
-                        "input": {
-                          "hint": "focus instructions"
-                        }
-                      }
-                    ]
-                  }
-                },
-                {
-                  "type": "config_option_update",
-                  "taskId": "00000000-0000-4000-8001-000000000024",
-                  "configOptions": [
-                    {
-                      "type": "select",
-                      "id": "model",
-                      "name": "Model",
-                      "category": "model",
-                      "currentValue": "mock-model",
-                      "options": [
-                        {
-                          "value": "mock-model",
-                          "name": "Mock Model"
-                        },
-                        {
-                          "value": "mock-model-2",
-                          "name": "Mock Model 2"
-                        }
-                      ]
-                    },
-                    {
-                      "type": "select",
-                      "id": "mode",
-                      "name": "Mode",
-                      "category": "mode",
-                      "currentValue": "agent",
-                      "options": [
-                        {
-                          "value": "agent",
-                          "name": "Agent"
-                        },
-                        {
-                          "value": "chat#plan",
-                          "name": "Plan"
-                        },
-                        {
-                          "value": "chat#autopilot",
-                          "name": "Autopilot"
-                        }
-                      ]
-                    },
-                    {
-                      "type": "select",
-                      "id": "reasoning_effort",
-                      "name": "Reasoning",
-                      "category": "thought_level",
-                      "currentValue": "medium",
-                      "options": [
-                        {
-                          "value": "low",
-                          "name": "Low"
-                        },
-                        {
-                          "value": "medium",
-                          "name": "Medium"
-                        },
-                        {
-                          "value": "high",
-                          "name": "High"
-                        }
-                      ]
-                    }
-                  ]
-                },
-                {
-                  "type": "state_patch",
-                  "taskId": "00000000-0000-4000-8001-000000000024",
-                  "seq": 1,
-                  "patch": {
-                    "runtime": {
-                      "busy": {
-                        "kind": "agent",
-                        "since": "2026-09-13T21:00:00.000Z",
-                        "promptId": "prompt-10",
-                        "cancelStatus": null
-                      }
-                    }
-                  }
-                },
-                {
-                  "type": "state_patch",
-                  "taskId": "00000000-0000-4000-8001-000000000024",
-                  "seq": 2,
-                  "patch": {
-                    "runtime": {
-                      "streaming": {
-                        "assistant": true,
-                        "thinking": false
-                      }
-                    }
-                  }
-                },
-                {
-                  "type": "message_chunk",
-                  "taskId": "00000000-0000-4000-8001-000000000024",
-                  "text": "Created owner delete child.",
-                  "epoch": "00000000-0000-4000-8001-000000000002",
-                  "segmentId": 1,
-                  "offset": 0,
-                  "endOffset": 27
-                },
-                {
-                  "type": "state_patch",
-                  "taskId": "00000000-0000-4000-8001-000000000024",
-                  "seq": 3,
-                  "patch": {
-                    "runtime": {
-                      "busy": null
-                    }
-                  }
-                },
-                {
-                  "type": "state_patch",
-                  "taskId": "00000000-0000-4000-8001-000000000024",
-                  "seq": 4,
-                  "patch": {
-                    "runtime": {
-                      "streaming": {
-                        "assistant": false,
-                        "thinking": false
-                      }
-                    }
-                  }
-                },
-                {
-                  "type": "resync",
-                  "taskId": "00000000-0000-4000-8001-000000000024"
-                },
-                {
-                  "type": "state_patch",
-                  "taskId": "00000000-0000-4000-8001-000000000024",
-                  "seq": 5,
-                  "patch": {
-                    "runtime": {
-                      "busy": {
-                        "kind": "agent",
-                        "since": "2026-09-13T21:00:00.000Z",
-                        "promptId": "prompt-11",
-                        "cancelStatus": null
-                      }
-                    }
-                  }
-                },
-                {
-                  "type": "state_patch",
-                  "taskId": "00000000-0000-4000-8001-000000000024",
-                  "seq": 6,
-                  "patch": {
-                    "runtime": {
-                      "streaming": {
-                        "assistant": true,
-                        "thinking": false
-                      }
-                    }
-                  }
-                },
-                {
-                  "type": "message_chunk",
-                  "taskId": "00000000-0000-4000-8001-000000000024",
-                  "text": "Listed children.",
-                  "epoch": "00000000-0000-4000-8001-000000000002",
-                  "segmentId": 2,
-                  "offset": 0,
-                  "endOffset": 16
-                },
-                {
-                  "type": "state_patch",
-                  "taskId": "00000000-0000-4000-8001-000000000024",
-                  "seq": 7,
-                  "patch": {
-                    "runtime": {
-                      "busy": null
-                    }
-                  }
-                },
-                {
-                  "type": "state_patch",
-                  "taskId": "00000000-0000-4000-8001-000000000024",
-                  "seq": 8,
-                  "patch": {
-                    "runtime": {
-                      "streaming": {
-                        "assistant": false,
-                        "thinking": false
-                      }
-                    }
-                  }
-                }
-              ]
-            }
-          ],
+          "sse": [],
           "mock": [
             {
               "sessionId": "00000000-0000-4000-8001-000000000006",
@@ -7764,7 +6831,7 @@
                 }
               ]
             ],
-            "reads": 86
+            "reads": 87
           }
         }
       ]
@@ -8232,6 +7299,549 @@
           }
         ]
       }
+    }
+  ],
+  "reconnectSse": [
+    {
+      "name": "hub",
+      "events": [
+        {
+          "type": "available_commands_update",
+          "taskId": "00000000-0000-4000-8001-00000000001d",
+          "commands": [
+            {
+              "name": "context",
+              "description": "Show context usage"
+            },
+            {
+              "name": "compact",
+              "description": "Compact conversation",
+              "input": {
+                "hint": "focus instructions"
+              }
+            }
+          ],
+          "epoch": "00000000-0000-4000-8001-000000000004",
+          "revision": 1
+        },
+        {
+          "type": "available_commands_update",
+          "taskId": "00000000-0000-4000-8001-000000000024",
+          "commands": [
+            {
+              "name": "context",
+              "description": "Show context usage"
+            },
+            {
+              "name": "compact",
+              "description": "Compact conversation",
+              "input": {
+                "hint": "focus instructions"
+              }
+            }
+          ],
+          "epoch": "00000000-0000-4000-8001-000000000004",
+          "revision": 1
+        },
+        {
+          "type": "available_commands_update",
+          "taskId": "8fcbdd2d-2113-5ba1-85d0-efb54bc5d58f",
+          "commands": [
+            {
+              "name": "context",
+              "description": "Show context usage"
+            },
+            {
+              "name": "compact",
+              "description": "Compact conversation",
+              "input": {
+                "hint": "focus instructions"
+              }
+            }
+          ],
+          "epoch": "00000000-0000-4000-8001-000000000004",
+          "revision": 1
+        },
+        {
+          "type": "config_option_update",
+          "taskId": "00000000-0000-4000-8001-00000000001d",
+          "configOptions": [
+            {
+              "type": "select",
+              "id": "model",
+              "name": "Model",
+              "category": "model",
+              "currentValue": "mock-model",
+              "options": [
+                {
+                  "value": "mock-model",
+                  "name": "Mock Model"
+                },
+                {
+                  "value": "mock-model-2",
+                  "name": "Mock Model 2"
+                }
+              ]
+            },
+            {
+              "type": "select",
+              "id": "mode",
+              "name": "Mode",
+              "category": "mode",
+              "currentValue": "agent",
+              "options": [
+                {
+                  "value": "agent",
+                  "name": "Agent"
+                },
+                {
+                  "value": "chat#plan",
+                  "name": "Plan"
+                },
+                {
+                  "value": "chat#autopilot",
+                  "name": "Autopilot"
+                }
+              ]
+            },
+            {
+              "type": "select",
+              "id": "reasoning_effort",
+              "name": "Reasoning",
+              "category": "thought_level",
+              "currentValue": "medium",
+              "options": [
+                {
+                  "value": "low",
+                  "name": "Low"
+                },
+                {
+                  "value": "medium",
+                  "name": "Medium"
+                },
+                {
+                  "value": "high",
+                  "name": "High"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "config_option_update",
+          "taskId": "00000000-0000-4000-8001-000000000024",
+          "configOptions": [
+            {
+              "type": "select",
+              "id": "model",
+              "name": "Model",
+              "category": "model",
+              "currentValue": "mock-model",
+              "options": [
+                {
+                  "value": "mock-model",
+                  "name": "Mock Model"
+                },
+                {
+                  "value": "mock-model-2",
+                  "name": "Mock Model 2"
+                }
+              ]
+            },
+            {
+              "type": "select",
+              "id": "mode",
+              "name": "Mode",
+              "category": "mode",
+              "currentValue": "agent",
+              "options": [
+                {
+                  "value": "agent",
+                  "name": "Agent"
+                },
+                {
+                  "value": "chat#plan",
+                  "name": "Plan"
+                },
+                {
+                  "value": "chat#autopilot",
+                  "name": "Autopilot"
+                }
+              ]
+            },
+            {
+              "type": "select",
+              "id": "reasoning_effort",
+              "name": "Reasoning",
+              "category": "thought_level",
+              "currentValue": "medium",
+              "options": [
+                {
+                  "value": "low",
+                  "name": "Low"
+                },
+                {
+                  "value": "medium",
+                  "name": "Medium"
+                },
+                {
+                  "value": "high",
+                  "name": "High"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "config_option_update",
+          "taskId": "8fcbdd2d-2113-5ba1-85d0-efb54bc5d58f",
+          "configOptions": [
+            {
+              "type": "select",
+              "id": "model",
+              "name": "Model",
+              "category": "model",
+              "currentValue": "mock-model",
+              "options": [
+                {
+                  "value": "mock-model",
+                  "name": "Mock Model"
+                },
+                {
+                  "value": "mock-model-2",
+                  "name": "Mock Model 2"
+                }
+              ]
+            },
+            {
+              "type": "select",
+              "id": "mode",
+              "name": "Mode",
+              "category": "mode",
+              "currentValue": "agent",
+              "options": [
+                {
+                  "value": "agent",
+                  "name": "Agent"
+                },
+                {
+                  "value": "chat#plan",
+                  "name": "Plan"
+                },
+                {
+                  "value": "chat#autopilot",
+                  "name": "Autopilot"
+                }
+              ]
+            },
+            {
+              "type": "select",
+              "id": "reasoning_effort",
+              "name": "Reasoning",
+              "category": "thought_level",
+              "currentValue": "medium",
+              "options": [
+                {
+                  "value": "low",
+                  "name": "Low"
+                },
+                {
+                  "value": "medium",
+                  "name": "Medium"
+                },
+                {
+                  "value": "high",
+                  "name": "High"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "task_created",
+          "taskId": "00000000-0000-4000-8001-00000000001d",
+          "agentId": "mock",
+          "cwd": "/",
+          "cwdDisplay": "/",
+          "title": "Recurse Parent",
+          "parentId": "00000000-0000-4000-8001-000000000001",
+          "parentAgentId": "mock",
+          "configOptions": [
+            {
+              "type": "select",
+              "id": "model",
+              "name": "Model",
+              "category": "model",
+              "currentValue": "mock-model",
+              "options": [
+                {
+                  "value": "mock-model",
+                  "name": "Mock Model"
+                },
+                {
+                  "value": "mock-model-2",
+                  "name": "Mock Model 2"
+                }
+              ]
+            },
+            {
+              "type": "select",
+              "id": "mode",
+              "name": "Mode",
+              "category": "mode",
+              "currentValue": "agent",
+              "options": [
+                {
+                  "value": "agent",
+                  "name": "Agent"
+                },
+                {
+                  "value": "chat#plan",
+                  "name": "Plan"
+                },
+                {
+                  "value": "chat#autopilot",
+                  "name": "Autopilot"
+                }
+              ]
+            },
+            {
+              "type": "select",
+              "id": "reasoning_effort",
+              "name": "Reasoning",
+              "category": "thought_level",
+              "currentValue": "medium",
+              "options": [
+                {
+                  "value": "low",
+                  "name": "Low"
+                },
+                {
+                  "value": "medium",
+                  "name": "Medium"
+                },
+                {
+                  "value": "high",
+                  "name": "High"
+                }
+              ]
+            }
+          ],
+          "agentCommands": {
+            "epoch": "00000000-0000-4000-8001-000000000004",
+            "revision": 1,
+            "commands": [
+              {
+                "name": "context",
+                "description": "Show context usage"
+              },
+              {
+                "name": "compact",
+                "description": "Compact conversation",
+                "input": {
+                  "hint": "focus instructions"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "type": "task_created",
+          "taskId": "00000000-0000-4000-8001-000000000024",
+          "agentId": "mock",
+          "cwd": "/",
+          "cwdDisplay": "/",
+          "title": "Owner Delete Parent",
+          "parentId": "00000000-0000-4000-8001-000000000001",
+          "parentAgentId": "mock",
+          "configOptions": [
+            {
+              "type": "select",
+              "id": "model",
+              "name": "Model",
+              "category": "model",
+              "currentValue": "mock-model",
+              "options": [
+                {
+                  "value": "mock-model",
+                  "name": "Mock Model"
+                },
+                {
+                  "value": "mock-model-2",
+                  "name": "Mock Model 2"
+                }
+              ]
+            },
+            {
+              "type": "select",
+              "id": "mode",
+              "name": "Mode",
+              "category": "mode",
+              "currentValue": "agent",
+              "options": [
+                {
+                  "value": "agent",
+                  "name": "Agent"
+                },
+                {
+                  "value": "chat#plan",
+                  "name": "Plan"
+                },
+                {
+                  "value": "chat#autopilot",
+                  "name": "Autopilot"
+                }
+              ]
+            },
+            {
+              "type": "select",
+              "id": "reasoning_effort",
+              "name": "Reasoning",
+              "category": "thought_level",
+              "currentValue": "medium",
+              "options": [
+                {
+                  "value": "low",
+                  "name": "Low"
+                },
+                {
+                  "value": "medium",
+                  "name": "Medium"
+                },
+                {
+                  "value": "high",
+                  "name": "High"
+                }
+              ]
+            }
+          ],
+          "agentCommands": {
+            "epoch": "00000000-0000-4000-8001-000000000004",
+            "revision": 1,
+            "commands": [
+              {
+                "name": "context",
+                "description": "Show context usage"
+              },
+              {
+                "name": "compact",
+                "description": "Compact conversation",
+                "input": {
+                  "hint": "focus instructions"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "type": "task_created",
+          "taskId": "8fcbdd2d-2113-5ba1-85d0-efb54bc5d58f",
+          "agentId": "mock",
+          "cwd": "/",
+          "cwdDisplay": "/",
+          "title": "Hop Leaf",
+          "parentId": null,
+          "parentAgentId": null,
+          "configOptions": [
+            {
+              "type": "select",
+              "id": "model",
+              "name": "Model",
+              "category": "model",
+              "currentValue": "mock-model",
+              "options": [
+                {
+                  "value": "mock-model",
+                  "name": "Mock Model"
+                },
+                {
+                  "value": "mock-model-2",
+                  "name": "Mock Model 2"
+                }
+              ]
+            },
+            {
+              "type": "select",
+              "id": "mode",
+              "name": "Mode",
+              "category": "mode",
+              "currentValue": "agent",
+              "options": [
+                {
+                  "value": "agent",
+                  "name": "Agent"
+                },
+                {
+                  "value": "chat#plan",
+                  "name": "Plan"
+                },
+                {
+                  "value": "chat#autopilot",
+                  "name": "Autopilot"
+                }
+              ]
+            },
+            {
+              "type": "select",
+              "id": "reasoning_effort",
+              "name": "Reasoning",
+              "category": "thought_level",
+              "currentValue": "medium",
+              "options": [
+                {
+                  "value": "low",
+                  "name": "Low"
+                },
+                {
+                  "value": "medium",
+                  "name": "Medium"
+                },
+                {
+                  "value": "high",
+                  "name": "High"
+                }
+              ]
+            }
+          ],
+          "agentCommands": {
+            "epoch": "00000000-0000-4000-8001-000000000004",
+            "revision": 1,
+            "commands": [
+              {
+                "name": "context",
+                "description": "Show context usage"
+              },
+              {
+                "name": "compact",
+                "description": "Compact conversation",
+                "input": {
+                  "hint": "focus instructions"
+                }
+              }
+            ]
+          },
+          "clientOpId": "00000000-0000-4000-8000-00000000000e"
+        },
+        {
+          "type": "task_deleted",
+          "taskId": "00000000-0000-4000-8001-00000000000d",
+          "agentId": "mock",
+          "parentId": "00000000-0000-4000-8001-000000000001"
+        },
+        {
+          "type": "task_deleted",
+          "taskId": "00000000-0000-4000-8001-00000000001d",
+          "agentId": "mock",
+          "parentId": "00000000-0000-4000-8001-000000000001"
+        },
+        {
+          "type": "task_deleted",
+          "taskId": "8fcbdd2d-2113-5ba1-85d0-efb54bc5d58f",
+          "agentId": "mock",
+          "parentId": null,
+          "clientOpId": "00000000-0000-4000-8000-000000000013"
+        }
+      ]
     }
   ]
 }

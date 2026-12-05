@@ -581,10 +581,6 @@ export class SyncHub {
       });
       return;
     }
-    if (raw.type === "resync") {
-      this.broadcastAuthenticated({ type: "control", event: raw });
-      return;
-    }
     if (
       raw.type === "inbox_count_changed" &&
       typeof raw.pendingCount === "number"

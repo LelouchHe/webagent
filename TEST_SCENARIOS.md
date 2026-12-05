@@ -122,11 +122,12 @@ spot gaps, and decide what still needs to be added without reading every spec.
   - one peer opens independent `linked-tasks` and `link` streams; `after`
     replay, handshake-before-watch backlog, bidirectional close/revocation,
     heartbeat liveness, and source isolation
-  - deterministic `SyncFeedConsumer.resync()` coverage; round-trip and
-    three-instance outages recover without downstream disconnect or a later task
-    frame; unrelated branches do not resync
-  - `child_title` and `child_left` refresh task list, switcher, and rendered
-    `@` references while owner pages remain open
+  - round-trip and three-instance outages close the affected local `tasks`
+    stream and recover through normal EOF/reconnect; unrelated branches do not
+    receive a `linked-tasks` resync
+  - `child_title` and `child_left` close local `tasks` streams so the task tree,
+    switcher, and rendered `@` references refresh on reconnect; owner pages
+    remain open
   - attachment signatures and `permission_request.rawInput` survive forwarding
     unchanged
   - detail relations (`GET /api/v1/tasks/:id`): identical local/remote shape,

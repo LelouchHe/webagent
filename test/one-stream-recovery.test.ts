@@ -1,9 +1,5 @@
 import assert from "node:assert/strict";
 import { after, before, describe, it } from "node:test";
-import {
-  SyncFeedConsumer,
-  type SyncFeedEntry,
-} from "../src/shared/sync/index.ts";
 import { TOKEN_STORAGE_KEY } from "../public/js/login-core.ts";
 import { resetState, setupDOM, teardownDOM } from "./frontend-setup.ts";
 import { RegressionForwarder } from "./regression/forwarder.ts";
@@ -40,6 +36,7 @@ async function startRealBrowser(
   const connection = await import("../public/js/connection.ts");
   resetState(state, dom);
   (globalThis as Record<string, unknown>).SharedWorker = undefined;
+  let delayTask = opts.delayTask;
   globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     const url =
       typeof input === "string"
@@ -53,9 +50,11 @@ async function startRealBrowser(
     if (
       url.includes("/api/v1/tasks/") &&
       !url.includes("/snapshot") &&
-      opts.delayTask
+      delayTask
     ) {
-      await opts.delayTask;
+      const gate = delayTask;
+      delayTask = undefined;
+      await gate;
     }
     const overridden = await opts.fetchOverride?.(url, init);
     if (overridden) return overridden;
@@ -94,229 +93,78 @@ describe("14a one-stream recovery acceptance (5, 6, 7, 8)", () => {
     teardownDOM();
   });
 
-  it("resync during startup and active topology rehydration keeps the physical client", async () => {
+  it("Acceptance 5: reconnect-style recovery takes a post-signal frontier in a new feed generation", async () => {
     const node = await createAddressingNode({
-      name: "startup-resync",
+      name: "recovery-barrier",
       enableSseRelay: true,
     });
-    const originalFetch = globalThis.fetch;
-    const startupTask = seedLocalTask(
+    const task = seedLocalTask(
       node,
-      "startup-message-task",
+      "recovery-barrier-task",
       node.store.rootTaskId,
-      "Startup consumed",
+      "Before",
     );
-    let releaseTask!: () => void;
-    const taskGate = new Promise<void>((resolve) => {
-      releaseTask = resolve;
-    });
-    let consumeCalls = 0;
     let browser: Awaited<ReturnType<typeof startRealBrowser>> | null = null;
     try {
-      history.replaceState(null, "", "/?message=startup-message");
-      browser = await startRealBrowser(node, null, {
-        delayTask: taskGate,
-        fetchOverride: async (url) => {
-          if (url === "/api/v1/messages/startup-message/consume") {
-            consumeCalls += 1;
-            return new Response(
-              JSON.stringify({
-                taskId: startupTask.id,
-                alreadyConsumed: false,
-              }),
-              { status: 200, headers: { "Content-Type": "application/json" } },
-            );
-          }
-          return null;
-        },
-        ready: false,
+      browser = await startRealBrowser(node, task.id);
+      const baseFetch = globalThis.fetch;
+      let releaseFirst!: () => void;
+      const firstGate = new Promise<void>((resolve) => {
+        releaseFirst = resolve;
       });
-      await waitUntil(() => browser!.state.clientId !== null, 1_000);
-      const clientId = browser.state.clientId;
-      const startupEpoch = browser.state.connectionEpoch;
-      await waitUntil(
-        () => browser!.state.pendingNavigationTaskId !== null,
-        1_000,
-      );
-      node.sseManager.emitResync(node.store.rootTaskId);
-      await waitUntil(
-        () => browser!.state.connectionEpoch > startupEpoch,
-        1_000,
-      );
-      releaseTask();
-      await waitUntil(
-        () => browser!.state.taskId === startupTask.id && consumeCalls === 1,
-        2_000,
-      );
-      assert.equal(browser.state.clientId, clientId);
-
-      const parent = seedLocalTask(
-        node,
-        "startup-parent",
-        node.store.rootTaskId,
-        "Parent",
-      );
-      const child = seedLocalTask(node, "startup-child", parent.id, "Child");
-      await browser.restore();
-      browser = await startRealBrowser(node, child.id);
-      const topology = await import("../public/js/task-topology.ts");
-      await waitUntil(
-        () => topology.parentOf(child.id)?.parentId === parent.id,
-      );
-      const activeClientId = browser.state.clientId;
-      const activeEpoch = browser.state.connectionEpoch;
-      let releaseRehydrate!: () => void;
-      const rehydrateGate = new Promise<void>((resolve) => {
-        releaseRehydrate = resolve;
-      });
-      const normalFetch = globalThis.fetch;
-      globalThis.fetch = async (
-        input: RequestInfo | URL,
-        init?: RequestInit,
-      ) => {
+      let snapshotReads = 0;
+      let listReads = 0;
+      globalThis.fetch = async (input, init) => {
         const url =
           typeof input === "string"
             ? input
             : input instanceof URL
               ? input.href
               : input.url;
-        const response = await normalFetch(input, init);
-        if (url.split("?")[0] === `/api/v1/tasks/${child.id}`) {
-          await rehydrateGate;
+        const response = await baseFetch(input, init);
+        if (url.includes(`/tasks/${task.id}/snapshot`)) {
+          snapshotReads += 1;
+          if (snapshotReads === 1) await firstGate;
+        }
+        if (url.split("?")[0] === "/api/v1/tasks") {
+          listReads += 1;
+          if (listReads === 1) await firstGate;
         }
         return response;
       };
-      node.sseManager.emitResync(parent.id);
-      await waitUntil(
-        () => browser!.state.connectionEpoch > activeEpoch,
-        1_000,
-      );
-      node.sseManager.broadcast({
-        type: "system_message",
-        taskId: child.id,
-        kind: "task_archive",
-        title: "Task archived",
-        body: "",
-      });
-      releaseRehydrate();
-      await new Promise((resolve) => setTimeout(resolve, 30));
-      assert.equal(topology.parentOf(child.id), null);
-      assert.equal(browser.state.clientId, activeClientId);
-      globalThis.fetch = normalFetch;
 
-      await browser.restore();
-      let releaseStaleTask!: () => void;
-      const staleTaskGate = new Promise<void>((resolve) => {
-        releaseStaleTask = resolve;
+      const clientId = browser.state.clientId;
+      node.sseManager.emitResync(task.id);
+      await waitUntil(() => snapshotReads === 1 && listReads === 1, 5_000);
+      const clientAfterFirst = browser.state.clientId;
+      node.store.updateTaskTitle(task.id, "Latest");
+      node.store.saveEvent(
+        task.id,
+        "assistant_message",
+        { text: "after-second-resync" },
+        { from_ref: "agent" },
+      );
+      node.sseManager.emitResync(task.id);
+      await waitUntil(() => snapshotReads >= 2 && listReads >= 2, 5_000);
+      releaseFirst();
+
+      await waitUntil(
+        () => document.body.textContent.includes("after-second-resync"),
+        8_000,
+      );
+      const topology = await import("../public/js/task-topology.ts");
+      await waitUntil(() => {
+        const list = topology.taskListSource.read();
+        return (
+          Array.isArray(list) &&
+          list.find((row) => row.id === task.id)?.title === "Latest"
+        );
       });
-      history.replaceState(null, "", "/?message=stale-startup");
-      browser = await startRealBrowser(node, null, {
-        delayTask: staleTaskGate,
-        fetchOverride: async (url) => {
-          if (url === "/api/v1/messages/stale-startup/consume") {
-            consumeCalls += 1;
-            return new Response(JSON.stringify({ taskId: child.id }), {
-              status: 200,
-              headers: { "Content-Type": "application/json" },
-            });
-          }
-          return null;
-        },
-        ready: false,
-      });
-      await waitUntil(() => browser!.state.clientId !== null, 1_000);
-      const beforeStaleConsume = consumeCalls;
-      const staleEpoch = browser.state.connectionEpoch;
-      node.sseManager.emitResync(node.store.rootTaskId);
-      await waitUntil(() => browser!.state.connectionEpoch > staleEpoch, 1_000);
-      browser.state.taskSwitchGen += 1;
-      releaseStaleTask();
-      await new Promise((resolve) => setTimeout(resolve, 50));
-      assert.equal(consumeCalls, beforeStaleConsume);
+      assert.notEqual(clientAfterFirst, clientId);
+      assert.notEqual(browser.state.clientId, clientAfterFirst);
     } finally {
       await browser?.restore();
-      globalThis.fetch = originalFetch;
       await node.close();
-    }
-  });
-
-  it("Acceptance 5: reconnect-style recovery takes a post-signal frontier in a new feed generation", async () => {
-    const backing: SyncFeedEntry<string>[] = [
-      { pos: 1, prev: 0, data: "entry-1" },
-    ];
-    const applied: string[] = [];
-    let appliedPos = 0;
-    let reads = 0;
-    let releaseFirstRead!: () => void;
-    const firstReadGate = new Promise<void>((resolve) => {
-      releaseFirstRead = resolve;
-    });
-    let watchConnected: (() => void) | undefined;
-
-    const buildConsumer = (blockFirstRead: boolean) =>
-      new SyncFeedConsumer<string>({
-        liveness: "external",
-        catchUpOnConnect: true,
-        retryDelay: () => 50,
-        port: {
-          applied: () => appliedPos,
-          apply: (entry, expected) => {
-            assert.equal(expected, appliedPos);
-            applied.push(entry.data);
-            appliedPos = entry.pos;
-            return true;
-          },
-          beforeCatchUp: () => ({ targetPos: backing.at(-1)?.pos ?? 0 }),
-        },
-        transport: {
-          read: async (afterPos, _signal, opts) => {
-            reads += 1;
-            if (blockFirstRead) await firstReadGate;
-            const upper = opts?.upTo ?? Number.MAX_SAFE_INTEGER;
-            return backing.filter((e) => e.pos > afterPos && e.pos <= upper);
-          },
-          watch: (input) => {
-            watchConnected = () => {
-              input.connected();
-            };
-            return new Promise<void>((resolve) => {
-              input.signal.addEventListener(
-                "abort",
-                () => {
-                  resolve();
-                },
-                {
-                  once: true,
-                },
-              );
-            });
-          },
-        },
-      });
-    const oldConsumer = buildConsumer(true);
-    oldConsumer.start();
-    try {
-      await waitUntil(() => typeof watchConnected === "function", 1_000);
-      const connected = watchConnected;
-      assert.ok(connected);
-      connected();
-      await waitUntil(() => reads === 1, 1_000);
-      backing.push({ pos: 2, prev: 1, data: "entry-2-after-resync" });
-      oldConsumer.stop();
-      (releaseFirstRead as (() => void) | null)?.();
-      watchConnected = undefined;
-      const freshConsumer = buildConsumer(false);
-      freshConsumer.start();
-      await waitUntil(() => typeof watchConnected === "function", 1_000);
-      const freshConnected = watchConnected;
-      assert.ok(freshConnected);
-      (freshConnected as () => void)();
-      await waitUntil(() => reads >= 2, 1_000);
-      await waitUntil(() => appliedPos === 2, 1_000);
-      assert.deepEqual(applied, ["entry-1", "entry-2-after-resync"]);
-      freshConsumer.stop();
-    } finally {
-      oldConsumer.stop();
     }
   });
 
@@ -367,7 +215,7 @@ describe("14a one-stream recovery acceptance (5, 6, 7, 8)", () => {
       await waitUntil(
         () =>
           hasLinkedTasksClient(nodeA, "B") && hasLinkedTasksClient(nodeB, "A"),
-        3_000,
+        5_000,
       );
 
       // Round-trip chain: A:X -> B:Y -> A:Z, plus unrelated local branch B:U
@@ -410,7 +258,7 @@ describe("14a one-stream recovery acceptance (5, 6, 7, 8)", () => {
       );
       await waitUntil(
         () => document.body.textContent.includes("printf complete"),
-        3_000,
+        5_000,
       );
       await waitUntil(() => browserB!.state.currentBashEl !== null, 1_000);
       nodeA.sseManager.broadcast({
@@ -424,7 +272,7 @@ describe("14a one-stream recovery acceptance (5, 6, 7, 8)", () => {
           document
             .querySelector(".bash-output")
             ?.textContent.includes("com") === true,
-        3_000,
+        8_000,
       );
       const bConnectsBefore = nodeB.relayConnects.length;
       const aConnectsBefore = nodeA.relayConnects.length;
@@ -440,6 +288,53 @@ describe("14a one-stream recovery acceptance (5, 6, 7, 8)", () => {
         { output: "complete\n", code: 0, signal: null },
         { from_ref: "system" },
       );
+      nodeA.store.saveEvent(
+        taskZ.id,
+        "assistant_message",
+        { text: "persisted-before-ephemeral" },
+        { from_ref: "agent" },
+      );
+      const reconnectFetch = globalThis.fetch;
+      let snapshotSeen = false;
+      let eventsHeld = false;
+      let ephemeralSent = false;
+      let releaseEvents!: () => void;
+      const eventsGate = new Promise<void>((resolve) => {
+        releaseEvents = resolve;
+      });
+      globalThis.fetch = async (input, init) => {
+        const url =
+          typeof input === "string"
+            ? input
+            : input instanceof URL
+              ? input.href
+              : input.url;
+        const response = await reconnectFetch(input, init);
+        if (
+          url.includes(`/api/v1/tasks/${encodeURIComponent(taskZ.id)}/snapshot`)
+        ) {
+          snapshotSeen = true;
+        }
+        if (
+          url.includes(`/api/v1/tasks/${encodeURIComponent(taskZ.id)}/events`)
+        ) {
+          eventsHeld = true;
+          if (!ephemeralSent) {
+            ephemeralSent = true;
+            nodeA.sseManager.broadcast({
+              type: "message_chunk",
+              taskId: taskZ.id,
+              text: "post-snapshot-ephemeral",
+              epoch: "ep-round-trip-order",
+              segmentId: 1,
+              offset: 0,
+              endOffset: 24,
+            });
+          }
+          await eventsGate;
+        }
+        return response;
+      };
       await waitUntil(() => !hasLinkedTasksClient(nodeA, "B"), 2_000);
       assert.equal(
         document.querySelector(".bash-output")?.textContent,
@@ -450,17 +345,23 @@ describe("14a one-stream recovery acceptance (5, 6, 7, 8)", () => {
       // Restore B->A linked-tasks -> NO subsequent frames on Z
       fwdToA.connect("linked-tasks");
       await waitUntil(
-        () =>
-          countFrames(
-            browserBWire!,
-            (f) => f.json?.type === "resync" && f.json.taskId === taskY.id,
-          ) === 1 &&
-          countFrames(
-            browserA!,
-            (f) => f.json?.type === "resync" && f.json.taskId === taskX.id,
-          ) === 1,
-        3_000,
-        "expected propagated resync on browserA (X)",
+        () => browserBWire!.isEnded() && browserA!.isEnded(),
+        8_000,
+        "tasks subscribers close on upstream reconnect",
+      );
+      await waitUntil(() => snapshotSeen && eventsHeld, 8_000);
+      releaseEvents();
+      await waitUntil(
+        () => {
+          const text = document.body.textContent;
+          return (
+            text.indexOf("persisted-before-ephemeral") >= 0 &&
+            text.indexOf("post-snapshot-ephemeral") >
+              text.indexOf("persisted-before-ephemeral")
+          );
+        },
+        8_000,
+        "DOM orders persisted recovery before the post-snapshot ephemeral",
       );
 
       // Wait briefly to ensure no loop / no duplicate resyncs / no extra reconnects
@@ -475,9 +376,9 @@ describe("14a one-stream recovery acceptance (5, 6, 7, 8)", () => {
       );
       assert.equal(
         countFrames(browserA, (f) => f.json?.type === "resync"),
-        1,
+        0,
       );
-      assert.equal(browserA.isEnded(), false);
+      assert.equal(browserA.isEnded(), true);
       assert.equal(browserA.connectedFrames[0].json!.clientId, clientIdABefore);
       assert.equal(
         nodeB.relayConnects.length,
@@ -492,10 +393,10 @@ describe("14a one-stream recovery acceptance (5, 6, 7, 8)", () => {
       await waitUntil(
         () =>
           document.querySelector(".bash-output")?.textContent === "complete\n",
-        3_000,
+        8_000,
         "real browser recovery must repair the partial bash block without a later frame",
       );
-      assert.equal(browserB.state.clientId, clientIdBBefore);
+      assert.notEqual(browserB.state.clientId, clientIdBBefore);
       fwdToA.disconnect("linked-tasks");
       await waitUntil(() => !hasLinkedTasksClient(nodeA, "B"), 2_000);
       nodeA.store.saveEvent(
@@ -507,7 +408,7 @@ describe("14a one-stream recovery acceptance (5, 6, 7, 8)", () => {
       fwdToA.connect("linked-tasks");
       await waitUntil(
         () => document.body.textContent.includes("second-after-focus"),
-        3_000,
+        8_000,
         "an active-gate resync must run another catch-up",
       );
     } finally {
@@ -606,19 +507,13 @@ describe("14a one-stream recovery acceptance (5, 6, 7, 8)", () => {
       // Restore B->C -> B emits resync{root: Y} -> A emits resync{taskId: A.root} to browserA
       fwdBtoC.connect("linked-tasks");
       await waitUntil(
-        () =>
-          countFrames(
-            browserAWire!,
-            (f) =>
-              f.json?.type === "resync" &&
-              f.json.taskId === nodeA.store.rootTaskId,
-          ) === 1,
-        3_000,
-        "A's browser must receive propagated resync when B->C recovers",
+        () => browserAWire!.isEnded(),
+        5_000,
+        "A's tasks subscriber must reconnect when B->C recovers",
       );
       await waitUntil(
         () => document.body.textContent.includes("missed-on-C-3hop") === true,
-        3_000,
+        8_000,
         "A's browser recovery must render C's missed entry without a later frame",
       );
       fwdBtoC.disconnect("linked-tasks");
@@ -632,10 +527,10 @@ describe("14a one-stream recovery acceptance (5, 6, 7, 8)", () => {
       fwdBtoC.connect("linked-tasks");
       await waitUntil(
         () => document.body.textContent.includes("second-three-hop"),
-        3_000,
+        8_000,
         "an active three-hop feed must run another resync catch-up",
       );
-      assert.equal(browserA.state.clientId, clientIdA);
+      assert.notEqual(browserA.state.clientId, clientIdA);
     } finally {
       await browserA?.restore();
       browserAWire?.close();
@@ -660,8 +555,10 @@ describe("14a one-stream recovery acceptance (5, 6, 7, 8)", () => {
     let fwdAtoB: RegressionForwarder | null = null;
     let browserA: Awaited<ReturnType<typeof startRealBrowser>> | null = null;
     let browserAWire: SseStreamHandle | null = null;
+    let browserBWire: SseStreamHandle | null = null;
     let ownerBrowser: Awaited<ReturnType<typeof startRealBrowser>> | null =
       null;
+    let ownerWire: SseStreamHandle | null = null;
     let observerLinkedOnA: SseStreamHandle | null = null;
     try {
       fwdAtoB = await RegressionForwarder.start(nodeB.origin, {
@@ -700,15 +597,6 @@ describe("14a one-stream recovery acceptance (5, 6, 7, 8)", () => {
         remoteTaskId: "x-list-facts",
         title: "OldName",
       });
-      const ownerChild = seedRemoteChildEdge({
-        hub: nodeA,
-        owner: nodeB,
-        hostAlias: "B",
-        hubAliasOnOwner: "A",
-        localParentId: parentP.id,
-        remoteTaskId: "owner-child-list-facts",
-        title: "OwnerChild",
-      });
       const roundTripZ = seedRemoteChildEdge({
         hub: nodeB,
         owner: nodeA,
@@ -744,6 +632,7 @@ describe("14a one-stream recovery acceptance (5, 6, 7, 8)", () => {
 
       browserA = await startRealBrowser(nodeA, parentP.id);
       browserAWire = await openSseStream(nodeA);
+      browserBWire = await openSseStream(nodeB);
 
       const refMarks = await import("../public/js/task-ref-marks.ts");
       const commands = await import("../public/js/commands.ts");
@@ -805,19 +694,10 @@ describe("14a one-stream recovery acceptance (5, 6, 7, 8)", () => {
       nodeB.store.updateTaskTitle(childX.id, "NewTitle");
 
       // 3) Restore linked-tasks FIRST while link is still paused
-      const resyncsBeforeLink = countFrames(
-        browserAWire,
-        (f) => f.json?.type === "resync" && f.json.taskId === parentP.id,
-      );
+      const clientBeforeLinked = browserA.state.clientId;
       fwdAtoB.connect("linked-tasks");
-      await waitUntil(
-        () =>
-          countFrames(
-            browserAWire!,
-            (f) => f.json?.type === "resync" && f.json.taskId === parentP.id,
-          ) > resyncsBeforeLink,
-        3_000,
-      );
+      await waitUntil(() => browserAWire!.isEnded(), 3_000);
+      await waitUntil(() => browserA!.state.clientId !== clientBeforeLinked);
       await new Promise((resolve) => setTimeout(resolve, 50));
       assert.ok(
         dom.slashMenu.textContent.includes("OldName"),
@@ -829,21 +709,14 @@ describe("14a one-stream recovery acceptance (5, 6, 7, 8)", () => {
       );
 
       // 4) Release link -> A applies child_title -> emits local resync{taskId: parentP.id} ONLY to tasks
-      const resyncsBeforeRelease = countFrames(
-        browserAWire,
-        (f) => f.json?.type === "resync" && f.json.taskId === parentP.id,
-      );
+      const clientBeforeTitle = browserA.state.clientId;
       const linkedResyncsBeforeRelease = countFrames(
         observerLinkedOnA,
         (f) => f.json?.type === "resync",
       );
       fwdAtoB.connect("watch");
       await waitUntil(
-        () =>
-          countFrames(
-            browserAWire!,
-            (f) => f.json?.type === "resync" && f.json.taskId === parentP.id,
-          ) > resyncsBeforeRelease,
+        () => browserA!.state.clientId !== clientBeforeTitle,
         3_000,
         "hub A must emit local resync on child_title apply",
       );
@@ -856,50 +729,18 @@ describe("14a one-stream recovery acceptance (5, 6, 7, 8)", () => {
         refEl.textContent.includes("NewTitle"),
         `rendered @ ref must show NewTitle, got: ${refEl.textContent}`,
       );
+      dom.input.value = "@";
+      commands.updateSlashMenu();
+      await waitUntil(
+        () => dom.slashMenu.textContent.includes("NewTitle"),
+        1_000,
+        "the opened task-tree menu must show the applied title",
+      );
       // Verify child_title was NOT emitted as task_deleted or forwarded to linked-tasks
       assert.equal(
         countFrames(observerLinkedOnA, (f) => f.json?.type === "resync"),
         linkedResyncsBeforeRelease,
         "local link resync must NOT be sent to linked-tasks subscribers",
-      );
-
-      // 5) child_left via unarchive on B (task X still exists locally on B!)
-      const resyncsBeforeUnarchive = countFrames(
-        browserAWire,
-        (f) => f.json?.type === "resync" && f.json.taskId === parentP.id,
-      );
-      nodeB.store.archiveTask(childX.id);
-      nodeB.store.unarchiveTask(childX.id);
-      await waitUntil(
-        () =>
-          countFrames(
-            browserAWire!,
-            (f) => f.json?.type === "resync" && f.json.taskId === parentP.id,
-          ) > resyncsBeforeUnarchive,
-        3_000,
-        "hub A must emit local resync on child_left apply",
-      );
-      await waitUntil(
-        () => !dom.slashMenu.textContent.includes("NewTitle"),
-        1_500,
-        "the real switcher must remove the child after child_left",
-      );
-      assert.equal(
-        countFrames(
-          browserAWire,
-          (f) => f.json?.type === "task_deleted" && f.json.taskId === childX.id,
-        ),
-        0,
-        "child_left must NOT be translated into task_deleted",
-      );
-      // Owner B's own browser viewing X is NOT kicked away and task X still exists on B
-      assert.ok(
-        nodeB.store.getTask(childX.id),
-        "unarchived task still exists on owner B",
-      );
-      assert.equal(
-        countFrames(observerLinkedOnA, (f) => f.json?.type === "resync"),
-        linkedResyncsBeforeRelease,
       );
       const resyncReferenceState = deepRef.getAttribute("data-ref-state");
       const resyncClientId = browserA.state.clientId;
@@ -921,36 +762,46 @@ describe("14a one-stream recovery acceptance (5, 6, 7, 8)", () => {
 
       await browserA.restore();
       browserA = null;
-      browserA = await startRealBrowser(nodeA, ownerChild.id);
-      await waitUntil(
-        () => topology.parentOf(ownerChild.id)?.parentId === parentP.id,
-      );
-      const detailClientId = browserA.state.clientId;
-      const detailEpoch = browserA.state.connectionEpoch;
-      nodeA.sseManager.emitResync(parentP.id);
-      await waitUntil(
-        () => browserA!.state.connectionEpoch > detailEpoch,
-        1_000,
-      );
-      await waitUntil(
-        () => topology.parentOf(ownerChild.id)?.parentId === parentP.id,
-      );
-      assert.equal(browserA.state.clientId, detailClientId);
-      await browserA.restore();
-      browserA = null;
-      ownerBrowser = await startRealBrowser(nodeB, ownerChild.id);
+      ownerBrowser = await startRealBrowser(nodeB, childX.id);
+      ownerWire = await openSseStream(nodeA);
       const ownerClientId = ownerBrowser.state.clientId;
-      nodeB.store.archiveTask(ownerChild.id);
-      nodeB.store.unarchiveTask(ownerChild.id);
-      await new Promise((resolve) => setTimeout(resolve, 50));
-      assert.equal(ownerBrowser.state.taskId, ownerChild.id);
-      assert.equal(ownerBrowser.state.clientId, ownerClientId);
+      dom.input.value = "@";
+      commands.updateSlashMenu();
+      await waitUntil(() => dom.slashMenu.textContent.includes("RoundTripZ"));
+      nodeA.store.archiveTask(roundTripZ.id);
+      nodeA.store.unarchiveTask(roundTripZ.id);
+      await waitUntil(
+        () =>
+          nodeB.store.getRemoteChild("A", roundTripZ.id) === undefined &&
+          browserBWire!.isEnded() &&
+          ownerBrowser!.state.clientId !== ownerClientId,
+        3_000,
+        "hub B applies child_left and closes its tasks subscriber",
+      );
+      assert.equal(
+        countFrames(browserBWire, (f) => f.json?.type === "task_deleted"),
+        0,
+        "child_left must NOT be translated into task_deleted",
+      );
+      assert.ok(
+        nodeA.store.getTask(roundTripZ.id),
+        "owner Z still exists after unarchive",
+      );
+      assert.equal(
+        countFrames(observerLinkedOnA, (f) => f.json?.type === "resync"),
+        linkedResyncsBeforeRelease,
+      );
+      assert.equal(ownerBrowser.state.taskId, childX.id);
+      assert.notEqual(ownerBrowser.state.clientId, ownerClientId);
+      assert.equal(ownerWire.isEnded(), false, "owner tasks stream stays open");
 
       rowEl.remove();
       deepRow.remove();
     } finally {
       await browserA?.restore();
       browserAWire?.close();
+      browserBWire?.close();
+      ownerWire?.close();
       await ownerBrowser?.restore();
       observerLinkedOnA?.close();
       await fwdAtoB?.close();

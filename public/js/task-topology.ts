@@ -169,7 +169,6 @@ export function setCurrentTask(taskId: string | null, hint?: ParentHint): void {
     if (hint !== undefined && taskId !== null) applyParentHint(taskId, hint);
     return;
   }
-
   viewedTaskId = taskId;
   viewedTaskArchived = false;
   if (taskId === null) {
@@ -189,37 +188,6 @@ export function setCurrentTask(taskId: string | null, hint?: ParentHint): void {
   parentRef = { taskId, status: "unknown" };
   notifyChange();
   void resolveParentFromTaskDetail(generation, taskId);
-}
-
-export async function rehydrateViewedTask(
-  taskId: string,
-  isCurrent: () => boolean,
-): Promise<void> {
-  const requestGeneration = generation;
-  if (viewedTaskId !== taskId) {
-    viewedTaskId = taskId;
-    viewedTaskArchived = false;
-    parentRef = { taskId, status: "unknown" };
-    notifyChange();
-  }
-  const refFence = parentRef;
-  try {
-    const task = await api.getTask(taskId);
-    if (
-      requestGeneration !== generation ||
-      !isCurrent() ||
-      parentRef !== refFence
-    ) {
-      return;
-    }
-    setCurrentTask(taskId, {
-      parentId: task.parentId,
-      agentId: task.parentAgentId,
-    });
-    setViewedTaskArchived(taskId, task.archived);
-  } catch {
-    // Reconnect recovery remains usable when optional topology detail fails.
-  }
 }
 
 /**

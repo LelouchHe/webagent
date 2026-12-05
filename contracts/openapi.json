@@ -823,9 +823,6 @@
                 "$ref": "./schemas/events.json#/$defs/SseConnectedFrame"
               },
               {
-                "$ref": "./schemas/events.json#/$defs/SseResyncFrame"
-              },
-              {
                 "$ref": "./schemas/events.json#/$defs/SseAgentConnectedFrame"
               },
               {
