@@ -533,29 +533,34 @@ describe("Task REST API", () => {
       assert.match(res.body, /bare agent id/);
     });
 
-    it("validates create agent and host as strings at REST entry", async () => {
+    it("validates create agent as string and rejects blank ?host= at REST entry", async () => {
       const rootId = store.ensureRootTask(tmpDir).id;
-      for (const [field, value] of [
-        ["agentId", 42],
-        ["host", 42],
-      ] as const) {
+      for (const path of ["/api/v1/tasks", `/api/v1/tasks/${rootId}/create`]) {
         const res = await makeRequest(
           port,
           "POST",
-          "/api/v1/tasks",
-          JSON.stringify({ parentId: rootId, [field]: value }),
+          path,
+          JSON.stringify({ agentId: 42 }),
         );
         assert.equal(res.status, 400);
-        assert.match(res.body, new RegExp(`${field} must be a string`));
+        assert.match(res.body, /agentId must be a string/);
       }
+      const blankHost = await makeRequest(
+        port,
+        "POST",
+        `/api/v1/tasks/${rootId}/create?host=%20`,
+        JSON.stringify({}),
+      );
+      assert.equal(blankHost.status, 400);
+      assert.equal(JSON.parse(blankHost.body).code, "invalid_remote_host");
     });
 
-    it("rejects an unknown parent task with 404 task_not_routed", async () => {
+    it("rejects an unknown parent task on action create with 404 task_not_routed", async () => {
       const res = await makeRequest(
         port,
         "POST",
-        "/api/v1/tasks",
-        JSON.stringify({ parentId: "no-such-task" }),
+        "/api/v1/tasks/no-such-task/create",
+        JSON.stringify({}),
       );
 
       assert.equal(res.status, 404);

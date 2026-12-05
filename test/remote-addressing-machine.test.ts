@@ -38,10 +38,15 @@ async function createRemoteChild(
   agentId: string,
   cwd: string,
 ): Promise<string> {
-  const res = await apiRequest(parentOrigin, "POST", "/api/v1/tasks", {
-    token,
-    body: { parentId, host, agentId, cwd },
-  });
+  const res = await apiRequest(
+    parentOrigin,
+    "POST",
+    `/api/v1/tasks/${encodeURIComponent(parentId)}/create?host=${encodeURIComponent(host)}`,
+    {
+      token,
+      body: { agentId, cwd },
+    },
+  );
   assert.equal(res.status, 201, `createRemoteChild failed: ${res.rawText}`);
   const id = asObj(res.body).id;
   assert.equal(typeof id, "string");

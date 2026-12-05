@@ -1,8 +1,10 @@
 import type { ServerResponse } from "node:http";
 import type { TaskCreateFailure } from "../api/index.ts";
 import {
+  CreateChildTaskRequestSchema,
   CreateTaskRequestSchema,
   PermissionActionRequestSchema,
+  type CreateChildTaskRequest,
   type CreateTaskRequest,
 } from "../contracts/index.ts";
 import { HTTP_STATUS } from "../http-status.ts";
@@ -10,6 +12,7 @@ import { handleCollaborationMessageRoute } from "./collaboration-messages-route.
 import {
   COLLABORATION_MESSAGE_ROUTE_RE,
   getValidatedClientOpId,
+  TASK_CREATE_ACTION_PATH_RE,
 } from "./ops-adapter.ts";
 import {
   getPrincipal,
@@ -318,7 +321,17 @@ async function handleUnarchive(
   }
 }
 
-export function parseCreateTaskBody(
+function formatCreateBodyError(field: PropertyKey | undefined): string {
+  if (field === "inheritFromTaskId") {
+    return "inheritFromTaskId is no longer supported; tasks inherit config from their parent";
+  }
+  if (field === "agentId") {
+    return "agentId must be a string";
+  }
+  return "Invalid task create request body";
+}
+
+function parseCreateTaskBody(
   rawText: string,
 ):
   | { ok: true; body: CreateTaskRequest }
@@ -331,19 +344,9 @@ export function parseCreateTaskBody(
   }
   const parsed = CreateTaskRequestSchema.safeParse(raw);
   if (!parsed.success) {
-    const field = parsed.error.issues[0].path[0];
     return {
       ok: false,
-      payload: {
-        error:
-          field === "inheritFromTaskId"
-            ? "inheritFromTaskId is no longer supported; tasks inherit config from their parent"
-            : field === "host"
-              ? "host must be a string or null"
-              : field === "agentId"
-                ? "agentId must be a string"
-                : "Invalid task create request body",
-      },
+      payload: { error: formatCreateBodyError(parsed.error.issues[0].path[0]) },
     };
   }
   if (
@@ -358,7 +361,38 @@ export function parseCreateTaskBody(
       },
     };
   }
-  if (typeof parsed.data.host === "string" && parsed.data.host.trim() === "") {
+  return { ok: true, body: parsed.data };
+}
+
+function parseCreateChildTaskBody(
+  rawText: string,
+):
+  | { ok: true; body: CreateChildTaskRequest }
+  | { ok: false; payload: { error: string; code?: string } } {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(rawText) as unknown;
+  } catch {
+    return { ok: false, payload: { error: "Invalid JSON" } };
+  }
+  const parsed = CreateChildTaskRequestSchema.safeParse(raw);
+  if (!parsed.success) {
+    return {
+      ok: false,
+      payload: { error: formatCreateBodyError(parsed.error.issues[0].path[0]) },
+    };
+  }
+  return { ok: true, body: parsed.data };
+}
+
+function parseActionCreateHost(
+  params: URLSearchParams,
+):
+  | { ok: true; host: string | undefined }
+  | { ok: false; payload: { error: string; code: string } } {
+  const values = params.getAll("host");
+  if (values.length === 0) return { ok: true, host: undefined };
+  if (values.length > 1 || values[0].trim() === "") {
     return {
       ok: false,
       payload: {
@@ -367,34 +401,26 @@ export function parseCreateTaskBody(
       },
     };
   }
-  return { ok: true, body: parsed.data };
+  return { ok: true, host: values[0] };
 }
 
-async function handleCreateTask(ctx: RouteContext): Promise<void> {
-  const { req, res, deps, readBody } = ctx;
+async function executeCreateTask(
+  ctx: RouteContext,
+  input: {
+    cwd?: string;
+    source?: string;
+    parentId?: string;
+    title?: string;
+    agentId?: string;
+    host: string | null | undefined;
+  },
+): Promise<void> {
+  const { req, res, deps } = ctx;
   const clientOpId = getValidatedClientOpId(req);
-  if (!deps.taskOps.executionAvailable) {
-    json(res, HTTP_STATUS.SERVICE_UNAVAILABLE, {
-      error: "Task manager not available",
-    });
-    return;
-  }
-  const requestPrincipal = principalByRequest.get(req);
-  const parsedBody = parseCreateTaskBody(await readBody(req));
-  if (!parsedBody.ok) {
-    json(res, HTTP_STATUS.BAD_REQUEST, parsedBody.payload);
-    return;
-  }
-  const body = parsedBody.body;
-  const caller = toUserCaller(requestPrincipal);
+  const caller = toUserCaller(principalByRequest.get(req));
   try {
     const outcome = await deps.taskOps.createFromRest(caller, {
-      cwd: body.cwd,
-      source: body.source,
-      parentId: body.parentId ?? undefined,
-      title: body.title,
-      agentId: body.agentId,
-      host: body.host,
+      ...input,
       opId: clientOpId,
     });
     if (outcome.kind === "manager_unavailable") {
@@ -435,8 +461,79 @@ async function handleCreateTask(ctx: RouteContext): Promise<void> {
   }
 }
 
+async function handleCreateTask(ctx: RouteContext): Promise<void> {
+  const { req, res, deps, readBody } = ctx;
+  if (!deps.taskOps.executionAvailable) {
+    json(res, HTTP_STATUS.SERVICE_UNAVAILABLE, {
+      error: "Task manager not available",
+    });
+    return;
+  }
+  const parsedBody = parseCreateTaskBody(await readBody(req));
+  if (!parsedBody.ok) {
+    json(res, HTTP_STATUS.BAD_REQUEST, parsedBody.payload);
+    return;
+  }
+  const body = parsedBody.body;
+  // Collection create always runs locally on this instance and allows external parents.
+  await executeCreateTask(ctx, {
+    cwd: body.cwd,
+    source: body.source,
+    parentId: body.parentId ?? undefined,
+    title: body.title,
+    agentId: body.agentId,
+    host: null,
+  });
+}
+
+async function handleCreateChildTask(
+  ctx: RouteContext,
+  parentId: string,
+): Promise<void> {
+  const { req, res, requestParams, deps, readBody } = ctx;
+  if (!deps.taskOps.executionAvailable) {
+    json(res, HTTP_STATUS.SERVICE_UNAVAILABLE, {
+      error: "Task manager not available",
+    });
+    return;
+  }
+  const parsedHost = parseActionCreateHost(requestParams);
+  if (!parsedHost.ok) {
+    json(res, HTTP_STATUS.BAD_REQUEST, parsedHost.payload);
+    return;
+  }
+  const parsedBody = parseCreateChildTaskBody(await readBody(req));
+  if (!parsedBody.ok) {
+    json(res, HTTP_STATUS.BAD_REQUEST, parsedBody.payload);
+    return;
+  }
+  const body = parsedBody.body;
+  // Action create requires a live local parent on owner N (external parent disallowed).
+  await executeCreateTask(ctx, {
+    cwd: body.cwd,
+    source: body.source,
+    parentId,
+    title: body.title,
+    agentId: body.agentId,
+    host: parsedHost.host,
+  });
+}
+
 function handleTaskSubroutes(ctx: RouteContext): RouteDispatchResult {
-  const { req, res, url, deps, readBody } = ctx;
+  const { req, res, url, path, deps, readBody } = ctx;
+
+  // POST /api/v1/tasks/:id/create[?host=H]
+  const createActionMatch = path.match(TASK_CREATE_ACTION_PATH_RE);
+  if (createActionMatch && req.method === "POST") {
+    let parentId: string;
+    try {
+      parentId = decodeURIComponent(createActionMatch[1]);
+    } catch {
+      json(res, HTTP_STATUS.BAD_REQUEST, { error: "Invalid URL encoding" });
+      return true;
+    }
+    return handleCreateChildTask(ctx, parentId);
+  }
 
   // --- Permissions (task-scoped) ---
   // GET /api/v1/tasks/:id/permissions

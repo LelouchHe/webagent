@@ -101,19 +101,20 @@ describe("commands", () => {
       assert.equal(handled, true);
       assert.equal(state.awaitingNewTask, false);
       assert.equal(state.taskId, "new-1");
-      // requestNewTask now uses REST POST /api/v1/tasks
+      // requestNewTask now uses REST POST /api/v1/tasks/:id/create
       const createCall = fetchCalls.find(
         (c) =>
-          c.url.split("?")[0] === "/api/v1/tasks" && c.init?.method === "POST",
+          c.url.split("?")[0] === "/api/v1/tasks/current-task/create" &&
+          c.init?.method === "POST",
       );
-      assert.ok(createCall, "expected POST /api/v1/tasks");
+      assert.ok(createCall, "expected POST /api/v1/tasks/current-task/create");
       const body = JSON.parse(createCall.init.body);
       assert.equal(body.cwd, "/tmp/project");
       assert.equal(body.inheritFromTaskId, undefined);
       assert.equal(
         body.parentId,
-        "current-task",
-        "/new must attach the new task under the launching task, not Root",
+        undefined,
+        "/new addresses parent via URL, not body",
       );
       assert.ok(messageLines().includes("Creating new task…"));
     });
@@ -133,9 +134,10 @@ describe("commands", () => {
       assert.equal(handled, true);
       const createCall = fetchCalls.find(
         (c) =>
-          c.url.split("?")[0] === "/api/v1/tasks" && c.init?.method === "POST",
+          c.url.split("?")[0] === "/api/v1/tasks/current-task/create" &&
+          c.init?.method === "POST",
       );
-      assert.ok(createCall, "expected POST /api/v1/tasks");
+      assert.ok(createCall, "expected POST /api/v1/tasks/current-task/create");
       const body = JSON.parse(createCall.init.body);
       assert.equal(
         body.cwd,
@@ -144,8 +146,8 @@ describe("commands", () => {
       );
       assert.equal(
         body.parentId,
-        "current-task",
-        "/new must attach the new task under the launching task",
+        undefined,
+        "/new addresses parent via URL, not body",
       );
     });
 
@@ -181,9 +183,10 @@ describe("commands", () => {
       );
       const createCall = fetchCalls.find(
         (c) =>
-          c.url.split("?")[0] === "/api/v1/tasks" && c.init?.method === "POST",
+          c.url.split("?")[0] === "/api/v1/tasks/current-task/create" &&
+          c.init?.method === "POST",
       );
-      assert.ok(createCall, "expected POST /api/v1/tasks");
+      assert.ok(createCall, "expected POST /api/v1/tasks/current-task/create");
       assert.equal(
         JSON.parse(createCall.init.body).cwd,
         "/my/project/rel",
@@ -220,7 +223,8 @@ describe("commands", () => {
       assert.equal(
         fetchCalls.some(
           (c) =>
-            c.url.split("?")[0] === "/api/v1/tasks" &&
+            (c.url.split("?")[0] === "/api/v1/tasks" ||
+              /^\/api\/v1\/tasks\/[^/]+\/create$/.test(c.url.split("?")[0])) &&
             c.init?.method === "POST",
         ),
         false,
@@ -257,15 +261,15 @@ describe("commands", () => {
 
       const createCall = fetchCalls.find(
         (c) =>
-          c.url.split("?")[0] === "/api/v1/tasks" && c.init?.method === "POST",
+          c.url.split("?")[0] === "/api/v1/tasks/A/create" &&
+          c.init?.method === "POST",
       );
-      assert.ok(createCall, "expected POST /api/v1/tasks");
+      assert.ok(
+        createCall,
+        "expected POST /api/v1/tasks/A/create (not reparented to B)",
+      );
       const body = JSON.parse(createCall.init.body);
-      assert.equal(
-        body.parentId,
-        "A",
-        "the probe must not reparent the child to the switched task",
-      );
+      assert.equal(body.parentId, undefined);
       assert.equal(body.inheritFromTaskId, undefined);
       assert.equal(
         body.cwd,
@@ -1285,10 +1289,11 @@ describe("commands", () => {
 
       const createCall = fetchCalls.find(
         (c) =>
-          c.url.split("?")[0] === "/api/v1/tasks" && c.init?.method === "POST",
+          c.url.split("?")[0] === "/api/v1/tasks/A/create" &&
+          c.init?.method === "POST",
       );
-      assert.ok(createCall, "expected POST /api/v1/tasks");
-      assert.equal(JSON.parse(createCall.init.body).parentId, "A");
+      assert.ok(createCall, "expected POST /api/v1/tasks/A/create");
+      assert.equal(JSON.parse(createCall.init.body).parentId, undefined);
       assert.doesNotMatch(
         dom.messages.textContent ?? "",
         /launching task no longer exists/,

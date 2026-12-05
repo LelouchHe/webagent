@@ -321,7 +321,6 @@ describe("remote lifecycle: cancel resolver, auth, and routing", () => {
         },
         body: JSON.stringify({
           agentId: "pi",
-          host: null,
           parentId: "dead-parent",
           title: "Tombstone HTTP classification",
         }),

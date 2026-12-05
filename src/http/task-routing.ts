@@ -10,13 +10,13 @@ import { CollaborationMessageRequestSchema } from "../contracts/index.ts";
 import { HTTP_STATUS } from "../http-status.ts";
 import {
   getBufferedRequestBody,
+  isOpsBypassedRoute,
   OPS_WRITE_METHODS,
   parseClientOpIdHeader,
   readFullRequestBody,
   setBufferedRequestBody,
   type OpsAdapter,
 } from "./ops-adapter.ts";
-import { parseCreateTaskBody } from "./tasks.ts";
 
 export const TASK_NOT_ROUTED_CODE = "task_not_routed";
 export const HOST_NOT_CONFIGURED_CODE = "host_not_configured";
@@ -79,7 +79,6 @@ type MatchedTaskRoute =
       checkPromptAttachments: boolean;
     }
   | { kind: "collaboration"; sourceTaskId: string }
-  | { kind: "create" }
   | { kind: "machine"; at: string | null; host: string | null }
   | { kind: "invalid_uri" };
 
@@ -144,9 +143,6 @@ function matchAddressedTaskRoute(
   url: string,
   path: string,
 ): MatchedTaskRoute | null {
-  if (method === "POST" && url === "/api/v1/tasks") {
-    return { kind: "create" };
-  }
   const machine = matchMachineRoute(method, url, path);
   if (machine) return machine;
   if (!path.startsWith(TASKS_PREFIX)) return null;
@@ -286,12 +282,12 @@ interface RoutingContext {
   readonly res: ServerResponse;
   readonly method: string;
   readonly url: string;
+  readonly path: string;
   readonly scope: TaskRoutingScope;
   readonly clientOpId: string | null;
   readonly abortController: AbortController;
   readonly taskRouter: TaskRoutingPort;
   readonly opsAdapter: OpsAdapter;
-  readonly executionAvailable: boolean;
   readonly onRequestBodyReadStart?: (url: string) => void;
 }
 
@@ -347,16 +343,21 @@ function finishDeferredMiss(ctx: RoutingContext): "handled" | "local" {
   return "handled";
 }
 
+function shouldCheckCompletedOpBeforeRouting(ctx: RoutingContext): boolean {
+  return (
+    ctx.scope.kind === "all" &&
+    ctx.clientOpId !== null &&
+    OPS_WRITE_METHODS.has(ctx.method) &&
+    !isOpsBypassedRoute(ctx.method, ctx.url, ctx.path)
+  );
+}
+
 async function handleSingleTaskRouting(
   ctx: RoutingContext,
   route: Extract<MatchedTaskRoute, { kind: "single" }>,
 ): Promise<"handled" | "local"> {
   let preBufferedBody: Buffer | undefined;
-  if (
-    ctx.scope.kind === "all" &&
-    ctx.clientOpId !== null &&
-    OPS_WRITE_METHODS.has(ctx.method)
-  ) {
+  if (shouldCheckCompletedOpBeforeRouting(ctx)) {
     const bodyOutcome = await readAndBufferBody(
       ctx.req,
       ctx.res,
@@ -413,68 +414,6 @@ async function handleSingleTaskRouting(
   }
 
   const forwarded = await forwardEdges(ctx, plan.edges, body);
-  if (forwarded.kind === "miss") {
-    writeTaskNotRouted(ctx.res);
-    return "handled";
-  }
-  writeForwardTerminalOrGateway(ctx.res, forwarded);
-  return "handled";
-}
-
-async function handleCreateTaskRouting(
-  ctx: RoutingContext,
-): Promise<"handled" | "local"> {
-  if (
-    !ctx.executionAvailable &&
-    ctx.scope.kind === "all" &&
-    !ctx.taskRouter.hasCandidateEdges(ctx.scope)
-  ) {
-    return "local";
-  }
-  const bodyOutcome = await readAndBufferBody(
-    ctx.req,
-    ctx.res,
-    ctx.onRequestBodyReadStart,
-  );
-  if (bodyOutcome.kind === "done") return "handled";
-
-  const parsed = parseCreateTaskBody(bodyOutcome.bytes.toString("utf-8"));
-  if (!parsed.ok) {
-    writeJson(ctx.res, HTTP_STATUS.BAD_REQUEST, parsed.payload);
-    return "handled";
-  }
-  const { body } = parsed;
-
-  // `host: null` explicitly suppresses addressing and creates on this service.
-  if (body.host === null) {
-    return "local";
-  }
-
-  // Omitted / null `parentId` targets this instance's Root.
-  if (body.parentId === undefined || body.parentId === null) {
-    if (
-      ctx.scope.kind === "subtree" &&
-      ctx.taskRouter.planRoute(ctx.taskRouter.rootTaskId(), ctx.scope).kind !==
-        "local"
-    ) {
-      writeTaskNotRouted(ctx.res);
-      return "handled";
-    }
-    return "local";
-  }
-
-  // Single lookup: for unscoped creates, a local tombstone resolves as "local"
-  // so local create rejects it as parent_not_found rather than forwarding.
-  const plan = ctx.taskRouter.planRoute(body.parentId, ctx.scope, {
-    treatUnscopedTombstoneAsLocal: true,
-  });
-  if (plan.kind === "local") return "local";
-  if (plan.kind === "miss") {
-    writeTaskNotRouted(ctx.res);
-    return "handled";
-  }
-
-  const forwarded = await forwardEdges(ctx, plan.edges, bodyOutcome.bytes);
   if (forwarded.kind === "miss") {
     writeTaskNotRouted(ctx.res);
     return "handled";
@@ -586,7 +525,6 @@ export async function routeTaskRequest(
   deps: {
     taskRouter?: TaskRoutingPort;
     opsAdapter: OpsAdapter;
-    executionAvailable: boolean;
     onRequestBodyReadStart?: (url: string) => void;
   },
 ): Promise<"handled" | "local"> {
@@ -645,17 +583,14 @@ export async function routeTaskRequest(
       res,
       method,
       url,
+      path,
       scope,
       clientOpId,
       abortController,
       taskRouter,
       opsAdapter,
-      executionAvailable: deps.executionAvailable,
       onRequestBodyReadStart: deps.onRequestBodyReadStart,
     };
-    if (matched.kind === "create") {
-      return await handleCreateTaskRouting(ctx);
-    }
     if (matched.kind === "machine") {
       return await handleMachineRouting(ctx, matched);
     }

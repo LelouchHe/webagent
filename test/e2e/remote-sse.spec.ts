@@ -107,12 +107,10 @@ test("remote task live streaming, permission approval, @ navigation, bare + and 
 
     const createR1 = await apiJson<{ taskId?: string; id?: string }>(
       hub.origin,
-      "/api/v1/tasks",
+      `/api/v1/tasks/${encodeURIComponent(hubRoot!.id)}/create?host=owner`,
       {
         method: "POST",
         body: {
-          parentId: hubRoot!.id,
-          host: "owner",
           agentId: "mock",
           title: "RemoteR1",
           cwd: ownerCwd,
@@ -336,12 +334,10 @@ test("chain hub -> owner -> owner2 streams live output to hub browser and suppor
     // Create R1 on owner under hub root
     const createR1 = await apiJson<{ taskId?: string; id?: string }>(
       hub.origin,
-      "/api/v1/tasks",
+      `/api/v1/tasks/${encodeURIComponent(hubRootId)}/create?host=owner`,
       {
         method: "POST",
         body: {
-          parentId: hubRootId,
-          host: "owner",
           agentId: "mock",
           title: "ChainR1",
           cwd: workDir,
@@ -354,12 +350,10 @@ test("chain hub -> owner -> owner2 streams live output to hub browser and suppor
     // Create R2 on owner2 under R1 (via owner)
     const createR2 = await apiJson<{ taskId?: string; id?: string }>(
       owner.origin,
-      "/api/v1/tasks",
+      `/api/v1/tasks/${encodeURIComponent(r1Id)}/create?host=owner2`,
       {
         method: "POST",
         body: {
-          parentId: r1Id,
-          host: "owner2",
           agentId: "mock",
           title: "ChainR2",
           cwd: workDir,

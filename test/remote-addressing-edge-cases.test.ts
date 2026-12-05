@@ -28,15 +28,18 @@ describe("PR ② review edge cases: pre-send disconnect, completed-op replay, tw
       await hub.wirePeers([
         { alias: "owner", target: owner, token: realToken },
       ]);
-      const r1 = await apiRequest(hub.origin, "POST", "/api/v1/tasks", {
-        token: hub.userToken,
-        body: {
-          parentId: hub.store.rootTaskId,
-          host: "owner",
-          agentId: "mock",
-          title: "Cred R1",
+      const r1 = await apiRequest(
+        hub.origin,
+        "POST",
+        `/api/v1/tasks/${hub.store.rootTaskId}/create?host=owner`,
+        {
+          token: hub.userToken,
+          body: {
+            agentId: "mock",
+            title: "Cred R1",
+          },
         },
-      });
+      );
       assert.equal(r1.status, 201);
       const r1Id = String(asObj(r1.body).id);
 
@@ -101,15 +104,18 @@ describe("PR ② review edge cases: pre-send disconnect, completed-op replay, tw
       await owner.wirePeers([{ alias: "c", target: offlineC }]);
 
       // Create an unrelated child edge on owner pointing at offlineC.
-      const cChild = await apiRequest(owner.origin, "POST", "/api/v1/tasks", {
-        token: owner.userToken,
-        body: {
-          parentId: owner.store.rootTaskId,
-          host: "c",
-          agentId: "mock",
-          title: "Unrelated Child On C",
+      const cChild = await apiRequest(
+        owner.origin,
+        "POST",
+        `/api/v1/tasks/${owner.store.rootTaskId}/create?host=c`,
+        {
+          token: owner.userToken,
+          body: {
+            agentId: "mock",
+            title: "Unrelated Child On C",
+          },
         },
-      });
+      );
       assert.equal(cChild.status, 201);
 
       // Create local parent + remote child R1 on owner.
@@ -118,15 +124,18 @@ describe("PR ② review edge cases: pre-send disconnect, completed-op replay, tw
         body: { agentId: "mock", title: "Hub Parent" },
       });
       const hubParentId = String(asObj(hubParent.body).id);
-      const r1 = await apiRequest(hub.origin, "POST", "/api/v1/tasks", {
-        token: hub.userToken,
-        body: {
-          parentId: hubParentId,
-          host: "owner",
-          agentId: "mock",
-          title: "Child To Delete",
+      const r1 = await apiRequest(
+        hub.origin,
+        "POST",
+        `/api/v1/tasks/${hubParentId}/create?host=owner`,
+        {
+          token: hub.userToken,
+          body: {
+            agentId: "mock",
+            title: "Child To Delete",
+          },
         },
-      });
+      );
       assert.equal(r1.status, 201);
       const r1Id = String(asObj(r1.body).id);
 
@@ -240,24 +249,30 @@ describe("PR ② review edge cases: pre-send disconnect, completed-op replay, tw
         body: { agentId: "mock", title: "Local Peer" },
       });
       const localPeerId = String(asObj(localPeer.body).id);
-      const r1 = await apiRequest(hub.origin, "POST", "/api/v1/tasks", {
-        token: hub.userToken,
-        body: {
-          parentId: hub.store.rootTaskId,
-          host: "owner1",
-          agentId: "mock",
-          title: "Collab R1",
+      const r1 = await apiRequest(
+        hub.origin,
+        "POST",
+        `/api/v1/tasks/${hub.store.rootTaskId}/create?host=owner1`,
+        {
+          token: hub.userToken,
+          body: {
+            agentId: "mock",
+            title: "Collab R1",
+          },
         },
-      });
-      const r2 = await apiRequest(hub.origin, "POST", "/api/v1/tasks", {
-        token: hub.userToken,
-        body: {
-          parentId: hub.store.rootTaskId,
-          host: "owner2",
-          agentId: "mock",
-          title: "Collab R2",
+      );
+      const r2 = await apiRequest(
+        hub.origin,
+        "POST",
+        `/api/v1/tasks/${hub.store.rootTaskId}/create?host=owner2`,
+        {
+          token: hub.userToken,
+          body: {
+            agentId: "mock",
+            title: "Collab R2",
+          },
         },
-      });
+      );
       const r1Id = String(asObj(r1.body).id);
       const r2Id = String(asObj(r2.body).id);
 
@@ -864,15 +879,18 @@ describe("PR ② review edge cases: pre-send disconnect, completed-op replay, tw
       peers: [{ alias: "owner", target: owner }],
     });
     try {
-      const r1 = await apiRequest(hub.origin, "POST", "/api/v1/tasks", {
-        token: hub.userToken,
-        body: {
-          parentId: hub.store.rootTaskId,
-          host: "owner",
-          agentId: "mock",
-          title: "Listed Remote Child",
+      const r1 = await apiRequest(
+        hub.origin,
+        "POST",
+        `/api/v1/tasks/${hub.store.rootTaskId}/create?host=owner`,
+        {
+          token: hub.userToken,
+          body: {
+            agentId: "mock",
+            title: "Listed Remote Child",
+          },
         },
-      });
+      );
       const r1Id = String(asObj(r1.body).id);
 
       hub.outbound.length = 0;
@@ -961,15 +979,18 @@ describe("PR ② review edge cases: pre-send disconnect, completed-op replay, tw
       await ownerB.wirePeers([{ alias: "c", target: offlineC }]);
 
       // Unrelated child edge on B pointing to C.
-      const cChild = await apiRequest(ownerB.origin, "POST", "/api/v1/tasks", {
-        token: ownerB.userToken,
-        body: {
-          parentId: ownerB.store.rootTaskId,
-          host: "c",
-          agentId: "mock",
-          title: "Unrelated Child On C",
+      const cChild = await apiRequest(
+        ownerB.origin,
+        "POST",
+        `/api/v1/tasks/${ownerB.store.rootTaskId}/create?host=c`,
+        {
+          token: ownerB.userToken,
+          body: {
+            agentId: "mock",
+            title: "Unrelated Child On C",
+          },
         },
-      });
+      );
       assert.equal(cChild.status, 201);
 
       // Local parent P1 on A with remote child R1 on B (for cascade delete),
@@ -979,26 +1000,32 @@ describe("PR ② review edge cases: pre-send disconnect, completed-op replay, tw
         body: { agentId: "mock", title: "Hub Parent P1" },
       });
       const p1Id = String(asObj(p1.body).id);
-      const r1 = await apiRequest(hubA.origin, "POST", "/api/v1/tasks", {
-        token: hubA.userToken,
-        body: {
-          parentId: p1Id,
-          host: "owner",
-          agentId: "mock",
-          title: "Stale Child R1",
+      const r1 = await apiRequest(
+        hubA.origin,
+        "POST",
+        `/api/v1/tasks/${p1Id}/create?host=owner`,
+        {
+          token: hubA.userToken,
+          body: {
+            agentId: "mock",
+            title: "Stale Child R1",
+          },
         },
-      });
+      );
       const r1Id = String(asObj(r1.body).id);
 
-      const r2 = await apiRequest(hubA.origin, "POST", "/api/v1/tasks", {
-        token: hubA.userToken,
-        body: {
-          parentId: hubA.store.rootTaskId,
-          host: "owner",
-          agentId: "mock",
-          title: "Stale Child R2",
+      const r2 = await apiRequest(
+        hubA.origin,
+        "POST",
+        `/api/v1/tasks/${hubA.store.rootTaskId}/create?host=owner`,
+        {
+          token: hubA.userToken,
+          body: {
+            agentId: "mock",
+            title: "Stale Child R2",
+          },
         },
-      });
+      );
       const r2Id = String(asObj(r2.body).id);
 
       // B's user deletes R1 and R2 locally while A's watch is not consuming child_left
@@ -1103,15 +1130,18 @@ describe("PR ② review edge cases: pre-send disconnect, completed-op replay, tw
       );
       const localParentId = String(asObj(localParent.body).id);
 
-      const r1 = await apiRequest(hub.origin, "POST", "/api/v1/tasks", {
-        token: hub.userToken,
-        body: {
-          parentId: localParentId,
-          host: "owner",
-          agentId: "mock",
-          title: "Deferred R1",
+      const r1 = await apiRequest(
+        hub.origin,
+        "POST",
+        `/api/v1/tasks/${localParentId}/create?host=owner`,
+        {
+          token: hub.userToken,
+          body: {
+            agentId: "mock",
+            title: "Deferred R1",
+          },
         },
-      });
+      );
       const r1Id = String(asObj(r1.body).id);
 
       const deepDesc = await apiRequest(owner.origin, "POST", "/api/v1/tasks", {

@@ -43,6 +43,7 @@ export {
   isTokensAdminWriteRoute,
   OPS_WRITE_METHODS,
   parseClientOpIdHeader,
+  TASK_CREATE_ACTION_PATH_RE,
   TOKEN_DELETE_ROUTE_RE,
   type ActiveOpKeySet,
   type OpsAdapter,
@@ -161,7 +162,6 @@ export function createRequestHandler(deps: RequestHandlerDeps): RequestHandler {
       (await routeTaskRequest(req, res, {
         taskRouter: deps.taskRouter,
         opsAdapter,
-        executionAvailable: deps.taskOps.executionAvailable,
         onRequestBodyReadStart: deps.onRequestBodyReadStart,
       })) === "handled"
     ) {

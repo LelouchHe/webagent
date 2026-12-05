@@ -322,11 +322,39 @@ describe("state", () => {
       await new Promise((r) => setTimeout(r, 0));
 
       assert.equal(calls.length, 1);
-      assert.equal(calls[0].url, "/api/v1/tasks");
+      assert.equal(calls[0].url, "/api/v1/tasks/existing-id/create");
       assert.equal(calls[0].init!.method, "POST");
       const body = JSON.parse(calls[0].init!.body as string);
-      assert.equal(body.parentId, "existing-id");
+      assert.equal(body.parentId, undefined);
+      assert.equal(body.host, undefined);
       assert.equal(body.inheritFromTaskId, undefined);
+    });
+
+    it("addresses cross-host create via URL /api/v1/tasks/:id/create?host= without parentId or host in body [behavior proof]", async () => {
+      const calls: Array<{ url: string; init?: RequestInit }> = [];
+      globalThis.fetch = (async (url: string, init?: RequestInit) => {
+        calls.push({ url, init });
+        return { ok: true, text: async () => "{}", json: async () => ({}) };
+      }) as any;
+
+      mod.requestNewTask({
+        parentId: "remote-parent",
+        host: "owner",
+        agentId: "pi",
+        cwd: "/work",
+      });
+      await new Promise((r) => setTimeout(r, 0));
+
+      assert.equal(calls.length, 1);
+      assert.equal(
+        calls[0].url,
+        "/api/v1/tasks/remote-parent/create?host=owner",
+      );
+      assert.equal(calls[0].init!.method, "POST");
+      const body = JSON.parse(calls[0].init!.body as string);
+      assert.deepEqual(body, { agentId: "pi", cwd: "/work" });
+      assert.equal(Object.hasOwn(body, "parentId"), false);
+      assert.equal(Object.hasOwn(body, "host"), false);
     });
 
     it("creates a task with custom cwd", async () => {

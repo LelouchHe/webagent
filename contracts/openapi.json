@@ -1029,6 +1029,7 @@
       },
       "post": {
         "operationId": "createTask",
+        "description": "Create a task directly on the receiving instance (no routing or X-WebAgent-Parents scoping). A live local parentId attaches under that parent; omitted/null attaches under Root; a non-local parentId records an external parent under the authenticated caller token name; a local tombstone returns 400.",
         "tags": ["tasks"],
         "requestBody": {
           "required": true,
@@ -1036,6 +1037,75 @@
             "application/json": {
               "schema": {
                 "$ref": "./schemas/tasks.json#/$defs/CreateTaskRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created task",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas/tasks.json#/$defs/CreateTaskResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Soft-deleted create replay target (error: target_deleted)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas/common.json#/$defs/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ClientOpId"
+          }
+        ]
+      }
+    },
+    "/api/v1/tasks/{id}/create": {
+      "post": {
+        "operationId": "createChildTask",
+        "description": "Create a child task under parent {id}. Routed by single-task addressing to {id}'s owning instance N (requires a live local parent on N; external parent is not allowed). When ?host=<neighbor> is given, N places the child on that neighbor via POST /api/v1/tasks and records the relation edge.",
+        "tags": ["tasks"],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "host",
+            "in": "query",
+            "required": false,
+            "description": "Optional neighbor alias configured under [hosts.*] on {id}'s owning instance N. When present, N places the child on that neighbor via POST /api/v1/tasks without X-WebAgent-Parents and records the relation edge. Present but blank returns 400 invalid_remote_host.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ClientOpId"
+          },
+          {
+            "$ref": "#/components/parameters/ParentsScope"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "./schemas/tasks.json#/$defs/CreateChildTaskRequest"
               }
             }
           }
@@ -1088,15 +1158,7 @@
           "504": {
             "$ref": "#/components/responses/GatewayTimeout"
           }
-        },
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/ClientOpId"
-          },
-          {
-            "$ref": "#/components/parameters/ParentsScope"
-          }
-        ]
+        }
       }
     },
     "/api/v1/tasks/bootstrap": {

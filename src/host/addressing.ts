@@ -6,7 +6,6 @@ import type {
   ForwardTaskResponse,
   ForwardTerminalResponse,
   TaskRoutePlan,
-  TaskRoutePlanOptions,
   TaskRoutingPort,
   TaskRoutingScope,
 } from "../api/index.ts";
@@ -129,12 +128,8 @@ export function createTaskRouter(deps: {
   const { local, remote } = deps;
 
   return {
-    planRoute(
-      taskId: string,
-      scope: TaskRoutingScope,
-      options?: TaskRoutePlanOptions,
-    ): TaskRoutePlan {
-      const target = local.resolveTarget(taskId, scope, options);
+    planRoute(taskId: string, scope: TaskRoutingScope): TaskRoutePlan {
+      const target = local.resolveTarget(taskId, scope);
       if (target.kind === "local" || target.kind === "miss") {
         return target;
       }
@@ -150,10 +145,6 @@ export function createTaskRouter(deps: {
 
     hasCandidateEdges(scope: TaskRoutingScope): boolean {
       return local.hasCandidateEdges(scope);
-    },
-
-    rootTaskId(): string {
-      return local.rootTaskId();
     },
 
     async forwardRequest(

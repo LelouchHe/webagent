@@ -33,8 +33,12 @@ function captureBodies(page: Page): WireBodies {
     } catch {
       return;
     }
-    if (path === "/api/v1/tasks") bodies.creates.push(body);
-    else if (/^\/api\/v1\/tasks\/[^/]+\/clear$/.test(path)) {
+    if (
+      path === "/api/v1/tasks" ||
+      /^\/api\/v1\/tasks\/[^/]+\/create$/.test(path)
+    ) {
+      bodies.creates.push(body);
+    } else if (/^\/api\/v1\/tasks\/[^/]+\/clear$/.test(path)) {
       bodies.clears.push(body);
     }
   });

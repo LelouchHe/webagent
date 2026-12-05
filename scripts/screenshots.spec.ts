@@ -54,6 +54,7 @@ async function createTaskViaApi(
   const sourceTaskId = parentId ?? (await currentTaskId(page));
   return await page.evaluate(
     async ({ sourceTaskId, title }) => {
+      // Local-only collection create: screenshots run against one local server.
       const response = await fetch("/api/v1/tasks", {
         method: "POST",
         headers: {

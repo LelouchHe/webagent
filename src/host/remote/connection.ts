@@ -269,7 +269,7 @@ export class HostConnection {
       request: {
         method: "POST",
         path: "/api/v1/tasks",
-        body: { ...payload, host: null },
+        body: payload,
         token,
       },
       timeoutMs: REMOTE_TIMEOUTS.lifecycleCommand.ms,

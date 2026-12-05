@@ -298,12 +298,19 @@ describe("PR ③: browser @ navigation on hub & remote tasks and bare create", (
         }
         return jsonResp(archivedListEntries);
       }
-      if (url === "/api/v1/tasks" && method === "POST") {
+      const createMatch = /^\/api\/v1\/tasks\/([^/?]+)\/create$/.exec(
+        url.split("?")[0],
+      );
+      if (createMatch && method === "POST") {
         const body = JSON.parse(String(init?.body ?? "{}")) as Record<
           string,
           unknown
         >;
-        createPosts.push(body);
+        createPosts.push({
+          ...body,
+          _url: url,
+          _parentId: decodeURIComponent(createMatch[1]),
+        });
         return jsonResp({ taskId: "created-1", ...body }, 201);
       }
       if (url.startsWith("/api/v1/files/info")) {
@@ -559,12 +566,13 @@ describe("PR ③: browser @ navigation on hub & remote tasks and bare create", (
     topology.setCurrentTask("r1-owner", { parentId: "p-hub", agentId: "mock" });
     topology.setViewedTaskArchived("r1-owner", true);
 
-    // Bare +title does NOT probe /api/v1/files/info on hub and posts parentId = r1-owner
+    // Bare +title does NOT probe /api/v1/files/info on hub and posts to /api/v1/tasks/r1-owner/create
     await taskCommand.executeTaskCommand("+subtask");
     assert.equal(fileInfoProbes.length, 0, "bare + skips hub cwd probe");
     assert.equal(createPosts.length, 1);
     assert.deepEqual(createPosts[0], {
-      parentId: "r1-owner",
+      _url: "/api/v1/tasks/r1-owner/create",
+      _parentId: "r1-owner",
       cwd: "/owner/only-dir",
       title: "subtask",
     });
@@ -573,7 +581,8 @@ describe("PR ③: browser @ navigation on hub & remote tasks and bare create", (
     await commands.handleSlashCommand("/new");
     assert.equal(fileInfoProbes.length, 0, "bare /new skips hub cwd probe");
     assert.equal(createPosts.length, 2);
-    assert.equal(createPosts[1].parentId, "r1-owner");
+    assert.equal(createPosts[1]._url, "/api/v1/tasks/r1-owner/create");
+    assert.equal(createPosts[1].parentId, undefined);
     assert.equal(createPosts[1].cwd, "/owner/only-dir");
 
     // Restore viewed task to r1-owner (since /new resets UI for new task)
@@ -1061,7 +1070,10 @@ describe("PR ③: browser @ navigation on hub & remote tasks and bare create", (
           : input instanceof URL
             ? input.toString()
             : input.url;
-      if (url === "/api/v1/tasks" && init?.method === "POST") {
+      if (
+        url === "/api/v1/tasks/p-hub/create?host=owner" &&
+        init?.method === "POST"
+      ) {
         return jsonResp(
           {
             id: placedId,

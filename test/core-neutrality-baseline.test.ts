@@ -580,15 +580,31 @@ describe("core neutrality baseline: no-manager (store-only) fallback and pre-bod
     rmSync(dir, { recursive: true, force: true });
   });
 
-  it("enforces pre-body-read 503 gates on create and collaboration messages without reading body", async () => {
+  it("enforces pre-body-read 503 gates on create (collection and action with X-Client-Op-Id) and collaboration messages without reading body [behavior proof][regression guard]", async () => {
     bodyReadUrls.length = 0;
 
     const createRes = await reqJson(port, "POST", "/api/v1/tasks", {
       token: userToken,
+      opId: "op-prebody-collection",
       rawBody: "{not-valid-json",
     });
     assert.equal(createRes.status, 503);
     assert.deepEqual(createRes.body, { error: "Task manager not available" });
+
+    const actionCreateRes = await reqJson(
+      port,
+      "POST",
+      `/api/v1/tasks/${rootId}/create`,
+      {
+        token: userToken,
+        opId: "op-prebody-action",
+        rawBody: "{not-valid-json",
+      },
+    );
+    assert.equal(actionCreateRes.status, 503);
+    assert.deepEqual(actionCreateRes.body, {
+      error: "Task manager not available",
+    });
 
     const msgRes = await reqJson(
       port,
@@ -605,7 +621,7 @@ describe("core neutrality baseline: no-manager (store-only) fallback and pre-bod
     assert.deepEqual(
       bodyReadUrls,
       [],
-      "neither create nor collaboration message may read request body when manager is unavailable",
+      "neither create (collection/action) nor collaboration message may read request body when manager is unavailable",
     );
   });
 

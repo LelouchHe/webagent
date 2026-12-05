@@ -175,10 +175,20 @@ export const CreateTaskRequestSchema = z.object({
   parentId: z.string().nullable().optional(),
   title: z.string().optional(),
   agentId: z.string().optional(),
-  host: z.string().nullable().optional(),
   inheritFromTaskId: z.never().optional(),
 });
 export type CreateTaskRequest = z.infer<typeof CreateTaskRequestSchema>;
+
+export const CreateChildTaskRequestSchema = z.object({
+  cwd: z.string().optional(),
+  source: z.string().optional(),
+  title: z.string().optional(),
+  agentId: z.string().optional(),
+  inheritFromTaskId: z.never().optional(),
+});
+export type CreateChildTaskRequest = z.infer<
+  typeof CreateChildTaskRequestSchema
+>;
 
 export const TaskNotRoutedErrorSchema = z.strictObject({
   error: z.string(),

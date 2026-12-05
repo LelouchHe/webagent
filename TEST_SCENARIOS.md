@@ -90,17 +90,23 @@ spot gaps, and decide what still needs to be added without reading every spec.
     `X-Client-Op-Id` makes zero outbound requests and zero writes; disconnect
     after `X-Client-Op-Id` send completes execution on owner and replays
     identically
-  - create tri-state: omitted `host` parent-routed to owner (no hub edge),
-    `host: "owner"` via REST/MCP in unidirectional and mutual topologies,
-    round-trip delegation (`B → A → B`) verifying exact outbound headers/bodies
-    (no stale `X-WebAgent-Parents` on placement leg, `host: null`) and only `N`
-    recording the child edge, chain and three-machine ring create routing and
-    placement, `host: null` with live local/external/tombstone parent,
-    `404 task_not_routed` on missing parent with zero writes, same-agent local
-    parent config inheritance vs. defaults for cross-agent/true-no-parent/external
+  - URL-addressed create (`POST /api/v1/tasks/:id/create[?host=H]`) and
+    local-only collection create (`POST /api/v1/tasks`): action create routed to
+    parent's owner (no hub edge, raw URL/query/bytes/opId forwarded on leg 1),
+    `?host=owner` via REST and `host: "owner"` via MCP in unidirectional and
+    mutual topologies, round-trip delegation (`B → A → B`) verifying exact
+    outbound headers/bodies (no stale `X-WebAgent-Parents` and no `host` field
+    on placement leg `POST /api/v1/tasks`) and only `N` recording the child
+    edge, chain and three-machine ring create routing and placement, blank
+    `?host=` returning `400 invalid_remote_host` and untrimmed non-empty host,
+    real-entry contrast showing external parent allowed only on collection
+    (ignoring `X-WebAgent-Parents`, preserving live/external/tombstone 400) and
+    rejected on action (`404 task_not_routed`, zero writes), pre-body-read `503`
+    on action create with `X-Client-Op-Id` without early buffering, same-agent
+    local parent config inheritance vs. defaults for cross-agent/true-no-parent/external
     and inbox `consumeMessage` isolation under a non-default Root, rejection of
     retired `inheritFromTaskId`, and fact-based create idempotency across lost
-    `201`
+    `201` with zero `ops` rows
   - cold deferred R1 config write while background warm-up is in flight reuses
     only the empty-slot materialization lease under its fence while still
     rejecting real execution replacement (`409`)

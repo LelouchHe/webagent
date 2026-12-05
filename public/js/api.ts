@@ -213,13 +213,23 @@ export function createTask(
   const body: Record<string, unknown> = {
     ...agentIdField(agent, "createTask"),
   };
-  if (host) body.host = host;
   if (opts?.cwd) body.cwd = opts.cwd;
-  if (opts?.parentId) body.parentId = opts.parentId;
   if (opts?.title !== undefined) body.title = opts.title;
+
+  let path = "/api/v1/tasks";
+  if (opts?.parentId !== undefined && opts.parentId !== null) {
+    if (opts.parentId.trim() === "") {
+      throw new InvalidRequestError("createTask: parentId must be non-empty");
+    }
+    const query = host ? `?host=${encodeURIComponent(host)}` : "";
+    path = `/api/v1/tasks/${encodeURIComponent(opts.parentId)}/create${query}`;
+  } else if (host) {
+    throw new InvalidRequestError("createTask: host requires parentId");
+  }
+
   // Create stays single-shot (retries: 0) until hard-deleted tasks retain replay identity.
   return postWrite<CreateTaskResponse>(
-    "/api/v1/tasks",
+    path,
     body,
     clientOpId,
     SYNC_REQUEST_DEFAULTS.create,

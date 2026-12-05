@@ -473,15 +473,16 @@ describe("slash menu — Tab vs Click behavior", () => {
 
     const createCall = fetchCalls.find(
       (c) =>
-        c.url.split("?")[0] === "/api/v1/tasks" && c.init?.method === "POST",
+        c.url.split("?")[0] === "/api/v1/tasks/s1/create" &&
+        c.init?.method === "POST",
     );
-    assert.ok(createCall, "expected POST /api/v1/tasks");
+    assert.ok(createCall, "expected POST /api/v1/tasks/s1/create");
     const body = JSON.parse(createCall.init.body);
     assert.equal(body.cwd, "/tmp/other");
     assert.equal(
       body.parentId,
-      "s1",
-      "/new menu must attach the child under the current task",
+      undefined,
+      "/new menu addresses parent via URL, not body",
     );
     assert.equal(body.inheritFromTaskId, undefined);
     assert.equal(body.title, undefined, "/new stays unnamed (id title)");
@@ -560,12 +561,13 @@ describe("slash menu — Tab vs Click behavior", () => {
 
     const createCall = fetchCalls.find(
       (c) =>
-        c.url.split("?")[0] === "/api/v1/tasks" && c.init?.method === "POST",
+        c.url.split("?")[0] === "/api/v1/tasks/s1/create" &&
+        c.init?.method === "POST",
     );
     assert.ok(createCall, "the action row must create on click");
     const body = JSON.parse(createCall.init.body);
     assert.equal(body.cwd, "/current");
-    assert.equal(body.parentId, "s1");
+    assert.equal(body.parentId, undefined);
     assert.equal(body.title, undefined, "/new stays unnamed (id title)");
   });
 
@@ -656,7 +658,8 @@ describe("slash menu — Tab vs Click behavior", () => {
     );
     const createCall = fetchCalls.find(
       (c) =>
-        c.url.split("?")[0] === "/api/v1/tasks" && c.init?.method === "POST",
+        c.url.split("?")[0] === "/api/v1/tasks/s1/create" &&
+        c.init?.method === "POST",
     );
     assert.ok(createCall, "the action row must create on click");
     assert.equal(
@@ -719,7 +722,9 @@ describe("slash menu — Tab vs Click behavior", () => {
 
     const createCall = fetchCalls.find(
       (c) =>
-        c.url.split("?")[0] === "/api/v1/tasks" && c.init?.method === "POST",
+        (c.url.split("?")[0] === "/api/v1/tasks" ||
+          /^\/api\/v1\/tasks\/[^/]+\/create$/.test(c.url.split("?")[0])) &&
+        c.init?.method === "POST",
     );
     assert.equal(
       createCall,
