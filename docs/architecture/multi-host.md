@@ -254,7 +254,16 @@ not be lost travels on the **link**; commands are **requests**; live task frames
 use one `linked-tasks` reader per configured peer. That peer also keeps an
 independent `link` reader, so it uses two streams without per-edge fan-out.
 
-<!-- TODO(main agent): draw the three remote transport roles. -->
+```text
+ hub (holds the parent)                                   owner
+  |== link ---- GET /events/stream?source=link&after=N ====>|  durable entries, replayed from N
+  |-- link ---- POST /link/entries ------------------------->|  outbox push, op id, receipt
+  |== live ---- GET /events/stream?source=linked-tasks =====>|  task frames under delegated roots
+  |-- request - REST + X-Client-Op-Id (shared/sync/http) -->|  commands and reads
+
+ one handler serves every source: bearer auth, one heartbeat, hash revocation
+ browser ------ GET /events/stream?source=tasks ----------> its own instance
+```
 
 | Path | Guarantees | Result on failure |
 | --- | --- | --- |
@@ -1369,7 +1378,19 @@ addressing traverses downward. Each configured peer pair keeps two persistent
 bearer streams: `source=linked-tasks` for task frames and
 `source=link&after=<applied>` for durable link entries.
 
-<!-- TODO(main agent): draw linked-tasks filtering and root remapping. -->
+```text
+ C: task W  <- delegated by B:X          B: task X  <- delegated by A:P
+
+ C --frame {feed: W, ...}, root: W---> B   (C, W) -> direct child row -> local parent X
+                                           strip root; X's top-level ancestor is X,
+                                           external parent owned by "A" -> root = X
+ B --frame {feed: W, ...}, root: X---> A   (B, X) -> direct child row -> local parent P
+                                           strip root; forward through SseManager
+ A --frame {feed: W, ...}------------> browser (source=tasks, no root)
+
+ not sent on linked-tasks: tasks outside a delegated root, instance frames,
+ message_consumed
+```
 
 The owner filters a frame by relation facts. For a local or forwarded task, it
 finds the live top-level local ancestor. If that root has an external parent
@@ -1394,7 +1415,22 @@ for direct child roots on that peer. The hub maps each signal to its local
 parent and emits it only to matching task subscribers and upstream
 relations. Downstream browser streams stay open.
 
-<!-- TODO(main agent): draw resync recovery through two instances. -->
+```text
+ browser(A)            A (hub)                    B (owner)             C
+    |                    |                           |  x-- linked-tasks drops
+    |                    |                           |----- reconnect ------->|
+    |                    |                           |<---- connected --------|
+    |                    |                           | resync(X) for every child edge to C
+    |                    |<-- resync {root: X} ------|  (linked-tasks subscriber "A")
+    |                    | (B, X) -> local parent P  |
+    |<- resync {taskId:P}|                           |
+    | refresh task list; catch up every open feed after the signal
+    | same connection, same clientId, no visibility resend
+    |-- GET /tasks/:id/events?after=pos ------------>|  (routed to the owner)
+
+ link fact child_title / child_left applied on A -> resync {taskId: parent}
+ to A's tasks subscribers only; never forwarded upstream
+```
 
 A browser handles `resync` by refreshing its task-list baseline and queuing a
 post-signal catch-up for every open feed. `SyncFeedConsumer.resync()` serializes
