@@ -268,11 +268,6 @@ export async function handleSlashCommand(text: string): Promise<boolean> {
       } catch {
         /* private mode / quota — redirect anyway */
       }
-      try {
-        state.eventSource?.close();
-      } catch {
-        /* ignore */
-      }
       addSystem("Logged out.");
       location.replace("/login");
       return true;

@@ -49,6 +49,7 @@ import {
   loadStartupTaskList,
   loadTaskList,
   refreshTaskListBaseline,
+  resyncTaskListBaseline,
   setViewedTaskArchived,
 } from "./task-topology.ts";
 import { handleHubControlEvent } from "./persisted-event.ts";
@@ -421,8 +422,21 @@ setRouteAnnouncer((taskId) => {
 
 setStatePatchGapRecovery(() => triggerCatchUp());
 
-function handleControlEvent(raw: Record<string, unknown>): void {
-  handleHubControlEvent(raw, handleEvent);
+export function handleControlEvent(raw: Record<string, unknown>): void {
+  if (raw.type !== "resync") {
+    handleHubControlEvent(raw, handleEvent);
+    return;
+  }
+  void resyncTaskListBaseline();
+  if (activeConsumer && isDualGateReady()) void activeConsumer.resync();
+}
+
+function resetPhysicalConsumer(): void {
+  watchDualGateFired = false;
+  physicalConnectionGen += 1;
+  activeConsumer?.stop();
+  activeConsumer = null;
+  watchHooks = null;
 }
 
 function handleHubConnected(
@@ -434,14 +448,7 @@ function handleHubConnected(
   hubClientId = msg.clientId;
   hubAuthGen = msg.authGen;
   state.clientId = msg.clientId;
-  if (clientChanged) {
-    // Each newly registered server clientId owns a fresh watch/recovery attempt.
-    physicalConnectionGen += 1;
-    watchDualGateFired = false;
-    activeConsumer?.stop();
-    activeConsumer = null;
-    watchHooks = null;
-  }
+  if (clientChanged) resetPhysicalConsumer();
   applyConnectedLogLevel(msg.debugLevel);
   updateInboxCount(msg.pendingCount);
   if (msg.clientId !== prevClientId) {
@@ -486,14 +493,10 @@ function handleHubConnected(
 function handleHubDisconnected(): void {
   hubConnected = false;
   hubClientId = null;
-  watchDualGateFired = false;
-  physicalConnectionGen += 1;
   disconnectedDuringPendingNav =
     state.taskId === null && state.pendingNavigationTaskId !== null;
   const savedTaskId = activeConsumerTaskId;
-  activeConsumer?.stop();
-  activeConsumer = null;
-  watchHooks = null;
+  resetPhysicalConsumer();
   activeConsumerTaskId = savedTaskId;
   cleanup();
 }
@@ -522,7 +525,7 @@ function handleHubAuthGen(authGen: number): void {
   });
 }
 
-function handleHubFocusAck(
+export function handleHubFocusAck(
   msg: Extract<HubToTabMessage, { type: "focus_ack" }>,
 ): void {
   if (msg.gen !== focusGen) return;
@@ -537,6 +540,8 @@ function handleHubFocusAck(
   }
   maybeFireDualGate();
 }
+
+export const currentFocusGenForTest = (): number => focusGen;
 
 function handleHubMessage(msg: HubToTabMessage): void {
   switch (msg.type) {
@@ -817,7 +822,6 @@ function cleanup(): void {
   beginTaskTopologyGeneration();
   discardInFlightReplays();
   setConnectionStatus("disconnected", "disconnected");
-  state.eventSource = null;
   state.clientId = null;
   // Discard unsealed preview DOM on disconnect without creating duplicate transcript rows.
   previewReconciler.clearActive();
@@ -856,12 +860,8 @@ window.addEventListener("pagehide", () => {
   // connected + focus_ack (even if the 5s grace elapsed and SSE tore down).
   hubConnected = false;
   hubClientId = null;
-  watchDualGateFired = false;
-  physicalConnectionGen += 1;
   const savedTaskId = activeConsumerTaskId;
-  activeConsumer?.stop();
-  activeConsumer = null;
-  watchHooks = null;
+  resetPhysicalConsumer();
   activeConsumerTaskId = savedTaskId;
   sendToHub({ type: "bye" });
   postFallbackClearVisibilityBeacon(fallbackHub);

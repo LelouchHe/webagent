@@ -93,7 +93,6 @@ export function setInputValue(v: string): void {
 }
 
 export const state = {
-  eventSource: null as EventSource | null,
   clientId: null as string | null,
   taskId: null as string | null,
   // Bumped on every connect and disconnect; see `beginConnectionEpoch`.

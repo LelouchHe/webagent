@@ -635,11 +635,6 @@ export const ROOT: CmdNode = {
         } catch {
           /* ignore */
         }
-        try {
-          state.eventSource?.close();
-        } catch {
-          /* ignore */
-        }
         addSystem("Logged out.");
         location.replace("/login");
       },
