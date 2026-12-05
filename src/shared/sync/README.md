@@ -8,6 +8,7 @@ not know Tasks, links, delivery rules, or WebAgent storage.
  module          uses              caller injects
  ------------    --------------    ------------------------------------------
  http            -                 fetch (defaults to globalThis.fetch)
+ sse             -                 readable response body and abort signal
  request         -                 transport, Clock/Timer
  outbox          request           next() / finish() persistence port
  feed consumer   -                 read / watch transport, applied() / apply()
@@ -50,6 +51,13 @@ standard `Response` unread so the caller consumes the body within that same
 signal lifetime, or rethrows any transport error unchanged. It never resolves
 credentials, starts timers, classifies status codes, retries, or inspects
 WebAgent headers.
+
+## SSE
+
+`readSseFrames` splits a fetch response body into SSE frames across UTF-8 and
+line boundaries. It exposes the event, ID, and data fields alongside the raw
+frame used by the existing relay, and releases the reader on abort or exit.
+Callers still own handshake, heartbeat, validation, and reconnect behavior.
 
 ## Request
 

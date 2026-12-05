@@ -825,5 +825,32 @@ describe("PR ③: SSE relay by child edge, admission, and framing", () => {
       );
       assert.deepEqual(relayed, [msg1Raw, msg2Raw]);
     });
+
+    it(
+      "releases a pending stream read when the relay is aborted",
+      { timeout: 1_000 },
+      async () => {
+        const controller = new AbortController();
+        let canceled = false;
+        const body = new ReadableStream<Uint8Array>({
+          cancel() {
+            canceled = true;
+          },
+        });
+
+        const consuming = consumeBrowserSseStream(body, {
+          signal: controller.signal,
+          isLive: () => !controller.signal.aborted,
+          onConnected: () => assert.fail("unexpected handshake"),
+          onActivity: () => assert.fail("unexpected activity"),
+          onFrame: () => assert.fail("unexpected frame"),
+        });
+        assert.equal(body.locked, true);
+        controller.abort();
+        await consuming;
+        assert.equal(canceled, true);
+        assert.equal(body.locked, false);
+      },
+    );
   });
 });

@@ -9,6 +9,7 @@ import {
 import { HTTP_STATUS } from "../../http-status.ts";
 import { decodeRemoteDeleteRejection } from "./delete-response.ts";
 import {
+  readSseFrames,
   sendSyncRequest,
   type SyncFeedEntry,
   type SyncFeedTransport,
@@ -748,53 +749,27 @@ export class HostConnection {
       entry(entry: SyncFeedEntry<unknown>): void | Promise<void>;
     },
   ): Promise<void> {
-    const reader = body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = "";
     let connected = false;
-    try {
-      while (!input.signal.aborted) {
-        const result = await reader.read();
-        // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- signal can abort across await
-        if (input.signal.aborted) return;
-        if (result.done) throw new HostConnectionFailure("network");
-        buffer += decoder.decode(result.value, { stream: true });
-        let boundary = buffer.indexOf("\n\n");
-        while (boundary >= 0) {
-          const frame = buffer.slice(0, boundary);
-          buffer = buffer.slice(boundary + 2);
-          const lines = frame.split(/\r?\n/);
-          const event = lines
-            .find((line) => line.startsWith("event:"))
-            ?.slice(6)
-            .trim();
-          const data = lines
-            .filter((line) => line.startsWith("data:"))
-            .map((line) => line.slice(5).trimStart())
-            .join("\n");
-          if (event === "connected") {
-            connected = true;
-            input.connected();
-          } else if (connected && event === "heartbeat") {
-            input.activity();
-          } else if (connected && event === "entry" && data) {
-            let parsedJson: unknown;
-            try {
-              parsedJson = JSON.parse(data) as unknown;
-            } catch {
-              throw new HostConnectionFailure("invalid_response");
-            }
-            const parsed = FeedEntrySchema.safeParse(parsedJson);
-            if (!parsed.success)
-              throw new HostConnectionFailure("invalid_response");
-            await input.entry(parsed.data);
-          }
-          boundary = buffer.indexOf("\n\n");
+    for await (const { event, data } of readSseFrames(body, input.signal)) {
+      if (event === "connected") {
+        connected = true;
+        input.connected();
+      } else if (connected && event === "heartbeat") {
+        input.activity();
+      } else if (connected && event === "entry" && data) {
+        let parsedJson: unknown;
+        try {
+          parsedJson = JSON.parse(data) as unknown;
+        } catch {
+          throw new HostConnectionFailure("invalid_response");
         }
+        const parsed = FeedEntrySchema.safeParse(parsedJson);
+        if (!parsed.success)
+          throw new HostConnectionFailure("invalid_response");
+        await input.entry(parsed.data);
       }
-    } finally {
-      reader.releaseLock();
     }
+    if (!input.signal.aborted) throw new HostConnectionFailure("network");
   }
 }
 
