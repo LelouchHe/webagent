@@ -179,9 +179,12 @@ time. An entry without a "closing condition" is a wish, not an issue.
   that owner connects, the hub closes its local `tasks` streams and sends a
   root `resync` to its own matching upstream delegates. *Closing:* accepted fourth-version window; if a real workflow needs edge
   reservation before owner output, revisit create ordering.
-- **A local `resync` closes every browser `tasks` stream.** It refreshes all
-  browser views through the established physical reconnect path even when only
-  one subtree changed. *Closing:* add per-task
+- **A local `resync` closes every browser `tasks` stream.** It fires when a
+  hub's `linked-tasks` stream reconnects to a peer that holds its remote
+  children, when an upstream `resync` arrives for a root it delegated, and when
+  `child_title` or `child_left` is applied. Every tab on that instance then
+  reconnects and catches up, even one viewing an unrelated local task; tabs on
+  instances outside the affected delegation chain are untouched. *Closing:* add per-task
   filtering only if measured reconnect load becomes material.
 - **A reconnect can invalidate an in-flight browser write.** A real disconnect
   caused by upstream reconnect, explicit rename, or a remote child departure
