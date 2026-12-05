@@ -8,6 +8,7 @@ import { Store } from "../src/store/index.ts";
 import { createTaskManager } from "../src/task/index.ts";
 import { SseManager } from "../src/sse-manager.ts";
 import { ClientRegistry } from "../src/client-registry.ts";
+import { createFakeSseStream, type FakeSseStream } from "./fake-sse-stream.ts";
 import { createTestRequestHandler as createRequestHandler } from "./fixtures.ts";
 import { handleAgentEvent } from "../src/event-handler.ts";
 import {
@@ -186,6 +187,7 @@ describe("contract-08 browser sync mechanisms", () => {
       const clientId = "cl-race";
       sseManager.add({
         id: clientId,
+        source: "tasks",
         res: { writableEnded: false, write: () => true, on: () => {} } as any,
       });
 
@@ -381,35 +383,25 @@ describe("contract-08 browser sync mechanisms", () => {
       };
 
       const visPosts: Array<{ rev: string | null; taskIds: string[] }> = [];
-      let esCount = 0;
+      let streamCount = 0;
       let closedCount = 0;
-      let activeEs: { onmessage: ((e: MessageEvent) => void) | null } | null =
-        null;
-
-      class FakeES {
-        onmessage: ((e: MessageEvent) => void) | null = null;
-        onerror: (() => void) | null = null;
-        constructor() {
-          esCount += 1;
-          // eslint-disable-next-line @typescript-eslint/no-this-alias
-          activeEs = this;
-        }
-        addEventListener() {}
-        close() {
-          closedCount += 1;
-        }
-      }
+      let activeStream: FakeSseStream | null = null;
 
       const hub = new SyncHub({
         clock,
-        EventSourceImpl: FakeES as unknown as typeof EventSource,
         fetchImpl: (async (url: string, init?: RequestInit) => {
-          if (url === "/api/v1/sse-ticket") {
-            return {
-              ok: true,
-              status: 200,
-              json: async () => ({ ticket: "tk-1" }),
-            } as Response;
+          if (url === "/api/v1/events/stream?source=tasks") {
+            streamCount += 1;
+            const stream = createFakeSseStream(url, init);
+            init?.signal?.addEventListener(
+              "abort",
+              () => {
+                closedCount += 1;
+              },
+              { once: true },
+            );
+            activeStream = stream;
+            return stream.response;
           }
           if (url.includes("/visibility")) {
             const headers = init?.headers as Record<string, string>;
@@ -444,20 +436,20 @@ describe("contract-08 browser sync mechanisms", () => {
         visible: true,
         taskId: "task-A",
       });
-      await new Promise((r) => setTimeout(r, 0));
-      assert.equal(esCount, 1);
+      await new Promise((r) => setTimeout(r, 10));
+      assert.equal(streamCount, 1);
 
-      activeEs!.onmessage?.({
-        data: JSON.stringify({
-          type: "connected",
-          clientId: "cl-1",
-          pendingCount: 2,
-        }),
-      } as MessageEvent);
+      activeStream!.emitMessage({
+        type: "connected",
+        clientId: "cl-1",
+        pendingCount: 2,
+      });
       // Update pendingCount via inbox_count_changed before Tab B joins.
-      activeEs!.onmessage?.({
-        data: JSON.stringify({ type: "inbox_count_changed", pendingCount: 5 }),
-      } as MessageEvent);
+      activeStream!.emitMessage({
+        type: "inbox_count_changed",
+        pendingCount: 5,
+      });
+      await new Promise((r) => setTimeout(r, 10));
 
       hub.attach(tabB.hubPort);
       tabB.tabPort.postMessage({
@@ -466,7 +458,7 @@ describe("contract-08 browser sync mechanisms", () => {
         visible: true,
         taskId: "task-B",
       });
-      assert.equal(esCount, 1, "second tab must reuse single SSE");
+      assert.equal(streamCount, 1, "second tab must reuse single SSE");
       const bConnected = msgsB.find((m) => m.type === "connected");
       assert.equal(
         bConnected?.type === "connected" && bConnected.pendingCount,
@@ -475,13 +467,12 @@ describe("contract-08 browser sync mechanisms", () => {
       assert.deepEqual(visPosts.at(-1)?.taskIds, ["task-A", "task-B"]);
 
       // Topology broadcast reaches Tab A ONCE via control (never duplicated to ephemeral on focused tab).
-      activeEs!.onmessage?.({
-        data: JSON.stringify({
-          type: "task_title_updated",
-          taskId: "task-A",
-          title: "New",
-        }),
-      } as MessageEvent);
+      activeStream!.emitMessage({
+        type: "task_title_updated",
+        taskId: "task-A",
+        title: "New",
+      });
+      await new Promise((r) => setTimeout(r, 10));
       assert.equal(
         msgsA.filter(
           (m) => m.type === "control" && m.event.type === "task_title_updated",
@@ -511,22 +502,21 @@ describe("contract-08 browser sync mechanisms", () => {
       });
       assert.deepEqual(visPosts.at(-1)?.taskIds, ["task-A"]);
       const feedBefore = msgsA.filter((m) => m.type === "feed_entry").length;
-      activeEs!.onmessage?.({
-        data: JSON.stringify({
-          feed: "task-A",
-          pos: 1,
-          prev: 0,
-          data: {
-            id: 1,
-            taskId: "task-A",
-            seq: 1,
-            type: "user_message",
-            data: '{"text":"after bfcache"}',
-            fromRef: "user",
-            createdAt: new Date().toISOString(),
-          },
-        }),
-      } as MessageEvent);
+      activeStream!.emitMessage({
+        feed: "task-A",
+        pos: 1,
+        prev: 0,
+        data: {
+          id: 1,
+          taskId: "task-A",
+          seq: 1,
+          type: "user_message",
+          data: '{"text":"after bfcache"}',
+          fromRef: "user",
+          createdAt: new Date().toISOString(),
+        },
+      });
+      await new Promise((r) => setTimeout(r, 10));
       assert.equal(
         msgsA.filter((m) => m.type === "feed_entry").length,
         feedBefore + 1,
@@ -537,39 +527,27 @@ describe("contract-08 browser sync mechanisms", () => {
       assert.equal(closedCount, 0);
       advance(5_000);
       assert.equal(closedCount, 1, "SSE closes after 5s grace");
+      hub.dispose();
     });
 
     it("invalidates stale ports on credential rotation, fences delayed auth_update, and never echoes raw token on 401 (F5)", async () => {
-      let ticketStatus = 200;
+      let streamStatus = 200;
       const seenAuthHeaders: string[] = [];
-      let activeEs: { onmessage: ((e: MessageEvent) => void) | null } | null =
-        null;
-
-      class FakeES {
-        onmessage: ((e: MessageEvent) => void) | null = null;
-        onerror: (() => void) | null = null;
-        constructor() {
-          // eslint-disable-next-line @typescript-eslint/no-this-alias
-          activeEs = this;
-        }
-        addEventListener() {}
-        close() {}
-      }
+      let activeStream: FakeSseStream | null = null;
 
       const hub = new SyncHub({
-        EventSourceImpl: FakeES as unknown as typeof EventSource,
         fetchImpl: (async (url: string, init?: RequestInit) => {
-          const headers = (init?.headers ?? {}) as Record<string, string>;
-          if (url === "/api/v1/sse-ticket") {
-            seenAuthHeaders.push(headers.Authorization || "");
-            return {
-              ok: ticketStatus === 200,
-              status: ticketStatus,
-              json: async () =>
-                ticketStatus === 200
-                  ? { ticket: "tk" }
-                  : { error: "Unauthorized" },
-            } as Response;
+          const headers = new Headers(init?.headers);
+          if (url === "/api/v1/events/stream?source=tasks") {
+            seenAuthHeaders.push(headers.get("Authorization") ?? "");
+            if (streamStatus !== 200) {
+              return new Response(JSON.stringify({ error: "Unauthorized" }), {
+                status: streamStatus,
+              });
+            }
+            const stream = createFakeSseStream(url, init);
+            activeStream = stream;
+            return stream.response;
           }
           return {
             ok: true,
@@ -601,14 +579,13 @@ describe("contract-08 browser sync mechanisms", () => {
         taskId: "t1",
         expectedAuthGen: 0,
       });
-      await new Promise((r) => setTimeout(r, 0));
-      activeEs!.onmessage?.({
-        data: JSON.stringify({
-          type: "connected",
-          clientId: "c1",
-          pendingCount: 0,
-        }),
-      } as MessageEvent);
+      await new Promise((r) => setTimeout(r, 10));
+      activeStream!.emitMessage({
+        type: "connected",
+        clientId: "c1",
+        pendingCount: 0,
+      });
+      await new Promise((r) => setTimeout(r, 10));
 
       // Tab New rotates to tok-2 -> Tab Old MUST lose admission until it confirms authGen=2.
       hub.attach(tabNew.hubPort);
@@ -619,20 +596,17 @@ describe("contract-08 browser sync mechanisms", () => {
         taskId: "t1",
         expectedAuthGen: 1,
       });
-      await new Promise((r) => setTimeout(r, 0));
-      activeEs!.onmessage?.({
-        data: JSON.stringify({
-          type: "connected",
-          clientId: "c2",
-          pendingCount: 0,
-        }),
-      } as MessageEvent);
-      activeEs!.onmessage?.({
-        data: JSON.stringify({
-          type: "inbox_count_changed",
-          pendingCount: 9,
-        }),
-      } as MessageEvent);
+      await new Promise((r) => setTimeout(r, 10));
+      activeStream!.emitMessage({
+        type: "connected",
+        clientId: "c2",
+        pendingCount: 0,
+      });
+      activeStream!.emitMessage({
+        type: "inbox_count_changed",
+        pendingCount: 9,
+      });
+      await new Promise((r) => setTimeout(r, 10));
       assert.equal(
         msgsOld.some(
           (m) => m.type === "control" && m.event.type === "inbox_count_changed",
@@ -654,18 +628,18 @@ describe("contract-08 browser sync mechanisms", () => {
         token: "tok-1",
         expectedAuthGen: 1,
       });
-      await new Promise((r) => setTimeout(r, 0));
+      await new Promise((r) => setTimeout(r, 10));
       assert.equal(seenAuthHeaders.length, beforeHeaders);
 
       // 401 on tok-3: notifies ONLY admitted tabNew with its non-secret admissionId (never raw token).
-      ticketStatus = 401;
+      streamStatus = 401;
       tabNew.tabPort.postMessage({
         type: "auth_update",
         token: "tok-3",
         expectedAuthGen: 2,
         admissionId: "adm-opaque-uuid-3",
       });
-      await new Promise((r) => setTimeout(r, 0));
+      await new Promise((r) => setTimeout(r, 10));
       const invNew = msgsNew.find((m) => m.type === "auth_invalid");
       assert.ok(invNew, "admitted port receives auth_invalid");
       assert.equal(invNew.admissionId, "adm-opaque-uuid-3");
@@ -692,33 +666,18 @@ describe("contract-08 browser sync mechanisms", () => {
         false,
         "stale unconfirmed port must not receive auth_invalid for newer gen",
       );
+      hub.dispose();
     });
 
     it("separates routeTaskId from visibleTaskId during pending navigation (R3-3, R4-1)", async () => {
-      let activeEs: {
-        onmessage?: ((ev: MessageEvent) => void) | null;
-        close: () => void;
-      } | null = null;
+      let activeStream: FakeSseStream | null = null;
       const visPosts: string[][] = [];
-      class FakeES {
-        onmessage: ((ev: MessageEvent) => void) | null = null;
-        onerror: (() => void) | null = null;
-        constructor() {
-          // eslint-disable-next-line @typescript-eslint/no-this-alias
-          activeEs = this;
-        }
-        addEventListener() {}
-        close() {}
-      }
       const hub = new SyncHub({
-        EventSourceImpl: FakeES as unknown as typeof EventSource,
         fetchImpl: (async (url: string, init?: RequestInit) => {
-          if (url.includes("/sse-ticket")) {
-            return {
-              ok: true,
-              status: 200,
-              json: async () => ({ ticket: "tk" }),
-            } as Response;
+          if (url === "/api/v1/events/stream?source=tasks") {
+            const stream = createFakeSseStream(url, init);
+            activeStream = stream;
+            return stream.response;
           }
           if (url.includes("/visibility") && init?.method === "POST") {
             const body = JSON.parse(
@@ -740,14 +699,13 @@ describe("contract-08 browser sync mechanisms", () => {
         taskId: null,
         admissionId: "adm-vis-1",
       });
-      await new Promise((r) => setTimeout(r, 0));
-      activeEs!.onmessage?.({
-        data: JSON.stringify({
-          type: "connected",
-          clientId: "c-vis-1",
-          pendingCount: 0,
-        }),
-      } as MessageEvent);
+      await new Promise((r) => setTimeout(r, 10));
+      activeStream!.emitMessage({
+        type: "connected",
+        clientId: "c-vis-1",
+        pendingCount: 0,
+      });
+      await new Promise((r) => setTimeout(r, 10));
       // Tab announces navigation focus to task-nav while state.taskId is still null.
       tab.tabPort.postMessage({
         type: "focus",
@@ -767,17 +725,16 @@ describe("contract-08 browser sync mechanisms", () => {
         [],
         "visibility stays [] until task-nav is actually displayed",
       );
-      activeEs!.onmessage?.({
-        data: JSON.stringify({
-          type: "task_runtime_warmed",
-          taskId: "task-nav",
-          agentId: "a1",
-          configOptions: [
-            { id: "model", name: "Model", currentValue: "m1", options: [] },
-          ],
-          agentCommands: { epoch: "e1", revision: 1, commands: [] },
-        }),
-      } as MessageEvent);
+      activeStream!.emitMessage({
+        type: "task_runtime_warmed",
+        taskId: "task-nav",
+        agentId: "a1",
+        configOptions: [
+          { id: "model", name: "Model", currentValue: "m1", options: [] },
+        ],
+        agentCommands: { epoch: "e1", revision: 1, commands: [] },
+      });
+      await new Promise((r) => setTimeout(r, 10));
       assert.ok(
         msgs.some(
           (m) =>
@@ -794,34 +751,18 @@ describe("contract-08 browser sync mechanisms", () => {
         taskId: "task-nav",
       });
       assert.deepEqual(visPosts.at(-1), ["task-nav"]);
+      hub.dispose();
     });
 
-    it("broadcasts connecting on dial/reconnect, notifies late tabs joining mid-dial, and resets to disconnected on ticket failure", async () => {
-      let resolveTicket: ((res: Response) => void) | null = null;
-      let activeEs: {
-        onmessage?: ((ev: MessageEvent) => void) | null;
-        onerror?: (() => void) | null;
-        close: () => void;
-      } | null = null;
+    it("broadcasts connecting on dial/reconnect, notifies late tabs joining mid-dial, and resets to disconnected on stream failure", async () => {
+      let resolveDial: ((res: Response) => void) | null = null;
       const scheduledTimers: Array<{ cb: () => void; ms: number }> = [];
 
-      class FakeES {
-        onmessage: ((ev: MessageEvent) => void) | null = null;
-        onerror: (() => void) | null = null;
-        constructor() {
-          // eslint-disable-next-line @typescript-eslint/no-this-alias
-          activeEs = this;
-        }
-        addEventListener() {}
-        close() {}
-      }
-
       const hub = new SyncHub({
-        EventSourceImpl: FakeES as unknown as typeof EventSource,
         fetchImpl: ((url: string) => {
-          if (url.includes("/sse-ticket")) {
+          if (url === "/api/v1/events/stream?source=tasks") {
             return new Promise<Response>((resolve) => {
-              resolveTicket = resolve;
+              resolveDial = resolve;
             });
           }
           return Promise.resolve({
@@ -862,7 +803,7 @@ describe("contract-08 browser sync mechanisms", () => {
         "initial dial must broadcast connecting status",
       );
 
-      // A second tab joins while the first dial is still awaiting /sse-ticket.
+      // A second tab joins while the first dial is still awaiting stream response.
       const tab2 = createDirectPortPair();
       const tab2Msgs: HubToTabMessage[] = [];
       tab2.tabPort.onMessage((m) => tab2Msgs.push(m));
@@ -881,13 +822,9 @@ describe("contract-08 browser sync mechanisms", () => {
         "tab joining while connecting must receive connecting immediately",
       );
 
-      // First dial fails (500 before EventSource) -> indicator-only disconnected
+      // First dial fails (500 before stream) -> indicator-only disconnected
       // (NOT physical `disconnected` that would abort initial bootstrap).
-      resolveTicket!({
-        ok: false,
-        status: 500,
-        json: async () => ({}),
-      } as Response);
+      resolveDial!(new Response("", { status: 500 }));
       await new Promise((r) => setTimeout(r, 10));
       assert.deepEqual(tab1Msgs.at(-1), {
         type: "connection_status",
@@ -902,7 +839,7 @@ describe("contract-08 browser sync mechanisms", () => {
       assert.equal(
         tab1Msgs.some((m) => m.type === "disconnected"),
         false,
-        "failed /sse-ticket before handshake must not emit physical disconnected",
+        "failed stream dial before handshake must not emit physical disconnected",
       );
 
       // A third tab joins during retry backoff -> immediately sees red (disconnected) indicator.
@@ -928,7 +865,7 @@ describe("contract-08 browser sync mechanisms", () => {
 
       // Backoff timer fires -> all tabs see connecting again.
       const retry = scheduledTimers.pop();
-      assert.ok(retry, "backoff timer must be scheduled after failed ticket");
+      assert.ok(retry, "backoff timer must be scheduled after failed dial");
       retry.cb();
       assert.deepEqual(tab1Msgs.at(-1), {
         type: "connection_status",
@@ -946,20 +883,18 @@ describe("contract-08 browser sync mechanisms", () => {
         authGen: 1,
       });
 
-      // Ticket resolves and handshake arrives -> all tabs see connected.
-      resolveTicket!({
-        ok: true,
-        status: 200,
-        json: async () => ({ ticket: "tk-2" }),
-      } as Response);
+      // Stream resolves and handshake arrives -> all tabs see connected.
+      const activeStream = createFakeSseStream(
+        "/api/v1/events/stream?source=tasks",
+      );
+      resolveDial!(activeStream.response);
       await new Promise((r) => setTimeout(r, 10));
-      activeEs!.onmessage?.({
-        data: JSON.stringify({
-          type: "connected",
-          clientId: "c-9",
-          pendingCount: 0,
-        }),
-      } as MessageEvent);
+      activeStream.emitMessage({
+        type: "connected",
+        clientId: "c-9",
+        pendingCount: 0,
+      });
+      await new Promise((r) => setTimeout(r, 10));
       assert.equal(tab1Msgs.at(-1)?.type, "connected");
       assert.equal(tab2Msgs.at(-1)?.type, "connected");
       assert.equal(tab3Msgs.at(-1)?.type, "connected");
@@ -975,6 +910,7 @@ describe("contract-08 browser sync mechanisms", () => {
       const secondFrames: string[] = [];
       sse.add({
         id: "g1",
+        source: "tasks",
         res: {
           writableEnded: false,
           write: (s: string) => {
@@ -986,6 +922,7 @@ describe("contract-08 browser sync mechanisms", () => {
       });
       sse.add({
         id: "g2",
+        source: "tasks",
         res: {
           writableEnded: false,
           write: (s: string) => {

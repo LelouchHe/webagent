@@ -163,18 +163,18 @@ The module imports trigger side effects (event listeners, theme initialization).
 ### Shared sync transport
 
 `connect()` opens one `SyncHub` through a static same-origin SharedWorker, with
-an in-tab fallback when SharedWorker is unavailable. The hub mints an SSE
-ticket, owns the single `/api/v1/events/stream` connection, and fans
-`feed_entry`, ephemeral, and control messages to tab ports. Each tab routes feed
-entries through a `SyncFeedConsumer`; a current task's durable position is
-applied serially, overlap is ignored, and gaps are filled by paged REST reads.
+an in-tab fallback when SharedWorker is unavailable. The hub opens
+`GET /api/v1/events/stream?source=tasks` with the bearer token through
+`sendSyncHttp`, reads frames with `readSseFrames`, and fans `feed_entry`,
+ephemeral, and control messages to tab ports. Each tab routes feed entries
+through a `SyncFeedConsumer`; a current task's durable position is applied
+serially, overlap is ignored, and gaps are filled by paged REST reads.
 
 ```
 connect()
   └── connectToSyncHub()
         ├── sync-worker.ts -> SyncHub (or DirectPort fallback)
-        │     ├── POST /sse-ticket
-        │     └── EventSource('/api/v1/events/stream?ticket=…')
+        │     └── bearer GET /events/stream?source=tasks
         └── initializeTaskAndIntent()
               ├── GET /config
               ├── GET /tasks
@@ -1084,7 +1084,8 @@ Content-hashed filenames mean `npm run build` is sufficient for frontend-only ch
 ### REST + SSE Instead of WebSocket
 
 - **REST** for commands: simpler error handling, HTTP status codes, caching, load balancer compatibility
-- **SSE** for events: automatic reconnection built into `EventSource` API, works through HTTP/2 proxies
+- **SSE** for events: a supervised fetch stream, with explicit reconnect,
+  credential-generation fences, and heartbeat liveness through HTTP/2 proxies
 - No bidirectional framing overhead for one-way event streams
 - Matches industry standard (ChatGPT, Claude, Gemini all use REST + per-request SSE)
 
@@ -1105,13 +1106,16 @@ This eliminates the serial dependency chain that existed with WebSocket-only arc
 
 ### Global SSE Stream
 
-The client connects to `/api/v1/events/stream` only once. This means:
+The client connects to `/api/v1/events/stream?source=tasks` only once. This
+means:
 
 - No reconnect needed on task switch
 - Multi-client broadcast works naturally (see other clients' task changes)
 - One physical connection per SharedWorker scope, normally shared by multiple
   tabs; each tab still owns its focus and visibility intent
 - No per-task SSE URL, event-id replay branch, or `Last-Event-ID` framing
+- A `resync` control frame refreshes the task list and queues a post-signal
+  catch-up for every open feed without changing `clientId` or reconnecting
 
 ### Optimistic UI + Retry
 

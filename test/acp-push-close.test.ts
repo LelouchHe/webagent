@@ -99,6 +99,7 @@ describe("acp-push-close: handled signals fire sendClose", () => {
   const addFakeSseClient = (id: string): void => {
     sseManager.add({
       id,
+      source: "tasks",
       res: {
         write: () => true,
         end: () => {},

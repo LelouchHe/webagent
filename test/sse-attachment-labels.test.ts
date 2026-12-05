@@ -24,7 +24,7 @@ function makeFakeClient(id: string) {
       /* fake — no real socket events */
     },
   } as unknown as SseClient["res"];
-  const client: SseClient = { id, res };
+  const client: SseClient = { id, res, source: "tasks" };
   return { client, chunks };
 }
 

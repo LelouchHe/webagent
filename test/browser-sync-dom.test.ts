@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it, before, after, beforeEach } from "node:test";
 import { setupDOM, teardownDOM, resetState } from "./frontend-setup.ts";
+import { createFakeSseStream, type FakeSseStream } from "./fake-sse-stream.ts";
 
 describe("contract-08 browser DOM reconciliation (F6, F7, F9, F10)", () => {
   let state: typeof import("../public/js/state.ts").state;
@@ -544,35 +545,17 @@ describe("contract-08 browser DOM reconciliation (F6, F7, F9, F10)", () => {
   it("R4-1 (/new): resetTaskUI immediately publishes visibility(null) to clear push suppression before lease tick", async () => {
     const { resetTaskUI } = await import("../public/js/state.ts");
     const origSharedWorker = globalThis.SharedWorker;
-    const origEventSource = globalThis.EventSource;
     const origFetch = globalThis.fetch;
     const visPosts: string[][] = [];
-    let activeEs: {
-      onmessage?: ((ev: MessageEvent) => void) | null;
-      onerror?: (() => void) | null;
-      close: () => void;
-    } | null = null;
-    class FakeES {
-      onmessage: ((ev: MessageEvent) => void) | null = null;
-      onerror: (() => void) | null = null;
-      constructor() {
-        // eslint-disable-next-line @typescript-eslint/no-this-alias
-        activeEs = this;
-      }
-      addEventListener() {}
-      close() {}
-    }
+    let activeStream: FakeSseStream | null = null;
     try {
       // Force DirectPort fallback so SyncHub runs in-process for deterministic assertions.
       (globalThis as Record<string, unknown>).SharedWorker = undefined;
-      (globalThis as Record<string, unknown>).EventSource = FakeES;
       globalThis.fetch = (async (url: string, init?: RequestInit) => {
-        if (String(url).includes("/sse-ticket")) {
-          return {
-            ok: true,
-            status: 200,
-            json: async () => ({ ticket: "tk" }),
-          } as Response;
+        if (String(url) === "/api/v1/events/stream?source=tasks") {
+          const stream = createFakeSseStream(String(url), init);
+          activeStream = stream;
+          return stream.response;
         }
         if (String(url).includes("/visibility") && init?.method === "POST") {
           const body = JSON.parse(
@@ -593,13 +576,11 @@ describe("contract-08 browser DOM reconciliation (F6, F7, F9, F10)", () => {
       state.taskId = "t-active";
       conn.connect();
       await new Promise((r) => setTimeout(r, 10));
-      activeEs!.onmessage?.({
-        data: JSON.stringify({
-          type: "connected",
-          clientId: "c-reset-1",
-          pendingCount: 0,
-        }),
-      } as MessageEvent);
+      activeStream!.emitMessage({
+        type: "connected",
+        clientId: "c-reset-1",
+        pendingCount: 0,
+      });
       await new Promise((r) => setTimeout(r, 10));
       assert.deepEqual(visPosts.at(-1), ["t-active"]);
 
@@ -610,7 +591,6 @@ describe("contract-08 browser DOM reconciliation (F6, F7, F9, F10)", () => {
       assert.deepEqual(visPosts.at(-1), []);
     } finally {
       (globalThis as Record<string, unknown>).SharedWorker = origSharedWorker;
-      (globalThis as Record<string, unknown>).EventSource = origEventSource;
       globalThis.fetch = origFetch;
     }
   });

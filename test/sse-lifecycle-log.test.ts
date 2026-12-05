@@ -42,7 +42,7 @@ describe("sse lifecycle logging", () => {
 
   it("records a connect with its client id", () => {
     const mgr = new SseManager();
-    mgr.add({ id: "cl-1", res: fakeRes() });
+    mgr.add({ id: "cl-1", res: fakeRes(), source: "tasks" });
 
     const line = lines.find((l) => l.includes("connected"));
     assert.ok(line, "connect must be logged");
@@ -52,14 +52,14 @@ describe("sse lifecycle logging", () => {
   it("distinguishes a write failure from an ordinary disconnect", () => {
     const mgr = new SseManager();
     const res = fakeRes();
-    mgr.add({ id: "cl-2", res });
+    mgr.add({ id: "cl-2", res, source: "tasks" });
     lines.length = 0;
 
     // A socket torn down between the writableEnded check and the write.
     (res as unknown as { write: () => boolean }).write = () => {
       throw new Error("EPIPE");
     };
-    mgr.sendEvent({ id: "cl-2", res }, {
+    mgr.sendEvent({ id: "cl-2", res, source: "tasks" }, {
       type: "prompt_done",
       taskId: "s-9",
     } as never);
@@ -76,7 +76,7 @@ describe("sse lifecycle logging", () => {
   it("logs an ordinary close with its own reason", () => {
     const mgr = new SseManager();
     const res = fakeRes();
-    mgr.add({ id: "cl-3", res });
+    mgr.add({ id: "cl-3", res, source: "tasks" });
     lines.length = 0;
 
     (res as unknown as { emit: (e: string) => void }).emit("close");
@@ -89,7 +89,7 @@ describe("sse lifecycle logging", () => {
 
   it("does not log a second removal for an already-gone client", () => {
     const mgr = new SseManager();
-    mgr.add({ id: "cl-4", res: fakeRes() });
+    mgr.add({ id: "cl-4", res: fakeRes(), source: "tasks" });
     mgr.remove("cl-4");
     lines.length = 0;
 

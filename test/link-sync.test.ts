@@ -78,16 +78,12 @@ describe("dormant link sync handlers", () => {
     const firstHeld = new Promise<void>((resolve) => {
       releaseFirst = resolve;
     });
-    let heartbeats = 0;
     const stop = owner.watch("hub-a", 0, {
       entry: async (entry) => {
         watched.push(entry.data.id);
         if (watched.length === 1) {
           await firstHeld;
         }
-      },
-      heartbeat: () => {
-        heartbeats += 1;
       },
     });
     await waitUntil(() => watched.length === 1);
@@ -101,8 +97,6 @@ describe("dormant link sync handlers", () => {
     assert.equal(watched.length, 1);
     releaseFirst?.();
     await waitUntil(() => watched.length === 103);
-    owner.heartbeat();
-    assert.equal(heartbeats, 1);
     assert.equal(new Set(watched).size, 103);
     stop();
     owner.publish(live.entry_id);

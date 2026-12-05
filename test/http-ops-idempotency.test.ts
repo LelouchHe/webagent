@@ -26,7 +26,6 @@ import {
 import type { PushService } from "../src/push-service.ts";
 import { withRequestErrorBoundary } from "../src/request-boundary.ts";
 import type { SseManager } from "../src/sse-manager.ts";
-import { TicketStore } from "../src/sse-ticket.ts";
 import { OPS_TTL_MS, Store } from "../src/store/index.ts";
 import { TaskManager } from "../src/task/index.ts";
 import { TaskStateManager } from "../src/task-state.ts";
@@ -190,7 +189,6 @@ async function createHarness(
     taskOps,
     linkSyncOwner: new LinkSyncOwner(store),
     authStore,
-    ticketStore: new TicketStore(),
     pushService,
     shareConfig: {
       enabled: true,
@@ -1158,14 +1156,13 @@ describe("HTTP ops idempotency and fixed task create namespace", () => {
     const opsCount = () =>
       (db.prepare("SELECT COUNT(*) AS c FROM ops").get() as { c: number }).c;
 
-    // Reject list: POST /tokens, POST /sse-ticket, POST /tasks/:id/attachments (with & without trailing /).
+    // Reject list: POST /tokens, POST /tasks/:id/attachments (with & without trailing /).
     const rejectTargets = [
       {
         path: "/api/v1/tokens",
         token: h.adminToken,
         body: { name: "tok-x", scope: "api" },
       },
-      { path: "/api/v1/sse-ticket", token: h.apiToken, body: undefined },
       {
         path: `/api/v1/tasks/${h.store.rootTaskId}/attachments`,
         token: h.apiToken,
@@ -1201,9 +1198,9 @@ describe("HTTP ops idempotency and fixed task create namespace", () => {
     const dupRejected = await sendRawTcpHttp(
       h.port,
       [
-        "POST /api/v1/sse-ticket HTTP/1.1",
+        "POST /api/v1/tokens HTTP/1.1",
         "Host: 127.0.0.1",
-        `Authorization: Bearer ${h.apiToken}`,
+        `Authorization: Bearer ${h.adminToken}`,
         "X-Client-Op-Id: a",
         "X-Client-Op-Id: b",
         "Connection: close",

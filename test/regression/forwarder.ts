@@ -6,7 +6,8 @@ import {
   type ServerResponse,
 } from "node:http";
 
-export type RegressionForwarderChannel = "post" | "watch" | "cancel";
+export type RegressionForwarderChannel =
+  "post" | "watch" | "linked-tasks" | "cancel";
 
 export interface RegressionForwarderRoutes {
   post: string;
@@ -41,6 +42,7 @@ export class RegressionForwarder {
     {
       post: createChannelState(),
       watch: createChannelState(),
+      "linked-tasks": createChannelState(),
       cancel: createChannelState(),
     };
   private readonly server = createServer((request, response) => {
@@ -122,7 +124,12 @@ export class RegressionForwarder {
   }
 
   async close(): Promise<void> {
-    for (const channel of ["post", "watch", "cancel"] as const) {
+    for (const channel of [
+      "post",
+      "watch",
+      "linked-tasks",
+      "cancel",
+    ] as const) {
       for (const exchange of this.channels[channel].active) {
         destroyExchange(exchange);
       }
@@ -140,8 +147,8 @@ export class RegressionForwarder {
     request: IncomingMessage,
     response: ServerResponse,
   ): Promise<void> {
-    const path = new URL(request.url ?? "/", this.origin).pathname;
-    const channel = classifyChannel(request.method, path, this.routes);
+    const parsedUrl = new URL(request.url ?? "/", this.origin);
+    const channel = classifyChannel(request.method, parsedUrl, this.routes);
     const state = channel === null ? null : this.channels[channel];
     if (state && !state.connected) {
       response.writeHead(503).end();
@@ -226,11 +233,26 @@ export class RegressionForwarder {
 
 function classifyChannel(
   method: string | undefined,
-  path: string,
+  url: URL,
   routes: RegressionForwarderRoutes,
 ): RegressionForwarderChannel | null {
+  const path = url.pathname;
   if (method === "POST" && path === routes.post) return "post";
-  if (method === "GET" && path === routes.watch) return "watch";
+  if (method === "GET") {
+    const watchUrl = new URL(routes.watch, "http://localhost");
+    const watchSource = watchUrl.searchParams.get("source");
+    const reqSources = url.searchParams.getAll("source");
+    const reqSource = reqSources.length === 1 ? reqSources[0] : null;
+    if (
+      path === watchUrl.pathname &&
+      (watchSource === null || reqSource === watchSource)
+    ) {
+      return "watch";
+    }
+    if (path === "/api/v1/events/stream" && reqSource === "linked-tasks") {
+      return "linked-tasks";
+    }
+  }
   if (method === "POST" && /^\/api\/v1\/tasks\/[^/]+\/cancel\/?$/.test(path)) {
     return "cancel";
   }

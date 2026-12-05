@@ -1,6 +1,7 @@
 import { describe, it, before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { setupDOM, teardownDOM, resetState } from "./frontend-setup.ts";
+import { createFakeSseStream, type FakeSseStream } from "./fake-sse-stream.ts";
 
 describe("push — /notify command", () => {
   let state: any;
@@ -212,25 +213,14 @@ describe("push — visibility reporting", () => {
   it("sends visibility message when document visibility changes", async () => {
     const { SyncHub, createDirectPortPair } =
       await import("../public/js/sync-hub.ts");
-    class FakeEs {
-      onmessage: ((e: MessageEvent) => void) | null = null;
-      onerror: (() => void) | null = null;
-      addEventListener() {}
-      close() {}
-      emit(data: unknown) {
-        this.onmessage?.({ data: JSON.stringify(data) } as MessageEvent);
-      }
-    }
-    const captured: FakeEs[] = [];
+    const captured: FakeSseStream[] = [];
     const hub = new SyncHub({
       fetchImpl: (async (url: string, init?: RequestInit) => {
         fetchCalls.push({ url, init });
-        if (url === "/api/v1/sse-ticket") {
-          return {
-            ok: true,
-            status: 200,
-            json: async () => ({ ticket: "tk-vis" }),
-          } as Response;
+        if (url === "/api/v1/events/stream?source=tasks") {
+          const stream = createFakeSseStream(url, init);
+          captured.push(stream);
+          return stream.response;
         }
         return {
           ok: true,
@@ -238,12 +228,6 @@ describe("push — visibility reporting", () => {
           json: async () => ({ ok: true }),
         } as Response;
       }) as typeof fetch,
-      EventSourceImpl: class extends FakeEs {
-        constructor() {
-          super();
-          captured.push(this);
-        }
-      } as unknown as typeof EventSource,
     });
     const { hubPort, tabPort } = createDirectPortPair();
     hub.attach(hubPort);
@@ -253,10 +237,15 @@ describe("push — visibility reporting", () => {
       visible: true,
       taskId: "sess-abc",
     });
-    await new Promise((r) => setTimeout(r, 0));
+    await new Promise((r) => setTimeout(r, 10));
     captured
       .at(-1)
-      ?.emit({ type: "connected", clientId: "cl-test", pendingCount: 0 });
+      ?.emitMessage({
+        type: "connected",
+        clientId: "cl-test",
+        pendingCount: 0,
+      });
+    await new Promise((r) => setTimeout(r, 10));
     fetchCalls = [];
 
     tabPort.postMessage({
@@ -273,5 +262,6 @@ describe("push — visibility reporting", () => {
     assert.deepEqual(body, { taskIds: [] });
     const headers = visCall.init?.headers as Record<string, string>;
     assert.equal(headers["X-Visibility-Rev"], "2");
+    hub.dispose();
   });
 });

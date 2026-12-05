@@ -61,10 +61,9 @@ time. An entry without a "closing condition" is a wish, not an issue.
   `POST /api/v1/tasks/:id/messages`, `POST /api/v1/link/entries`) deduplicate
   while the underlying fact exists.
   *Closing:* documented contract boundary.
-- **`POST /api/v1/tokens`, `POST /api/v1/sse-ticket`, and
-  `POST /api/v1/tasks/:id/attachments` reject `X-Client-Op-Id` with `400`
-  (`op_id_not_supported`).** One-time plaintext secrets, short-lived SSE
-  tickets, and streaming multipart uploads do not buffer or replay responses.
+- **`POST /api/v1/tokens` and `POST /api/v1/tasks/:id/attachments` reject
+  `X-Client-Op-Id` with `400` (`op_id_not_supported`).** One-time plaintext
+  secrets and streaming multipart uploads do not buffer or replay responses.
   *Closing:* explicit contract exclusion.
 - **A dangling external parent can combine a stale create request with durable
   link state.** A caller can present a parent id that is neither a live local
@@ -181,6 +180,16 @@ time. An entry without a "closing condition" is a wish, not an issue.
   and browsers are not disconnected; the next persisted frame lets the browser
   catch up through its normal gap fill. *Closing:* accepted trade-off to avoid
   disturbing browsers on remote child creation.
+- **A `resync` refreshes every open task feed.** The first implementation favors
+  complete recovery over precise routing, so one signal re-reads the task-list
+  baseline and catches up every open feed even when only one subtree changed.
+  *Closing:* add per-task filtering only if measured refresh load becomes
+  material.
+- **The SSE handshake and agent state both use the name `connected`.** The
+  handshake has `clientId`; agent `connected` frames have `agent`. The
+  `linked-tasks` stream never carries instance frames, so peer classification
+  remains stable. *Closing:* rename only if a future caller needs a distinct
+  event name.
 - **Cold-opening a remote task while its owner is offline falls into the
   existing fallback.** Reopen the task after its owner returns. *Closing:*
   accepted offline boundary; no hub-side task snapshot cache planned.
@@ -627,15 +636,14 @@ time. An entry without a "closing condition" is a wish, not an issue.
   a SharedWorker that owns one `watch` and fans out to tabs over MessagePort
   (planned with the browser migration to the feed model), or document HTTP/2
   as a deployment requirement.
-- **A cold page load waits six serial round trips before it settles.** With a
-  task hash: HTML → assets → `POST /sse-ticket` → `GET /config` (stream opens)
+- **A cold page load waits five serial round trips before it settles.** With a
+  task hash: HTML → assets → `GET /config` (the bearer stream opens in parallel)
   → history + detail → snapshot. Server time is 1–7 ms per call, so this is
   round trips: through Cloudflare from the host (~50 ms RTT) the transcript
-  appears at ~580 ms; a far client pays six times its RTT. Task switches take
+  appears at ~530 ms; a far client pays five times its RTT. Task switches take
   two rounds (history + detail, then snapshot) and are not affected.
 
-  Two of those rounds are historical: task loading has waited for the ticket
-  since Bearer auth made stream setup async (`d2ecf33`), and for `/config`
+  One of those rounds is historical: task loading has waited for `/config`
   since Root identity needed it (`413aab6`, no longer true after `203b921`).
   They stay because removing them is not free:
 

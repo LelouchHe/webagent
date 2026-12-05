@@ -1,17 +1,16 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
-  consumeBrowserSseStream,
   HostRegistry,
-  RemoteSseRelay,
+  LinkedTasksStream,
   type HostUnreachableReason,
 } from "../src/host/index.ts";
+import { readSseFrames } from "../src/shared/sync/index.ts";
 import { createAddressingNode } from "./remote-addressing-helpers.ts";
 import {
   countFrames,
-  hasScopedClient,
+  hasLinkedTasksClient,
   httpJson,
-  mintTicket,
   openSseStream,
   seedLocalTask,
   seedRemoteChildEdge,
@@ -75,15 +74,15 @@ describe("PR ③: SSE relay by child edge, admission, and framing", () => {
         // Descendant under R_B on B
         const dB = seedLocalTask(nodeB, "dB", rB.id, "D_B");
 
-        // Wait for both opposite upstreams to finish digesting first connect BEFORE opening browsers
+        // Wait for both opposite linked-tasks upstreams to connect BEFORE opening browsers
         await waitUntil(
           () =>
-            hasScopedClient(nodeB, rB.id) &&
-            hasScopedClient(nodeA, rA.id) &&
-            nodeA.relayConnects.some((e) => e.remoteTaskId === rB.id) &&
-            nodeB.relayConnects.some((e) => e.remoteTaskId === rA.id),
+            hasLinkedTasksClient(nodeB, "A") &&
+            hasLinkedTasksClient(nodeA, "B") &&
+            nodeA.relayConnects.some((e) => e.host === "B") &&
+            nodeB.relayConnects.some((e) => e.host === "A"),
           3_000,
-          "expected both opposite edge upstreams to connect",
+          "expected both opposite linked-tasks upstreams to connect",
         );
 
         browserA = await openSseStream(nodeA);
@@ -447,12 +446,12 @@ describe("PR ③: SSE relay by child edge, admission, and framing", () => {
 
         await waitUntil(
           () =>
-            hasScopedClient(owner, r1.id) &&
-            hasScopedClient(owner2, r2.id) &&
-            hub.relayConnects.some((e) => e.remoteTaskId === r1.id) &&
-            owner.relayConnects.some((e) => e.remoteTaskId === r2.id),
+            hasLinkedTasksClient(owner, "hub") &&
+            hasLinkedTasksClient(owner2, "owner") &&
+            hub.relayConnects.some((e) => e.host === "owner") &&
+            owner.relayConnects.some((e) => e.host === "owner2"),
           3_000,
-          "expected chain upstreams hub->owner and owner->owner2 to digest first connect",
+          "expected chain upstreams hub->owner and owner->owner2 to connect",
         );
 
         hubBrowser = await openSseStream(hub);
@@ -573,7 +572,7 @@ describe("PR ③: SSE relay by child edge, admission, and framing", () => {
   });
 
   describe("admission and framing", () => {
-    it("enforces ticket-only auth, 400 malformed scope, 404 unknown/tombstoned scope, and verifies hub uses ticket flow", async () => {
+    it("enforces bearer auth, strict source/after validation before handshake, and hub linked-tasks flow", async () => {
       const hub = await createAddressingNode({
         name: "hub",
         enableSseRelay: true,
@@ -583,110 +582,75 @@ describe("PR ③: SSE relay by child edge, admission, and framing", () => {
         enableSseRelay: true,
       });
       try {
-        // 1) Bearer-only on /api/v1/events/stream without ticket is rejected with 401
-        const bearerOnly = await httpJson(
+        // 1) Missing bearer -> 401
+        const unauth = await httpJson(
           owner.origin,
+          "/api/v1/events/stream?source=tasks",
+        );
+        assert.equal(unauth.status, 401);
+
+        // 2) Missing, unknown, repeated source or invalid/disallowed after -> 400 without writing handshake
+        for (const badPath of [
           "/api/v1/events/stream",
-          {
-            method: "GET",
-            token: owner.userToken,
-          },
-        );
-        assert.equal(bearerOnly.status, 401);
-
-        // 2) Malformed X-WebAgent-Parents -> 400 invalid_parents_scope (whitespace, comma, empty)
-        for (const badHeader of ["", "a b", "a,b"]) {
-          const ticket = await mintTicket(owner);
-          const resp = await fetch(
-            `${owner.origin}/api/v1/events/stream?ticket=${encodeURIComponent(ticket)}`,
-            { headers: { "X-WebAgent-Parents": badHeader } },
-          );
+          "/api/v1/events/stream?source=",
+          "/api/v1/events/stream?source=unknown",
+          "/api/v1/events/stream?source=tasks&source=tasks",
+          "/api/v1/events/stream?source=tasks&source=link",
+          "/api/v1/events/stream?source=tasks&after=0",
+          "/api/v1/events/stream?source=tasks&after=",
+          "/api/v1/events/stream?source=linked-tasks&after=0",
+          "/api/v1/events/stream?source=link&after=-1",
+          "/api/v1/events/stream?source=link&after=1.5",
+          "/api/v1/events/stream?source=link&after=abc",
+          "/api/v1/events/stream?source=link&after=",
+          "/api/v1/events/stream?source=link&after=0&after=1",
+        ]) {
+          const resp = await fetch(`${owner.origin}${badPath}`, {
+            headers: { Authorization: `Bearer ${owner.userToken}` },
+          });
+          assert.equal(resp.status, 400, `expected 400 for ${badPath}`);
+          const text = await resp.text();
           assert.equal(
-            resp.status,
-            400,
-            `expected 400 for malformed scope ${JSON.stringify(badHeader)}`,
-          );
-          const body = (await resp.json()) as { code?: string };
-          assert.equal(
-            body.code,
-            "invalid_parents_scope",
-            `expected code invalid_parents_scope for ${JSON.stringify(badHeader)}`,
+            text.includes("connected"),
+            false,
+            `400 for ${badPath} must not write handshake bytes`,
           );
         }
 
-        // 3) Unknown scope -> 404 task_not_routed (never falls back to unscoped)
-        {
-          const ticket = await mintTicket(owner);
-          const resp = await fetch(
-            `${owner.origin}/api/v1/events/stream?ticket=${encodeURIComponent(ticket)}`,
-            { headers: { "X-WebAgent-Parents": "nonexistent-task" } },
-          );
-          assert.equal(resp.status, 404);
-          const body = (await resp.json()) as { code?: string };
-          assert.equal(body.code, "task_not_routed");
-        }
-
-        // 4) Soft-deleted (tombstoned) task -> 404 task_not_routed
-        const doomed = seedLocalTask(
-          owner,
-          "tombstone-target",
-          owner.store.rootTaskId,
-          "Doomed",
-        );
-        owner.store.insertSharePreview({
-          token: "share-token-0123456789ab",
-          taskId: doomed.id,
-          snapshotSeq: 0,
-        });
-        owner.store.activateShare("share-token-0123456789ab", {});
-        owner.store.deleteTask(doomed.id);
-        {
-          const ticket = await mintTicket(owner);
-          const resp = await fetch(
-            `${owner.origin}/api/v1/events/stream?ticket=${encodeURIComponent(ticket)}`,
-            { headers: { "X-WebAgent-Parents": doomed.id } },
-          );
-          assert.equal(resp.status, 404);
-          const body = (await resp.json()) as { code?: string };
-          assert.equal(body.code, "task_not_routed");
-        }
-
-        // 5) Hub subscribes via POST /api/v1/sse-ticket (with bearer), then
-        //    GET /api/v1/events/stream?ticket=... (with X-WebAgent-Parents, NO Authorization)
-        await hub.wirePeers([{ alias: "owner", target: owner }]);
-        const r1 = seedRemoteChildEdge({
-          hub,
-          owner,
-          hostAlias: "owner",
-          hubAliasOnOwner: "hub",
-          localParentId: hub.store.rootTaskId,
-          remoteTaskId: "r1-ticket",
-          title: "R1",
-        });
-        await waitUntil(
-          () => hasScopedClient(owner, r1.id),
-          3_000,
-          "expected hub upstream to connect using ticket flow",
-        );
-
-        const ticketReq = hub.outbound.find(
-          (r) => r.path === "/api/v1/sse-ticket",
-        );
-        assert.ok(ticketReq, "hub called POST /api/v1/sse-ticket");
-        assert.equal(ticketReq.method, "POST");
-        assert.ok(ticketReq.authorization?.startsWith("Bearer "));
-
-        const streamReq = hub.outbound.find((r) =>
-          r.path.startsWith("/api/v1/events/stream?ticket="),
-        );
-        assert.ok(streamReq, "hub called GET /api/v1/events/stream?ticket=...");
-        assert.equal(streamReq.method, "GET");
-        assert.equal(streamReq.parentsScope, r1.id);
+        // 3) Old /api/v1/sse-ticket and /api/v1/link/watch are deleted (404)
         assert.equal(
-          streamReq.authorization,
-          null,
-          "stream request carries no bearer",
+          (
+            await httpJson(owner.origin, "/api/v1/sse-ticket", {
+              method: "POST",
+              token: owner.userToken,
+            })
+          ).status,
+          404,
         );
+        assert.equal(
+          (
+            await httpJson(owner.origin, "/api/v1/link/watch?after=0", {
+              token: owner.userToken,
+            })
+          ).status,
+          404,
+        );
+
+        // 4) Hub connects via GET /api/v1/events/stream?source=linked-tasks with bearer
+        await hub.wirePeers([{ alias: "owner", target: owner }]);
+        await waitUntil(
+          () => hasLinkedTasksClient(owner, "hub"),
+          3_000,
+          "expected hub to connect with source=linked-tasks",
+        );
+        const streamReq = hub.outbound.find((r) =>
+          r.path.startsWith("/api/v1/events/stream?source=linked-tasks"),
+        );
+        assert.ok(
+          streamReq,
+          "hub dialed /api/v1/events/stream?source=linked-tasks",
+        );
+        assert.ok(streamReq.authorization?.startsWith("Bearer "));
       } finally {
         await hub.close();
         await owner.close();
@@ -703,10 +667,7 @@ describe("PR ③: SSE relay by child edge, admission, and framing", () => {
         enableSseRelay: true,
       });
       try {
-        // Standalone HostRegistry with a simulated healthy link worker state
-        let pushLinkState!: (
-          state: "connecting" | "connected" | "unreachable",
-        ) => void;
+        const failures: HostUnreachableReason[] = [];
         const registry = new HostRegistry(
           {
             owner: {
@@ -716,13 +677,27 @@ describe("PR ③: SSE relay by child edge, admission, and framing", () => {
           },
           {
             listLinks: () => [],
-            createLinkWorker: ({ onState }) => {
-              pushLinkState = onState;
+            createLinkWorker: ({ host, connection, onState }) => {
+              const stream = new LinkedTasksStream({
+                host,
+                openStream: (signal) =>
+                  connection.openLinkedTasksStream(signal),
+                onConnected: () => {},
+                onResync: () => {},
+                onFrame: () => {},
+                onFailure: (reason) => {
+                  failures.push(reason);
+                },
+                retryDelay: () => 5_000,
+              });
               return {
                 start: () => {
                   onState("connected");
+                  stream.start();
                 },
-                stop: () => {},
+                stop: () => {
+                  stream.stop();
+                },
                 wakeOutbox: () => {},
               };
             },
@@ -730,40 +705,17 @@ describe("PR ③: SSE relay by child edge, admission, and framing", () => {
         );
         registry.start();
         assert.equal(registry.listHostStatus()[0].state, "connected");
-
-        const failures: HostUnreachableReason[] = [];
-        const relay = new RemoteSseRelay({
-          openStream: (host, remoteTaskId, signal) =>
-            registry.openTaskEventStream(host, remoteTaskId, signal),
-          listEdges: () => [
-            {
-              host: "owner",
-              remoteTaskId: "r-401",
-              localParentTaskId: hub.store.rootTaskId,
-            },
-          ],
-          onEdgesChanged: () => () => {},
-          onReconnected: () => {},
-          onFrame: () => {},
-          onFailure: (_edge, reason) => {
-            failures.push(reason);
-          },
-          retryDelay: () => 5_000,
-        });
-        relay.start();
         try {
           await waitUntil(
             () => failures.length >= 1,
             3_000,
-            "expected 401 relay failure",
+            "expected 401 linked-tasks failure",
           );
           assert.equal(failures[0], "unauthorized");
-          // Operator host-state model stays untouched by relay failure
+          // Operator host-state model stays untouched by linked-tasks failure
           assert.equal(registry.listHostStatus()[0].state, "connected");
           assert.equal(registry.listHostStatus()[0].reason, undefined);
-          void pushLinkState;
         } finally {
-          relay.stop();
           registry.stopAll();
         }
       } finally {
@@ -772,62 +724,82 @@ describe("PR ③: SSE relay by child edge, admission, and framing", () => {
       }
     });
 
-    it("parses and relays SSE frames split across arbitrary chunks byte-identically without relaying connected or heartbeat", async () => {
+    it("parses SSE frames split across arbitrary chunks, strips root, and skips connected/heartbeat", async () => {
       const encoder = new TextEncoder();
       const connectedRaw = `data: {"type":"connected","clientId":"cl-1","pendingCount":5}\n\n`;
       const heartbeatRaw = `event: heartbeat\ndata: {}\n\n`;
-      const msg1Raw = `data: {"type":"message_chunk","taskId":"t1","text":"héllo 🌍"}\n\n`;
-      const msg2Raw = `data: {"feed":"t1","pos":1,"prev":0,"data":{"type":"assistant_message"}}\n\n`;
+      const msg1Raw = `data: {"type":"message_chunk","taskId":"t1","text":"héllo 🌍","root":"r1"}\n\n`;
+      const msg2Raw = `data: {"feed":"t1","pos":1,"prev":0,"data":{"type":"assistant_message"},"root":"r1"}\n\n`;
+      const resyncRaw = `data: {"type":"resync","root":"r1"}\n\n`;
       const fullBytes = encoder.encode(
-        connectedRaw + heartbeatRaw + msg1Raw + msg2Raw,
+        connectedRaw + heartbeatRaw + msg1Raw + msg2Raw + resyncRaw,
       );
 
-      // Split into tiny 3-byte chunks so UTF-8 codepoints, JSON, and \n\n all cross chunk boundaries
-      const stream = new ReadableStream<Uint8Array>({
-        start(controller) {
-          for (let i = 0; i < fullBytes.length; i += 3) {
-            controller.enqueue(
-              fullBytes.subarray(i, Math.min(i + 3, fullBytes.length)),
-            );
-          }
-          controller.close();
-        },
-      });
-
-      const controller = new AbortController();
       let connectedCount = 0;
-      let activityCount = 0;
-      const relayed: string[] = [];
+      const frames: Array<{ root: string; frame: Record<string, unknown> }> =
+        [];
+      const resyncs: string[] = [];
+      let opens = 0;
 
-      await assert.rejects(
-        () =>
-          consumeBrowserSseStream(stream, {
-            signal: controller.signal,
-            isLive: () => true,
-            onConnected: () => {
-              connectedCount += 1;
+      const stream = new LinkedTasksStream({
+        host: "peer",
+        openStream: async () => {
+          opens += 1;
+          if (opens > 1) {
+            return new ReadableStream<Uint8Array>({ start() {} });
+          }
+          return new ReadableStream<Uint8Array>({
+            start(controller) {
+              for (let i = 0; i < fullBytes.length; i += 3) {
+                controller.enqueue(
+                  fullBytes.subarray(i, Math.min(i + 3, fullBytes.length)),
+                );
+              }
+              controller.close();
             },
-            onActivity: () => {
-              activityCount += 1;
+          });
+        },
+        onConnected: () => {
+          connectedCount += 1;
+        },
+        onFrame: (root, frame) => {
+          frames.push({ root, frame });
+        },
+        onResync: (root) => {
+          resyncs.push(root);
+        },
+        retryDelay: () => 5_000,
+      });
+      stream.start();
+      try {
+        await waitUntil(
+          () => frames.length === 2 && resyncs.length === 1,
+          2_000,
+        );
+        assert.equal(connectedCount, 1);
+        assert.deepEqual(frames, [
+          {
+            root: "r1",
+            frame: { type: "message_chunk", taskId: "t1", text: "héllo 🌍" },
+          },
+          {
+            root: "r1",
+            frame: {
+              feed: "t1",
+              pos: 1,
+              prev: 0,
+              data: { type: "assistant_message" },
             },
-            onFrame: (rawFrame) => {
-              relayed.push(rawFrame);
-            },
-          }),
-        /network/,
-      );
-
-      assert.equal(connectedCount, 1);
-      assert.equal(
-        activityCount,
-        1,
-        "heartbeat triggers activity without relaying",
-      );
-      assert.deepEqual(relayed, [msg1Raw, msg2Raw]);
+          },
+        ]);
+        assert.deepEqual(resyncs, ["r1"]);
+      } finally {
+        stream.stop();
+      }
     });
 
     it(
-      "releases a pending stream read when the relay is aborted",
+      "releases a pending stream read when aborted",
       { timeout: 1_000 },
       async () => {
         const controller = new AbortController();
@@ -838,13 +810,11 @@ describe("PR ③: SSE relay by child edge, admission, and framing", () => {
           },
         });
 
-        const consuming = consumeBrowserSseStream(body, {
-          signal: controller.signal,
-          isLive: () => !controller.signal.aborted,
-          onConnected: () => assert.fail("unexpected handshake"),
-          onActivity: () => assert.fail("unexpected activity"),
-          onFrame: () => assert.fail("unexpected frame"),
-        });
+        const consuming = (async () => {
+          for await (const frame of readSseFrames(body, controller.signal)) {
+            assert.fail(`unexpected frame: ${JSON.stringify(frame)}`);
+          }
+        })();
         assert.equal(body.locked, true);
         controller.abort();
         await consuming;

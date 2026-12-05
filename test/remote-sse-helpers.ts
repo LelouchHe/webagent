@@ -152,30 +152,15 @@ export interface SseStreamHandle {
   close(): void;
 }
 
-export async function mintTicket(
-  node: AddressingNode,
-  token = node.userToken,
-): Promise<string> {
-  const resp = await httpJson(node.origin, "/api/v1/sse-ticket", {
-    method: "POST",
-    token,
-  });
-  assert.equal(
-    resp.status,
-    200,
-    `expected 200 from sse-ticket, got ${resp.status}`,
-  );
-  return (resp.json as { ticket: string }).ticket;
-}
-
 export async function openSseStream(
   node: AddressingNode,
   options?: {
     token?: string;
-    scopeTaskId?: string;
+    source?: "tasks" | "linked-tasks";
   },
 ): Promise<SseStreamHandle> {
-  const ticket = await mintTicket(node, options?.token ?? node.userToken);
+  const token = options?.token ?? node.userToken;
+  const source = options?.source ?? "tasks";
   const frames: CapturedFrame[] = [];
   const connectedFrames: CapturedFrame[] = [];
   const heartbeats: number[] = [];
@@ -195,11 +180,9 @@ export async function openSseStream(
     {
       hostname: "127.0.0.1",
       port: node.port,
-      path: `/api/v1/events/stream?ticket=${encodeURIComponent(ticket)}`,
+      path: `/api/v1/events/stream?source=${encodeURIComponent(source)}`,
       method: "GET",
-      headers: options?.scopeTaskId
-        ? { "X-WebAgent-Parents": options.scopeTaskId }
-        : {},
+      headers: { Authorization: `Bearer ${token}` },
     },
     (res) => {
       if (res.statusCode !== 200) {
@@ -313,12 +296,14 @@ export function countFrames(
   return stream.frames.filter(predicate).length;
 }
 
-export function hasScopedClient(
+export function hasLinkedTasksClient(
   node: AddressingNode,
-  scopeTaskId: string,
+  tokenName: string,
 ): boolean {
   for (const client of node.sseManager.clients.values()) {
-    if (client.scopeTaskId === scopeTaskId) return true;
+    if (client.source === "linked-tasks" && client.tokenName === tokenName) {
+      return true;
+    }
   }
   return false;
 }

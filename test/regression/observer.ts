@@ -71,11 +71,11 @@ const sseWrites = new WeakMap<
 const http: typeof import("node:http") = require("node:http");
 
 /**
- * Tracks whether the current HTTP request is admitting a scoped SSE stream
- * (`GET /api/v1/events/stream` with `X-WebAgent-Parents`). Ordinary unscoped
- * browser handshakes stay `false` so their SQL reads remain counted.
+ * Tracks whether the current HTTP request is admitting a `linked-tasks` SSE
+ * stream (`GET /api/v1/events/stream?source=linked-tasks`). Ordinary browser
+ * `source=tasks` handshakes stay `false` so their SQL reads remain counted.
  */
-const scopedSseAdmissionRequest = new AsyncLocalStorage<boolean>();
+const linkedTasksSseAdmissionRequest = new AsyncLocalStorage<boolean>();
 
 // eslint-disable-next-line @typescript-eslint/unbound-method -- Reflect.apply preserves the server receiver
 const originalServerEmit = http.Server.prototype.emit as (
@@ -89,12 +89,19 @@ http.Server.prototype.emit = function (
 ) {
   if (event === "request" && args[0] && typeof args[0] === "object") {
     const req = args[0] as import("node:http").IncomingMessage;
-    const isScopedSseStream =
-      typeof req.url === "string" &&
-      req.url.startsWith("/api/v1/events/stream") &&
-      req.headers["x-webagent-parents"] !== undefined;
-    if (isScopedSseStream) {
-      return scopedSseAdmissionRequest.run(true, () =>
+    let isLinkedTasksStream = false;
+    if (req.method === "GET" && typeof req.url === "string") {
+      try {
+        const parsed = new URL(req.url, "http://localhost");
+        isLinkedTasksStream =
+          parsed.pathname === "/api/v1/events/stream" &&
+          parsed.searchParams.get("source") === "linked-tasks";
+      } catch {
+        // ignore malformed URL
+      }
+    }
+    if (isLinkedTasksStream) {
+      return linkedTasksSseAdmissionRequest.run(true, () =>
         Reflect.apply(originalServerEmit, this, [event, ...args]),
       );
     }
@@ -119,7 +126,7 @@ function observeSseWrite(
     state = { buffer: "", frames: 0 };
     sseWrites.set(response, state);
   }
-  const relayed = (new Error().stack ?? "").includes("relayRawFrame");
+  const relayed = (new Error().stack ?? "").includes("forwardRemoteFrame");
   const relayedFrames: number[] = [];
   state.buffer += chunk.toString();
   let boundary = state.buffer.indexOf("\n\n");
@@ -220,39 +227,46 @@ if (process.env.WEBAGENT_REGRESSION_SQL === "1") {
     const isRemoteChildEdgesRead = normalized.startsWith(
       "SELECT local_task_id, remote_task_id",
     );
+    const isExternalParentRead = normalized.startsWith(
+      "SELECT remote_task_id, remote_host FROM remote_tasks",
+    );
     const isInboxPendingCountRead = normalized.startsWith(
       "SELECT COUNT(*) AS count FROM inbox_messages",
     );
-    const inScopedSseAdmission = scopedSseAdmissionRequest.getStore() === true;
-    const isScopedAdmissionRead =
-      inScopedSseAdmission &&
-      ((isInboxPendingCountRead && stack.includes("handleEventsStream")) ||
-        (isTaskRowRead &&
-          stack.includes("sse-facts.ts") &&
-          stack.includes("isLiveLocalTask")));
-    const isRelayStartupEdgeRead =
+    const inLinkedTasksAdmission =
+      linkedTasksSseAdmissionRequest.getStore() === true;
+    const isLinkedTasksAdmissionRead =
+      inLinkedTasksAdmission &&
+      isInboxPendingCountRead &&
+      stack.includes("handleEventsStream");
+    const isLinkedTasksConnectRead =
       isRemoteChildEdgesRead &&
       stack.includes("sse-facts.ts") &&
-      stack.includes("sse-relay.ts");
-    const isRelayPublishScopeRead =
-      isTaskRowRead &&
+      (stack.includes("linked-tasks-stream.ts") || stack.includes("server.ts"));
+    const isLinkedTasksFilterRead =
+      (isTaskRowRead || isExternalParentRead || isRemoteChildEdgesRead) &&
       stack.includes("sse-facts.ts") &&
-      stack.includes("isTaskInSubtree") &&
-      stack.includes("sse-manager.ts");
+      (stack.includes("resolveLinkedTaskRoot") ||
+        stack.includes("resolveRemoteChildParent")) &&
+      (stack.includes("sse-manager.ts") ||
+        stack.includes("linked-tasks-stream.ts") ||
+        stack.includes("server.ts"));
     return (
-      isScopedAdmissionRead || isRelayStartupEdgeRead || isRelayPublishScopeRead
+      isLinkedTasksAdmissionRead ||
+      isLinkedTasksConnectRead ||
+      isLinkedTasksFilterRead
     );
   }
 
   // Classify and exclude only background transport and shutdown-race SQL reads
-  // so upstream SSE relay, link-sync polling/cursor checks, and disconnect
+  // so upstream linked-tasks SSE, link-sync polling/cursor checks, and disconnect
   // command-cache clearing do not perturb step read counts, while keeping
-  // ordinary unscoped browser handshake reads and business-logic reads counted:
-  // 1. Scoped SSE stream admission (`GET /api/v1/events/stream` with
-  //    `X-WebAgent-Parents`): `isLiveLocalTask` and initial `pendingCount`.
-  // 2. Relay startup edge discovery (`RemoteSseRelay` -> `listRemoteChildEdges`).
-  // 3. Relay publish/disconnect subtree checks (`SseManager.matchesScope`
-  //    -> `isTaskInSubtree`).
+  // ordinary browser (`source=tasks`) handshake reads and business-logic reads counted:
+  // 1. `linked-tasks` SSE stream admission (`GET /api/v1/events/stream?source=linked-tasks`):
+  //    initial `pendingCount`.
+  // 2. `linked-tasks` connect/resync edge lookup (`listRemoteChildEdgesForHost`).
+  // 3. `linked-tasks` relation filtering and mount-point lookup (`resolveLinkedTaskRoot`,
+  //    `resolveRemoteChildParent`).
   // 4. Link-sync transport reads (`LinkSyncOwner.pump`, `LinkSyncHubConsumer`,
   //    `LinkSyncHubPusher`, and `advanceOutboxPushCursor*`).
   // 5. In-memory command-snapshot invalidation on agent disconnect
@@ -262,6 +276,9 @@ if (process.env.WEBAGENT_REGRESSION_SQL === "1") {
     const isSseCandidate =
       normalized.startsWith("SELECT s.*,") ||
       normalized.startsWith("SELECT local_task_id, remote_task_id") ||
+      normalized.startsWith(
+        "SELECT remote_task_id, remote_host FROM remote_tasks",
+      ) ||
       normalized.startsWith("SELECT COUNT(*) AS count FROM inbox_messages");
     const isBindingAgentRead = normalized.startsWith(
       "SELECT * FROM agent_sessions WHERE task_id = ? ORDER BY created_at DESC LIMIT 1",

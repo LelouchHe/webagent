@@ -222,7 +222,7 @@ describe("SSE REST API", () => {
 
     it("tracks client count", async () => {
       assert.equal(sseManager.size, 0);
-      const sse = openSse(port, "/api/v1/events/stream");
+      const sse = openSse(port, "/api/v1/events/stream?source=tasks");
       sseCleanups.push(sse.close);
       await sse.response;
       await waitFor(() => sseManager.size === 1);
@@ -242,7 +242,7 @@ describe("SSE REST API", () => {
         cwd: null,
         created_at: Date.now(),
       });
-      const sse = openSse(port, "/api/v1/events/stream");
+      const sse = openSse(port, "/api/v1/events/stream?source=tasks");
       sseCleanups.push(sse.close);
       await sse.response;
       await waitFor(() => sse.events.length >= 1);
@@ -251,7 +251,7 @@ describe("SSE REST API", () => {
     });
 
     it("removes client on connection close", async () => {
-      const sse = openSse(port, "/api/v1/events/stream");
+      const sse = openSse(port, "/api/v1/events/stream?source=tasks");
       sseCleanups.push(sse.close);
       await sse.response;
       await waitFor(() => sseManager.size === 1);
@@ -262,7 +262,7 @@ describe("SSE REST API", () => {
 
   describe("GET /api/v1/events/stream (global)", () => {
     it("returns SSE headers", async () => {
-      const sse = openSse(port, "/api/v1/events/stream");
+      const sse = openSse(port, "/api/v1/events/stream?source=tasks");
       sseCleanups.push(sse.close);
       const res = await sse.response;
       assert.equal(res.statusCode, 200);
@@ -272,7 +272,7 @@ describe("SSE REST API", () => {
     });
 
     it("sends connected event with clientId", async () => {
-      const sse = openSse(port, "/api/v1/events/stream");
+      const sse = openSse(port, "/api/v1/events/stream?source=tasks");
       sseCleanups.push(sse.close);
       await sse.response;
       await waitFor(() => sse.events.length >= 1);
@@ -289,7 +289,7 @@ describe("SSE REST API", () => {
       const id1 = await createTask();
       const id2 = await createTask();
 
-      const sse = openSse(port, "/api/v1/events/stream");
+      const sse = openSse(port, "/api/v1/events/stream?source=tasks");
       sseCleanups.push(sse.close);
       await sse.response;
       await waitFor(() => sse.events.length >= 1); // connected event
@@ -315,7 +315,7 @@ describe("SSE REST API", () => {
 
   describe("POST /api/v1/clients/:clientId/visibility", () => {
     it("updates client visibility", async () => {
-      const sse = openSse(port, "/api/v1/events/stream");
+      const sse = openSse(port, "/api/v1/events/stream?source=tasks");
       sseCleanups.push(sse.close);
       await sse.response;
       await waitFor(() => sse.events.length >= 1);
@@ -335,7 +335,7 @@ describe("SSE REST API", () => {
     });
 
     it("returns 400 when X-Visibility-Rev header is missing", async () => {
-      const sse = openSse(port, "/api/v1/events/stream");
+      const sse = openSse(port, "/api/v1/events/stream?source=tasks");
       sseCleanups.push(sse.close);
       await sse.response;
       await waitFor(() => sse.events.length >= 1);
@@ -361,7 +361,7 @@ describe("SSE REST API", () => {
     });
 
     it("returns 400 for missing taskIds field", async () => {
-      const sse = openSse(port, "/api/v1/events/stream");
+      const sse = openSse(port, "/api/v1/events/stream?source=tasks");
       sseCleanups.push(sse.close);
       await sse.response;
       await waitFor(() => sse.events.length >= 1);
@@ -377,7 +377,7 @@ describe("SSE REST API", () => {
     });
 
     it("returns 400 for invalid JSON", async () => {
-      const sse = openSse(port, "/api/v1/events/stream");
+      const sse = openSse(port, "/api/v1/events/stream?source=tasks");
       sseCleanups.push(sse.close);
       await sse.response;
       await waitFor(() => sse.events.length >= 1);
@@ -393,7 +393,7 @@ describe("SSE REST API", () => {
     });
 
     it("accepts taskIds list in visibility update", async () => {
-      const sse = openSse(port, "/api/v1/events/stream");
+      const sse = openSse(port, "/api/v1/events/stream?source=tasks");
       sseCleanups.push(sse.close);
       await sse.response;
       await waitFor(() => sse.events.length >= 1);
@@ -424,7 +424,7 @@ describe("SSE REST API", () => {
         },
         on() {},
       } as any;
-      fastSse.add({ id: "hb-1", res: fakeRes });
+      fastSse.add({ id: "hb-1", res: fakeRes, source: "tasks" });
       fastSse.startHeartbeat();
       // Interval fires periodically; no more immediate-on-add write (that
       // is driven explicitly by route handlers after the connected event
@@ -457,7 +457,7 @@ describe("SSE REST API", () => {
           },
           on() {},
         } as any;
-        sse.add({ id: "global-client", res: fakeRes });
+        sse.add({ id: "global-client", res: fakeRes, source: "tasks" });
 
         sse.broadcast({
           type: "inbox_count_changed",

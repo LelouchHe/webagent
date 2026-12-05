@@ -10,7 +10,7 @@ import { promisify } from "node:util";
 const execFileAsync = promisify(execFile);
 
 describe("regression observer SQL read/write classification", () => {
-  it("counts unscoped SSE handshake inbox COUNT and records extra writes even on scoped streams", async () => {
+  it("counts task SSE handshake inbox COUNT and records extra writes even on linked-task streams", async () => {
     const dir = mkdtempSync(join(tmpdir(), "webagent-observer-ctrl-"));
     const observerLog = join(dir, "observer.jsonl");
     const scriptPath = join(dir, "probe.mjs");
@@ -50,16 +50,12 @@ await new Promise((r) => server.listen(0, "127.0.0.1", r));
 const { port } = server.address();
 const base = \`http://127.0.0.1:\${port}\`;
 
-// 1. Unscoped browser handshake -> COUNT must be recorded as a read.
-await fetch(\`\${base}/api/v1/events/stream?ticket=unscoped\`);
-// 2. Scoped upstream relay admission -> COUNT must be excluded.
-await fetch(\`\${base}/api/v1/events/stream?ticket=scoped\`, {
-  headers: { "X-WebAgent-Parents": "task-1" },
-});
-// 3. Extra write inside a scoped stream request -> write must still be recorded.
-await fetch(\`\${base}/api/v1/events/stream?ticket=scoped&write=1\`, {
-  headers: { "X-WebAgent-Parents": "task-1" },
-});
+// 1. Browser task handshake -> COUNT must be recorded as a read.
+await fetch(\`\${base}/api/v1/events/stream?source=tasks\`);
+// 2. Linked-task upstream admission -> COUNT must be excluded.
+await fetch(\`\${base}/api/v1/events/stream?source=linked-tasks\`);
+// 3. Extra write inside a linked-task request -> write must still be recorded.
+await fetch(\`\${base}/api/v1/events/stream?source=linked-tasks&write=1\`);
 
 await new Promise((r) => server.close(r));
 db.close();
@@ -99,12 +95,12 @@ db.close();
       assert.equal(
         reads.length,
         1,
-        `expected exactly 1 read (unscoped handshake counted, 2 scoped admissions excluded), got ${reads.length}`,
+        `expected exactly 1 read (tasks handshake counted, 2 linked-tasks admissions excluded), got ${reads.length}`,
       );
       assert.equal(
         writes.length,
         1,
-        "extra write inside scoped stream request must still be recorded",
+        "extra write inside linked-tasks stream request must still be recorded",
       );
       assert.deepEqual(writes[0].args, ["extra-write"]);
     } finally {

@@ -160,12 +160,11 @@ never enter Core.
 8. **Static files** — the app shell and hashed bundles; HTML entrypoints are
    registered in `HTML_ENTRYPOINTS`.
 
-`withRequestErrorBoundary()` (`src/request-boundary.ts`) wraps the handler so a
+``withRequestErrorBoundary()` (`src/request-boundary.ts`) wraps the handler so a
 malformed request or an unexpected throw answers with an error instead of
-crashing the process. An `EventSource` cannot send a header, so SSE streams
-authenticate with a short-lived single-use ticket minted by
-`POST /api/v1/sse-ticket` (`src/sse-ticket.ts`). Token, ticket, signed-URL, and
-CSP rules are in [Security](../security.md).
+crashing the process. `GET /api/v1/events/stream` uses normal bearer auth and a
+required `source` query. Token, signed-URL, and CSP rules are in
+[Security](../security.md).
 
 ### MCP
 
@@ -247,7 +246,7 @@ General `/api/**` writes with `X-Client-Op-Id` pass through `createOpsAdapter()`
         ▼
  http/ops-adapter.ts  (/api/** POST | PUT | PATCH | DELETE)
    no X-Client-Op-Id ─────────────────────────────────────► run innerHandler unbuffered
-   reject list (/tokens, /sse-ticket, /attachments) ──────► 400 op_id_not_supported
+   reject list (/tokens, /attachments) ───────────────► 400 op_id_not_supported
    empty / >128 / duplicate physical header ──────────────► 400 invalid_op_id
    bypass list (/tasks, /tasks/:id/messages, /link/entries)► run fact-based handler
    read full body (abort before EOF → close, no claim)
@@ -340,16 +339,16 @@ Behavior of an agent's execution:
 persists events to the Store, updates `TaskState`, and hands frames to the
 `SseManager`. `PushService` receives the notifiable events.
 
-- **SSE** — `SseManager.broadcast()` sends an ephemeral event to every
-  unscoped client (browsers); committed persisted rows use the outer-commit
-  feed path. A stream opened with `X-WebAgent-Parents` (a parent host's
-  upstream) receives only frames of tasks in that subtree, judged by local
-  ancestry facts (`host/local/sse-facts.ts`). Frames arriving on this
-  instance's own upstreams (`host/remote/sse-relay.ts`, one per remote child
-  edge) are written raw by `SseManager.relayRawFrame()` to the same subscribers
-  under the same scope rule; see
-  [Multi-host SSE relay](multi-host.md#sse-relay). A named heartbeat frame every 15 seconds keeps
-  proxies from closing idle streams and re-checks token revocation.
+- **SSE** — `SseManager.broadcast()` sends task and instance frames by source;
+  committed persisted rows use the outer-commit feed path. A
+  `linked-tasks` stream receives only task frames belonging to subtrees whose
+  top-level external parent names the authenticated peer. One persistent
+  linked-task reader per configured peer maps the outer `root` field back to a
+  local parent and sends the frame through the same manager path as local
+  frames; only that `root` routing field changes. `tasks` subscribers see all
+  local and forwarded task frames. See [Multi-host SSE](multi-host.md#sse-relay).
+  Every 15s, one heartbeat loop refreshes liveness and checks token-hash
+  revocation for all sources.
 - **Egress rewrites** — the internal lease stamp is dropped before an event
   leaves the server; attachment paths are relabeled and image URLs are signed at
   egress, never in storage
@@ -390,8 +389,8 @@ Activating push on a device and troubleshooting are in
   Task create, REST collaboration messages, and `POST /api/v1/link/entries`
   bypass `ops` and derive their fact ids directly
   ([Multi-host: Idempotent operations](./multi-host.md#idempotent-operations)).
-  `POST /api/v1/tokens`, `POST /api/v1/sse-ticket`, and
-  `POST /api/v1/tasks/:id/attachments` reject `X-Client-Op-Id` with `400`
+  `POST /api/v1/tokens` and `POST /api/v1/tasks/:id/attachments` reject
+  `X-Client-Op-Id` with `400`
   (`op_id_not_supported`). All other `/api/**` writes enter the HTTP `ops`
   adapter (`src/http/ops-adapter.ts` + `src/store/ops.ts`, 24h TTL) after
   Bearer authentication and static `/api/v1/tokens` admin checks: same

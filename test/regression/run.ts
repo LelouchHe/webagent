@@ -504,23 +504,11 @@ function createInstanceClient(instance: Instance) {
 
 async function connectSse(instance: Instance): Promise<void> {
   const previousLength = instance.sse.length;
-  const ticket = await timed(`${instance.name}: SSE ticket`, () =>
-    fetch(`${instance.origin}/api/v1/sse-ticket`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${TOKEN}` },
-    }),
-  );
-  const ticketBody = (await ticket.json()) as { ticket: string };
-  if (!ticket.ok || typeof ticketBody.ticket !== "string") {
-    throw new Error(
-      `[${instance.name}] SSE ticket returned ${ticket.status}: ${JSON.stringify(ticketBody)}`,
-    );
-  }
   const response = await timed(`${instance.name}: SSE connect`, () =>
-    fetch(
-      `${instance.origin}/api/v1/events/stream?ticket=${encodeURIComponent(ticketBody.ticket)}`,
-      { signal: instance.abortSse.signal },
-    ),
+    fetch(`${instance.origin}/api/v1/events/stream?source=tasks`, {
+      headers: { Authorization: `Bearer ${TOKEN}` },
+      signal: instance.abortSse.signal,
+    }),
   );
   if (!response.ok) {
     throw new Error(

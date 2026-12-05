@@ -88,7 +88,7 @@ Write endpoints (`POST`/`PUT`/`PATCH`/`DELETE`) under `/api/**` accept an option
 
 - **Omitted header:** executes normally with no replay buffering.
 - **Invalid header** (empty, duplicate, or >128 chars): `400` (`code: "invalid_op_id"`).
-- **Rejected routes** (`POST /api/v1/tokens`, `POST /api/v1/sse-ticket`, `POST /api/v1/tasks/:id/attachments`, `POST /api/v1/agents/:agentId/probe`): return `400` (`code: "op_id_not_supported"`) whenever `X-Client-Op-Id` is present.
+- **Rejected routes** (`POST /api/v1/tokens`, `POST /api/v1/tasks/:id/attachments`, `POST /api/v1/agents/:agentId/probe`): return `400` (`code: "op_id_not_supported"`) whenever `X-Client-Op-Id` is present.
 - **Fact-based routes** (`POST /api/v1/tasks`, `POST /api/v1/tasks/:id/create`, `POST /api/v1/tasks/:id/messages`): derive deterministic primary keys directly from `(callerScope, opId)` and replay or return `409` on payload conflict. Task
   creation bypasses the generic `ops` adapter. HTTP caller scopes are
   `token:<authenticated name>` (agent callers use `agent:<task id>`).
@@ -113,7 +113,7 @@ Bearer authentication is enforced on `/api/**` by `src/auth-middleware.ts`.
 Only two token scopes exist: `admin` and `api`. Multi-host peers use owner-issued
 `api` credentials; their Task lifecycle meaning comes from request facts and
 the authenticated token name, not from a credential scope. See
-[Security](security.md) for the exact public whitelist, SSE ticket exchange,
+[Security](security.md) for the exact public whitelist, bearer SSE admission,
 HMAC-signed attachment/file URLs, and CSP invariants.
 
 ---
@@ -166,13 +166,12 @@ Machine-level read endpoints (`GET /api/v1/agents`, `GET /api/v1/hosts`, `GET /a
 - `GET /api/v1/version` — public server version probe (`{ server }`)
 - `GET /api/v1/recent-paths` — recently used task directories (`?limit=`)
 - `GET /api/v1/auth/verify` — verify Bearer token and inspect `{ name, scope, hash }`
-- `POST /api/v1/sse-ticket` — mint single-use short-lived ticket for `/api/v1/events/stream`
 - `GET /api/v1/tokens` / `POST /api/v1/tokens` / `DELETE /api/v1/tokens/:name` — token management (`admin` scope for writes)
 
 ### Hosts
 
 - `GET /api/v1/hosts` — in-memory outbound peer host connection states (`name`, `url`, `state`, `reason?`, `since`). See [Multi-Host Architecture](architecture/multi-host.md) and [Configuration](configuration.md).
-- `GET /api/v1/link/outbox` / `GET /api/v1/link/watch` / `POST /api/v1/link/entries` — symmetric peer link read, SSE watch, and push transport (`api` scope).
+- `GET /api/v1/link/outbox` / `POST /api/v1/link/entries` — symmetric peer link read and push transport (`api` scope). Durable live entries use `GET /api/v1/events/stream?source=link&after=<pos>`.
 
 ### Inbox
 
@@ -208,7 +207,21 @@ Browser-specific VAPID Web Push endpoints remain under `/api/beta/push/` while c
 
 ## SSE Event Reference
 
-Global SSE (`GET /api/v1/events/stream?ticket=<ticket>`) schemas live in [`contracts/schemas/events.json`](../contracts/schemas/events.json), and peer link watch (`GET /api/v1/link/watch`) schemas live in [`contracts/schemas/link.json`](../contracts/schemas/link.json); both are linked via `x-sse-events` on each stream operation in [`contracts/openapi.json`](../contracts/openapi.json).
+`GET /api/v1/events/stream` is the single bearer-authenticated SSE endpoint.
+The required, single-valued `source` selects one semantic lane:
+
+- `tasks` — all local task frames and instance frames for browsers.
+- `linked-tasks` — task frames for subtrees delegated by the authenticated
+  peer, plus `resync`. Each task frame has an outer `root` routing field.
+- `link` — durable `LinkOutboxEntry` frames replayed from `after` (default `0`)
+  and continuing live; only this source accepts `after`.
+
+Missing, repeated, or unknown `source`, repeated `after`, any `after` on a
+non-link source, and invalid link cursors return `400` before SSE bytes are
+written. The endpoint requires the normal bearer token. Schemas are in
+[`contracts/schemas/events.json`](../contracts/schemas/events.json) and
+[`contracts/schemas/link.json`](../contracts/schemas/link.json), referenced by
+`x-sse-events` in [`contracts/openapi.json`](../contracts/openapi.json).
 
 ### Feed and Ephemeral Framing
 
@@ -232,17 +245,29 @@ bash_output + ...   → bash_result        (flushed on bash process close)
 
 ### SSE Architecture
 
-`SseManager` (`src/sse-manager.ts`) manages all global SSE clients on `GET /api/v1/events/stream?ticket=<ticket>`:
+`SseManager` (`src/sse-manager.ts`) owns admission, heartbeats, token-hash
+revocation checks, and writes for all three sources.
 
-- **Admission (ticket-only):** every client — browser and peer service alike — authenticates by minting a single-use short-lived ticket via `POST /api/v1/sse-ticket` (using its Bearer token) and opening `GET /api/v1/events/stream?ticket=<ticket>`. The stream endpoint itself does not accept a Bearer token.
-- **Optional scope (`X-WebAgent-Parents`):** a client may pass a single task id in `X-WebAgent-Parents`. If present, the header must be well-formed (else `400 invalid_parents_scope`) and must name a live local task (else `404 task_not_routed`); it never falls back to unscoped.
-- **Scoped push:**
-  - Unscoped clients (browsers) receive all local task frames, instance frames, and relayed frames from remote child edges.
-  - Scoped clients (scope `S`) receive task frames only (no instance frames, no `connected`/`heartbeat` relay): local task `T` when `S` is `T` or an ancestor of `T`, and relayed frames from a remote child edge `(local parent P → child R)` when `S` is `P` or an ancestor of `P`. Persisted feed entries and their `tool_call_raw_output` companion are scoped together.
-  - Per-task ordering and catch-up happen in the client's `SyncFeedConsumer` (see [Client Architecture](architecture/client.md)).
-- **Raw relay and recovery:** relayed upstream frames are written byte-identical (no `sendEvent` re-projection, label enrichment, or attachment re-signing); upstream `connected` and `heartbeat` frames are never relayed. When an upstream edge stream reconnects after a drop (not on its first connect), the hub disconnects exactly the subscribers reachable by that edge (unscoped clients and scoped clients whose scope contains the edge's local parent) so they recover via their normal reconnect snapshot + catch-up path.
-- **Heartbeat:** named `event: heartbeat\ndata: {}\n\n` every 15s (and once immediately on connect) to keep proxies/HTTP3 connections alive and drive visibility TTL refresh.
-- **Cleanup:** clients are unregistered on socket `close` (disconnect / network drop).
+- **`tasks`:** durable feed entries, task ephemeral frames, and instance frames.
+  `connected` is a default data frame and `heartbeat` is a named event.
+- **`linked-tasks`:** local and forwarded task frames only; no instance frames
+  or `message_consumed`. The server resolves each frame's live top-level task
+  root and its external parent relation, then emits only to a peer whose token
+  name owns that relation. The peer strips `root` and maps it through the direct
+  remote child edge back to the local parent. Forwarding preserves signed URLs,
+  attachment labels, and `permission_request.rawInput`.
+- **`link`:** preserves `/link/watch` framing semantics at the new address:
+  named `connected`, named `entry` with `id: pos`, and named heartbeat events.
+  The server writes `connected` before subscribing so a single quiet backlog
+  entry cannot be missed.
+- **`resync`:** means persisted continuity was lost for a subtree. A browser
+  refreshes the task-list baseline and catches up every open feed on the same
+  connections; a hub rewrites `root` through the local parent and emits the
+  same signal upward. Reconnection never disconnects downstream subscribers.
+- **Heartbeat and cleanup:** all sources share one named heartbeat timer. It
+  refreshes liveness, checks the credential hash, and closes revoked
+  connections. Closing or write failure removes the SSE client and unsubscribes
+  an active link watch.
 
 ---
 

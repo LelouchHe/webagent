@@ -274,7 +274,7 @@ When the agent reads a user-uploaded attachment, it sees and emits the internal 
 
 ## Auth (0.4.0+)
 
-Bearer token authentication is **required**. Server refuses to start when `data/auth.json` has zero tokens. See [security.md](./security.md) for the full model — bootstrap, token storage, scopes, SSE ticket flow, signed image URLs, CSP invariants, data directory layout, E2E setup, and what's deliberately not protected.
+Bearer token authentication is **required**. Server refuses to start when `data/auth.json` has zero tokens. See [security.md](./security.md) for the full model — bootstrap, token storage, scopes, bearer SSE admission and hash revocation, signed image URLs, CSP invariants, data directory layout, E2E setup, and what's deliberately not protected.
 
 Quick reference for code-level work:
 
@@ -284,7 +284,7 @@ Quick reference for code-level work:
 - **The task list never touches execution; read side effects are explicit.** `GET /api/v1/tasks` never materializes, warms, or resumes anything for any scope. Plain task detail, snapshot, and events reads are side-effect free for every scope: no warm, buffer flush, event/`seq` advance, or stored-model write-back. `warm=1` opts into the existing background restore.
 - **What “read pure” covers.** A default task read writes no task, event, execution, or config row: list, detail, events, snapshot, status, and permissions. Stored model values are projected for display without write-back. Accepted non-task metadata: authentication updates token `lastUsedAt`, and normal egress work may fill in-memory display caches (for example attachment labels).
 - **Archive is structure, not state.** A live, parentless, non-Root task and its subtree are an archived tree; there is no column or table to consult. See [Task Lifecycle](./task-lifecycle.md#archived-trees).
-- Whichever request authenticates first puts the principal on the request; scope gates read it from there. The SSE ticket carries the same scope.
+- Whichever request authenticates first puts the principal on the request; scope gates read it from there. SSE requests authenticate and carry the principal in the same way.
 - Frontend token storage key is `wa_token`, exported as `TOKEN_STORAGE_KEY` from `public/js/login-core.ts`. Never hardcode the literal — import the constant.
 - Production bundle invariant: `grep -E 'wat_[A-Za-z0-9_-]{30,}' dist/` must return nothing. The literal `wat_` alone is OK (placeholder text in `login.html`).
 - **Workers / AudioWorklets / ServiceWorkers must be served as same-origin static files, never inline+blob.** `script-src 'self'` does not include `blob:`, so the common MDN "quick start" pattern of `URL.createObjectURL(new Blob([code]))` + `addModule(blobUrl)` will be blocked at runtime with "Not allowed by CSP". Put the worker source in `public/lib/<feature>/<name>.js` (or another static path under `public/`) and load by URL. The static-asset copy step in `scripts/build.js` already mirrors `public/lib/` into `dist/lib/`, so there is no build-pipeline change to make. Adding `blob:` to `script-src` is the wrong fix — it permanently widens the XSS escape hatch for the entire app to dodge one inline convenience.

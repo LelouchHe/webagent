@@ -4,7 +4,7 @@
       "name": "setup",
       "response": {
         "parentId": "00000000-0000-4000-8001-000000000001",
-        "hostToken": "wat_P0BBQkNERUZHSElKS0xNTk9QUVJTVFVWV1hZWltcXV4",
+        "hostToken": "wat_JygpKissLS4vMDEyMzQ1Njc4OTo7PD0-P0BBQkNERUY",
         "ownerOrigin": "http://<ORIGIN:owner>",
         "ownerDb": "<INSTANCE:owner>/data/webagent.db",
         "hubDb": "<INSTANCE:hub>/data/webagent.db"
@@ -2217,7 +2217,17 @@
         },
         {
           "name": "hub",
-          "sse": [],
+          "sse": [
+            {
+              "taskId": "00000000-0000-4000-8001-000000000001",
+              "events": [
+                {
+                  "type": "resync",
+                  "taskId": "00000000-0000-4000-8001-000000000001"
+                }
+              ]
+            }
+          ],
           "mock": [],
           "sql": {
             "writes": [
