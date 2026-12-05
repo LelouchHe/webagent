@@ -269,7 +269,7 @@ independent `link` reader, so it uses two streams without per-edge fan-out.
 | --- | --- | --- |
 | link | committed locally first; delivered once, in order; outcome comes back as a receipt | stays queued; resumes after reconnect |
 | request | one call, three results: success, rejected (owner `4xx`), unknown (network, timeout, `5xx`, unreadable body) | rejected is returned; unknown is retried only when the operation has an op id, otherwise returned |
-| live tasks | lossy task frames plus durable `feed`/`pos`; upstream continuity loss requests recovery | linked peers receive root resync; browsers close `tasks` and reconnect through normal EOF recovery |
+| live tasks | lossy task frames plus durable `feed`/`pos`; upstream continuity loss requests recovery | linked peers receive root resync; the server closes `tasks` streams and browsers reconnect through normal EOF recovery |
 
 ## Single HTTP request primitive
 
@@ -1411,34 +1411,35 @@ duplicate ephemeral frames, while durable feed entries still deduplicate by
 `feed`/`pos`.
 
 Every successful linked-task connection, including the first, emits `resync`
-for direct child roots on that peer. The hub maps each signal to its local
-parent: matching `tasks` subscribers are closed so they take the normal EOF
-reconnect path, while matching `linked-tasks` peers receive `{type:"resync",
-root}`.
+for the local parents of that peer's child edges. A resync signal closes every
+local `tasks` subscriber (not filtered by task), so browsers take their normal
+EOF reconnect path. A `linked-tasks` subscriber receives `{type:"resync",
+root}` only for roots delegated by its token name; its hub maps the root to a
+local parent and repeats the same step one hop up.
 
 ```text
- browser(A)            A (hub)                    B (owner)             C
-    |                    |                           |  x-- linked-tasks drops
-    |                    |                           |----- reconnect ------->|
-    |                    |                           |<---- connected --------|
-    |                    |                           | resync(X) for every child edge to C
-    |                    |<-- resync {root: X} ------|  (linked-tasks subscriber "A")
-    |                    | (B, X) -> local parent P  |
-    |-------------------- end tasks stream -----------|
-    | reconnect; replacement clientId/connection epoch
-    | GET /snapshot -> read lastEventSeq; bound recovery to that frontier
-    |-- GET /tasks/:id/events?after=pos&upTo=lastEventSeq
-    |                                               |  (routed, bounded)
+ A:P delegated B:X; B:X delegated C:W; B's linked-tasks stream to C reconnects
 
- link fact child_title / child_left applied on A -> close local tasks streams
- local browsers reconnect; no frame is forwarded upstream
+ browser(B)       B                        C          A                 browser(A)
+    |             |---- linked-tasks ----->|          |                     |
+    |             |<--- connected ---------|          |                     |
+    |             | edges to C -> local parents {X}   |                     |
+    |<-- close ---| close all tasks streams on B      |                     |
+    |             |-- resync {root: X} -------------->| (B, X) -> parent P  |
+    |             |                        |          |------- close ------>|
+    |             |                        |          | resync to A's own linked-tasks
+    |             |                        |          | subscribers if P is delegated
+    | each closed browser reconnects:
+    |   GET /snapshot -> lastEventSeq; GET /tasks/:id/events?after=pos&upTo=lastEventSeq
+
+ link fact child_title / child_left applied -> close local tasks streams only;
+ nothing is sent on linked-tasks
 ```
 
-Local `tasks` recovery uses a physical close: the server ends the SSE response,
-and the browser takes its existing EOF/reconnect path. The replacement stream
-reads a snapshot for `lastEventSeq`, then bounded events. A `child_title` or
-`child_left` link fact closes local `tasks` subscribers only; it is not
-converted into a task frame or forwarded.
+The replacement browser stream is the ordinary reconnect: a new clientId and
+connection epoch, a snapshot for `lastEventSeq`, then bounded events. Work the
+old epoch had in flight (`/new`, `/clear`) is abandoned as on any disconnect;
+see [`known-issues.md`](../known-issues.md).
 
 - **Detail relations and browser `@` navigation:** `GET /api/v1/tasks/:id`
   projects `children` (live local children `{ id, title, workflowStatus }` plus

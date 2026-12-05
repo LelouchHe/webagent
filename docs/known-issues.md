@@ -175,15 +175,13 @@ time. An entry without a "closing condition" is a wish, not an issue.
 - **A frame emitted before the hub records a new child edge has no live route.**
   The owner can commit and emit the frame before the create response lets the
   hub persist its direct-child relation. A reopened task uses the normal
-  snapshot to cover durable state. Once the hub receives the upstream
-  `linked-tasks` handshake, it emits `resync` downstream for the established
-  relation. *Closing:* accepted fourth-version window; if a real workflow needs edge
+  snapshot to cover durable state. Once the hub's `linked-tasks` stream to
+  that owner connects, the hub closes its local `tasks` streams and sends a
+  root `resync` to its own matching upstream delegates. *Closing:* accepted fourth-version window; if a real workflow needs edge
   reservation before owner output, revisit create ordering.
 - **A local `resync` closes every browser `tasks` stream.** It refreshes all
   browser views through the established physical reconnect path even when only
-  one subtree changed. An in-flight `/new`, `+`, or `/clear` can be invalidated
-  by that real disconnect (the same behavior as a normal upstream reconnect,
-  explicit rename, or remote-child departure). *Closing:* add per-task
+  one subtree changed. *Closing:* add per-task
   filtering only if measured reconnect load becomes material.
 - **A reconnect can invalidate an in-flight browser write.** A real disconnect
   caused by upstream reconnect, explicit rename, or a remote child departure
@@ -201,8 +199,8 @@ time. An entry without a "closing condition" is a wish, not an issue.
   ordinary disconnect recovery if real usage shows these stale, empty, or
   duplicate UI states are material.
 - **Multiple delegated roots can emit several `resync` frames on one upstream
-  handshake.** Each tab currently runs its own reconnect-style recovery for
-  every signal; no cross-signal or cross-tab coalescing is implemented.
+  handshake.** Each received frame closes every local `tasks` stream again, so
+  browsers can reconnect several times in a row; no coalescing is implemented.
   *Closing:* measure load in a workload with many delegated roots before
   choosing a coalescing primitive.
 - **The SSE handshake and agent state both use the name `connected`.** The
