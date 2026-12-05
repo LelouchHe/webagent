@@ -620,20 +620,6 @@ describe("Task REST API", () => {
       assert.equal(body.cwd, tmpDir);
     });
 
-    it("rejects retired inheritFromTaskId field on create", async () => {
-      const res1 = await makeRequest(port, "POST", "/api/v1/tasks", "{}");
-      const s1 = JSON.parse(res1.body);
-
-      const res2 = await makeRequest(
-        port,
-        "POST",
-        "/api/v1/tasks",
-        JSON.stringify({ inheritFromTaskId: s1.id }),
-      );
-      assert.equal(res2.status, 400);
-      assert.match(res2.body, /inheritFromTaskId/);
-    });
-
     it("creates a task with source field", async () => {
       const res = await makeRequest(
         port,

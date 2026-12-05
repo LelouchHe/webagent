@@ -95,7 +95,6 @@ describe("api module", () => {
     assert.equal(body.cwd, undefined);
     assert.equal(body.parentId, undefined);
     assert.equal(body.host, undefined);
-    assert.equal(body.inheritFromTaskId, undefined);
   });
 
   it("createTask sends a named agent and omits an inherited one", async () => {

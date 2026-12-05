@@ -545,7 +545,7 @@ describe("PR ② URL-addressed create, collection external parent, round-trip de
     }
   });
 
-  it("inherits non-default model/thinking from same-agent local parent, uses defaults for different agent/no parent/external parent, and rejects retired inheritFromTaskId [behavior proof][regression guard]", async () => {
+  it("inherits non-default model/thinking from same-agent local parent, uses defaults for different agent/no parent/external parent [behavior proof][regression guard]", async () => {
     const node = await createAddressingNode({
       name: "inherit-node",
       agentIds: ["agent-a", "agent-b"],
@@ -743,20 +743,6 @@ describe("PR ② URL-addressed create, collection external parent, round-trip de
       const extId = String(asObj(extChild.body).id);
       assert.equal(node.store.getTask(extId)?.model, "agent-a-default-model");
       assert.equal(node.store.getTask(extId)?.reasoning_effort, "medium");
-
-      // 5. Retired inheritFromTaskId field -> rejected with 400 and zero writes!
-      const countBefore = node.store.listTasks().length;
-      const retired = await apiRequest(node.origin, "POST", "/api/v1/tasks", {
-        token: node.userToken,
-        body: {
-          parentId,
-          inheritFromTaskId: parentId,
-          agentId: "agent-a",
-          title: "Retired Field",
-        },
-      });
-      assert.equal(retired.status, 400);
-      assert.equal(node.store.listTasks().length, countBefore);
     } finally {
       await node.close();
     }

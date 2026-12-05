@@ -961,11 +961,10 @@ In a round trip (B's `T` created `X` on A; `X` asks for `?host=b`), A is N and
 sends the instance-level create to B, so B creates locally with external parent
 `X` even though B's own edge `T → X @ A` would route `X` back to A.
 
-**Execution config inheritance:** `inheritFromTaskId` is removed from create
-requests and rejected with `400`. A newly created local child inherits `model`
+**Execution config inheritance:** a newly created local child inherits `model`
 and `thinking` from its live local parent when the target agent matches;
 cross-agent, root, and external-parent creates start from defaults. (Inbox
-`consumeMessage` retains its separate inheritance source.)
+`consumeMessage` takes its own `inheritFromTaskId` source.)
 
 Classification and commit share the corresponding write critical section, and
 all creates (local-parent and external-parent) share one in-memory in-flight

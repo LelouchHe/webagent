@@ -327,7 +327,6 @@ describe("state", () => {
       const body = JSON.parse(calls[0].init!.body as string);
       assert.equal(body.parentId, undefined);
       assert.equal(body.host, undefined);
-      assert.equal(body.inheritFromTaskId, undefined);
     });
 
     it("addresses cross-host create via URL /api/v1/tasks/:id/create?host= without parentId or host in body [behavior proof]", async () => {

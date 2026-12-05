@@ -484,7 +484,6 @@ describe("slash menu — Tab vs Click behavior", () => {
       undefined,
       "/new menu addresses parent via URL, not body",
     );
-    assert.equal(body.inheritFromTaskId, undefined);
     assert.equal(body.title, undefined, "/new stays unnamed (id title)");
   });
 

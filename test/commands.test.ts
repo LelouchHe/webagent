@@ -110,7 +110,6 @@ describe("commands", () => {
       assert.ok(createCall, "expected POST /api/v1/tasks/current-task/create");
       const body = JSON.parse(createCall.init.body);
       assert.equal(body.cwd, "/tmp/project");
-      assert.equal(body.inheritFromTaskId, undefined);
       assert.equal(
         body.parentId,
         undefined,
@@ -270,7 +269,6 @@ describe("commands", () => {
       );
       const body = JSON.parse(createCall.init.body);
       assert.equal(body.parentId, undefined);
-      assert.equal(body.inheritFromTaskId, undefined);
       assert.equal(
         body.cwd,
         "/a/rel",

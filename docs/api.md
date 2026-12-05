@@ -129,7 +129,7 @@ All paths, query parameters, request/response schemas, and status codes are auth
   - Routing follows existing single-task addressing to `:id`'s owning instance `N` (forwarding raw URL including `?host=`, raw body bytes, and `X-Client-Op-Id`; replacing `X-WebAgent-Parents` on each hop). Missing or tombstoned `:id` returns `404 task_not_routed` with zero writes.
   - `?host` omitted: create locally on `N` under live local parent `:id` (external parent is not allowed).
   - `?host=<neighbor>`: `N` acts as initiator and places the child on its configured neighbor `<neighbor>` via `POST /api/v1/tasks` (`{ parentId: :id, ... }`, no `X-WebAgent-Parents`), then records the child edge on `N`. A present-but-blank `?host=` returns `400 invalid_remote_host`.
-  - Execution config (`model`, `thinking`) inherits from the live local parent when the agent matches (otherwise defaults); the legacy `inheritFromTaskId` field is removed and rejected with `400`.
+  - Execution config (`model`, `thinking`) inherits from the live local parent when the agent matches (otherwise defaults).
 - `POST /api/v1/tasks` — create a task directly on the receiving instance (no routing, no `X-WebAgent-Parents`, no `host` field; used by peers for cross-host placement and by local callers):
   - Live local `parentId` attaches under that parent; omitted/`null` `parentId` attaches under local Root; a non-local `parentId` records an external parent owned by the authenticated caller token name (requiring an explicit bare `agentId`); a local tombstone returns `400`.
 - `POST /api/v1/tasks/bootstrap` — single-flight workspace Root bootstrap

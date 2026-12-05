@@ -183,7 +183,6 @@ describe("coordinate entries", () => {
     // agent, never where the task runs.
     assert.equal(body.cwd, "/work");
     assert.equal(body.parentId, undefined);
-    assert.equal(body.inheritFromTaskId, undefined);
   });
 
   it("a coordinate create and a bare create state the same directory", async () => {
@@ -380,7 +379,6 @@ describe("coordinate entries", () => {
 
     const pending = createNewTaskRequest({
       bootstrap: true,
-      inheritFromTaskId: null,
     });
     await settle();
     // A navigation supersedes the bootstrap while its response is pending.

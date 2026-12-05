@@ -322,9 +322,6 @@ async function handleUnarchive(
 }
 
 function formatCreateBodyError(field: PropertyKey | undefined): string {
-  if (field === "inheritFromTaskId") {
-    return "inheritFromTaskId is no longer supported; tasks inherit config from their parent";
-  }
   if (field === "agentId") {
     return "agentId must be a string";
   }
