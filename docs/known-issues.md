@@ -195,12 +195,12 @@ time. An entry without a "closing condition" is a wish, not an issue.
   signal is not retained for retry. *Closing:* add an at-least-on-success
   obligation only if real traces show healthy SSE with transient list GET
   failures.
-- **Reconnect reference marks are based only on the hub's local task list.**
-  More deeply remote descendants, and round-trip external-parent tasks that
-  are local rows but absent from the active list, can be marked `exited` after
-  either a physical reconnect or a `resync`, even while the task still exists
-  on its owner. *Closing:* change the list's coverage or the reference-state
-  source only after real usage shows that this false exit state is material.
+- **Reconnect reference marks are based only on the local task list.** A task
+  not covered by that list — including a deeper remote descendant or a
+  round-trip external-parent task such as Z — has its `@` reference marked
+  `exited` after either a physical reconnect or a `resync`. *Closing:* change
+  the list's coverage or the reference-state source only after real usage
+  shows that behavior is material.
 - **Cold-opening a remote task while its owner is offline falls into the
   existing fallback.** Reopen the task after its owner returns. *Closing:*
   accepted offline boundary; no hub-side task snapshot cache planned.
