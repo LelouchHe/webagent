@@ -325,20 +325,26 @@ describe("14a one-stream recovery acceptance (5, 6, 7, 8)", () => {
       const tokenForBonA = await nodeA.mintPeerToken("B");
       const tokenForAonB = await nodeB.mintPeerToken("A");
 
-      await nodeA.wirePeers([
-        { alias: "B", target: nodeB, token: tokenForAonB },
-      ]);
+      await nodeA.wirePeers(
+        [{ alias: "B", target: nodeB, token: tokenForAonB }],
+        { deferStart: true },
+      );
       // Wire B -> A through the forwarder so we can cleanly cut B->A linked-tasks
-      await nodeB.wirePeers([
-        {
-          alias: "A",
-          target: {
-            ...nodeA,
-            origin: fwdToA.origin,
+      await nodeB.wirePeers(
+        [
+          {
+            alias: "A",
+            target: {
+              ...nodeA,
+              origin: fwdToA.origin,
+            },
+            token: tokenForBonA,
           },
-          token: tokenForBonA,
-        },
-      ]);
+        ],
+        { deferStart: true },
+      );
+      nodeA.startPeers();
+      nodeB.startPeers();
 
       await waitUntil(
         () =>
