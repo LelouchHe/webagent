@@ -238,13 +238,11 @@ describe("push — visibility reporting", () => {
       taskId: "sess-abc",
     });
     await new Promise((r) => setTimeout(r, 10));
-    captured
-      .at(-1)
-      ?.emitMessage({
-        type: "connected",
-        clientId: "cl-test",
-        pendingCount: 0,
-      });
+    captured.at(-1)?.emitMessage({
+      type: "connected",
+      clientId: "cl-test",
+      pendingCount: 0,
+    });
     await new Promise((r) => setTimeout(r, 10));
     fetchCalls = [];
 
