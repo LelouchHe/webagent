@@ -16,6 +16,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
   unified endpoint with `source=link&after=<pos>`. Browser and hub clients
   must update together. See [API](docs/api.md#sse-event-reference).
 
+### Fixed
+
+- **Remote task creation accepts agents whose config choices send `_meta: null`.** ACP allows a null `_meta`; Copilot sends one, and the calling instance used to report an incomplete create response even though the owner had created the task.
+
 ## [0.14.0] - 2026-12-02
 
 > **Experimental: Multi-host collaboration may be unstable.** Keep linked instances on the same version and review the [known limitations](docs/architecture/multi-host.md#differences-from-local).
