@@ -6,13 +6,13 @@ import {
   StreamSupervisor,
   type StreamClock,
 } from "../../shared/stream-supervisor.ts";
+import { readSseFrames } from "../../shared/sync/index.ts";
 import { HostConnection, HostConnectionFailure } from "./connection.ts";
 import { retryDelay } from "./state.ts";
 
 const rlog = log.scope("host-sse-relay");
 
 const TICKET_REQUEST_TIMEOUT_MS = 15_000;
-const FRAME_BOUNDARY_RE = /\r?\n\r?\n/;
 
 export interface RemoteSseStreamContext {
   readonly baseUrl: string;
@@ -181,64 +181,28 @@ export async function consumeBrowserSseStream(
     onFrame: (rawFrame: string) => void;
   },
 ): Promise<void> {
-  const reader = body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = "";
   let connected = false;
-  const onAbort = (): void => {
-    void reader.cancel().catch(() => undefined);
-  };
-  handlers.signal.addEventListener("abort", onAbort, { once: true });
-  try {
-    while (handlers.isLive() && !handlers.signal.aborted) {
-      const result = await reader.read();
-      if (!handlers.isLive()) return;
-      if (result.done) {
-        throw new HostConnectionFailure("network");
+  for await (const { event, data, raw } of readSseFrames(
+    body,
+    handlers.signal,
+  )) {
+    if (!handlers.isLive()) return;
+    if (event === "heartbeat" || data === undefined) {
+      handlers.onActivity();
+    } else if (isBrowserConnectedHandshake(data)) {
+      if (!connected) {
+        connected = true;
+        handlers.onConnected();
+      } else {
+        handlers.onActivity();
       }
-      buffer += decoder.decode(result.value, { stream: true });
-      let match = FRAME_BOUNDARY_RE.exec(buffer);
-      while (match !== null) {
-        const frameBody = buffer.slice(0, match.index);
-        const rawFrame = buffer.slice(0, match.index + match[0].length);
-        buffer = buffer.slice(match.index + match[0].length);
-        const lines = frameBody.split(/\r?\n/);
-        let eventName: string | undefined;
-        const dataLines: string[] = [];
-        for (const line of lines) {
-          if (line.startsWith("event:")) {
-            eventName = line.slice(6).trim();
-          } else if (line.startsWith("data:")) {
-            dataLines.push(
-              line.startsWith("data: ") ? line.slice(6) : line.slice(5),
-            );
-          }
-        }
-        if (eventName === "heartbeat" || dataLines.length === 0) {
-          handlers.onActivity();
-        } else if (isBrowserConnectedHandshake(dataLines.join("\n"))) {
-          if (!connected) {
-            connected = true;
-            handlers.onConnected();
-          } else {
-            handlers.onActivity();
-          }
-        } else if (connected) {
-          handlers.onFrame(rawFrame);
-        }
-        if (!handlers.isLive()) return;
-        match = FRAME_BOUNDARY_RE.exec(buffer);
-      }
+    } else if (connected) {
+      handlers.onFrame(raw);
     }
-  } finally {
-    handlers.signal.removeEventListener("abort", onAbort);
-    try {
-      await reader.cancel();
-    } catch {
-      /* ignore teardown errors */
-    }
-    reader.releaseLock();
+    if (!handlers.isLive()) return;
   }
+  if (handlers.isLive() && !handlers.signal.aborted)
+    throw new HostConnectionFailure("network");
 }
 
 function edgeKey(edge: RemoteSseRelayEdge): string {
