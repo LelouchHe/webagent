@@ -1,81 +1,52 @@
 # `shared/sync`
 
-Platform-neutral synchronization primitives. This directory knows positions,
-requests, streams, retries, and injected persistence/transport ports. It does
-not know Tasks, links, delivery rules, or WebAgent storage.
+Use `shared/sync` for delivery and recovery mechanics. Import from `index.ts`,
+not from its internal files. The caller owns credentials, URLs, payload
+semantics, and storage. This is an internal library, not the WebAgent API.
 
-```text
- module          uses              caller injects
- ------------    --------------    ------------------------------------------
- http            -                 fetch (defaults to globalThis.fetch)
- sse             -                 readable response body and abort signal
- request         -                 transport, Clock/Timer
- outbox          request           next() / finish() persistence port
- feed consumer   -                 read / watch transport, applied() / apply()
+## Choose by purpose
 
- http            one raw HTTP attempt: URL + method + headers + raw byte body + signal
-                 fixed redirect: error; returns unread Response or throws transport error
-                 no credentials, no retry, no status classification, no body read, no timer
+| I need to… | Use | Supply |
+|---|---|---|
+| Send one command and interpret its outcome | [`sendSyncRequest`](#send-a-command) | A typed request transport and timeout |
+| Deliver persisted writes in order, even after a failed attempt | [`SyncOutbox`](#deliver-queued-writes) | A queue port and a request transport |
+| Observe an ordered feed and catch up after a gap | [`SyncFeedConsumer`](#follow-a-feed) | Read and watch adapters, plus a position and apply port |
 
- request         one call: operation id + timeout
-                 -> success | explicit 4xx | unknown (network, timeout, 5xx)
+Most callers choose one of those. If you are implementing an adapter or
+forwarding a request unchanged, use the [transport primitives](#transport-primitives)
+below. You do not need a command wrapper to forward raw HTTP or an outbox to
+follow a feed.
 
- outbox          one active entry at a time
-                 retry the same entry with the same operation id
-                 release the next entry only after the caller reports hand-off
+### Send a command
 
- feed consumer   read(after) / watch(after); entries carry pos + prev
-                 serial apply; overlap ignored; gaps filled by read pages;
-                 a new watch generation voids the old one's work
-```
-
-The module only decides *when* to send, retry, read, or stop. What an entry
-means, how it is stored, and what counts as hand-off are the caller's: for
-links, `src/host/link-sync.ts` and the `Store` implement those ports.
-
-The main browser uses the feed consumer in `public/js/connection.ts`.
-`public/js/sync-hub.ts` owns the physical global SSE connection (through a
-same-origin SharedWorker, or an in-tab fallback) and fans feed frames to tab
-ports. The tab creates one `SyncFeedConsumer` for the active task, performs
-ordered REST catch-up, applies durable positions, and rejects stale overlap.
-The browser keeps ephemeral delivery separate from persisted feed rows and the
-server's outer-commit observer publishes only committed event batches.
-
-## HTTP
-
-`sendSyncHttp` (`http.ts`) is the platform-neutral single-attempt HTTP
-primitive. It sends one request with a full URL, method, optional headers,
-optional raw `Uint8Array` body (omitted on `GET`/`HEAD`), fixed
-`redirect: "error"`, and one caller-supplied `AbortSignal`. It returns the
-standard `Response` unread so the caller consumes the body within that same
-signal lifetime, or rethrows any transport error unchanged. It never resolves
-credentials, starts timers, classifies status codes, retries, or inspects
-WebAgent headers.
-
-## SSE
-
-`readSseFrames` splits a fetch response body into SSE frames across UTF-8 and
-line boundaries. It exposes the event, ID, and data fields alongside the raw
-frame used by the existing relay, and releases the reader on abort or exit.
-Callers still own handshake, heartbeat, validation, and reconnect behavior.
-
-## Request
-
-`sendSyncRequest` sends one typed request with an operation id and bounded
-wait. The neutral result has three classes: success, explicit `4xx`, and
-unknown (transport failure, timeout, or server error). A caller that implements
-an operation-level durability contract owns how those classes affect the entry.
+`sendSyncRequest` uses one operation ID across attempts and bounds the wait.
+It reports success, explicit `4xx`, or unknown (transport failure, timeout,
+or server error). The caller decides what to do with that outcome.
 `beforeSend(attempt)` is a synchronous fence: returning `false` skips attempt
 zero or stops a retry, while a later thrown fence error preserves the preceding
 unknown result. `backoffMs` is applied before retries only; attempt zero is
 always immediate.
 
-## Feed consumer
+### Deliver queued writes
 
-The consumer applies one feed serially:
+Use `SyncOutbox` when work is already persisted and the next entry must wait
+for hand-off. Provide a `next()` / `finish()` port and the transport used by
+`sendSyncRequest`. The outbox keeps one active entry, retries with the same
+operation ID, and never advances the queue on a normal wake. `handedOff(entryId)`
+or stop invalidates the current generation and clears its timer. A late
+response cannot call `finish()` for an entry that has already been handed off.
+For links, `src/host/link-sync.ts` and the `Store` implement hand-off as a
+monotonic `pushed_pos` update.
+
+### Follow a feed
+
+Use one `SyncFeedConsumer` per feed. The caller provides `read(after)` and
+`watch(after)` for the same feed and owns `applied()` and `apply()`. The
+consumer orders and recovers entries; the apply port is responsible for
+advancing the saved position when it applies an entry.
 
 ```text
-applied = durable local position
+applied = last applied position
 
 receive entry:
   pos <= applied       -> ignore overlap
@@ -91,33 +62,30 @@ bounded catch-up:
   commit snapshot only after the chain reaches targetPos
 ```
 
-Every data frame and heartbeat calls `activity()` without re-running
-`connected()`. A protocol failure stops that feed's supervisor; a temporary
-failure and retry remain per link. The caller's persistence port is the only
-code allowed to advance `applied`.
+Signal `connected()` when the watch is ready and `activity()` for data or
+heartbeats. `catchUpOnConnect: true` runs catch-up on each successful connection.
+Ephemeral events use `applyEphemeral()` and never advance `applied`. Protocol
+errors stop the affected feed supervisor; temporary failures can be retried.
 
-`ephemeral` frames use `applyEphemeral()` and never advance `applied`. With
-`catchUpOnConnect: true`, the consumer runs the bounded catch-up on each
-successful connection. Browser tabs use `liveness: "external"` because the
-SharedWorker/fallback hub owns transport liveness; the consumer still rejects
-frames and continuations from a stale generation but does not run its own
-stall/handshake timer.
+The browser's `public/js/sync-hub.ts` owns the connection in a SharedWorker
+or an in-tab fallback. The active task's consumer in `public/js/connection.ts`
+uses `liveness: "external"`: it still recovers gaps and rejects stale work,
+but leaves handshake and stall timers to the hub.
 
-## Outbox
+## Transport primitives
 
-The outbox primitive keeps one active entry, retries it with the same operation
-id, and separates request state from the local result. A normal wake does not
-clear an active retry. `handedOff(entryId)` or stop invalidates the current
-generation and clears its timer before the next entry can start. In the
-injected persistence port, hand-off is a monotonic `pushed_pos` update rather
-than mutable outbox-row state. A response
-that arrives after hand-off reaches the old callback but cannot call `finish`
-for that entry.
+- **Send one HTTP attempt: `sendSyncHttp`.** Supply a URL, method, optional
+  headers and raw byte body, and an abort signal. It fixes `redirect: "error"`
+  and returns the unread `Response` or propagates the transport error. It
+  does not add credentials, start timers, classify responses, or retry.
+- **Read an open SSE response: `readSseFrames`.** Supply the response body and
+  abort signal. It yields the event, ID, data, and raw frame across UTF-8 and
+  line boundaries, and releases the reader on abort or exit. It makes no
+  request and does not own handshake, heartbeat policy, or reconnect. Use the
+  request's signal for both opening and reading the stream.
 
 ## Dependency boundary
 
-All transport, credentials, persistence, and timers are injected narrow ports.
-The module must not import Node-only APIs, SQLite, `Store`, `TaskManager`, or a
-Host implementation. `eslint.config.js` enforces this for
-`src/shared/sync/**/*.ts`; the direct lint-boundary test injects a forbidden
-`Store` import and asserts that `no-restricted-imports` rejects it.
+Adapters supply transport and persistence through narrow ports. ESLint keeps
+this library platform-neutral: no Node-only APIs, SQLite, `Store`,
+`TaskManager`, or Host implementation imports.
