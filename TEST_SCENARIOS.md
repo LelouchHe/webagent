@@ -185,6 +185,9 @@ spot gaps, and decide what still needs to be added without reading every spec.
     before `config_option_update`
   - remote create facts control the effective row, and a failed second write
     rolls back the hub link while retaining the partial-success child id
+  - remote create forwards `model` / `thinking` unchanged; the owner's REST
+    create applies them like MCP and rejects an invalid value with `400`
+    `invalid_config_value` and no task row
   - remote `task_created` facts persist bare `agentId` plus `host`; rendering
     shows separate `agent:` and `host:` lines
   - inbound remote labels come from the persisted envelope `source_label`

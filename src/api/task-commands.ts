@@ -383,6 +383,8 @@ export interface RestTaskCreateInput {
   parentId?: string;
   title?: string;
   agentId?: string;
+  model?: string;
+  thinking?: string;
   host?: string | null;
   opId: string | null;
 }

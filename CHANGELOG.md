@@ -16,6 +16,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
   unified endpoint with `source=link&after=<pos>`. Browser and hub clients
   must update together. See [API](docs/api.md#sse-event-reference).
 
+### Added
+
+- **Remote task creation accepts `model` and `thinking`.** The hub forwards them to the owner, which validates them against the new session exactly as a local create does. `POST /api/v1/tasks` and `POST /api/v1/tasks/:id/create` accept the same optional fields; an unsupported or invalid value returns `400` and creates nothing. See [API](docs/api.md).
+
 ### Fixed
 
 - **Remote task creation accepts agents whose config choices send `_meta: null`.** ACP allows a null `_meta`; Copilot sends one, and the calling instance used to report an incomplete create response even though the owner had created the task.

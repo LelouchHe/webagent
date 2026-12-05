@@ -1492,7 +1492,7 @@ Two rules follow from it:
 | E7 | An external child's title on the hub follows owner-side renames eventually via `relation(child_title)` stored on `remote_tasks.title` (falling back to the creation record when null); a rename before the hub records the child edge is not synced. | Approved |
 | E8 | Deleting P is a synchronous children-first command: if a remote child cannot be deleted, the delete fails and preserves P; it is not all-or-nothing, and remote children already confirmed deleted are not restored. | Approved |
 | E9 | R1's `task_list` has no entry for its external parent P, and reading P is refused; R1 may still `task_send` to P. | Approved |
-| E10 | Remote create requires an explicit agent and does not accept model or thinking overrides. | Approved |
+| E10 | Remote create requires an explicit agent. | Approved |
 | E11 | Task-id addressing reaches only tasks in this instance's downward direct-child subtrees; unrelated tasks on an owner return `404 task_not_routed`. | Approved |
 | E12 | Remote `archive`, `unarchive`, `prompt` with attachment references, and cross-instance collaboration messages return `409 remote_unsupported`; attachments, share links, and file viewer remain local (deferred to contract-12). | Approved |
 | E13 | Opening inbox from a remote task materializes and consumes on the hub with hub defaults (deferred to contract-12). | Approved |

@@ -8,6 +8,7 @@ import type { TaskManager } from "../src/task/index.ts";
 import { createTaskManager } from "../src/task/index.ts";
 import { createLocalTaskHost } from "../src/host/index.ts";
 import {
+  TaskRemoteCreateRejectedError,
   TaskRemoteCreateUnknownError,
   TaskHostNotConfiguredError,
 } from "../src/api/index.ts";
@@ -1203,12 +1204,18 @@ describe("MCP Task tool host", () => {
     assert.equal(calls, 1);
   });
 
-  it("refuses config overrides before dispatching remotely", async () => {
-    let calls = 0;
+  it("forwards config overrides to the owner unchanged [behavior proof]", async () => {
+    // Remote equals local: the owner validates model/thinking against its own
+    // session exactly as a local create does, so the hub sends them through.
+    const sent: Array<{ model?: string; thinking?: string }> = [];
     const host = createRoutedTaskOps({
-      async create() {
-        calls += 1;
-        throw new Error("unreachable");
+      async create(remoteHost, input) {
+        sent.push({ model: input.model, thinking: input.thinking });
+        throw new TaskRemoteCreateRejectedError(
+          remoteHost,
+          400,
+          'Agent test-agent does not accept model "gpt-5"; supported: m1',
+        );
       },
     });
     assert.deepEqual(
@@ -1219,10 +1226,16 @@ describe("MCP Task tool host", () => {
         parentId: "alpha",
         title: "Remote child",
         model: "gpt-5",
+        thinking: "high",
       }),
-      { kind: "remote_config", logicalId: "model" },
+      {
+        kind: "rejected",
+        host: "mini",
+        status: 400,
+        reason: 'Agent test-agent does not accept model "gpt-5"; supported: m1',
+      },
     );
-    assert.equal(calls, 0);
+    assert.deepEqual(sent, [{ model: "gpt-5", thinking: "high" }]);
   });
 
   it("lists an archived tree from one of its tasks", async () => {

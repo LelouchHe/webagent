@@ -93,8 +93,6 @@ function normalizeCreateFailure(error: unknown): TaskCreateFailure | null {
         };
       case "host_not_configured":
         return { kind: "host_not_configured", host: error.host };
-      case "remote_config":
-        return { kind: "remote_config", logicalId: error.logicalId };
       case "rejected":
         return {
           kind: "rejected",
@@ -183,6 +181,8 @@ export function createTaskLifecycleCommands(
         title: title ?? undefined,
         workflowStatus: title ? "idle" : undefined,
         agentId: input.agentId,
+        model: input.model,
+        thinking: input.thinking,
         host: input.host,
         opId: input.opId,
       };
