@@ -333,7 +333,7 @@ The `POST /api/v1/tasks/:id/prompt` returns `202` immediately. The agent's respo
 ### Receiving Events
 
 ```
-EventSource.onmessage
+SyncHub (bearer fetch + readSseFrames)
         │
         ▼
   handleEvent(msg)
@@ -940,7 +940,6 @@ All state lives in `state.ts` as a single mutable object. No state management li
 
 | Field                    | Type           | Purpose                                      |
 | ------------------------ | -------------- | -------------------------------------------- |
-| `eventSource`            | EventSource    | Active SSE connection                        |
 | `clientId`               | string         | Assigned by server on SSE connect            |
 | `taskId`              | string         | Current task                              |
 | `taskCwd`             | string         | Working directory                            |
@@ -1114,8 +1113,9 @@ means:
 - One physical connection per SharedWorker scope, normally shared by multiple
   tabs; each tab still owns its focus and visibility intent
 - No per-task SSE URL, event-id replay branch, or `Last-Event-ID` framing
-- A `resync` control frame refreshes the task list and queues a post-signal
-  catch-up for every open feed without changing `clientId` or reconnecting
+- A `resync` control frame runs the same local disconnect/reconnect recovery as
+  a replaced stream without changing `clientId`, connection UI, visibility,
+  push registration, or the physical SSE transport
 
 ### Optimistic UI + Retry
 

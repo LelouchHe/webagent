@@ -12,6 +12,8 @@ import { ExecutionAuthority } from "../src/execution-authority.ts";
 import {
   createLocalSseFacts,
   HostRegistry,
+  LinkSyncHubConsumer,
+  LinkSyncOwner,
   LinkedTasksStream,
   type HostUnreachableReason,
 } from "../src/host/index.ts";
@@ -301,6 +303,7 @@ export async function createAddressingNode(
   let tasks!: TaskManager;
   let capabilities!: CapabilityStore;
   let hostRegistry!: HostRegistry;
+  let linkSyncOwner!: LinkSyncOwner;
   let sseManager!: SseManager;
   const relayConnects: Array<{ host: string }> = [];
   const relayFailures: Array<{
@@ -490,11 +493,25 @@ export async function createAddressingNode(
                 retryDelay: options.sseRetryDelay ?? (() => 50),
                 clock: options.sseClock,
               });
+              const link = new LinkSyncHubConsumer({
+                host,
+                store,
+                transport: connection.feedTransport(),
+                retryDelay: options.sseRetryDelay ?? (() => 50),
+                clock: options.sseClock,
+                effects: {
+                  resyncLocalTasks: (taskId) => {
+                    sseManager.emitLocalResync(taskId);
+                  },
+                },
+              });
               return {
                 start: () => {
+                  link.start();
                   stream.start();
                 },
                 stop: () => {
+                  link.stop();
                   stream.stop();
                 },
                 wakeOutbox: () => {},
@@ -549,6 +566,14 @@ export async function createAddressingNode(
 
     const hostConfigs = await buildHostConfigs(peers);
     const localSseFacts = buildSse();
+    linkSyncOwner = new LinkSyncOwner(store);
+    store.onOutboxCommitted((entries) => {
+      for (const entry of entries) {
+        if (entry.remote_role === "parent") {
+          linkSyncOwner.publish(entry.entry_id);
+        }
+      }
+    });
     hostRegistry = createHostRegistry(hostConfigs, localSseFacts);
     tasks.setRemoteTaskDeleter((host, taskId, beforeSend) =>
       hostRegistry.deleteRemote(host, taskId, beforeSend),
@@ -593,6 +618,7 @@ export async function createAddressingNode(
       attachmentSecret: Buffer.alloc(32, 7),
       authStore,
       mcpEndpoint,
+      linkSyncOwner,
     });
 
     server = http.createServer((req, res) => {
@@ -752,6 +778,7 @@ export async function createAddressingNode(
         attachmentSecret: Buffer.alloc(32, 7),
         authStore,
         mcpEndpoint,
+        linkSyncOwner,
       });
       server.removeAllListeners("request");
       server.on("request", (req, res) => {

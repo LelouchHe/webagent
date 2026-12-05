@@ -115,7 +115,7 @@ neutral `DirectoryHost` port (`src/host/api.ts`), and `src/host/directory.ts`
 enforces caller generation authority before routing local or remote. REST agent
 list/get/probe routes go through `SystemService`, alongside other non-task
 capabilities (inbox, share, uploads/downloads, file viewer, link sync,
-SSE/ticket) outside `src/commands/`. See
+bearer SSE) outside `src/commands/`. See
 [Request paths](server.md#request-paths).
 
 **An event** (agent output):

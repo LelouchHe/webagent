@@ -269,7 +269,7 @@ independent `link` reader, so it uses two streams without per-edge fan-out.
 | --- | --- | --- |
 | link | committed locally first; delivered once, in order; outcome comes back as a receipt | stays queued; resumes after reconnect |
 | request | one call, three results: success, rejected (owner `4xx`), unknown (network, timeout, `5xx`, unreadable body) | rejected is returned; unknown is retried only when the operation has an op id, otherwise returned |
-| live tasks | lossy task frames plus durable `feed`/`pos`; `resync` requests a complete post-signal refresh | linked-task supervisor reconnects; browsers stay on their existing connection and recover |
+| live tasks | lossy task frames plus durable `feed`/`pos`; `resync` requests the normal reconnect recovery | linked-task supervisor reconnects; browsers keep the physical connection and reuse the same local recovery |
 
 ## Single HTTP request primitive
 
@@ -338,8 +338,8 @@ Three layers compose over `shared/sync/http`, each keeping its own rules:
   resolution); outbox catch-up read resolves credentials under the feed signal
   and then starts an independent 8s timer (`linkOutboxRead`), rejecting
   `401`/`403` as `unauthorized` before reading the response body and mapping
-  2xx body read failures to `invalid_response`. Link watch remains an SSE
-  ratchet until the unified stream transport lands.
+  2xx body read failures to `invalid_response`. Link live replay uses
+  `source=link` on the unified bearer SSE endpoint.
 
 Per-operation timeouts are centrally registered in
 `src/host/remote/timeouts.ts` (`REMOTE_TIMEOUTS`) with each operation's value,
@@ -1424,19 +1424,23 @@ relations. Downstream browser streams stay open.
     |                    |<-- resync {root: X} ------|  (linked-tasks subscriber "A")
     |                    | (B, X) -> local parent P  |
     |<- resync {taskId:P}|                           |
-    | refresh task list; catch up every open feed after the signal
+    | run local reconnect cleanup + reopen the current feed consumer
     | same connection, same clientId, no visibility resend
-    |-- GET /tasks/:id/events?after=pos ------------>|  (routed to the owner)
+    | GET /snapshot -> read lastEventSeq; bound recovery to that frontier
+    |-- GET /tasks/:id/events?after=pos&upTo=lastEventSeq
+    |                                               |  (routed, bounded)
 
  link fact child_title / child_left applied on A -> resync {taskId: parent}
  to A's tasks subscribers only; never forwarded upstream
 ```
 
-A browser handles `resync` by refreshing its task-list baseline and queuing a
-post-signal catch-up for every open feed. `SyncFeedConsumer.resync()` serializes
-that recovery and acquires the follow-up frontier after the signal. A
-`child_title` or `child_left` link fact emits a local `tasks` resync for its
-parent only; it is not converted into a task frame or forwarded.
+A browser handles `resync` through the same local reset and current-task feed
+restart used after a physical disconnect. It keeps the physical SSE transport,
+`clientId`, connected display, visibility, and push registration unchanged. The
+new consumer reads a snapshot for its `lastEventSeq`, then bounded events from
+the old applied position up to that frontier. A `child_title` or `child_left`
+link fact emits a local `tasks` resync for its parent only; it is not converted
+into a task frame or forwarded.
 
 - **Detail relations and browser `@` navigation:** `GET /api/v1/tasks/:id`
   projects `children` (live local children `{ id, title, workflowStatus }` plus

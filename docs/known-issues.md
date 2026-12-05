@@ -172,24 +172,35 @@ time. An entry without a "closing condition" is a wish, not an issue.
   open on the hub, and Web Push suppression is not coordinated cross-host.
   *Closing:* cross-host attachment proxying and push coordination are deferred
   to contract-12.
-- **Frames produced between a new edge's commit and its upstream's first connect
-  are not replayed live.** During the brief millisecond window after a new
-  remote child edge commits and before its upstream finishes its first connect
-  (for example, an agent creates a remote child and messages it immediately
-  while a hub browser already views that child), live frames are not replayed
-  and browsers are not disconnected; the next persisted frame lets the browser
-  catch up through its normal gap fill. *Closing:* accepted trade-off to avoid
-  disturbing browsers on remote child creation.
-- **A `resync` refreshes every open task feed.** The first implementation favors
-  complete recovery over precise routing, so one signal re-reads the task-list
-  baseline and catches up every open feed even when only one subtree changed.
-  *Closing:* add per-task filtering only if measured refresh load becomes
-  material.
+- **A frame emitted before the hub records a new child edge has no live route.**
+  The owner can commit and emit the frame before the create response lets the
+  hub persist its direct-child relation. Ephemeral loss is possible only in
+  that window; once the edge exists, its next `linked-tasks` connect receives
+  `resync`, and a reopened task uses the normal snapshot to cover durable state.
+  *Closing:* accepted fourth-version window; if a real workflow needs edge
+  reservation before owner output, revisit create ordering.
+- **A `resync` re-runs full reconnect recovery for the current browser view.**
+  It refreshes the task-list baseline and restarts the current feed consumer
+  even when only one subtree changed, favoring the established recovery path
+  over precise routing. *Closing:* add per-task filtering only if measured
+  recovery load becomes material.
 - **The SSE handshake and agent state both use the name `connected`.** The
   handshake has `clientId`; agent `connected` frames have `agent`. The
   `linked-tasks` stream never carries instance frames, so peer classification
   remains stable. *Closing:* rename only if a future caller needs a distinct
   event name.
+- **A failed task-list GET consumes the corresponding `resync` signal.** Feed
+  recovery remains queued independently, but a healthy SSE plus a failing GET
+  to the browser's own instance indicates a separate local server failure; the
+  signal is not retained for retry. *Closing:* add an at-least-on-success
+  obligation only if real traces show healthy SSE with transient list GET
+  failures.
+- **Reconnect reference marks are based only on the hub's local task list.**
+  More deeply remote descendants, and round-trip external-parent tasks that
+  are local rows but absent from the active list, can be marked `exited` after
+  either a physical reconnect or a `resync`, even while the task still exists
+  on its owner. *Closing:* change the list's coverage or the reference-state
+  source only after real usage shows that this false exit state is material.
 - **Cold-opening a remote task while its owner is offline falls into the
   existing fallback.** Reopen the task after its owner returns. *Closing:*
   accepted offline boundary; no hub-side task snapshot cache planned.

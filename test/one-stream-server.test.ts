@@ -110,6 +110,30 @@ async function startBareStreamServer(opts?: {
 }
 
 describe("14a one-stream server acceptance (1, 2, 3, 4, 9)", () => {
+  it("resync contract requires exactly one taskId or root address", () => {
+    assert.equal(
+      SseResyncFrameSchema.safeParse({ type: "resync", taskId: "task" })
+        .success,
+      true,
+    );
+    assert.equal(
+      SseResyncFrameSchema.safeParse({ type: "resync", root: "root" }).success,
+      true,
+    );
+    assert.equal(
+      SseResyncFrameSchema.safeParse({ type: "resync" }).success,
+      false,
+    );
+    assert.equal(
+      SseResyncFrameSchema.safeParse({
+        type: "resync",
+        taskId: "task",
+        root: "root",
+      }).success,
+      false,
+    );
+  });
+
   it("Acceptance 1: pure HTTP access, source/after validation, link replay, and live contract validation", async () => {
     const srv = await startBareStreamServer({ heartbeatMs: 40 });
     const peerAController = new AbortController();

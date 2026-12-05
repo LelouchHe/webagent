@@ -90,7 +90,7 @@ The entrypoint contracts live in [Client Architecture](client.md) and
  +--------------------------------------------------------------------------+
 
  Outside TaskOps: inbox, share, uploads / signed downloads, file viewer, link
- sync, SSE and tickets, SystemService.
+ sync, bearer SSE streams, SystemService.
 ```
 
 All REST task routes and all MCP task tools reach the domain core through the
@@ -112,7 +112,7 @@ generation authority via `ExecutionAuthority` before dispatching local
 directory routes (`GET /api/v1/agents`, `GET /api/v1/agents/:id`,
 `POST /api/v1/agents/:id/probe`) stay on `SystemService`, alongside other
 non-task capabilities (inbox, share, uploads/downloads, file viewer, link sync,
-SSE and tickets) outside `src/commands/`. Shared and caller-specific commands
+bearer SSE) outside `src/commands/`. Shared and caller-specific commands
 keep each entrypoint's request parsing, authorization rules, audit attribution,
 and wire presentation.
 
@@ -541,7 +541,7 @@ calls `getAgent` and conditionally follows up with `probeAgent` when options
 have not yet been observed (`src/mcp/tools.ts`). Other non-task subsystems
 remain explicitly outside `src/commands/`: inbox ingress and consume, task share
 and public share viewer, streaming attachment uploads and signed downloads, file
-viewer, link outbox/watch/apply, SSE and tickets, `SystemService` (including
+viewer, link outbox/watch/apply, bearer SSE, `SystemService` (including
 REST agent directory routes), agent reload, and egress projection.
 
 ## Entry mechanisms

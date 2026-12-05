@@ -303,6 +303,61 @@ describe("contract-08 browser DOM reconciliation (F6, F7, F9, F10)", () => {
     assert.equal(state.lastEventSeq, 2);
   });
 
+  it("F7 recovery replaces a partial bash prefix with the complete persisted result", () => {
+    events.applyPersistedEvent({
+      feed: "t1",
+      pos: 1,
+      prev: 0,
+      data: {
+        id: 1,
+        taskId: "t1",
+        seq: 1,
+        type: "bash_command",
+        data: JSON.stringify({ command: "printf complete" }),
+        fromRef: "user",
+        createdAt: new Date().toISOString(),
+      },
+    });
+    events.handleEvent({
+      type: "bash_output",
+      taskId: "t1",
+      stream: "stdout",
+      text: "com",
+    });
+    const block = state.currentBashEl;
+    assert.ok(block);
+    block.dataset.bashDisconnected = "1";
+
+    events.applyPersistedEvent(
+      {
+        feed: "t1",
+        pos: 2,
+        prev: 1,
+        data: {
+          id: 2,
+          taskId: "t1",
+          seq: 2,
+          type: "bash_result",
+          data: JSON.stringify({
+            output: "complete\n",
+            code: 0,
+            signal: null,
+          }),
+          fromRef: "system",
+          createdAt: new Date().toISOString(),
+        },
+      },
+      { catchingUp: true },
+    );
+
+    assert.equal(
+      block.querySelector(".bash-output")?.textContent,
+      "complete\n",
+    );
+    assert.equal(state.lastEventSeq, 2);
+    assert.equal(block.dataset.bashDisconnected, undefined);
+  });
+
   it("F9: applies snapshot pendingPermissions and skips covered state_patch without extra snapshot GET", async () => {
     let snapshotCalls = 0;
     const origFetch = globalThis.fetch;
