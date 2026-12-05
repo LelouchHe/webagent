@@ -167,7 +167,7 @@ export class LinkApplyStore {
         deliveryStatusIds: changed ? [row.delivery_id] : [],
         outboxEntryIds: [],
         pushCursorPos: pushedPos === null ? [] : [pushedPos],
-        localResyncTaskIds: [],
+        localResync: false,
       };
     })();
   }
@@ -345,7 +345,7 @@ export class LinkApplyStore {
           relation.title,
         )
       ) {
-        effects.localResyncTaskIds.push(relation.parentTaskId);
+        effects.localResync = true;
       }
       return effects;
     }
@@ -360,7 +360,7 @@ export class LinkApplyStore {
         relation.childTaskId,
       )
     ) {
-      effects.localResyncTaskIds.push(relation.parentTaskId);
+      effects.localResync = true;
     }
     if (relation.accountOpen && this.store.getTask(relation.parentTaskId)) {
       const targetLabel = recordedTitle ?? relation.childTaskId.slice(0, 8);

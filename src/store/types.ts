@@ -243,7 +243,7 @@ export interface LinkApplyEffects {
   deliveryStatusIds: string[];
   outboxEntryIds: string[];
   pushCursorPos: number[];
-  localResyncTaskIds: string[];
+  localResync: boolean;
 }
 
 export type OutboxInput =

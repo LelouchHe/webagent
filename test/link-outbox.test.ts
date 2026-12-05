@@ -380,7 +380,7 @@ describe("link outbox", () => {
       deliveryStatusIds: [],
       outboxEntryIds: [],
       pushCursorPos: [],
-      localResyncTaskIds: [],
+      localResync: false,
     });
     assert.throws(
       () =>

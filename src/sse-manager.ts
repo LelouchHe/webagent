@@ -266,7 +266,6 @@ export class SseManager {
 
     let encoded: readonly string[] | null = null;
     const frames = (): readonly string[] => (encoded ??= encode());
-    let linkedRoot: string | null = null;
     let linkedFrames: readonly string[] | null = null;
     for (const client of snapshot) {
       if (client.res.writableEnded || client.source === "link") continue;
@@ -278,12 +277,9 @@ export class SseManager {
       const resolvedRoot = resolveRoot();
       if (!resolvedRoot || client.tokenName !== resolvedRoot.remoteHost)
         continue;
-      if (linkedRoot !== resolvedRoot.root || linkedFrames === null) {
-        linkedRoot = resolvedRoot.root;
-        linkedFrames = frames().map((data) =>
-          withRootField(data, resolvedRoot.root),
-        );
-      }
+      linkedFrames ??= frames().map((data) =>
+        withRootField(data, resolvedRoot.root),
+      );
       for (const data of linkedFrames)
         this.writeFrame(client, `data: ${data}\n\n`);
     }
@@ -350,17 +346,10 @@ export class SseManager {
 
     let rootsByHost: Map<string, Set<string>> | null = null;
 
+    this.closeTaskSubscribers(snapshot);
     for (const client of snapshot) {
-      if (client.res.writableEnded || client.source === "link") continue;
-      if (client.source === "tasks") {
-        try {
-          client.res.end();
-        } catch {
-          // The close listener owns teardown for an already-dead socket.
-        }
-        this.remove(client.id, "resync");
+      if (client.res.writableEnded || client.source !== "linked-tasks")
         continue;
-      }
       if (!client.tokenName) continue;
       if (!rootsByHost) {
         rootsByHost = new Map();
@@ -388,8 +377,10 @@ export class SseManager {
 
   /** Force local task subscribers to recover after a list-affecting link fact. */
   emitLocalResync(): void {
-    const snapshot = [...this.clients.values()];
-    if (snapshot.length === 0) return;
+    this.closeTaskSubscribers([...this.clients.values()]);
+  }
+
+  private closeTaskSubscribers(snapshot: readonly SseClient[]): void {
     for (const client of snapshot) {
       if (client.res.writableEnded || client.source !== "tasks") continue;
       try {

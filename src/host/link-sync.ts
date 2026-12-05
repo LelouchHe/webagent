@@ -35,7 +35,7 @@ export interface LinkSyncEffectCallbacks {
   drainTask?(this: void, taskId: string): void;
   outboxChanged?(this: void, entryId: string): void;
   pushed?(this: void, position: number): void;
-  resyncLocalTasks?(this: void, taskId: string): void;
+  resyncLocalTasks?(this: void): void;
 }
 
 interface OwnerSubscription {
@@ -611,12 +611,15 @@ function executeLinkEffects(
     "link post-commit push cursor notify failed",
     "position",
   );
-  runEffectEach(
-    effects.localResyncTaskIds,
-    callbacks?.resyncLocalTasks,
-    "link post-commit local resync failed",
-    "taskId",
-  );
+  if (effects.localResync) {
+    try {
+      callbacks?.resyncLocalTasks?.();
+    } catch (error) {
+      log.scope("hosts").warn("link post-commit local resync failed", {
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
 }
 
 function outboxEntry(row: OutboxRow): SyncFeedEntry<LinkEnvelope> {

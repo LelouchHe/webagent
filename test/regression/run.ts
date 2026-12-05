@@ -81,6 +81,7 @@ interface Instance {
   abortSse: AbortController;
   sse: Json[];
   reconnectSse: Json[];
+  observedSseFrames: Array<{ clientId: string; event: JsonObject }>;
   sseError: Error | null;
   stepCursor: {
     sse: number;
@@ -389,6 +390,7 @@ async function createInstances(
         abortSse: new AbortController(),
         sse: [],
         reconnectSse: [],
+        observedSseFrames: [],
         sseError: null,
         stepCursor: { sse: 0, mock: 0, observer: 0 },
         busy: new Set(),
@@ -493,6 +495,42 @@ function createClient(
     }),
     restart: async (name: string, whileStopped?: () => Promise<Json>) =>
       restartInstance(requireInstance(instances, name), whileStopped),
+    sseClientId: (name: string) => {
+      const clientId = requireInstance(instances, name).sseClientId;
+      if (!clientId) throw new Error(`[${name}] has no SSE clientId`);
+      return clientId;
+    },
+    waitForSseReconnect: async (name: string, previousClientId: string) => {
+      await waitUntil(
+        () =>
+          requireInstance(instances, name).sseClientId !== null &&
+          requireInstance(instances, name).sseClientId !== previousClientId,
+        5_000,
+        `${name}: replacement SSE handshake after ${previousClientId}`,
+      );
+      const clientId = requireInstance(instances, name).sseClientId;
+      if (!clientId) throw new Error(`[${name}] lost replacement SSE clientId`);
+      return clientId;
+    },
+    waitForSseFrame: async (
+      name: string,
+      clientId: string,
+      expected: JsonObject,
+    ) => {
+      await waitUntil(
+        () =>
+          requireInstance(instances, name).observedSseFrames.some(
+            (frame) =>
+              frame.clientId === clientId &&
+              Object.entries(expected).every(
+                ([key, value]) =>
+                  JSON.stringify(frame.event[key]) === JSON.stringify(value),
+              ),
+          ),
+        5_000,
+        `${name}: SSE ${clientId} marker ${JSON.stringify(expected)}`,
+      );
+    },
     forwarder: (name: string) => {
       const forwarder = forwarders.get(name);
       if (!forwarder) throw new Error(`Unknown regression forwarder: ${name}`);
@@ -599,28 +637,7 @@ async function consumeSse(
           .join("\n");
         if (data && !data.startsWith("{}")) {
           const event = JSON.parse(data) as Json;
-          if (typeof event === "object" && event && "type" in event) {
-            if (
-              event.type === "connected" &&
-              typeof event.clientId === "string"
-            ) {
-              instance.sseClientId = event.clientId;
-            }
-            if (
-              !reconnect &&
-              !isRelayedSseFrame(instance, instance.sseFramesConsumed)
-            ) {
-              instance.sse.push(event);
-            } else if (
-              reconnect &&
-              event.type !== "connected" &&
-              isStableReconnectFrame(event) &&
-              !isRelayedSseFrame(instance, instance.sseFramesConsumed)
-            ) {
-              instance.reconnectSse.push(event);
-            }
-            trackBusy(instance, event);
-          }
+          observeSseEvent(instance, event, reconnect);
         }
         boundary = buffer.indexOf("\n\n");
       }
@@ -631,6 +648,34 @@ async function consumeSse(
         error instanceof Error ? error : new Error(String(error));
     }
   }
+}
+
+function observeSseEvent(
+  instance: Instance,
+  event: Json,
+  reconnect: boolean,
+): void {
+  if (typeof event !== "object" || !event || !("type" in event)) return;
+  if (event.type === "connected" && typeof event.clientId === "string") {
+    instance.sseClientId = event.clientId;
+  }
+  if (event.type !== "connected" && typeof instance.sseClientId === "string") {
+    instance.observedSseFrames.push({
+      clientId: instance.sseClientId,
+      event,
+    });
+  }
+  if (!reconnect && !isRelayedSseFrame(instance, instance.sseFramesConsumed)) {
+    instance.sse.push(event);
+  } else if (
+    reconnect &&
+    event.type !== "connected" &&
+    isStableReconnectFrame(event) &&
+    !isRelayedSseFrame(instance, instance.sseFramesConsumed)
+  ) {
+    instance.reconnectSse.push(event);
+  }
+  trackBusy(instance, event);
 }
 
 function isRelayedSseFrame(instance: Instance, frameIndex: number): boolean {

@@ -18,6 +18,13 @@ export interface RegressionClient {
   instance(name: string): RegressionInstanceClient;
   restart(name: string, whileStopped?: () => Promise<Json>): Promise<Json>;
   forwarder(name: string): RegressionForwarderControl;
+  sseClientId(name: string): string;
+  waitForSseReconnect(name: string, previousClientId: string): Promise<string>;
+  waitForSseFrame(
+    name: string,
+    clientId: string,
+    expected: JsonObject,
+  ): Promise<void>;
 }
 
 export interface RegressionForwarderControl {

@@ -2410,6 +2410,25 @@
                 {
                   "kind": "write",
                   "method": "run",
+                  "sql": "UPDATE tasks SET title = ? WHERE id = ?",
+                  "args": [
+                    "replacement-local-marker",
+                    "00000000-0000-4000-8001-000000000001"
+                  ]
+                }
+              ],
+              [
+                {
+                  "kind": "write",
+                  "method": "run",
+                  "sql": "UPDATE tasks SET title = ? WHERE id = ?",
+                  "args": ["root", "00000000-0000-4000-8001-000000000001"]
+                }
+              ],
+              [
+                {
+                  "kind": "write",
+                  "method": "run",
                   "sql": "UPDATE tasks SET workflow_status = ? WHERE id = ?",
                   "args": ["idle", "00000000-0000-4000-8001-000000000001"]
                 }
@@ -2423,7 +2442,7 @@
                 }
               ]
             ],
-            "reads": 46
+            "reads": 50
           }
         }
       ]
@@ -5053,6 +5072,23 @@
           }
         ]
       }
+    }
+  ],
+  "reconnectSse": [
+    {
+      "name": "hub",
+      "events": [
+        {
+          "type": "task_title_updated",
+          "taskId": "00000000-0000-4000-8001-000000000001",
+          "title": "replacement-local-marker"
+        },
+        {
+          "type": "task_title_updated",
+          "taskId": "00000000-0000-4000-8001-000000000001",
+          "title": "root"
+        }
+      ]
     }
   ]
 }

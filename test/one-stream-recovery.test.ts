@@ -168,7 +168,7 @@ describe("14a one-stream recovery acceptance (5, 6, 7, 8)", () => {
     }
   });
 
-  it("Acceptance 6: round-trip delegation (A:X -> B:Y -> A:Z) outage recovery, unchanged clientId, no resync loop, bounded reconnects", async () => {
+  it("Acceptance 6: round-trip delegation (A:X -> B:Y -> A:Z) outage recovery, replacement tasks stream, no resync loop, bounded reconnects", async () => {
     const nodeA = await createAddressingNode({
       name: "A",
       enableSseRelay: true,
@@ -218,7 +218,7 @@ describe("14a one-stream recovery acceptance (5, 6, 7, 8)", () => {
         5_000,
       );
 
-      // Round-trip chain: A:X -> B:Y -> A:Z, plus unrelated local branch B:U
+      // Round-trip chain: A:X -> B:Y -> A:Z
       const taskX = seedLocalTask(nodeA, "ax-rt", nodeA.store.rootTaskId, "X");
       const taskY = seedRemoteChildEdge({
         hub: nodeA,
@@ -238,13 +238,6 @@ describe("14a one-stream recovery acceptance (5, 6, 7, 8)", () => {
         remoteTaskId: "az-rt",
         title: "Z",
       });
-      const unrelatedU = seedLocalTask(
-        nodeB,
-        "bu-unrelated",
-        nodeB.store.rootTaskId,
-        "U",
-      );
-
       browserA = await openSseStream(nodeA);
       browserBWire = await openSseStream(nodeB);
       const clientIdABefore = browserA.connectedFrames[0].json!.clientId;
@@ -366,14 +359,6 @@ describe("14a one-stream recovery acceptance (5, 6, 7, 8)", () => {
 
       // Wait briefly to ensure no loop / no duplicate resyncs / no extra reconnects
       await new Promise((r) => setTimeout(r, 120));
-      assert.equal(
-        countFrames(
-          browserBWire,
-          (f) => f.json?.type === "resync" && f.json.taskId === unrelatedU.id,
-        ),
-        0,
-        "unrelated local branch U receives zero resync",
-      );
       assert.equal(
         countFrames(browserA, (f) => f.json?.type === "resync"),
         0,
@@ -708,7 +693,7 @@ describe("14a one-stream recovery acceptance (5, 6, 7, 8)", () => {
         "link fact must not be invented by the linked-task recovery",
       );
 
-      // 4) Release link -> A applies child_title -> emits local resync{taskId: parentP.id} ONLY to tasks
+      // 4) Release link -> A applies child_title -> closes local tasks streams only
       const clientBeforeTitle = browserA.state.clientId;
       const linkedResyncsBeforeRelease = countFrames(
         observerLinkedOnA,
@@ -745,7 +730,7 @@ describe("14a one-stream recovery acceptance (5, 6, 7, 8)", () => {
       const resyncReferenceState = deepRef.getAttribute("data-ref-state");
       const resyncClientId = browserA.state.clientId;
       const physicalClient = nodeA.sseManager.clients.get(resyncClientId!);
-      assert.ok(physicalClient, "browser resync keeps its physical client");
+      assert.ok(physicalClient, "local resync has a physical tasks connection");
       physicalClient.res.end();
       await waitUntil(
         () =>

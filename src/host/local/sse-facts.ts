@@ -2,8 +2,6 @@ import type { Store } from "../../store/index.ts";
 import type { LinkedTaskRoot, SseRelationFacts } from "../../sse-manager.ts";
 
 export interface RemoteChildEdge {
-  readonly host: string;
-  readonly remoteTaskId: string;
   readonly localParentTaskId: string;
 }
 
@@ -45,8 +43,6 @@ export function createLocalSseFacts(deps: {
         .listRemoteChildren()
         .filter((row) => row.remote_host === host)
         .map((row) => ({
-          host: row.remote_host,
-          remoteTaskId: row.remote_task_id,
           localParentTaskId: row.local_task_id,
         }));
     },

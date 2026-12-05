@@ -14,7 +14,7 @@ import {
 
 describe("PR ③: SSE relay recovery and detail relations", () => {
   describe("recovery", () => {
-    it("breaks one of two opposite linked-tasks streams -> emits resync to ancestor browser without disconnecting it, leaves unrelated reverse stream intact, bounded reconnects, preserves post-snapshot ephemeral ordering", async () => {
+    it("breaks one linked-tasks stream -> closes affected tasks stream, leaves reverse stream intact, and reconnects once", async () => {
       const nodeA = await createAddressingNode({
         name: "A",
         enableSseRelay: true,
@@ -139,7 +139,7 @@ describe("PR ③: SSE relay recovery and detail relations", () => {
           "expected unrelated reverse stream to keep delivering to browserB",
         );
 
-        // Unrelated reverse stream and browserB were NOT disconnected and got zero resyncs
+        // Unrelated reverse stream and browserB stay connected.
         assert.equal(
           browserB.isEnded(),
           false,
@@ -345,7 +345,7 @@ describe("PR ③: SSE relay recovery and detail relations", () => {
       }
     });
 
-    it("recovers an open hub page after owner restarts with SQLite kept (via resync without disconnecting browser)", async () => {
+    it("recovers live output on a replacement tasks stream after owner restart with SQLite kept", async () => {
       const hub = await createAddressingNode({
         name: "hub",
         enableSseRelay: true,
