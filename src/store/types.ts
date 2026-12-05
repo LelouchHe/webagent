@@ -41,13 +41,6 @@ export interface DeletedExternalParent {
   remoteTaskId: string;
 }
 
-export interface RemoteChildEdgeChange {
-  readonly kind: "added" | "removed";
-  readonly host: string;
-  readonly remoteTaskId: string;
-  readonly localParentTaskId: string;
-}
-
 /** One task removed by a delete (the requested id or a cascaded descendant). */
 export interface TaskDelete {
   id: string;
@@ -250,6 +243,7 @@ export interface LinkApplyEffects {
   deliveryStatusIds: string[];
   outboxEntryIds: string[];
   pushCursorPos: number[];
+  localResyncTaskIds: string[];
 }
 
 export type OutboxInput =

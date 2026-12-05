@@ -167,6 +167,7 @@ export class LinkApplyStore {
         deliveryStatusIds: changed ? [row.delivery_id] : [],
         outboxEntryIds: [],
         pushCursorPos: pushedPos === null ? [] : [pushedPos],
+        localResyncTaskIds: [],
       };
     })();
   }
@@ -336,23 +337,31 @@ export class LinkApplyStore {
       return effects;
     }
     if (relation.kind === "child_title") {
-      this.remoteRelations.updateRemoteChildTitleInTransaction(
-        remoteHost,
-        relation.parentTaskId,
-        relation.childTaskId,
-        relation.title,
-      );
+      if (
+        this.remoteRelations.updateRemoteChildTitleInTransaction(
+          remoteHost,
+          relation.parentTaskId,
+          relation.childTaskId,
+          relation.title,
+        )
+      ) {
+        effects.localResyncTaskIds.push(relation.parentTaskId);
+      }
       return effects;
     }
     const recordedTitle = this.remoteRelations.getRemoteChildTitle(
       relation.parentTaskId,
       relation.childTaskId,
     );
-    this.remoteRelations.deleteRemoteChildInTransaction(
-      remoteHost,
-      relation.parentTaskId,
-      relation.childTaskId,
-    );
+    if (
+      this.remoteRelations.deleteRemoteChildInTransaction(
+        remoteHost,
+        relation.parentTaskId,
+        relation.childTaskId,
+      )
+    ) {
+      effects.localResyncTaskIds.push(relation.parentTaskId);
+    }
     if (relation.accountOpen && this.store.getTask(relation.parentTaskId)) {
       const targetLabel = recordedTitle ?? relation.childTaskId.slice(0, 8);
       const drainTaskId = this.writeOutcomeNoticeInTransaction({

@@ -13,11 +13,11 @@ import {
   sendSyncRequest,
   type SyncFeedEntry,
   type SyncFeedTransport,
+  type SyncHttpFetch,
   type SyncRequestTransport,
   type SyncTimer,
 } from "../../shared/sync/index.ts";
 import {
-  buildRemoteUrl,
   createTimeoutSignal,
   DEFAULT_REMOTE_TIMER,
   readOptionalJsonBody,
@@ -210,7 +210,7 @@ type FencedRequestOutcome =
   | { kind: "unknown"; reason: string; status?: number; body?: unknown };
 
 export class HostConnection {
-  private readonly fetchImpl: typeof globalThis.fetch;
+  private readonly fetchImpl?: SyncHttpFetch;
   private readonly config: HostConfig;
   private readonly requestTransport: SyncRequestTransport<
     HostHttpRequest,
@@ -223,8 +223,7 @@ export class HostConnection {
 
   constructor(config: HostConfig, options: HostConnectionOptions = {}) {
     this.config = config;
-    // eslint-disable-next-line no-restricted-properties -- default fetch binding for SSE link watch (close: 14a)
-    this.fetchImpl = options.fetch ?? globalThis.fetch;
+    this.fetchImpl = options.fetch;
     this.timer = options.timer ?? DEFAULT_REMOTE_TIMER;
     this.createRetries = Math.max(0, options.createRetries ?? 2);
     this.probeTimeoutMs = options.probeTimeoutMs ?? REMOTE_PROBE_TIMEOUT_MS;
@@ -676,6 +675,33 @@ export class HostConnection {
     }
   }
 
+  async openLinkedTasksStream(
+    signal: AbortSignal,
+  ): Promise<ReadableStream<Uint8Array>> {
+    const token = await this.resolveToken(signal);
+    if (signal.aborted) {
+      throw new Error("linked-tasks stream aborted");
+    }
+    let response: Response;
+    try {
+      response = await sendRemoteJsonHttp({
+        baseUrl: this.config.url,
+        path: "/api/v1/events/stream?source=linked-tasks",
+        method: "GET",
+        token,
+        signal,
+        fetchImpl: this.fetchImpl,
+      });
+    } catch (error) {
+      // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- signal can abort across await
+      if (signal.aborted) throw error;
+      throw new HostConnectionFailure("network", { cause: error });
+    }
+    if (!response.ok) throw this.httpFailure(response.status);
+    if (!response.body) throw new HostConnectionFailure("invalid_response");
+    return response.body;
+  }
+
   private async watchLinkOutbox(input: {
     after: number;
     signal: AbortSignal;
@@ -687,18 +713,14 @@ export class HostConnection {
     if (input.signal.aborted) return;
     let response: Response;
     try {
-      response = await this.fetchImpl(
-        buildRemoteUrl(
-          this.config.url,
-          `/api/v1/link/watch?after=${encodeURIComponent(String(input.after))}`,
-        ),
-        {
-          method: "GET",
-          headers: { Authorization: `Bearer ${token}` },
-          redirect: "error",
-          signal: input.signal,
-        },
-      );
+      response = await sendRemoteJsonHttp({
+        baseUrl: this.config.url,
+        path: `/api/v1/events/stream?source=link&after=${encodeURIComponent(String(input.after))}`,
+        method: "GET",
+        token,
+        signal: input.signal,
+        fetchImpl: this.fetchImpl,
+      });
     } catch (error) {
       // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- signal can abort across await
       if (input.signal.aborted) throw error;

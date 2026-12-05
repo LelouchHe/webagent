@@ -2,7 +2,6 @@ export interface SseFrame {
   event: string | undefined;
   id: string | undefined;
   data: string | undefined;
-  raw: string;
 }
 
 const FRAME_BOUNDARY = /\r?\n\r?\n/;
@@ -32,7 +31,6 @@ export async function* readSseFrames(
         boundary = FRAME_BOUNDARY.exec(buffer)
       ) {
         const end = boundary.index + boundary[0].length;
-        const raw = buffer.slice(0, end);
         const lines = buffer.slice(0, boundary.index).split(/\r?\n/);
         buffer = buffer.slice(end);
         let event: string | undefined;
@@ -48,7 +46,6 @@ export async function* readSseFrames(
           event,
           id,
           data: data.length ? data.join("\n") : undefined,
-          raw,
         };
         // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- the consumer can abort between frames
         if (signal.aborted) return;

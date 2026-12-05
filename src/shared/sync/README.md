@@ -66,6 +66,11 @@ Signal `connected()` when the watch is ready and `activity()` for data or
 heartbeats. `catchUpOnConnect: true` runs catch-up on each successful connection.
 Ephemeral events use `applyEphemeral()` and never advance `applied`. Protocol
 errors stop the affected feed supervisor; temporary failures can be retried.
+Call `resync()` when a higher-level signal says the feed's continuity was lost.
+It differs from `catchUp()`: if a catch-up is already running, `resync()` queues
+one follow-up whose target frontier is acquired after the signal. Multiple
+signals coalesce onto that one follow-up. This covers the signal with a read
+that starts after it without allowing overlapping catch-up work.
 
 The browser's `public/js/sync-hub.ts` owns the connection in a SharedWorker
 or an in-tab fallback. The active task's consumer in `public/js/connection.ts`

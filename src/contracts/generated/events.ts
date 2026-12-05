@@ -332,3 +332,10 @@ export const SseErrorFrameSchema = z.strictObject({
   requestLevel: z.boolean().optional(),
 });
 export type SseErrorFrame = z.infer<typeof SseErrorFrameSchema>;
+
+export const SseResyncFrameSchema = z.strictObject({
+  type: z.literal("resync"),
+  taskId: z.string().min(1).optional(),
+  root: z.string().min(1).optional(),
+});
+export type SseResyncFrame = z.infer<typeof SseResyncFrameSchema>;

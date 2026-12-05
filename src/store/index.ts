@@ -108,9 +108,6 @@ export class Store {
       },
       failOutstandingDeliveriesForDeletedTask: (taskId) =>
         this.deliveries.failOutstandingDeliveriesForDeletedTask(taskId),
-      onLocalTaskDeleted: (id) => {
-        this.remoteRelations.recordRemovedChildEdges(id);
-      },
     });
     this.events = new EventsStore(this.db, {
       recordCommittedEvent: (row) => {
@@ -188,12 +185,6 @@ export class Store {
     this.outboxObservers.push(observer);
   }
 
-  onRemoteChildEdgesCommitted(
-    ...args: Parameters<RemoteRelationsStore["onRemoteChildEdgesCommitted"]>
-  ) {
-    return this.remoteRelations.onRemoteChildEdgesCommitted(...args);
-  }
-
   onEventsCommitted(observer: (events: readonly EventRow[]) => void): void {
     this.committedEvents.onCommitted(observer);
   }
@@ -203,9 +194,7 @@ export class Store {
     this.outboxWriteDepth += 1;
     let result: T;
     try {
-      result = this.remoteRelations.withEdgeCheckpoint(() =>
-        this.db.transaction(fn)(),
-      );
+      result = this.db.transaction(fn)();
     } catch (error) {
       this.pendingOutboxEntries.length = checkpoint;
       this.outboxWriteDepth -= 1;
@@ -223,7 +212,6 @@ export class Store {
     if (batch.length > 0) {
       for (const observer of this.outboxObservers) observer(batch);
     }
-    this.remoteRelations.flushEdgeChanges();
   }
 
   /**

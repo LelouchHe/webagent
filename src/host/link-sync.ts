@@ -23,7 +23,6 @@ import { REMOTE_TIMEOUTS } from "./remote/timeouts.ts";
 
 export interface LinkWatchObserver {
   entry(entry: SyncFeedEntry<LinkEnvelope>): void | Promise<void>;
-  heartbeat?(): void;
   closed?(error: unknown): void;
 }
 
@@ -33,9 +32,10 @@ export interface LinkPushResponse {
 }
 
 export interface LinkSyncEffectCallbacks {
-  drainTask?(taskId: string): void;
-  outboxChanged?(entryId: string): void;
-  pushed?(position: number): void;
+  drainTask?(this: void, taskId: string): void;
+  outboxChanged?(this: void, entryId: string): void;
+  pushed?(this: void, position: number): void;
+  resyncLocalTasks?(this: void, taskId: string): void;
 }
 
 interface OwnerSubscription {
@@ -90,12 +90,6 @@ export class LinkSyncOwner {
       if (subscription.host === row.remote_host) {
         void this.pump(subscription);
       }
-    }
-  }
-
-  heartbeat(): void {
-    for (const subscription of this.subscriptions) {
-      subscription.observer.heartbeat?.();
     }
   }
 
@@ -566,6 +560,25 @@ export class LinkSyncHubPusher {
   }
 }
 
+function runEffectEach<T>(
+  items: readonly T[],
+  callback: ((item: T) => void) | undefined,
+  label: string,
+  field: string,
+): void {
+  if (!callback) return;
+  for (const item of items) {
+    try {
+      callback(item);
+    } catch (error) {
+      log.scope("hosts").warn(label, {
+        [field]: item,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+}
+
 function executeLinkEffects(
   store: Store,
   effects: LinkApplyEffects,
@@ -580,36 +593,30 @@ function executeLinkEffects(
       error: error instanceof Error ? error.message : String(error),
     });
   }
-  for (const taskId of effects.drainTaskIds) {
-    try {
-      callbacks?.drainTask?.(taskId);
-    } catch (error) {
-      log.scope("hosts").warn("link post-commit drain failed", {
-        taskId,
-        error: error instanceof Error ? error.message : String(error),
-      });
-    }
-  }
-  for (const entryId of effects.outboxEntryIds) {
-    try {
-      callbacks?.outboxChanged?.(entryId);
-    } catch (error) {
-      log.scope("hosts").warn("link post-commit outbox notify failed", {
-        entryId,
-        error: error instanceof Error ? error.message : String(error),
-      });
-    }
-  }
-  for (const position of effects.pushCursorPos) {
-    try {
-      callbacks?.pushed?.(position);
-    } catch (error) {
-      log.scope("hosts").warn("link post-commit push cursor notify failed", {
-        position,
-        error: error instanceof Error ? error.message : String(error),
-      });
-    }
-  }
+  runEffectEach(
+    effects.drainTaskIds,
+    callbacks?.drainTask,
+    "link post-commit drain failed",
+    "taskId",
+  );
+  runEffectEach(
+    effects.outboxEntryIds,
+    callbacks?.outboxChanged,
+    "link post-commit outbox notify failed",
+    "entryId",
+  );
+  runEffectEach(
+    effects.pushCursorPos,
+    callbacks?.pushed,
+    "link post-commit push cursor notify failed",
+    "position",
+  );
+  runEffectEach(
+    effects.localResyncTaskIds,
+    callbacks?.resyncLocalTasks,
+    "link post-commit local resync failed",
+    "taskId",
+  );
 }
 
 function outboxEntry(row: OutboxRow): SyncFeedEntry<LinkEnvelope> {

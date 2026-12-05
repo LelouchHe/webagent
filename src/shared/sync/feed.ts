@@ -98,6 +98,7 @@ export class SyncFeedConsumer<TData = unknown, TEphemeral = unknown> {
   private serial = Promise.resolve();
   private currentAttempt: StreamAttempt | null = null;
   private inflightCatchUp: Promise<void> | null = null;
+  private queuedCatchUp: Promise<void> | null = null;
 
   constructor(options: SyncFeedConsumerOptions<TData, TEphemeral>) {
     this.port = options.port;
@@ -120,6 +121,7 @@ export class SyncFeedConsumer<TData = unknown, TEphemeral = unknown> {
 
   start(): StreamAttempt {
     this.inflightCatchUp = null;
+    this.queuedCatchUp = null;
     const attempt = this.supervisor.start();
     return attempt;
   }
@@ -127,11 +129,13 @@ export class SyncFeedConsumer<TData = unknown, TEphemeral = unknown> {
   stop(): void {
     this.currentAttempt = null;
     this.inflightCatchUp = null;
+    this.queuedCatchUp = null;
     this.supervisor.stop();
   }
 
   reconnect(): void {
     this.inflightCatchUp = null;
+    this.queuedCatchUp = null;
     this.supervisor.reconnect();
   }
 
@@ -150,9 +154,40 @@ export class SyncFeedConsumer<TData = unknown, TEphemeral = unknown> {
     return pending;
   }
 
+  /**
+   * Schedule a catch-up whose frontier is guaranteed to be acquired AFTER this
+   * call. If a catch-up is already in flight, queues at most one follow-up pass
+   * on the same serial queue instead of coalescing onto the older frontier.
+   */
+  resync(): Promise<void> {
+    const attempt = this.currentAttempt;
+    if (!attempt?.isCurrent()) return Promise.resolve();
+    if (!this.inflightCatchUp) return this.catchUp();
+    if (this.queuedCatchUp) return this.queuedCatchUp;
+    const queued = this.enqueue(attempt, () => {
+      if (this.queuedCatchUp === queued) {
+        this.queuedCatchUp = null;
+      }
+      this.inflightCatchUp = queued;
+      return this.runCatchUp(attempt);
+    })
+      .catch(() => undefined)
+      .finally(() => {
+        if (this.inflightCatchUp === queued) {
+          this.inflightCatchUp = null;
+        }
+        if (this.queuedCatchUp === queued) {
+          this.queuedCatchUp = null;
+        }
+      });
+    this.queuedCatchUp = queued;
+    return queued;
+  }
+
   private async run(attempt: StreamAttempt): Promise<void> {
     this.currentAttempt = attempt;
     this.inflightCatchUp = null;
+    this.queuedCatchUp = null;
     this.onConnecting?.();
     const applied = await this.port.applied();
     if (!attempt.isCurrent()) return;

@@ -15,7 +15,6 @@ import type { TaskOps, UserCaller } from "../api/index.ts";
 import type { TokenRecord } from "../auth-store.ts";
 import type { Config } from "../config.ts";
 import type { SseManager } from "../sse-manager.ts";
-import type { TicketStore } from "../sse-ticket.ts";
 import type { ActiveOpKeySet } from "./ops-adapter.ts";
 
 export type RouteDispatchResult = boolean | Promise<void>;
@@ -53,7 +52,6 @@ export interface RequestHandlerDeps {
     Partial<Pick<Config["limits"], "file_upload">>;
   debugLevel?: string;
   authStore?: AuthStore;
-  ticketStore?: TicketStore;
   onRequestBodyReadStart?: (url: string) => void;
   attachmentSecret: Buffer;
   mcpEndpoint?: (req: IncomingMessage, res: ServerResponse) => Promise<boolean>;

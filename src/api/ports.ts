@@ -164,7 +164,6 @@ export interface LinkSyncOwnerPort {
     after: number,
     observer: {
       entry(entry: { pos: number; prev: number; data: unknown }): void;
-      heartbeat?(): void;
       closed?(error: unknown): void;
     },
   ): () => void;

@@ -46,7 +46,7 @@ export function sendRemoteJsonHttp(input: {
   readonly method: string;
   readonly token: string;
   readonly signal: AbortSignal;
-  readonly fetchImpl: SyncHttpFetch;
+  readonly fetchImpl?: SyncHttpFetch;
   readonly body?: unknown;
   readonly headers?: HeadersInit;
 }): Promise<Response> {

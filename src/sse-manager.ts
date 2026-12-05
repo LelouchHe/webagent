@@ -12,39 +12,46 @@ import { SSE_HEARTBEAT_INTERVAL_MS } from "./shared/stream-supervisor.ts";
 const slog = log.scope("sse");
 
 /**
- * SSE heartbeat frame — a NAMED event so the frontend can hook
- * `es.addEventListener("heartbeat", ...)` and refresh its per-task
- * visibility record on the server. Comment-line form (`: heartbeat\n\n`)
- * is silently discarded by EventSource — no `onmessage` fires — which is
- * why we use a named event instead. Riding the SSE connection's natural
- * pulse means connection alive → server TTL stays fresh; connection dies
- * → TTL expires the ghost automatically.
+ * SSE heartbeat frame — a NAMED event so clients distinguish liveness pulses
+ * from default data frames and browsers can refresh visibility TTLs.
  */
 const SSE_HEARTBEAT_FRAME = "event: heartbeat\ndata: {}\n\n";
 
-export interface SseScopeFacts {
-  isLiveLocalTask(taskId: string): boolean;
-  isTaskInSubtree(taskId: string, scopeTaskId: string): boolean;
+export type SseSource = "tasks" | "linked-tasks" | "link";
+
+export interface LinkedTaskRoot {
+  readonly root: string;
+  readonly remoteHost: string;
+}
+
+export interface SseRelationFacts {
+  resolveLinkedTaskRoot(taskId: string): LinkedTaskRoot | null;
 }
 
 export interface SseClient {
   id: string;
   res: ServerResponse;
-  tokenName?: string; // bound at connect via SSE ticket; used for revoke detection
-  scopeTaskId?: string; // present for X-WebAgent-Parents subtree-scoped streams
+  source: SseSource;
+  tokenName?: string;
+  tokenHash?: string;
+  onClose?: () => void;
+}
+
+function withRootField(jsonObject: string, root: string): string {
+  return `${jsonObject.slice(0, -1)},"root":${JSON.stringify(root)}}`;
 }
 
 /**
- * Manages Server-Sent Event connections.
- * Tracks connected clients, broadcasts events, handles cleanup.
+ * Manages Server-Sent Event connections for all `/api/v1/events/stream`
+ * sources (`tasks`, `linked-tasks`, `link`).
  */
 export class SseManager {
   readonly clients = new Map<string, SseClient>();
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
   private readonly heartbeatInterval: number;
   private onRemoveCallback: ((clientId: string) => void) | null = null;
-  private isTokenRevoked: ((tokenName: string) => boolean) | null = null;
-  private scopeFacts: SseScopeFacts | null = null;
+  private isTokenHashRevoked: ((tokenHash: string) => boolean) | null = null;
+  private relationFacts: SseRelationFacts | null = null;
   private attachmentSecret: Buffer | null = null;
   private getLabelMap: ((taskId: string) => LabelMap) | null = null;
   private readonly stagedToolRawOutputs = new Map<string, unknown>();
@@ -70,8 +77,8 @@ export class SseManager {
     this.onRemoveCallback = cb;
   }
 
-  /** When set, every outgoing SSE message has its image URLs re-signed with
-   *  a fresh exp/sig — required for stored events to render past the
+  /** When set, every outgoing local SSE message has its image URLs re-signed
+   *  with a fresh exp/sig — required for stored events to render past the
    *  original 1h signature TTL. */
   setAttachmentSecret(secret: Buffer): void {
     this.attachmentSecret = secret;
@@ -80,39 +87,33 @@ export class SseManager {
   /**
    * Wire a label-map provider to enrich attachment uuid paths with
    * user-friendly labels at egress (CLAUDE.md "Attachment label
-   * egress rewrite"). Applied per-event-task inside `sendEvent`,
-   * so both `broadcast()` and direct `sendEvent()` callers get enriched
-   * output. DB still stores raw events.
+   * egress rewrite"). DB still stores raw events.
    */
   setLabelMapProvider(fn: (taskId: string) => LabelMap): void {
     this.getLabelMap = fn;
   }
 
-  /** Install store-backed local task and ancestry checks for scoped streams. */
-  setScopeFacts(facts: SseScopeFacts): void {
-    this.scopeFacts = facts;
+  /** Install store-backed external-parent resolution for `linked-tasks` streams. */
+  setRelationFacts(facts: SseRelationFacts): void {
+    this.relationFacts = facts;
   }
 
-  /** True when `taskId` is a live local task (fail-closed if facts unset). */
-  isLiveLocalTask(taskId: string): boolean {
-    return this.scopeFacts?.isLiveLocalTask(taskId) ?? false;
-  }
-
-  /** Install a revocation check called on every heartbeat. If it returns
-   *  true the SSE connection is closed immediately (within one heartbeat
-   *  interval, ≤15s by default). */
-  setRevocationCheck(check: (tokenName: string) => boolean): void {
-    this.isTokenRevoked = check;
+  /** Install a revocation check called on every heartbeat with the client's
+   *  token hash. If it returns true the SSE connection is closed immediately. */
+  setRevocationCheck(check: (tokenHash: string) => boolean): void {
+    this.isTokenHashRevoked = check;
   }
 
   /** Start the periodic heartbeat. Call once after construction. */
   startHeartbeat(): void {
     if (this.heartbeatTimer) return;
     this.heartbeatTimer = setInterval(() => {
-      for (const client of this.clients.values()) {
-        if (client.res.writableEnded) continue;
-        // Close any stream whose backing token has been revoked.
-        if (client.tokenName && this.isTokenRevoked?.(client.tokenName)) {
+      for (const client of [...this.clients.values()]) {
+        if (client.res.writableEnded) {
+          this.remove(client.id, "closed");
+          continue;
+        }
+        if (client.tokenHash && this.isTokenHashRevoked?.(client.tokenHash)) {
           try {
             client.res.end();
           } catch {
@@ -121,7 +122,12 @@ export class SseManager {
           this.remove(client.id, "token-revoked");
           continue;
         }
-        client.res.write(SSE_HEARTBEAT_FRAME);
+        try {
+          client.res.write(SSE_HEARTBEAT_FRAME);
+        } catch (err) {
+          slog.warn("write failed", { clientId: client.id, err: String(err) });
+          this.remove(client.id, "write-failed");
+        }
       }
     }, this.heartbeatInterval);
     this.heartbeatTimer.unref();
@@ -145,6 +151,7 @@ export class SseManager {
     this.clients.set(client.id, client);
     slog.info("connected", {
       clientId: client.id,
+      source: client.source,
       clients: this.clients.size,
     });
     client.res.on("close", () => {
@@ -152,10 +159,7 @@ export class SseManager {
     });
   }
 
-  /** Write a single heartbeat frame to the given client. Used right after
-   *  the "connected" handshake so the frontend's heartbeat-driven
-   *  /visibility refresh fires at T+0 and the server-side visibility TTL
-   *  doesn't wait a full interval to reset after a reconnect. */
+  /** Write a single heartbeat frame to the given client. */
   writeHeartbeat(client: SseClient): void {
     if (client.res.writableEnded) return;
     try {
@@ -165,22 +169,26 @@ export class SseManager {
     }
   }
 
-  /** Remove a client by ID. `reason` is recorded so an operator can tell an
-   *  ordinary disconnect apart from a write failure or a revoked token. */
+  /** Remove a client by ID. Invokes `client.onClose` at most once. */
   remove(id: string, reason = "closed"): void {
-    if (this.clients.delete(id)) {
+    const client = this.clients.get(id);
+    if (client && this.clients.delete(id)) {
       slog.info("disconnected", {
         clientId: id,
+        source: client.source,
         reason,
         clients: this.clients.size,
       });
+      try {
+        client.onClose?.();
+      } catch {
+        /* cleanup must not block removal notification */
+      }
     }
     this.onRemoveCallback?.(id);
   }
 
-  /** Send an SSE event to a single client. */
-  sendEvent(client: SseClient, event: AgentEvent): void {
-    if (client.res.writableEnded) return;
+  private serializeLocalEvent(event: AgentEvent): string {
     let outEvent = event;
     if (this.getLabelMap) {
       const sid = (event as Record<string, unknown>).taskId as
@@ -198,134 +206,261 @@ export class SseManager {
         this.attachmentSecret,
       );
     }
-    const msg = `data: ${data}\n\n`;
+    return data;
+  }
+
+  private writeFrame(client: SseClient, frame: string): void {
+    if (client.res.writableEnded) return;
     try {
-      client.res.write(msg);
+      client.res.write(frame);
     } catch (err) {
-      // Socket torn down between writableEnded check and write.
-      // Drop the client so we stop writing to it on every broadcast.
       slog.warn("write failed", { clientId: client.id, err: String(err) });
       this.remove(client.id, "write-failed");
     }
   }
 
-  private matchesScope(client: SseClient, taskId: string | null): boolean {
-    if (client.scopeTaskId === undefined) return true;
-    if (taskId === null) return false;
-    return (
-      this.scopeFacts?.isTaskInSubtree(taskId, client.scopeTaskId) ?? false
-    );
+  /** Send an SSE event to a single client. */
+  sendEvent(client: SseClient, event: AgentEvent): void {
+    if (client.res.writableEnded) return;
+    const data = this.serializeLocalEvent(event);
+    this.writeFrame(client, `data: ${data}\n\n`);
+  }
+
+  private takeStagedToolRawOutput(
+    entry: EventFeedEntry,
+  ): { id: string; rawOutput: unknown } | null {
+    if (entry.data.type !== "tool_call_update") return null;
+    try {
+      const parsed = JSON.parse(entry.data.data) as { id?: unknown };
+      if (typeof parsed.id !== "string") return null;
+      const key = `${entry.feed}:${parsed.id}`;
+      if (!this.stagedToolRawOutputs.has(key)) return null;
+      const rawOutput = this.stagedToolRawOutputs.get(key);
+      this.stagedToolRawOutputs.delete(key);
+      return { id: parsed.id, rawOutput };
+    } catch {
+      return null;
+    }
   }
 
   /**
-   * Broadcast a committed persisted event feed entry to connected SSE clients.
+   * Broadcast a committed persisted event feed entry to matching SSE clients.
    */
   broadcastFeedEntry(entry: EventFeedEntry): void {
-    let stagedRawOutput: { id: string; rawOutput: unknown } | null = null;
-    if (entry.data.type === "tool_call_update") {
-      try {
-        const parsed = JSON.parse(entry.data.data) as { id?: unknown };
-        if (typeof parsed.id === "string") {
-          const key = `${entry.feed}:${parsed.id}`;
-          if (this.stagedToolRawOutputs.has(key)) {
-            stagedRawOutput = {
-              id: parsed.id,
-              rawOutput: this.stagedToolRawOutputs.get(key),
-            };
-            this.stagedToolRawOutputs.delete(key);
-          }
-        }
-      } catch {
-        /* ignore */
-      }
-    }
-
+    const stagedRawOutput = this.takeStagedToolRawOutput(entry);
     const snapshot = [...this.clients.values()];
-    let feedFrame: string | null = null;
-    let rawOutputFrame: string | null = null;
-    for (const client of snapshot) {
-      if (client.res.writableEnded) continue;
-      if (!this.matchesScope(client, entry.feed)) continue;
-      feedFrame ??= `data: ${JSON.stringify(entry)}\n\n`;
-      try {
-        client.res.write(feedFrame);
-        if (stagedRawOutput !== null) {
-          rawOutputFrame ??= `data: ${JSON.stringify({
+    if (snapshot.length === 0) return;
+
+    let linkedRootResolved = false;
+    let linkedRoot: LinkedTaskRoot | null = null;
+    const resolveRoot = (): LinkedTaskRoot | null => {
+      if (!linkedRootResolved) {
+        linkedRootResolved = true;
+        linkedRoot =
+          this.relationFacts?.resolveLinkedTaskRoot(entry.feed) ?? null;
+      }
+      return linkedRoot;
+    };
+
+    const feedJson = JSON.stringify(entry);
+    const rawOutputJson =
+      stagedRawOutput !== null
+        ? JSON.stringify({
             type: "tool_call_raw_output",
             taskId: entry.feed,
             id: stagedRawOutput.id,
             rawOutput: stagedRawOutput.rawOutput,
-          })}\n\n`;
-          client.res.write(rawOutputFrame);
+          })
+        : null;
+    let tasksFeedFrame: string | null = null;
+    let tasksRawOutputFrame: string | null = null;
+    let linkedFeedFrame: string | null = null;
+    let linkedRawOutputFrame: string | null = null;
+
+    for (const client of snapshot) {
+      if (client.res.writableEnded || client.source === "link") continue;
+      if (client.source === "tasks") {
+        tasksFeedFrame ??= `data: ${feedJson}\n\n`;
+        this.writeFrame(client, tasksFeedFrame);
+        if (rawOutputJson !== null) {
+          tasksRawOutputFrame ??= `data: ${rawOutputJson}\n\n`;
+          this.writeFrame(client, tasksRawOutputFrame);
         }
-      } catch (err) {
-        slog.warn("write failed", { clientId: client.id, err: String(err) });
-        this.remove(client.id, "write-failed");
+        continue;
+      }
+      const root = resolveRoot();
+      if (!root || client.tokenName !== root.remoteHost) continue;
+      linkedFeedFrame ??= `data: ${withRootField(feedJson, root.root)}\n\n`;
+      this.writeFrame(client, linkedFeedFrame);
+      if (rawOutputJson !== null) {
+        linkedRawOutputFrame ??= `data: ${withRootField(rawOutputJson, root.root)}\n\n`;
+        this.writeFrame(client, linkedRawOutputFrame);
       }
     }
   }
 
   /**
-   * Broadcast an event to connected SSE clients matching the event's task scope.
+   * Broadcast a local event to matching SSE clients.
    */
   broadcast(event: AgentEvent): void {
+    const snapshot = [...this.clients.values()];
+    if (snapshot.length === 0) return;
+
     const rawTaskId =
       event.type === "message_consumed"
         ? null
         : (event as Record<string, unknown>).taskId;
     const taskId = typeof rawTaskId === "string" ? rawTaskId : null;
-    const snapshot = [...this.clients.values()];
+
+    let linkedRootResolved = false;
+    let linkedRoot: LinkedTaskRoot | null = null;
+    const resolveRoot = (): LinkedTaskRoot | null => {
+      if (!linkedRootResolved) {
+        linkedRootResolved = true;
+        linkedRoot =
+          taskId !== null
+            ? (this.relationFacts?.resolveLinkedTaskRoot(taskId) ?? null)
+            : null;
+      }
+      return linkedRoot;
+    };
+
+    let dataJson: string | null = null;
+    let tasksFrame: string | null = null;
+    let linkedFrame: string | null = null;
+
     for (const client of snapshot) {
-      if (client.res.writableEnded) continue;
-      if (!this.matchesScope(client, taskId)) continue;
-      this.sendEvent(client, event);
+      if (client.res.writableEnded || client.source === "link") continue;
+      if (client.source === "tasks") {
+        dataJson ??= this.serializeLocalEvent(event);
+        tasksFrame ??= `data: ${dataJson}\n\n`;
+        this.writeFrame(client, tasksFrame);
+        continue;
+      }
+      const root = resolveRoot();
+      if (!root || client.tokenName !== root.remoteHost) continue;
+      dataJson ??= this.serializeLocalEvent(event);
+      linkedFrame ??= `data: ${withRootField(dataJson, root.root)}\n\n`;
+      this.writeFrame(client, linkedFrame);
     }
   }
 
   /**
-   * Relay a raw upstream SSE frame byte-identical to subscribers reached by
-   * `localParentTaskId` (unscoped subscribers, plus scoped subscribers whose
-   * scope contains `localParentTaskId`).
+   * Forward a remote task frame (with upstream `root` already stripped) through
+   * the same local filtering path, anchored at `localParentTaskId`. Never
+   * re-signs attachments, rewrites labels, or mutates `permission_request.rawInput`.
    */
-  relayRawFrame(rawFrame: string, localParentTaskId: string): void {
+  forwardRemoteFrame(
+    frame: Record<string, unknown>,
+    localParentTaskId: string,
+  ): void {
     const snapshot = [...this.clients.values()];
     if (snapshot.length === 0) return;
+
+    const allowLinked = frame.type !== "message_consumed";
+    let linkedRootResolved = false;
+    let linkedRoot: LinkedTaskRoot | null = null;
+    const resolveRoot = (): LinkedTaskRoot | null => {
+      if (!linkedRootResolved) {
+        linkedRootResolved = true;
+        linkedRoot = allowLinked
+          ? (this.relationFacts?.resolveLinkedTaskRoot(localParentTaskId) ??
+            null)
+          : null;
+      }
+      return linkedRoot;
+    };
+
+    let frameJson: string | null = null;
+    let tasksFrame: string | null = null;
+    let linkedFrame: string | null = null;
+
     for (const client of snapshot) {
-      if (client.res.writableEnded) continue;
-      if (!this.matchesScope(client, localParentTaskId)) continue;
-      try {
-        client.res.write(rawFrame);
-      } catch (err) {
-        slog.warn("write failed", { clientId: client.id, err: String(err) });
-        this.remove(client.id, "write-failed");
+      if (client.res.writableEnded || client.source === "link") continue;
+      if (client.source === "tasks") {
+        frameJson ??= JSON.stringify(frame);
+        tasksFrame ??= `data: ${frameJson}\n\n`;
+        this.writeFrame(client, tasksFrame);
+        continue;
+      }
+      const root = resolveRoot();
+      if (!root || client.tokenName !== root.remoteHost) continue;
+      frameJson ??= JSON.stringify(frame);
+      linkedFrame ??= `data: ${withRootField(frameJson, root.root)}\n\n`;
+      this.writeFrame(client, linkedFrame);
+    }
+  }
+
+  /**
+   * Emit `resync` for one or more local parent task IDs to both `tasks`
+   * subscribers (`{type:"resync", taskId}`) and matching `linked-tasks`
+   * subscribers (`{type:"resync", root}`), coalesced per mount point within
+   * this batch.
+   */
+  emitResync(taskIds: string | readonly string[]): void {
+    const uniqueTaskIds = new Set(
+      typeof taskIds === "string" ? [taskIds] : taskIds,
+    );
+    if (uniqueTaskIds.size === 0) return;
+    const snapshot = [...this.clients.values()];
+    if (snapshot.length === 0) return;
+
+    let tasksFrames: string[] | null = null;
+    let rootsByHost: Map<string, Set<string>> | null = null;
+
+    for (const client of snapshot) {
+      if (client.res.writableEnded || client.source === "link") continue;
+      if (client.source === "tasks") {
+        if (!tasksFrames) {
+          tasksFrames = [];
+          for (const taskId of uniqueTaskIds) {
+            tasksFrames.push(
+              `data: ${JSON.stringify({ type: "resync", taskId })}\n\n`,
+            );
+          }
+        }
+        for (const frame of tasksFrames) {
+          this.writeFrame(client, frame);
+        }
+        continue;
+      }
+      if (!client.tokenName) continue;
+      if (!rootsByHost) {
+        rootsByHost = new Map();
+        for (const taskId of uniqueTaskIds) {
+          const linked = this.relationFacts?.resolveLinkedTaskRoot(taskId);
+          if (!linked) continue;
+          let roots = rootsByHost.get(linked.remoteHost);
+          if (!roots) {
+            roots = new Set();
+            rootsByHost.set(linked.remoteHost, roots);
+          }
+          roots.add(linked.root);
+        }
+      }
+      const roots = rootsByHost.get(client.tokenName);
+      if (!roots) continue;
+      for (const root of roots) {
+        this.writeFrame(
+          client,
+          `data: ${JSON.stringify({ type: "resync", root })}\n\n`,
+        );
       }
     }
   }
 
   /**
-   * Disconnect subscribers whose stream receives frames from an edge attached
-   * to `localParentTaskId` (unscoped subscribers plus scoped subscribers whose
-   * scope contains `localParentTaskId`). Called when an upstream reconnects
-   * after a drop so affected clients run their normal snapshot + catch-up path.
+   * Emit `resync` to local `tasks` subscribers only (used when hub applies
+   * list-affecting link facts such as `child_title` or `child_left`).
    */
-  disconnectSubscribersForParent(
-    localParentTaskId: string,
-    reason = "upstream-connected",
-  ): number {
+  emitLocalResync(taskId: string): void {
     const snapshot = [...this.clients.values()];
-    let disconnected = 0;
+    if (snapshot.length === 0) return;
+    const frame = `data: ${JSON.stringify({ type: "resync", taskId })}\n\n`;
     for (const client of snapshot) {
-      if (client.res.writableEnded) continue;
-      if (!this.matchesScope(client, localParentTaskId)) continue;
-      disconnected += 1;
-      try {
-        client.res.end();
-      } catch {
-        /* already torn down */
-      }
-      this.remove(client.id, reason);
+      if (client.res.writableEnded || client.source !== "tasks") continue;
+      this.writeFrame(client, frame);
     }
-    return disconnected;
   }
 
   /** Get count of connected clients. */

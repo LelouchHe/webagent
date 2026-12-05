@@ -28,7 +28,7 @@
         "name": "X-WebAgent-Parents",
         "in": "header",
         "required": false,
-        "description": "Service-to-service scope naming a live task on the receiving instance whose local subtree is searched (REST addressing) or streamed (GET /api/v1/events/stream). Clients and browsers do not send this header; services set and replace it along direct child edges.",
+        "description": "Service-to-service scope naming a live task on the receiving instance whose local subtree is searched for REST addressing. Clients and browsers do not send this header; services set and replace it along direct child edges.",
         "schema": {
           "type": "string",
           "minLength": 1,
@@ -604,52 +604,6 @@
         }
       }
     },
-    "/api/v1/link/watch": {
-      "get": {
-        "operationId": "watchLinkOutbox",
-        "tags": ["sync"],
-        "parameters": [
-          {
-            "name": "after",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "minimum": 0
-            }
-          }
-        ],
-        "x-sse-events": {
-          "connected": {
-            "$ref": "./schemas/events.json#/$defs/SseHeartbeatFrame"
-          },
-          "entry": {
-            "$ref": "./schemas/link.json#/$defs/LinkOutboxEntry"
-          },
-          "heartbeat": {
-            "$ref": "./schemas/events.json#/$defs/SseHeartbeatFrame"
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Server-Sent Events stream of peer link outbox entries and heartbeats",
-            "content": {
-              "text/event-stream": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
-          }
-        }
-      }
-    },
     "/api/v1/link/entries": {
       "post": {
         "operationId": "pushLinkEntry",
@@ -829,134 +783,213 @@
         }
       }
     },
-    "/api/v1/sse-ticket": {
-      "post": {
-        "operationId": "mintSseTicket",
-        "tags": ["sync"],
-        "responses": {
-          "200": {
-            "description": "Short-lived SSE ticket",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "./schemas/system.json#/$defs/SseTicketResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/v1/events/stream": {
       "get": {
         "operationId": "streamEvents",
         "tags": ["sync"],
-        "security": [],
         "parameters": [
           {
-            "name": "ticket",
+            "name": "source",
             "in": "query",
             "required": true,
-            "description": "Single-use ticket minted by POST /api/v1/sse-ticket.",
+            "description": "Single required stream source: 'tasks' (all local task and instance frames for browsers), 'linked-tasks' (frames for task subtrees delegated by the authenticated peer, carrying an outer 'root' field, plus resync), or 'link' (durable peer link outbox entries replayed from 'after'). Repeated or unknown values return 400.",
             "schema": {
-              "type": "string"
+              "type": "string",
+              "enum": ["tasks", "linked-tasks", "link"]
             }
           },
           {
-            "$ref": "#/components/parameters/ParentsScope"
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "description": "Only valid when source=link (defaults to 0 when omitted). Passing 'after' with any other source, repeating it, or supplying a non-integer or negative value returns 400 before writing any SSE bytes.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
           }
         ],
         "x-sse-events": {
-          "heartbeat": {
-            "$ref": "./schemas/events.json#/$defs/SseHeartbeatFrame"
+          "x-root-envelope-note": "When source=linked-tasks, every task frame carries an additional top-level sibling string property 'root' naming the delegated subtree root on the sending instance; consumers strip 'root' before validating the frame against the strict task frame schema.",
+          "tasks": {
+            "heartbeat": {
+              "$ref": "./schemas/events.json#/$defs/SseHeartbeatFrame"
+            },
+            "message": [
+              {
+                "$ref": "./schemas/events.json#/$defs/EventFeedEntry"
+              },
+              {
+                "$ref": "./schemas/events.json#/$defs/SseConnectedFrame"
+              },
+              {
+                "$ref": "./schemas/events.json#/$defs/SseResyncFrame"
+              },
+              {
+                "$ref": "./schemas/events.json#/$defs/SseAgentConnectedFrame"
+              },
+              {
+                "$ref": "./schemas/events.json#/$defs/SseStatePatchFrame"
+              },
+              {
+                "$ref": "./schemas/events.json#/$defs/SseTaskCreatedFrame"
+              },
+              {
+                "$ref": "./schemas/events.json#/$defs/SseTaskDeletedFrame"
+              },
+              {
+                "$ref": "./schemas/events.json#/$defs/SseTaskTitleUpdatedFrame"
+              },
+              {
+                "$ref": "./schemas/events.json#/$defs/SseTaskExpiredFrame"
+              },
+              {
+                "$ref": "./schemas/events.json#/$defs/SseConfigOptionUpdateFrame"
+              },
+              {
+                "$ref": "./schemas/events.json#/$defs/SseConfigSetFrame"
+              },
+              {
+                "$ref": "./schemas/events.json#/$defs/SseAvailableCommandsUpdateFrame"
+              },
+              {
+                "$ref": "./schemas/events.json#/$defs/SseMessageChunkFrame"
+              },
+              {
+                "$ref": "./schemas/events.json#/$defs/SseThoughtChunkFrame"
+              },
+              {
+                "$ref": "./schemas/events.json#/$defs/SseToolCallRawOutputFrame"
+              },
+              {
+                "$ref": "./schemas/events.json#/$defs/SseCollaborationDeliveryFrame"
+              },
+              {
+                "$ref": "./schemas/events.json#/$defs/SseTaskRuntimeWarmedFrame"
+              },
+              {
+                "$ref": "./schemas/events.json#/$defs/SseBashOutputFrame"
+              },
+              {
+                "$ref": "./schemas/events.json#/$defs/SseBashDoneFrame"
+              },
+              {
+                "$ref": "./schemas/events.json#/$defs/SseAgentReloadingFrame"
+              },
+              {
+                "$ref": "./schemas/events.json#/$defs/SseAgentReloadingFailedFrame"
+              },
+              {
+                "$ref": "./schemas/events.json#/$defs/SseAgentDisconnectedFrame"
+              },
+              {
+                "$ref": "./schemas/events.json#/$defs/SseMessageCreatedFrame"
+              },
+              {
+                "$ref": "./schemas/events.json#/$defs/SseMessageConsumedFrame"
+              },
+              {
+                "$ref": "./schemas/events.json#/$defs/SseMessageAckedFrame"
+              },
+              {
+                "$ref": "./schemas/events.json#/$defs/SseInboxCountChangedFrame"
+              },
+              {
+                "$ref": "./schemas/events.json#/$defs/SseMessageFrame"
+              },
+              {
+                "$ref": "./schemas/events.json#/$defs/SseErrorFrame"
+              }
+            ]
           },
-          "message": [
-            {
-              "$ref": "./schemas/events.json#/$defs/EventFeedEntry"
+          "linked-tasks": {
+            "heartbeat": {
+              "$ref": "./schemas/events.json#/$defs/SseHeartbeatFrame"
             },
-            {
-              "$ref": "./schemas/events.json#/$defs/SseConnectedFrame"
+            "message": [
+              {
+                "$ref": "./schemas/events.json#/$defs/EventFeedEntry"
+              },
+              {
+                "$ref": "./schemas/events.json#/$defs/SseConnectedFrame"
+              },
+              {
+                "$ref": "./schemas/events.json#/$defs/SseResyncFrame"
+              },
+              {
+                "$ref": "./schemas/events.json#/$defs/SseStatePatchFrame"
+              },
+              {
+                "$ref": "./schemas/events.json#/$defs/SseTaskCreatedFrame"
+              },
+              {
+                "$ref": "./schemas/events.json#/$defs/SseTaskDeletedFrame"
+              },
+              {
+                "$ref": "./schemas/events.json#/$defs/SseTaskTitleUpdatedFrame"
+              },
+              {
+                "$ref": "./schemas/events.json#/$defs/SseTaskExpiredFrame"
+              },
+              {
+                "$ref": "./schemas/events.json#/$defs/SseConfigOptionUpdateFrame"
+              },
+              {
+                "$ref": "./schemas/events.json#/$defs/SseConfigSetFrame"
+              },
+              {
+                "$ref": "./schemas/events.json#/$defs/SseAvailableCommandsUpdateFrame"
+              },
+              {
+                "$ref": "./schemas/events.json#/$defs/SseMessageChunkFrame"
+              },
+              {
+                "$ref": "./schemas/events.json#/$defs/SseThoughtChunkFrame"
+              },
+              {
+                "$ref": "./schemas/events.json#/$defs/SseToolCallRawOutputFrame"
+              },
+              {
+                "$ref": "./schemas/events.json#/$defs/SseCollaborationDeliveryFrame"
+              },
+              {
+                "$ref": "./schemas/events.json#/$defs/SseTaskRuntimeWarmedFrame"
+              },
+              {
+                "$ref": "./schemas/events.json#/$defs/SseBashOutputFrame"
+              },
+              {
+                "$ref": "./schemas/events.json#/$defs/SseBashDoneFrame"
+              },
+              {
+                "$ref": "./schemas/events.json#/$defs/SseMessageCreatedFrame"
+              },
+              {
+                "$ref": "./schemas/events.json#/$defs/SseMessageAckedFrame"
+              },
+              {
+                "$ref": "./schemas/events.json#/$defs/SseMessageFrame"
+              },
+              {
+                "$ref": "./schemas/events.json#/$defs/SseErrorFrame"
+              }
+            ]
+          },
+          "link": {
+            "connected": {
+              "$ref": "./schemas/events.json#/$defs/SseHeartbeatFrame"
             },
-            {
-              "$ref": "./schemas/events.json#/$defs/SseAgentConnectedFrame"
+            "entry": {
+              "$ref": "./schemas/link.json#/$defs/LinkOutboxEntry"
             },
-            {
-              "$ref": "./schemas/events.json#/$defs/SseStatePatchFrame"
-            },
-            {
-              "$ref": "./schemas/events.json#/$defs/SseTaskCreatedFrame"
-            },
-            {
-              "$ref": "./schemas/events.json#/$defs/SseTaskDeletedFrame"
-            },
-            {
-              "$ref": "./schemas/events.json#/$defs/SseTaskTitleUpdatedFrame"
-            },
-            {
-              "$ref": "./schemas/events.json#/$defs/SseTaskExpiredFrame"
-            },
-            {
-              "$ref": "./schemas/events.json#/$defs/SseConfigOptionUpdateFrame"
-            },
-            {
-              "$ref": "./schemas/events.json#/$defs/SseConfigSetFrame"
-            },
-            {
-              "$ref": "./schemas/events.json#/$defs/SseAvailableCommandsUpdateFrame"
-            },
-            {
-              "$ref": "./schemas/events.json#/$defs/SseMessageChunkFrame"
-            },
-            {
-              "$ref": "./schemas/events.json#/$defs/SseThoughtChunkFrame"
-            },
-            {
-              "$ref": "./schemas/events.json#/$defs/SseToolCallRawOutputFrame"
-            },
-            {
-              "$ref": "./schemas/events.json#/$defs/SseCollaborationDeliveryFrame"
-            },
-            {
-              "$ref": "./schemas/events.json#/$defs/SseTaskRuntimeWarmedFrame"
-            },
-            {
-              "$ref": "./schemas/events.json#/$defs/SseBashOutputFrame"
-            },
-            {
-              "$ref": "./schemas/events.json#/$defs/SseBashDoneFrame"
-            },
-            {
-              "$ref": "./schemas/events.json#/$defs/SseAgentReloadingFrame"
-            },
-            {
-              "$ref": "./schemas/events.json#/$defs/SseAgentReloadingFailedFrame"
-            },
-            {
-              "$ref": "./schemas/events.json#/$defs/SseAgentDisconnectedFrame"
-            },
-            {
-              "$ref": "./schemas/events.json#/$defs/SseMessageCreatedFrame"
-            },
-            {
-              "$ref": "./schemas/events.json#/$defs/SseMessageConsumedFrame"
-            },
-            {
-              "$ref": "./schemas/events.json#/$defs/SseMessageAckedFrame"
-            },
-            {
-              "$ref": "./schemas/events.json#/$defs/SseInboxCountChangedFrame"
-            },
-            {
-              "$ref": "./schemas/events.json#/$defs/SseMessageFrame"
-            },
-            {
-              "$ref": "./schemas/events.json#/$defs/SseErrorFrame"
+            "heartbeat": {
+              "$ref": "./schemas/events.json#/$defs/SseHeartbeatFrame"
             }
-          ]
+          }
         },
         "responses": {
           "200": {
-            "description": "Server-Sent Events stream (unscoped global stream for browsers, or subtree-scoped task stream when X-WebAgent-Parents is set)",
+            "description": "Server-Sent Events stream for the requested source (tasks, linked-tasks, or link)",
             "content": {
               "text/event-stream": {
                 "schema": {
@@ -968,18 +1001,8 @@
           "400": {
             "$ref": "#/components/responses/BadRequest"
           },
-          "401": {
-            "description": "Invalid or expired ticket",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "./schemas/common.json#/$defs/ErrorResponse"
-                }
-              }
-            }
-          },
-          "404": {
-            "$ref": "#/components/responses/TaskNotRouted"
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
           }
         }
       }

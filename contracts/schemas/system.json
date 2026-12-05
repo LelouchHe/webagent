@@ -353,21 +353,6 @@
         }
       }
     },
-    "SseTicketResponse": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["ticket", "expiresIn"],
-      "properties": {
-        "ticket": {
-          "type": "string"
-        },
-        "expiresIn": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 9007199254740991
-        }
-      }
-    },
     "TokenSummary": {
       "type": "object",
       "additionalProperties": false,

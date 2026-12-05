@@ -29,12 +29,9 @@ import {
   LinkSyncHubPusher,
   LinkSyncOwner,
 } from "./host/index.ts";
-import { HostConnection, RemoteSseRelay } from "./host/index.ts";
+import { HostConnection, LinkedTasksStream } from "./host/index.ts";
 import { retryDelay } from "./host/index.ts";
-import {
-  SSE_HEARTBEAT_INTERVAL_MS,
-  STREAM_STALL_TIMEOUT_MS,
-} from "./shared/stream-supervisor.ts";
+import { STREAM_STALL_TIMEOUT_MS } from "./shared/stream-supervisor.ts";
 import { createDirectoryOps, createTaskOps } from "./commands/index.ts";
 import { createCoreServices } from "./core-services.ts";
 import { createRequestHandler } from "./http/index.ts";
@@ -42,7 +39,6 @@ import { withRequestErrorBoundary } from "./request-boundary.ts";
 import { handleAgentEvent } from "./event-handler.ts";
 import { PushService } from "./push-service.ts";
 import { SseManager } from "./sse-manager.ts";
-import { TicketStore } from "./sse-ticket.ts";
 import { randomBytes } from "node:crypto";
 import { ClientRegistry } from "./client-registry.ts";
 import { startMessageCleanup, type CleanupHandle } from "./message-cleanup.ts";
@@ -197,16 +193,13 @@ sseManager.onRemove((clientId) => {
 sseManager.startHeartbeat();
 
 const authStore = new AuthStore(pathJoin(config.data_dir, "auth.json"));
-const ticketStore = new TicketStore();
+const localSseFacts = createLocalSseFacts({ store });
+sseManager.setRelationFacts(localSseFacts);
 const linkSyncOwner = new LinkSyncOwner(store, {
   drainTask: (taskId) => {
     void tasks.drainCollaborationDeliveries(taskId);
   },
 });
-const linkHeartbeat = setInterval(() => {
-  linkSyncOwner.heartbeat();
-}, SSE_HEARTBEAT_INTERVAL_MS);
-linkHeartbeat.unref();
 const hostRegistry = new HostRegistry(config.hosts, {
   listLinks: () =>
     store.listRemoteChildren().map((link) => ({
@@ -261,16 +254,40 @@ const hostRegistry = new HostRegistry(config.hosts, {
         pushed: (position) => {
           pusher.handedOffPosition(position);
         },
+        resyncLocalTasks: (taskId) => {
+          sseManager.emitLocalResync(taskId);
+        },
+      },
+    });
+    const linkedTasksStream = new LinkedTasksStream({
+      host,
+      openStream: (signal) => connection.openLinkedTasksStream(signal),
+      onConnected: () => {
+        sseManager.emitResync(
+          localSseFacts
+            .listRemoteChildEdgesForHost(host)
+            .map((edge) => edge.localParentTaskId),
+        );
+      },
+      onResync: (root) => {
+        const localParent = localSseFacts.resolveRemoteChildParent(host, root);
+        if (localParent) sseManager.emitResync(localParent);
+      },
+      onFrame: (root, frame) => {
+        const localParent = localSseFacts.resolveRemoteChildParent(host, root);
+        if (localParent) sseManager.forwardRemoteFrame(frame, localParent);
       },
     });
     return {
       start: () => {
         consumer.start();
         pusher.start();
+        linkedTasksStream.start();
       },
       stop: () => {
         consumer.stop();
         pusher.stop();
+        linkedTasksStream.stop();
       },
       wakeOutbox: () => {
         pusher.wake();
@@ -290,26 +307,11 @@ store.onOutboxCommitted((entries) => {
 // In-memory image signing secret; regenerated on every restart so previously
 // leaked URLs become invalid the moment the server is bounced.
 const attachmentSecret = randomBytes(32);
-// SSE heartbeat re-checks token revocation; revoked → connection closed
-// within one heartbeat interval (≤15s).
+// SSE heartbeat re-checks token hash revocation for all sources; revoked →
+// connection closed within one heartbeat interval (≤15s).
 sseManager.setRevocationCheck(
-  (tokenName) => !authStore.hasTokenName(tokenName),
+  (tokenHash) => !authStore.hasTokenHash(tokenHash),
 );
-const localSseFacts = createLocalSseFacts({ store });
-sseManager.setScopeFacts(localSseFacts);
-const remoteSseRelay = new RemoteSseRelay({
-  openStream: (host, remoteTaskId, signal) =>
-    hostRegistry.openTaskEventStream(host, remoteTaskId, signal),
-  listEdges: () => localSseFacts.listRemoteChildEdges(),
-  onEdgesChanged: (observer) =>
-    localSseFacts.onRemoteChildEdgesCommitted(observer),
-  onReconnected: (edge) => {
-    sseManager.disconnectSubscribersForParent(edge.localParentTaskId);
-  },
-  onFrame: (edge, rawFrame) => {
-    sseManager.relayRawFrame(rawFrame, edge.localParentTaskId);
-  },
-});
 sseManager.setAttachmentSecret(attachmentSecret);
 sseManager.setLabelMapProvider((taskId) => tasks.getLabelMap(taskId));
 
@@ -402,7 +404,6 @@ const requestHandler = createRequestHandler({
   limits: config.limits,
   debugLevel: config.debug.level,
   authStore,
-  ticketStore,
   attachmentSecret,
   mcpEndpoint: createMcpEndpoint({
     capabilities,
@@ -475,8 +476,6 @@ function createAgentTransport(agentId: string): AgentBridge {
 async function shutdown() {
   console.log("\n[server] shutting down...");
   clearInterval(hourlyMaintenanceTimer);
-  clearInterval(linkHeartbeat);
-  remoteSseRelay.stop();
   hostRegistry.stopAll();
   sseManager.stopHeartbeat();
   messageCleanup.stop();
@@ -548,9 +547,6 @@ server.listen(config.port, config.host, () => {
     // condition, never a boot gate or a daemon restart.
     tasks.hydrate();
     hostRegistry.start();
-    if (Object.keys(config.hosts).length > 0) {
-      remoteSseRelay.start();
-    }
     console.log(
       `[agents] ${Object.keys(config.agents).join(", ")} start on demand`,
     );
