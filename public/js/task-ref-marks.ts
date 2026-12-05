@@ -62,21 +62,14 @@ const refs = new Map<HTMLElement, RegisteredRef>();
 
 /** Base ids and titles from the last applied task list; null until one arrives. */
 let listSnapshot: Map<string, string | null> | null = null;
-/** Monotonic sequence for live event overlays so a resync snapshot drops older overlays. */
-let overlaySeq = 0;
 /** Tasks this connection saw created, with the title the event carried. */
-const createdTitles = new Map<string, { title: string | null; seq: number }>();
+const createdTitles = new Map<string, string | null>();
 /** Titles this connection saw renamed; newer than any list read. */
-const titleUpdates = new Map<string, { title: string; seq: number }>();
+const titleUpdates = new Map<string, string>();
 /** Tasks this connection saw deleted; sticky, because ids are never reused. */
 const deletedIds = new Set<string>();
 /** Derived `live` table; null while no list has been applied. */
 let live: Map<string, string | null> | null = null;
-
-/** Current live-overlay watermark, captured before a resync baseline read starts. */
-export function currentTaskRefOverlaySeq(): number {
-  return overlaySeq;
-}
 
 function rebuildLive(): void {
   if (listSnapshot === null) {
@@ -84,14 +77,14 @@ function rebuildLive(): void {
     return;
   }
   const next = new Map(listSnapshot);
-  for (const [id, entry] of createdTitles) {
+  for (const [id, title] of createdTitles) {
     // A create event proves the id exists. It only speaks for the title when
     // it carried one; otherwise a title from the list stands.
-    if (entry.title !== null) next.set(id, entry.title);
+    if (title !== null) next.set(id, title);
     else if (!next.has(id)) next.set(id, null);
   }
-  for (const [id, entry] of titleUpdates) {
-    if (next.has(id)) next.set(id, entry.title);
+  for (const [id, title] of titleUpdates) {
+    if (next.has(id)) next.set(id, title);
   }
   for (const id of deletedIds) next.delete(id);
   live = next;
@@ -277,7 +270,9 @@ interface RefState {
 
 function deriveState(ref: RegisteredRef): RefState {
   if (live === null) return { state: "unknown", currentTitle: null };
-  if (!live.has(ref.taskId)) return { state: "exited", currentTitle: null };
+  if (!live.has(ref.taskId)) {
+    return { state: "exited", currentTitle: null };
+  }
   const currentTitle = live.get(ref.taskId) ?? null;
   // A listed task without a title cannot prove the recorded name is current,
   // so it is left alone instead of being called renamed.
@@ -360,26 +355,9 @@ export function registerTaskRefRow(
  */
 export function applyTaskListSnapshot(
   tasks: Iterable<{ id: string; title: string | null }>,
-  opts?: {
-    pruneOverlaysUpToSeq?: number;
-    preserveOverlayIds?: ReadonlySet<string>;
-  },
 ): void {
   const next = new Map<string, string | null>();
   for (const task of tasks) next.set(task.id, task.title ?? null);
-  if (opts?.pruneOverlaysUpToSeq !== undefined) {
-    const cutoff = opts.pruneOverlaysUpToSeq;
-    for (const [id, entry] of createdTitles) {
-      if (entry.seq <= cutoff && !opts.preserveOverlayIds?.has(id)) {
-        createdTitles.delete(id);
-      }
-    }
-    for (const [id, entry] of titleUpdates) {
-      if (entry.seq <= cutoff && !opts.preserveOverlayIds?.has(id)) {
-        titleUpdates.delete(id);
-      }
-    }
-  }
   listSnapshot = next;
   rebuildLive();
   refreshTaskRefMarks();
@@ -390,7 +368,7 @@ export function noteTaskCreated(
   taskId: string,
   title: string | null = null,
 ): void {
-  createdTitles.set(taskId, { title, seq: ++overlaySeq });
+  createdTitles.set(taskId, title);
   rebuildLive();
   // A base that predates the create may have marked the reference exited;
   // the event proves it exists again.
@@ -399,7 +377,7 @@ export function noteTaskCreated(
 
 /** A task was renamed while this connection was open. */
 export function noteTaskTitleUpdated(taskId: string, title: string): void {
-  titleUpdates.set(taskId, { title, seq: ++overlaySeq });
+  titleUpdates.set(taskId, title);
   rebuildLive();
   refreshTaskRefMarks();
 }
@@ -442,7 +420,6 @@ export function noteTaskDeleted(taskId: string): void {
  */
 export function resetTaskRefMarks(): void {
   listSnapshot = null;
-  overlaySeq = 0;
   createdTitles.clear();
   titleUpdates.clear();
   deletedIds.clear();

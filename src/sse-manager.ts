@@ -243,106 +243,79 @@ export class SseManager {
     }
   }
 
+  private broadcastTaskFrames(
+    taskId: string | null,
+    encode: () => readonly string[],
+    allowLinked: boolean = true,
+  ): void {
+    const snapshot = [...this.clients.values()];
+    if (snapshot.length === 0) return;
+
+    let rootResolved = false;
+    let root: LinkedTaskRoot | null = null;
+    const resolveRoot = (): LinkedTaskRoot | null => {
+      if (!rootResolved) {
+        rootResolved = true;
+        root =
+          allowLinked && taskId !== null
+            ? (this.relationFacts?.resolveLinkedTaskRoot(taskId) ?? null)
+            : null;
+      }
+      return root;
+    };
+
+    let encoded: readonly string[] | null = null;
+    const frames = (): readonly string[] => (encoded ??= encode());
+    const linkedFrames = new Map<string, readonly string[]>();
+    for (const client of snapshot) {
+      if (client.res.writableEnded || client.source === "link") continue;
+      if (client.source === "tasks") {
+        for (const data of frames())
+          this.writeFrame(client, `data: ${data}\n\n`);
+        continue;
+      }
+      const linkedRoot = resolveRoot();
+      if (!linkedRoot || client.tokenName !== linkedRoot.remoteHost) continue;
+      const withRoots =
+        linkedFrames.get(linkedRoot.root) ??
+        frames().map((data) => withRootField(data, linkedRoot.root));
+      linkedFrames.set(linkedRoot.root, withRoots);
+      for (const data of withRoots)
+        this.writeFrame(client, `data: ${data}\n\n`);
+    }
+  }
+
   /**
    * Broadcast a committed persisted event feed entry to matching SSE clients.
    */
   broadcastFeedEntry(entry: EventFeedEntry): void {
     const stagedRawOutput = this.takeStagedToolRawOutput(entry);
-    const snapshot = [...this.clients.values()];
-    if (snapshot.length === 0) return;
-
-    let linkedRootResolved = false;
-    let linkedRoot: LinkedTaskRoot | null = null;
-    const resolveRoot = (): LinkedTaskRoot | null => {
-      if (!linkedRootResolved) {
-        linkedRootResolved = true;
-        linkedRoot =
-          this.relationFacts?.resolveLinkedTaskRoot(entry.feed) ?? null;
-      }
-      return linkedRoot;
-    };
-
-    const feedJson = JSON.stringify(entry);
-    const rawOutputJson =
-      stagedRawOutput !== null
-        ? JSON.stringify({
+    this.broadcastTaskFrames(entry.feed, () => {
+      const frames = [JSON.stringify(entry)];
+      if (stagedRawOutput !== null) {
+        frames.push(
+          JSON.stringify({
             type: "tool_call_raw_output",
             taskId: entry.feed,
             id: stagedRawOutput.id,
             rawOutput: stagedRawOutput.rawOutput,
-          })
-        : null;
-    let tasksFeedFrame: string | null = null;
-    let tasksRawOutputFrame: string | null = null;
-    let linkedFeedFrame: string | null = null;
-    let linkedRawOutputFrame: string | null = null;
-
-    for (const client of snapshot) {
-      if (client.res.writableEnded || client.source === "link") continue;
-      if (client.source === "tasks") {
-        tasksFeedFrame ??= `data: ${feedJson}\n\n`;
-        this.writeFrame(client, tasksFeedFrame);
-        if (rawOutputJson !== null) {
-          tasksRawOutputFrame ??= `data: ${rawOutputJson}\n\n`;
-          this.writeFrame(client, tasksRawOutputFrame);
-        }
-        continue;
+          }),
+        );
       }
-      const root = resolveRoot();
-      if (!root || client.tokenName !== root.remoteHost) continue;
-      linkedFeedFrame ??= `data: ${withRootField(feedJson, root.root)}\n\n`;
-      this.writeFrame(client, linkedFeedFrame);
-      if (rawOutputJson !== null) {
-        linkedRawOutputFrame ??= `data: ${withRootField(rawOutputJson, root.root)}\n\n`;
-        this.writeFrame(client, linkedRawOutputFrame);
-      }
-    }
+      return frames;
+    });
   }
 
   /**
    * Broadcast a local event to matching SSE clients.
    */
   broadcast(event: AgentEvent): void {
-    const snapshot = [...this.clients.values()];
-    if (snapshot.length === 0) return;
-
     const rawTaskId =
       event.type === "message_consumed"
         ? null
         : (event as Record<string, unknown>).taskId;
     const taskId = typeof rawTaskId === "string" ? rawTaskId : null;
-
-    let linkedRootResolved = false;
-    let linkedRoot: LinkedTaskRoot | null = null;
-    const resolveRoot = (): LinkedTaskRoot | null => {
-      if (!linkedRootResolved) {
-        linkedRootResolved = true;
-        linkedRoot =
-          taskId !== null
-            ? (this.relationFacts?.resolveLinkedTaskRoot(taskId) ?? null)
-            : null;
-      }
-      return linkedRoot;
-    };
-
-    let dataJson: string | null = null;
-    let tasksFrame: string | null = null;
-    let linkedFrame: string | null = null;
-
-    for (const client of snapshot) {
-      if (client.res.writableEnded || client.source === "link") continue;
-      if (client.source === "tasks") {
-        dataJson ??= this.serializeLocalEvent(event);
-        tasksFrame ??= `data: ${dataJson}\n\n`;
-        this.writeFrame(client, tasksFrame);
-        continue;
-      }
-      const root = resolveRoot();
-      if (!root || client.tokenName !== root.remoteHost) continue;
-      dataJson ??= this.serializeLocalEvent(event);
-      linkedFrame ??= `data: ${withRootField(dataJson, root.root)}\n\n`;
-      this.writeFrame(client, linkedFrame);
-    }
+    this.broadcastTaskFrames(taskId, () => [this.serializeLocalEvent(event)]);
   }
 
   /**
@@ -354,41 +327,11 @@ export class SseManager {
     frame: Record<string, unknown>,
     localParentTaskId: string,
   ): void {
-    const snapshot = [...this.clients.values()];
-    if (snapshot.length === 0) return;
-
-    const allowLinked = frame.type !== "message_consumed";
-    let linkedRootResolved = false;
-    let linkedRoot: LinkedTaskRoot | null = null;
-    const resolveRoot = (): LinkedTaskRoot | null => {
-      if (!linkedRootResolved) {
-        linkedRootResolved = true;
-        linkedRoot = allowLinked
-          ? (this.relationFacts?.resolveLinkedTaskRoot(localParentTaskId) ??
-            null)
-          : null;
-      }
-      return linkedRoot;
-    };
-
-    let frameJson: string | null = null;
-    let tasksFrame: string | null = null;
-    let linkedFrame: string | null = null;
-
-    for (const client of snapshot) {
-      if (client.res.writableEnded || client.source === "link") continue;
-      if (client.source === "tasks") {
-        frameJson ??= JSON.stringify(frame);
-        tasksFrame ??= `data: ${frameJson}\n\n`;
-        this.writeFrame(client, tasksFrame);
-        continue;
-      }
-      const root = resolveRoot();
-      if (!root || client.tokenName !== root.remoteHost) continue;
-      frameJson ??= JSON.stringify(frame);
-      linkedFrame ??= `data: ${withRootField(frameJson, root.root)}\n\n`;
-      this.writeFrame(client, linkedFrame);
-    }
+    this.broadcastTaskFrames(
+      localParentTaskId,
+      () => [JSON.stringify(frame)],
+      frame.type !== "message_consumed",
+    );
   }
 
   /**

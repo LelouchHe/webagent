@@ -66,12 +66,6 @@ Signal `connected()` when the watch is ready and `activity()` for data or
 heartbeats. `catchUpOnConnect: true` runs catch-up on each successful connection.
 Ephemeral events use `applyEphemeral()` and never advance `applied`. Protocol
 errors stop the affected feed supervisor; temporary failures can be retried.
-Call `resync()` when a higher-level signal says the feed's continuity was lost.
-It differs from `catchUp()`: if a catch-up is already running, `resync()` queues
-one follow-up whose target frontier is acquired after the signal. Multiple
-signals coalesce onto that one follow-up. This covers the signal with a read
-that starts after it without allowing overlapping catch-up work.
-
 The browser's `public/js/sync-hub.ts` owns the connection in a SharedWorker
 or an in-tab fallback. The active task's consumer in `public/js/connection.ts`
 uses `liveness: "external"`: it still recovers gaps and rejects stale work,
@@ -84,7 +78,7 @@ but leaves handshake and stall timers to the hub.
   and returns the unread `Response` or propagates the transport error. It
   does not add credentials, start timers, classify responses, or retry.
 - **Read an open SSE response: `readSseFrames`.** Supply the response body and
-  abort signal. It yields the event, ID, data, and raw frame across UTF-8 and
+  abort signal. It yields the event, ID, and data across UTF-8 and
   line boundaries, and releases the reader on abort or exit. It makes no
   request and does not own handshake, heartbeat policy, or reconnect. Use the
   request's signal for both opening and reading the stream.

@@ -27,11 +27,7 @@
 import type { TaskSummary } from "../../src/types.ts";
 import * as api from "./api.ts";
 import { HTTP_STATUS } from "../../src/http-status.ts";
-import {
-  applyTaskListSnapshot,
-  currentTaskRefOverlaySeq,
-  resetTaskRefMarks,
-} from "./task-ref-marks.ts";
+import { applyTaskListSnapshot, resetTaskRefMarks } from "./task-ref-marks.ts";
 import type { LiveSource, LiveState } from "./live-source.ts";
 
 /** The confirmed parent of a task, with its binding and relative host when known. */
@@ -145,9 +141,6 @@ export function beginTaskTopologyGeneration(): void {
   viewedTaskArchived = false;
   parentRef = null;
   pending = null;
-  resyncInflight = null;
-  resyncQueued = null;
-  pendingResyncListPrune = null;
   // The shared list is also the base for "which referenced tasks still
   // exist"; a new connection re-learns it and may have missed events.
   resetTaskRefMarks();
@@ -176,6 +169,7 @@ export function setCurrentTask(taskId: string | null, hint?: ParentHint): void {
     if (hint !== undefined && taskId !== null) applyParentHint(taskId, hint);
     return;
   }
+
   viewedTaskId = taskId;
   viewedTaskArchived = false;
   if (taskId === null) {
@@ -195,6 +189,37 @@ export function setCurrentTask(taskId: string | null, hint?: ParentHint): void {
   parentRef = { taskId, status: "unknown" };
   notifyChange();
   void resolveParentFromTaskDetail(generation, taskId);
+}
+
+export async function rehydrateViewedTask(
+  taskId: string,
+  isCurrent: () => boolean,
+): Promise<void> {
+  const requestGeneration = generation;
+  if (viewedTaskId !== taskId) {
+    viewedTaskId = taskId;
+    viewedTaskArchived = false;
+    parentRef = { taskId, status: "unknown" };
+    notifyChange();
+  }
+  const refFence = parentRef;
+  try {
+    const task = await api.getTask(taskId);
+    if (
+      requestGeneration !== generation ||
+      !isCurrent() ||
+      parentRef !== refFence
+    ) {
+      return;
+    }
+    setCurrentTask(taskId, {
+      parentId: task.parentId,
+      agentId: task.parentAgentId,
+    });
+    setViewedTaskArchived(taskId, task.archived);
+  } catch {
+    // Reconnect recovery remains usable when optional topology detail fails.
+  }
 }
 
 /**
@@ -495,7 +520,7 @@ async function resolveParentFromDetail(
  * read from a dead stream out, and the sequence guard keeps a read issued
  * before the stream registered from overwriting the baseline taken after it.
  */
-function startTaskListRequest(opts?: { pruneOverlaysUpToSeq?: number }): {
+function startTaskListRequest(): {
   generation: number;
   promise: Promise<TaskTreeData>;
 } {
@@ -519,26 +544,7 @@ function startTaskListRequest(opts?: { pruneOverlaysUpToSeq?: number }): {
     ) {
       listAppliedSeq = seq;
       listLoaded = true;
-      const pendingPrune =
-        pendingResyncListPrune?.generation === requestGeneration &&
-        seq >= pendingResyncListPrune.minRequestSeq
-          ? pendingResyncListPrune
-          : null;
-      const pruneOverlaysUpToSeq =
-        opts?.pruneOverlaysUpToSeq !== undefined
-          ? Math.max(opts.pruneOverlaysUpToSeq, pendingPrune?.overlaySeq ?? 0)
-          : pendingPrune?.overlaySeq;
-      const refreshedTasks = [...tasks, ...remote];
-      applyTaskListSnapshot(refreshedTasks, {
-        ...(pruneOverlaysUpToSeq !== undefined ? { pruneOverlaysUpToSeq } : {}),
-        ...(viewedTaskId !== null &&
-        !refreshedTasks.some((task) => task.id === viewedTaskId)
-          ? { preserveOverlayIds: new Set([viewedTaskId]) }
-          : {}),
-      });
-      if (pendingPrune === pendingResyncListPrune) {
-        pendingResyncListPrune = null;
-      }
+      applyTaskListSnapshot([...tasks, ...remote]);
       notifyChange();
     }
     // Display watchers last, so a repaint can never stand between a read and
@@ -659,10 +665,8 @@ export async function loadCurrentTreeTaskList(): Promise<TaskSummary[]> {
  * only whether the result becomes the baseline depends on the request order
  * guards above.
  */
-async function readBaseline(opts?: {
-  pruneOverlaysUpToSeq?: number;
-}): Promise<TaskSummary[]> {
-  const request = startTaskListRequest(opts);
+async function readBaseline(): Promise<TaskSummary[]> {
+  const request = startTaskListRequest();
   pending = request;
   try {
     return (await request.promise).tasks;
@@ -681,60 +685,9 @@ async function readBaseline(opts?: {
  * the sequence this read is about to take, so only reads issued at or after
  * registration can apply.
  */
-let resyncInflight: Promise<void> | null = null;
-let resyncQueued: Promise<void> | null = null;
-let pendingResyncListPrune: {
-  generation: number;
-  minRequestSeq: number;
-  overlaySeq: number;
-} | null = null;
-
-export function refreshTaskListBaseline(opts?: {
-  pruneOverlaysUpToSeq?: number;
-}): Promise<TaskSummary[]> {
+export function refreshTaskListBaseline(): Promise<TaskSummary[]> {
   listRequiredSeq = listRequestSeq + 1;
-  return readBaseline(opts);
-}
-
-/**
- * Serialized resync coverage for the task list: guarantees a baseline read
- * started strictly AFTER this call without running overlapping resync reads.
- */
-export function resyncTaskListBaseline(): Promise<void> {
-  const requestGeneration = generation;
-  const runOnce = (): Promise<void> => {
-    if (requestGeneration !== generation) return Promise.resolve();
-    const pruneOverlaysUpToSeq = currentTaskRefOverlaySeq();
-    pendingResyncListPrune = {
-      generation,
-      minRequestSeq: listRequestSeq + 1,
-      overlaySeq: pruneOverlaysUpToSeq,
-    };
-    return refreshTaskListBaseline({ pruneOverlaysUpToSeq })
-      .then(() => undefined)
-      .catch(() => undefined);
-  };
-  if (!resyncInflight) {
-    const p = runOnce().finally(() => {
-      if (resyncInflight === p) resyncInflight = null;
-    });
-    resyncInflight = p;
-    return p;
-  }
-  if (resyncQueued) return resyncQueued;
-  const queued = resyncInflight
-    .then(() => {
-      if (requestGeneration !== generation) return;
-      if (resyncQueued === queued) resyncQueued = null;
-      resyncInflight = queued;
-      return runOnce();
-    })
-    .finally(() => {
-      if (resyncInflight === queued) resyncInflight = null;
-      if (resyncQueued === queued) resyncQueued = null;
-    });
-  resyncQueued = queued;
-  return queued;
+  return readBaseline();
 }
 
 /**
@@ -763,9 +716,6 @@ export function resetTaskTopologyForTest(): void {
   viewedTaskArchived = false;
   parentRef = null;
   pending = null;
-  resyncInflight = null;
-  resyncQueued = null;
-  pendingResyncListPrune = null;
   listRequestSeq = 0;
   listAppliedSeq = 0;
   listRequiredSeq = 0;
