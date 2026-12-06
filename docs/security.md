@@ -219,8 +219,9 @@ edges, and anonymous signed-content routing has no global hop/count cache.
 Consequently, a miss may reveal that a task edge or neighbor was checked,
 configured, reachable, or timed out. A valid signature still returns only the
 bound owner's bytes. A `401` is produced only after the request reached the
-attachment/file resource handler and failed `sig`/`exp` verification; it
-contains JSON and no protected bytes.
+attachment/file resource handler: either `sig`/`exp` verification fails, or a
+valid signature is followed by canonical-path rejection (for example, a
+symlink retarget). It contains JSON and no protected bytes.
 
 The relay distinguishes resource capability failures from peer authentication:
 a `401` carrying a Bearer `WWW-Authenticate` challenge remains a peer

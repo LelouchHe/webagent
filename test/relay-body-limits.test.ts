@@ -19,6 +19,7 @@ function asObj(value: unknown): Record<string, unknown> {
 function chunkedRequest(opts: {
   origin: string;
   path: string;
+  method?: string;
   token: string;
   opId?: string;
   contentType?: string;
@@ -36,7 +37,7 @@ function chunkedRequest(opts: {
     const req = httpRequest(
       new URL(opts.path, opts.origin),
       {
-        method: "POST",
+        method: opts.method ?? "POST",
         headers: {
           Authorization: `Bearer ${opts.token}`,
           ...(opts.opId ? { "X-Client-Op-Id": opts.opId } : {}),
@@ -83,6 +84,7 @@ function chunkedRequest(opts: {
 async function rawChunkedWithoutEof(opts: {
   origin: string;
   path: string;
+  method?: string;
   token: string;
   opId?: string;
   contentType?: string;
@@ -138,7 +140,7 @@ async function rawChunkedWithoutEof(opts: {
   });
   socket.write(
     [
-      `POST ${opts.path} HTTP/1.1`,
+      `${opts.method ?? "POST"} ${opts.path} HTTP/1.1`,
       `Host: ${url.host}`,
       `Authorization: Bearer ${opts.token}`,
       ...(opts.opId ? [`X-Client-Op-Id: ${opts.opId}`] : []),
@@ -281,6 +283,7 @@ describe("bounded routed request bodies", () => {
       const routedOpTooLarge = await rawChunkedWithoutEof({
         origin: hub.origin,
         path: `/api/v1/tasks/${taskId}/title`,
+        method: "PUT",
         token: hub.userToken,
         opId: `op-too-large-${randomUUID()}`,
         contentType: "application/json",
@@ -294,6 +297,7 @@ describe("bounded routed request bodies", () => {
       const directTooLarge = await rawChunkedWithoutEof({
         origin: owner.origin,
         path: `/api/v1/tasks/${taskId}/title`,
+        method: "PUT",
         token: owner.userToken,
         opId: `op-direct-too-large-${randomUUID()}`,
         contentType: "application/json",
@@ -304,6 +308,16 @@ describe("bounded routed request bodies", () => {
         ownerRequests.filter((url) => url.includes("/title")).length,
         1,
       );
+
+      const boundaryAtLimit = await chunkedRequest({
+        origin: hub.origin,
+        path: `/api/v1/tasks/${taskId}/title`,
+        method: "PUT",
+        token: hub.userToken,
+        contentType: "application/json",
+        body: Buffer.alloc(RELAY_TEST_BODY_LIMIT),
+      });
+      assert.equal(boundaryAtLimit.status, 400);
 
       const ownerLimit = multipartFile("image/png", Buffer.alloc(2048));
       const ownerLimitResponse = await chunkedRequest({

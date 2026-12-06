@@ -106,7 +106,7 @@
         }
       },
       "BadGateway": {
-        "description": "Upstream host unreachable, rejected credentials, or a terminal response_too_large from a file relay",
+        "description": "Upstream host unreachable, rejected credentials, or a terminal response_too_large from the bounded relay",
         "content": {
           "application/json": {
             "schema": {
@@ -161,6 +161,16 @@
       },
       "FilePermissionDenied": {
         "description": "Filesystem permission denied on the target path",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "./schemas/common.json#/$defs/ErrorResponse"
+            }
+          }
+        }
+      },
+      "RelayRequestTooLarge": {
+        "description": "The request body read by the bounded routing relay exceeded 64 MiB",
         "content": {
           "application/json": {
             "schema": {
@@ -458,14 +468,7 @@
             "description": "Task has no binding or its agent is already reloading"
           },
           "413": {
-            "description": "Routed reload request body exceeded the fixed relay limit",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "./schemas/common.json#/$defs/ErrorResponse"
-                }
-              }
-            }
+            "$ref": "#/components/responses/RelayRequestTooLarge"
           },
           "503": {
             "description": "Task manager or the bound agent is unavailable",
@@ -1261,7 +1264,7 @@
             }
           },
           "502": {
-            "description": "Upstream routing gateway failure (host_error / upstream_unauthorized) or remote create placement rejected, unknown, or partial_success",
+            "description": "Upstream routing gateway failure (host_error / upstream_unauthorized) or remote create placement rejected, unknown, or partial_success; includes terminal relay response_too_large",
             "content": {
               "application/json": {
                 "schema": {
@@ -1282,6 +1285,9 @@
           },
           "504": {
             "$ref": "#/components/responses/GatewayTimeout"
+          },
+          "413": {
+            "$ref": "#/components/responses/RelayRequestTooLarge"
           }
         }
       }
@@ -1400,7 +1406,7 @@
             }
           },
           "502": {
-            "description": "Upstream routing gateway failure (host_error / upstream_unauthorized) or remote cascade delete outcome unknown",
+            "description": "Upstream routing gateway failure (host_error / upstream_unauthorized) or remote cascade delete outcome unknown; includes terminal relay response_too_large",
             "content": {
               "application/json": {
                 "schema": {
@@ -1418,6 +1424,9 @@
           },
           "504": {
             "$ref": "#/components/responses/GatewayTimeout"
+          },
+          "413": {
+            "$ref": "#/components/responses/RelayRequestTooLarge"
           }
         }
       }
@@ -1656,6 +1665,9 @@
           },
           "504": {
             "$ref": "#/components/responses/GatewayTimeout"
+          },
+          "413": {
+            "$ref": "#/components/responses/RelayRequestTooLarge"
           }
         }
       }
@@ -1718,6 +1730,9 @@
           },
           "504": {
             "$ref": "#/components/responses/GatewayTimeout"
+          },
+          "413": {
+            "$ref": "#/components/responses/RelayRequestTooLarge"
           }
         }
       }
@@ -1761,6 +1776,9 @@
           },
           "504": {
             "$ref": "#/components/responses/GatewayTimeout"
+          },
+          "413": {
+            "$ref": "#/components/responses/RelayRequestTooLarge"
           }
         }
       }
@@ -1822,6 +1840,9 @@
           },
           "504": {
             "$ref": "#/components/responses/GatewayTimeout"
+          },
+          "413": {
+            "$ref": "#/components/responses/RelayRequestTooLarge"
           }
         }
       }
@@ -1866,6 +1887,9 @@
                 }
               }
             }
+          },
+          "413": {
+            "$ref": "#/components/responses/RelayRequestTooLarge"
           },
           "404": {
             "$ref": "#/components/responses/TaskNotRouted"
@@ -1937,6 +1961,9 @@
           },
           "504": {
             "$ref": "#/components/responses/GatewayTimeout"
+          },
+          "413": {
+            "$ref": "#/components/responses/RelayRequestTooLarge"
           }
         }
       }
@@ -1990,6 +2017,9 @@
           },
           "504": {
             "$ref": "#/components/responses/GatewayTimeout"
+          },
+          "413": {
+            "$ref": "#/components/responses/RelayRequestTooLarge"
           }
         }
       }
@@ -2033,6 +2063,9 @@
           },
           "504": {
             "$ref": "#/components/responses/GatewayTimeout"
+          },
+          "413": {
+            "$ref": "#/components/responses/RelayRequestTooLarge"
           }
         }
       }
@@ -2086,6 +2119,9 @@
           },
           "504": {
             "$ref": "#/components/responses/GatewayTimeout"
+          },
+          "413": {
+            "$ref": "#/components/responses/RelayRequestTooLarge"
           }
         }
       }
@@ -2159,6 +2195,9 @@
           },
           "504": {
             "$ref": "#/components/responses/GatewayTimeout"
+          },
+          "413": {
+            "$ref": "#/components/responses/RelayRequestTooLarge"
           }
         }
       }
@@ -2274,6 +2313,9 @@
           },
           "504": {
             "$ref": "#/components/responses/GatewayTimeout"
+          },
+          "413": {
+            "$ref": "#/components/responses/RelayRequestTooLarge"
           }
         }
       }
@@ -2381,6 +2423,9 @@
           },
           "504": {
             "$ref": "#/components/responses/GatewayTimeout"
+          },
+          "413": {
+            "$ref": "#/components/responses/RelayRequestTooLarge"
           }
         }
       }
@@ -2434,14 +2479,7 @@
             "$ref": "#/components/responses/TaskNotRouted"
           },
           "413": {
-            "description": "Relay request body exceeded its fixed byte limit",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "./schemas/common.json#/$defs/ErrorResponse"
-                }
-              }
-            }
+            "$ref": "#/components/responses/RelayRequestTooLarge"
           },
           "502": {
             "$ref": "#/components/responses/BadGateway"
@@ -2694,7 +2732,7 @@
             }
           },
           "401": {
-            "description": "Signed URL is invalid or expired"
+            "description": "Signed URL is invalid or expired, or the signed canonical path no longer resolves to itself"
           },
           "404": {
             "$ref": "#/components/responses/FileOrRouteNotFound"

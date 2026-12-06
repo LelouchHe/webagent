@@ -84,11 +84,13 @@ spot gaps, and decide what still needs to be added without reading every spec.
     `413 Connection: close`; the owner sees zero attachment/title requests.
     A direct request proves the local read cap, legal multipart passes, and
     abort happens only after the entry observes a body chunk. The 64 MiB test
-    value is independent of the implementation constant.
+    value is independent of the implementation constant; exactly 64 MiB reaches
+    the owner handler and returns JSON validation `400`, not relay `413`.
   - three-instance signed file flow: the same encoded hub/r1/r2 path proves real
     metadata → signed content for `?at=&host=` and pure `?host=`, invalid and
-    expired signatures, a genuine wrong peer Bearer token, and all security
-    headers. A bad candidate precedes the real 64 MiB+ terminal
+    expired signatures generated with the corresponding owner's secret, a
+    genuine wrong peer Bearer token, distinct per-instance secrets, outbound
+    hop addresses, and all security headers. A bad candidate precedes the real 64 MiB+ terminal
     `502 response_too_large`; headers with an unfinished body become
     `504 host_error`.
   - browser file viewer captures the Task address for list/info/content,
@@ -1947,7 +1949,9 @@ spot gaps, and decide what still needs to be added without reading every spec.
     busy phase (a `^C` flash caught by a DOM observer, not a poll) and exactly
     one observer completion line; a real browser slash-command initiator also
     emits exactly one success. Frontend unit coverage separately forces both
-    HTTP-first and event-first ordering through the same `handleEvent` path.
+    HTTP-first and event-first ordering through the same `handleEvent` path,
+    plus a later same-task/same-agent reload after reconnect invalidated the
+    older pending record.
   - the reloaded task is usable afterwards, with its history intact
 
 - `multi-agent-task.spec.ts` (suite server, two configured agents)

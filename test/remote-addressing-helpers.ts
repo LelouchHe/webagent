@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdtempSync, mkdirSync, rmSync } from "node:fs";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
@@ -112,6 +112,7 @@ export interface AddressingNode {
   counters: NodeCounters;
   outbound: RecordedOutboundRequest[];
   pendingPermissions: Map<string, { requestId: string; toolName: string }>;
+  attachmentSecret: Buffer;
   setFetchInterceptor(fn: FetchInterceptor | undefined): void;
   setRequestInterceptor(
     fn:
@@ -289,6 +290,9 @@ export async function createAddressingNode(
     reloads: {},
   };
   const outbound: RecordedOutboundRequest[] = [];
+  const attachmentSecret = createHash("sha256")
+    .update(`attachment:${options.name}`)
+    .digest();
   const pendingPermissions = new Map<
     string,
     { requestId: string; toolName: string }
@@ -618,7 +622,7 @@ export async function createAddressingNode(
       publicDir: join(dir, "public"),
       dataDir: dir,
       limits: { bash_output: 1024, image_upload: 1024 },
-      attachmentSecret: Buffer.alloc(32, 7),
+      attachmentSecret,
       authStore,
       mcpEndpoint,
       linkSyncOwner,
@@ -702,6 +706,7 @@ export async function createAddressingNode(
     counters,
     outbound,
     pendingPermissions,
+    attachmentSecret,
     setFetchInterceptor(fn) {
       fetchInterceptor = fn;
     },
@@ -778,7 +783,7 @@ export async function createAddressingNode(
         publicDir: join(dir, "public"),
         dataDir: dir,
         limits: { bash_output: 1024, image_upload: 1024 },
-        attachmentSecret: Buffer.alloc(32, 7),
+        attachmentSecret,
         authStore,
         mcpEndpoint,
         linkSyncOwner,

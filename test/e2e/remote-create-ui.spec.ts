@@ -147,12 +147,16 @@ test("contract-15: cross-host /new, +, /clear, completion, validation, status ba
     // served each read and each preflight.
     const fileListUrls: string[] = [];
     const fileInfoUrls: string[] = [];
+    const fileContentUrls: string[] = [];
     page.on("request", (req) => {
       if (req.url().includes("/api/v1/files/list")) {
         fileListUrls.push(req.url());
       }
       if (req.url().includes("/api/v1/files/info")) {
         fileInfoUrls.push(req.url());
+      }
+      if (req.url().includes("/api/v1/files/content")) {
+        fileContentUrls.push(req.url());
       }
     });
 
@@ -277,6 +281,28 @@ test("contract-15: cross-host /new, +, /clear, completion, validation, status ba
     await page.locator("#input").fill("");
 
     await submitCommand(page, `/view ${sameFileName}`);
+    await expect
+      .poll(() =>
+        fileInfoUrls.some((url) => {
+          const params = new URL(url).searchParams;
+          return (
+            params.get("at") === r1Id &&
+            params.get("path") === join(peerCwd, sameFileName)
+          );
+        }),
+      )
+      .toBe(true);
+    await expect
+      .poll(() =>
+        fileContentUrls.some((url) => {
+          const params = new URL(url).searchParams;
+          return (
+            params.get("at") === r1Id &&
+            params.get("path") === join(peerCwd, sameFileName)
+          );
+        }),
+      )
+      .toBe(true);
     await expect(page.locator("#file-viewer")).toBeVisible();
     await expect(page.locator("#file-viewer-content")).toContainText(
       "peer owner file bytes",

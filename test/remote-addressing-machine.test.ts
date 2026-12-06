@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { chmodSync, mkdirSync, truncateSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "node:test";
+import { signAttachmentUrl } from "../src/auth.ts";
 const RELAY_TEST_BODY_LIMIT = 64 * 1024 * 1024;
 import {
   apiRequest,
@@ -54,7 +55,14 @@ async function createRemoteChild(
   return id as string;
 }
 
+function assertDistinctSecrets(nodes: readonly AddressingNode[]): void {
+  const secrets = nodes.map((node) => node.attachmentSecret.toString("hex"));
+  assert.equal(new Set(secrets).size, secrets.length);
+}
+
 describe("two-stage machine addressing (?at=&host=)", () => {
+  // The test intentionally covers the whole three-instance routing matrix.
+  // eslint-disable-next-line complexity
   it("routes all five endpoints across local, 1-hop R1, 2-hop R2, host-only, and real R1->hub round-trip", async () => {
     const r2 = await createAddressingNode({
       name: "r2",
@@ -80,6 +88,7 @@ describe("two-stage machine addressing (?at=&host=)", () => {
 
     const nodes: AddressingNode[] = [hub, r1, r2];
     try {
+      assertDistinctSecrets(nodes);
       // Distinct directories and hidden files per node so hitting the wrong node fails
       const hubDir = join(hub.dir, "hub-only");
       const r1Dir = join(r1.dir, "r1-only");
@@ -322,27 +331,68 @@ describe("two-stage machine addressing (?at=&host=)", () => {
       assert.equal(JSON.parse(invalidText).error, "Unauthorized");
       assert.equal(invalidText.includes("r2 owner bytes"), false);
       const expiredContent = new URL(`${hub.origin}${addressedContentUrl}`);
-      expiredContent.searchParams.set("exp", "0");
+      const signedPathAndQuery = new URL(signedPath, r2.origin);
+      const expiredSignature = new URLSearchParams(
+        signAttachmentUrl(
+          `${signedPathAndQuery.pathname}?path=${encodeURIComponent(
+            signedPathAndQuery.searchParams.get("path")!,
+          )}`,
+          r2.attachmentSecret,
+          -60,
+        ),
+      );
+      for (const [key, value] of expiredSignature) {
+        expiredContent.searchParams.set(key, value);
+      }
       const expired = await fetch(expiredContent);
       assert.equal(expired.status, 401);
 
+      const externallySigned = new URL(`${hub.origin}${addressedContentUrl}`);
+      const validSignature = new URLSearchParams(
+        signAttachmentUrl(
+          `${signedPathAndQuery.pathname}?path=${encodeURIComponent(
+            signedPathAndQuery.searchParams.get("path")!,
+          )}`,
+          r2.attachmentSecret,
+          60,
+        ),
+      );
+      for (const [key, value] of validSignature) {
+        externallySigned.searchParams.set(key, value);
+      }
+      const externallySignedResponse = await fetch(externallySigned);
+      assert.equal(externallySignedResponse.status, 200);
+      assert.equal(await externallySignedResponse.text(), "r2 owner bytes");
+
+      hub.outbound.length = 0;
+      r1.outbound.length = 0;
       const atHostInfo = await fetchJsonWithHeaders(
         hub.origin,
         `/api/v1/files/info?path=${encodeURIComponent(join(r2Dir, encodedName))}&at=${encodeURIComponent(r1TaskId)}&host=peer-r2`,
         hub.userToken,
       );
       assert.equal(atHostInfo.status, 200);
+      assert.equal(hub.outbound.length, 1);
+      assert.equal(hub.outbound[0]?.toHost, "peer-r1");
+      assert.equal(hub.outbound[0]?.parentsScope, r1TaskId);
+      assert.equal(r1.outbound.length, 1);
+      assert.equal(r1.outbound[0]?.toHost, "peer-r2");
+      assert.equal(r1.outbound[0]?.parentsScope, null);
       const atHostContent = await fetch(
         `${hub.origin}${String(asObj(atHostInfo.body).contentUrl)}&at=${encodeURIComponent(r1TaskId)}&host=peer-r2`,
       );
       assert.equal(await atHostContent.text(), "r2 owner bytes");
 
+      r1.outbound.length = 0;
       const hostOnlyInfo = await fetchJsonWithHeaders(
         r1.origin,
         `/api/v1/files/info?path=${encodeURIComponent(join(r2Dir, encodedName))}&host=peer-r2`,
         r1.userToken,
       );
       assert.equal(hostOnlyInfo.status, 200);
+      assert.equal(r1.outbound.length, 1);
+      assert.equal(r1.outbound[0]?.toHost, "peer-r2");
+      assert.equal(r1.outbound[0]?.parentsScope, null);
       const hostOnlyContent = await fetch(
         `${r1.origin}${String(asObj(hostOnlyInfo.body).contentUrl)}&host=peer-r2`,
       );
@@ -381,7 +431,6 @@ describe("two-stage machine addressing (?at=&host=)", () => {
         hub.userToken,
       );
       assert.equal(largeInfo.status, 200);
-      assert.equal(hub.outbound.length >= 2, true);
       hub.outbound.length = 0;
       let earlierCandidateFailed = false;
       hub.setFetchInterceptor(async (input, init, next) => {
