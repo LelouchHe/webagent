@@ -24,14 +24,18 @@ test.describe("image lightbox", () => {
 
   test("clicking an image opens the lightbox overlay", async ({ page }) => {
     const chatImage = page.locator(".msg.user .user-image");
+    // The persisted echo can replace the optimistic data URL after a click.
+    // Compare the lightbox against the attachment source that was clicked.
+    await expect(chatImage).toHaveAttribute(
+      "src",
+      /\/api\/v1\/tasks\/[^/]+\/attachments\/[^/?]+\?[^"]*sig=/,
+    );
+    const src = await chatImage.evaluate((el: HTMLImageElement) => el.src);
     await chatImage.click();
 
     const overlay = page.locator("#lightbox-overlay");
     await expect(overlay).toBeVisible();
-    await expect(overlay.locator("img")).toHaveAttribute(
-      "src",
-      await chatImage.evaluate((el: HTMLImageElement) => el.src),
-    );
+    await expect(overlay.locator("img")).toHaveAttribute("src", src);
   });
 
   test("clicking the backdrop closes the lightbox", async ({ page }) => {
