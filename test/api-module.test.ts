@@ -438,7 +438,7 @@ describe("api module", () => {
     };
     assert.deepEqual(await api.listTasks(), tasks);
     assert.equal(fetchCalls[0].url, "/api/v1/tasks");
-    assert.equal(fetchCalls[0].init?.method, undefined); // GET
+    assert.equal(fetchCalls[0].init?.method, "GET");
   });
 
   it("gets backend config including Root identity", async () => {

@@ -37,6 +37,7 @@ import {
 import { isLocalCommand } from "./input-command.ts";
 import { executeTaskCommand, isTaskCommand } from "./task-command.ts";
 import { HTTP_STATUS } from "../../src/http-status.ts";
+import { browserHttp } from "./auth-fetch.ts";
 
 function isConnected(): boolean {
   return state.clientId !== null;
@@ -188,8 +189,8 @@ function sendMessage() {
       attachments.map((att) => {
         const fd = new FormData();
         fd.append("file", att.file, att.name);
-        // eslint-disable-next-line no-restricted-globals -- multipart attachment upload (close: contract-12 byte channel)
-        return fetch(`/api/v1/tasks/${state.taskId}/attachments`, {
+        return browserHttp({
+          url: `/api/v1/tasks/${state.taskId}/attachments`,
           method: "POST",
           body: fd,
         })

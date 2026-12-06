@@ -225,9 +225,8 @@ Runtime behavior notes now live with the part they describe: execution (handshak
   `http`/`https` and `undici` imports are not covered. Enforced across production
   TypeScript (`src/`, `public/js/`) by ESLint's built-in
   `no-restricted-globals` and `no-restricted-properties` rules in
-  `eslint.config.js`, with remaining SSE and browser call sites pinned by
-  line-level `eslint-disable-next-line` ratchets recording reason and closing
-  condition.
+  `eslint.config.js`. No line-level exemptions remain: browser requests use
+  `browserHttp` or `sendSyncHttp`, and streams use `readSseFrames`.
 
 ## ACP config choices and model identity
 

@@ -7,6 +7,7 @@ import { dom } from "./state.ts";
 import { updateMarkdownStream } from "./markdown-stream.ts";
 import { enhanceCodeBlocks, highlightCodeElement } from "./highlight.ts";
 import { MAX_TEXT_PREVIEW_BYTES } from "../../src/shared/file-viewer-limits.ts";
+import { browserHttp } from "./auth-fetch.ts";
 
 let openGeneration = 0;
 
@@ -167,8 +168,7 @@ function isPreviewable(info: api.FileInfo, mime: string): boolean {
 
 async function fetchText(contentUrl: string): Promise<Response> {
   return api.withTimeout((signal) =>
-    // eslint-disable-next-line no-restricted-globals -- signed file content fetch (close: contract-12 byte channel)
-    fetch(contentUrl, signal ? { signal } : undefined),
+    browserHttp({ url: contentUrl, method: "GET", signal }),
   );
 }
 

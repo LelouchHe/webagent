@@ -182,7 +182,7 @@ configuration. The tool contracts are in [Task MCP Control Plane](../task-mcp.md
 
 `src/server.ts` is the only place that assembles the server. It loads the
 configuration, constructs the Store, TaskManager, AgentRegistry, SseManager,
-PushService, ClientRegistry, AuthStore, TicketStore, and HostRegistry, wires the
+PushService, ClientRegistry, AuthStore, and HostRegistry, wires the
 broadcast callbacks, builds the routed `TaskHost` (`createTaskHost` over
 `createLocalTaskHost` and `HostRegistry`) and the sole `TaskOps` instance via
 `createTaskOps(host)` (`src/commands/index.ts`), builds the routed

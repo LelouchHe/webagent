@@ -9,9 +9,6 @@ if (!localStorage.getItem(TOKEN_STORAGE_KEY)) {
   throw new Error("redirecting to /login");
 }
 
-import { installAuthFetch } from "./auth-fetch.ts";
-installAuthFetch();
-
 import "./render.ts"; // theme, click-to-collapse listeners
 import "./commands.ts"; // slash menu listeners
 import "./attachments.ts"; // attach/paste listeners

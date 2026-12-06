@@ -239,16 +239,6 @@ export class SyncHub {
     this.ports.clear();
   }
 
-  private doFetch(
-    input: RequestInfo | URL,
-    init?: RequestInit,
-  ): Promise<Response> {
-    return this.fetchImpl
-      ? this.fetchImpl(input, init)
-      : // eslint-disable-next-line no-restricted-properties -- visibility POST transport (close: 14b)
-        globalThis.fetch(input, init);
-  }
-
   private handleHello(
     entry: PortState,
     msg: Extract<TabToHubMessage, { type: "hello" }>,
@@ -708,13 +698,14 @@ export class SyncHub {
       "X-Visibility-Rev": String(rev),
     };
     if (token) headers.Authorization = `Bearer ${token}`;
-    void this.doFetch(
-      `/api/v1/clients/${encodeURIComponent(clientId)}/visibility`,
+    void sendSyncHttp(
       {
+        url: `/api/v1/clients/${encodeURIComponent(clientId)}/visibility`,
         method: "POST",
         headers,
         body: JSON.stringify({ taskIds: [...taskIds] }),
       },
+      this.fetchImpl ? { fetch: this.fetchImpl } : undefined,
     )
       .then((res) => {
         if (res.status === HTTP_STATUS.UNAUTHORIZED) {

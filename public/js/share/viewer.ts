@@ -30,6 +30,7 @@ import type {
 } from "../../../src/contracts/index.ts";
 import type { ToolContentItem } from "../../../src/types.ts";
 import { HTTP_STATUS } from "../../../src/http-status.ts";
+import { sendSyncHttp } from "../../../src/shared/sync/index.ts";
 
 type SharePayload = PublicSharedEventsResponse;
 
@@ -163,14 +164,11 @@ async function main(): Promise<void> {
 
   let payload: SharePayload;
   try {
-    // eslint-disable-next-line no-restricted-globals -- public share viewer without bearer token (close: browser anonymous transport migration)
-    const res = await fetch(
-      `/api/v1/shared/${encodeURIComponent(token)}/events`,
-      {
-        headers: { Accept: "application/json" },
-        credentials: "omit",
-      },
-    );
+    const res = await sendSyncHttp({
+      url: `/api/v1/shared/${encodeURIComponent(token)}/events`,
+      method: "GET",
+      headers: { Accept: "application/json" },
+    });
     if (res.status === HTTP_STATUS.GONE) {
       document.body.innerHTML = // xss-ok: static literal, no user input
         "<div class='share-gone'>此链接已撤销或过期。</div>";
