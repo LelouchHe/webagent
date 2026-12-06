@@ -136,11 +136,6 @@ export type HostStatusListResponse = z.infer<
   typeof HostStatusListResponseSchema
 >;
 
-export const ReloadAgentRequestSchema = z.object({
-  taskId: z.string().optional(),
-});
-export type ReloadAgentRequest = z.infer<typeof ReloadAgentRequestSchema>;
-
 export const VisibilityRequestSchema = z.object({
   taskIds: z.array(z.string().min(1)),
 });

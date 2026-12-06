@@ -330,15 +330,6 @@
         "$ref": "#/$defs/HostStatusEntry"
       }
     },
-    "ReloadAgentRequest": {
-      "type": "object",
-      "additionalProperties": true,
-      "properties": {
-        "taskId": {
-          "type": "string"
-        }
-      }
-    },
     "VisibilityRequest": {
       "type": "object",
       "additionalProperties": true,

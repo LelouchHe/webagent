@@ -1,6 +1,6 @@
 # Test Scenarios
 
-Last updated: 2026-11-30
+Last updated: 2026-12-06
 
 This file is a scenario-level map of the current automated test suite.
 It is intentionally higher-level than raw test names so we can review coverage,
@@ -26,7 +26,8 @@ spot gaps, and decide what still needs to be added without reading every spec.
   - Local file viewer (arbitrary paths, signed bytes, slash picker, responsive viewer)
   - cross-instance Task lifecycle over ordinary `api` credentials, explicit
     parent/cancel/delete classification, deferred ACP, durable links, and
-    same-name credential rotation
+    same-name credential rotation, plus owner-routed reload/archive/attachment/file
+    parity
 
 ### Multi-host collaboration
 
@@ -37,7 +38,7 @@ spot gaps, and decide what still needs to be added without reading every spec.
 - `test/sync-http.test.ts` (single HTTP request primitive `shared/sync/http`, dead user-remote cancel unreachability proof, credential/deadline/signal ownership, non-2xx unread stream behavior, outbox body timeout, and exact wire bytes)
   - unreachability proof: hub REST `POST /api/v1/tasks/:id/cancel` for live remote children, soft-deleted-parent children, and missing tasks is handled by `taskRouter` without entering hub `TaskHost.cancel`, while local cancel and owner agent-actor audit remain intact
   - `sendSyncHttp` primitive contract: single raw attempt, fixed `redirect: "error"`, exact `AbortSignal`, unread `Response`, no WebAgent headers, no retry, GET/HEAD body omission
-  - REST forwarding (`executeForwardHttpAttempt`): direct signal propagation for disconnect and 30s hop timer into `fetch` and response body read with/without `X-Client-Op-Id`, exact raw byte passthrough + default `Content-Type`, and end-to-end `Cache-Control: no-store` preservation on `GET /api/v1/files/info|list?host=`
+  - REST forwarding (`executeForwardHttpAttempt`): direct signal propagation for disconnect and 30s hop timer into `fetch` and response body read with/without `X-Client-Op-Id`, exact raw byte passthrough + default `Content-Type`; all five safe response headers survive, Bearer challenge 401 is classified separately from signed-resource 401, and `response_too_large` remains terminal after an earlier bad candidate
   - link outbox read & push: feed-signal-only credential resolution before independent 8s outbox read timer covering both fetch and body read (stalled 200 body fails as `invalid_response` at 8s), non-2xx (`401`/`403`) `unauthorized` without consuming response stream, push attempt-signal forwarding + non-JSON body → `null`, and exact wire bytes
   - `HostConnection` commands (`create`, `cancel`, `delete`, `status`, `events`, `listAgents`, `getAgent`, `probeAgent`): up-front single credential resolution and token reuse across retries, hardcoded `8s`/`40s` directory deadlines, `401` → `host_unauthorized`, and exact wire bytes / headers / `X-Client-Op-Id` reuse
 - `test/eslint-boundaries.test.ts` (includes `no-restricted-globals` and `no-restricted-properties` fixtures for direct network primitives across Node, browser, and Worker: positive/negative checks, same-file line-level ratchet adjacency, and coexistence with existing `no-restricted-syntax` and `no-restricted-imports` rules)
@@ -62,18 +63,26 @@ spot gaps, and decide what still needs to be added without reading every spec.
   - `X-WebAgent-Parents` scope narrowing before local hit and direct-child fast
     path, strict `400 invalid_parents_scope` on empty/whitespace/comma/duplicate
     headers, and immediate `404` on missing or tombstoned scope root
-  - deferred remote commands (`DELETE`, `archive`, `unarchive`, `prompt` with
-    schema-valid attachment references) and two-endpoint
-    `POST /tasks/:id/messages` never fan out: the routing layer rejects with
-    `409 remote_unsupported` without forwarding only on scoped local hits or
-    direct remote children (even when offline), and everything else falls
-    through to the local handler (preserving local message replay after target
-    deletion with an unrelated remote child present, and returning the local
-    handler's `404` for deeper remote descendants) — all with zero task/edge/ops
-    writes on remote sides while local-parent cascade delete stays intact
-    (including stale cascade DELETE and explicit MCP `/status`/`/cancel` scoped
-    with `X-WebAgent-Parents: <targetId>` making zero fan-out calls to an
-    offline unrelated child branch)
+  - task-bound command parity: remote reload, archive/unarchive (including an
+    archived deep Task remaining addressable by its original parent fact),
+    attachment-bearing prompt, and collaboration messages all route by the
+    source Task and execute through the owner's local handler. Collaboration
+    proves adjacent `202`, same-key replay, non-adjacent `403`, and absent target
+    terminal `404`; stale cascade DELETE and explicit MCP `/status`/`/cancel`
+    still avoid unrelated branches
+  - external archive account boundary: an open parent account and an inbound
+    queued agent delivery are cut in one transaction, produce one failed edge
+    receipt plus one `child_left accountOpen=false`, close the in-memory
+    account after commit, and leave unrelated processing untouched
+  - bounded routed uploads: a real chunked request with no `Content-Length`
+    receives a complete `413 Connection: close` before the owner is contacted;
+    the local op-replay read is capped too, legal multipart still passes, and
+    an actively aborted client closes without owner work
+  - three-instance signed file flow: `?at=&host=` and pure `?host=` route real
+    metadata, `contentUrl` bytes, invalid signatures, all security headers, and
+    an over-64-MiB download (`502 response_too_large`) across A → B → C
+  - browser file viewer captures the Task address for list/info/content and
+    partitions candidate cache keys by Task, including an encoded path
   - ops seam & idempotency: routing before `ops` claim, zero hub `ops` rows on
     forwarded writes, raw body Buffer and raw URL preservation (`409 op_conflict`
     on JSON whitespace or trailing-slash diffs), pre-routing replay of completed

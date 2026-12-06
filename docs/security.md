@@ -207,6 +207,23 @@ and therefore cannot mint arbitrary file URLs.
 A stolen signed URL is usable only for its single bound path and at most one
 hour (or until the next server restart).
 
+Cross-host byte routes keep the owner as the signing authority. A caller adds
+`at=<taskId>` (and optional `host=<neighbor>`) only as routing metadata; every
+forwarder preserves the original path, `sig`, and `exp`, and the owner validates
+the original capability without re-signing. Each hop queries only its own
+direct candidate edges, and anonymous signed-content routing has no global
+hop/count cache. Consequently, a miss may reveal that a task edge or neighbor
+was checked, configured, reachable, or timed out. A valid signature still
+returns only the bound owner's bytes; an invalid or expired signature returns a
+`401` JSON body without any protected file bytes.
+
+The relay distinguishes resource capability failures from peer authentication:
+a `401` carrying a Bearer `WWW-Authenticate` challenge remains a peer
+credential failure (`502 upstream_unauthorized`); a signature `401` is passed
+through. Request and response bodies read by a routing hop are bounded at
+64 MiB, and oversized responses terminate as `502 response_too_large` without
+forwarding partial bytes or the owner's content headers.
+
 ## Content Security Policy
 
 Every HTML entrypoint response carries a strict CSP:

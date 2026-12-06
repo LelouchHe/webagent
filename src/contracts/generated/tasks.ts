@@ -198,14 +198,6 @@ export const TaskNotRoutedErrorSchema = z.strictObject({
 });
 export type TaskNotRoutedError = z.infer<typeof TaskNotRoutedErrorSchema>;
 
-export const RemoteUnsupportedErrorSchema = z.strictObject({
-  error: z.string(),
-  code: z.literal("remote_unsupported"),
-});
-export type RemoteUnsupportedError = z.infer<
-  typeof RemoteUnsupportedErrorSchema
->;
-
 export const RoutingGatewayErrorSchema = z.strictObject({
   error: z.string(),
   code: z.enum(["host_error", "upstream_unauthorized"]),
@@ -312,6 +304,9 @@ export const UnarchiveTaskResponseSchema = z.strictObject({
   taskId: z.string(),
   parentId: z.string().nullable(),
   parentPath: z.string().nullable(),
+  originalParentRemote: z
+    .strictObject({ remoteHost: z.string(), remoteTaskId: z.string() })
+    .optional(),
 });
 export type UnarchiveTaskResponse = z.infer<typeof UnarchiveTaskResponseSchema>;
 

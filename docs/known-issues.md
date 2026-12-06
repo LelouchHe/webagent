@@ -232,28 +232,10 @@ time. An entry without a "closing condition" is a wish, not an issue.
 - **Cold-opening a remote task while its owner is offline falls into the
   existing fallback.** Reopen the task after its owner returns. *Closing:*
   accepted offline boundary; no hub-side task snapshot cache planned.
-- **Deferred remote commands and two-endpoint messages only reject on explicit
-  routing reasons (and non-TaskHost routes remain local).** Deferred single-task
-  commands (`archive`, `unarchive`, `DELETE`, `prompt` with attachment
-  references) and two-endpoint `POST /api/v1/tasks/:id/messages` never fan out:
-  the routing layer returns `409 remote_unsupported` without forwarding only
-  when scoped and hitting locally or when the target (either end for messages)
-  is a direct remote child (including when that owner is offline). Everything
-  else falls through to the local handler, so a remote descendant deeper than a
-  direct child addressed directly on the hub returns the local handler's `404`
-  instead of `409 remote_unsupported` (preserving local idempotent replay and
-  preventing stale cascade deletes from triggering global searches). Attachment
-  uploads/downloads (`404`/`401`) and share links (`404`) are deferred out of
-  the MVP task core. *Closing:* implement the contract-12 follow-up slices.
-- **Two browser actions on a remote task silently act on the hub instead of
-  failing.** The file viewer request carries only a path, so opening a path
-  from a remote task's output reads that path on the hub's local filesystem.
-  Opening the Inbox while viewing a remote task uses the current task as the
-  inheritance source; the hub cannot resolve it, so it creates a hub-local task
-  with default settings and consumes the message there. Neither returns an
-  error. *Closing:* the contract-12 file viewer slice (signed `taskId` context
-  routed to the owner) and inbox inheritance slice; scheduled after the first
-  multi-host release.
+- **Opening Inbox while viewing a remote task uses hub-local defaults.**
+  Consumption still happens on the Inbox owner's instance, but inherited
+  configuration is not read from the remote viewed Task. *Closing:* define how
+  a remote source contributes inherited config without moving Inbox ownership.
 - **Self-pointing `[hosts.<name>]` aliases are a configuration error.** Because
   a service has no global instance identity, configuring a host alias that
   points back to the same service causes `host: "<self>"` create placement to
@@ -330,12 +312,28 @@ time. An entry without a "closing condition" is a wish, not an issue.
   continuation); a concurrent binding replacement queued in that window
   linearizes after them (baseline linearized it before). *Closing:* an observed
   wrong caller-side record or delivery attempt traced to this window.
-- **Cross-host user `@` messages and remote archive/unarchive stay deferred.**
-  `POST /api/v1/tasks/:id/archive`, `POST /api/v1/tasks/:id/unarchive`, and
-  cross-instance `POST /api/v1/tasks/:id/messages` still return
-  `409 remote_unsupported`. *Closing:* contract-13e (remote archive/unarchive)
-  and contract-14 (sender-actor field on link messages and deterministic source
-  replay).
+- **Cross-host user `@` delivery is deferred.** User messages are still routed
+  by their source Task, but `link` entries carry no user actor, and forwarding
+  after the owner commits would not preserve the original REST caller's
+  idempotency scope. *Closing:* add actor plus persisted-outbox migration, an
+  explicit forwarded idempotency contract, and deterministic account-exit
+  semantics.
+- **Relay bodies are buffered instead of streamed.** Routed requests and
+  responses stop at 64 MiB. Uploading or downloading a larger file through a
+  hub returns `413 request_too_large` or `502 response_too_large`; the owner
+  can still serve the file directly. *Closing:* real use needs a larger remote
+  transfer, then implement byte streaming with the full connection, cancel,
+  timeout, auth, accounting, and header lifecycle.
+- **A hub retry cannot replay an archive already committed on the owner.**
+  The `child_left` fact removes the hub's only addressed edge, so a same-`opId`
+  retry can return `404 task_not_routed` rather than the stored owner result.
+  *Closing:* add a tombstone route only if real retries require replay after
+  the address is gone.
+- **Three-hop `child_left` reaches only the direct parent instance.** A
+  grandparent learns through later task-list topology or reconnect behavior,
+  not through immediate intermediate fan-out. *Closing:* if direct-parent-only
+  delivery leaves a real UI gap, define one post-commit relation propagation
+  over the existing relay.
 - **Rename-before-edge window on remote children.** An owner-side rename of a
   newly created remote child that happens before the hub has recorded its
   `remote_tasks` child edge produces a `child_title` fact that the hub ignores
