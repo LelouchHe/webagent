@@ -6813,7 +6813,7 @@ describe("events", () => {
       assert.equal(state.busy, false);
     });
 
-    it("agent_reloading_failed shows error and clears busy", () => {
+    it("agent_reloading_failed clears busy without a result line", () => {
       state.taskId = "s1";
       state.agentReloading = true;
       state.agentReloadingAgentId = "test-agent";
@@ -6827,7 +6827,10 @@ describe("events", () => {
 
       assert.equal(state.busy, false);
       const msgs = [...dom.messages.children].map((el: any) => el.textContent);
-      assert.ok(msgs.some((m) => m.includes("broken binary")));
+      assert.equal(
+        msgs.some((m) => m.includes("broken binary")),
+        false,
+      );
     });
   });
 });

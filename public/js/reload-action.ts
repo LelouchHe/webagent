@@ -4,13 +4,16 @@ import { state } from "./state.ts";
 
 export function reloadCurrentAgent(): void {
   addSystem("Reloading agent…");
-  const taskId = state.taskId ?? undefined;
+  const requestedTaskId = state.taskId;
+  const taskId = requestedTaskId ?? undefined;
   api
     .reloadAgent(taskId)
     .then(() => {
+      if (state.taskId !== requestedTaskId) return;
       addSystem("Agent reloaded.");
     })
     .catch((err) => {
+      if (state.taskId !== requestedTaskId) return;
       addSystem(
         `err: ${err instanceof Error ? err.message : "Failed to reload agent"}`,
       );

@@ -2599,7 +2599,6 @@ export function handleEvent(
         state.agentReloadingAgentId = null;
         setBusy(false);
       }
-      addSystem(`err: Agent reload failed: ${msg.error}`);
       break;
 
     case "error":

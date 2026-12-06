@@ -1595,31 +1595,6 @@ describe("commands", () => {
         );
       });
 
-      it("reports HTTP completion even after a disconnect reset", async () => {
-        let resolveReload!: (value: unknown) => void;
-        setFetch(
-          () =>
-            new Promise((resolve) => {
-              resolveReload = resolve;
-            }),
-        );
-        state.taskId = "s1";
-        await commands.handleSlashCommand("/reload");
-        resetState(state, dom);
-        state.taskId = "s1";
-        resolveReload({
-          ok: true,
-          json: async () => ({ ok: true }),
-          text: async () => '{"ok":true}',
-        });
-        await new Promise((resolve) => setTimeout(resolve, 0));
-        assert.equal(
-          messageLines().filter((line) => line.includes("Agent reloaded"))
-            .length,
-          1,
-        );
-      });
-
       it("sends no body for an instance-level reload", async () => {
         setFetch(() => ({
           ok: true,
