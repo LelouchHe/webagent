@@ -526,16 +526,33 @@ async function loadBaseNeighborhood(
 
 type ReadDetail = (id: string) => Promise<TaskDetail>;
 
+async function hydrateTaskNode(
+  node: TaskNode,
+  map: Map<string, TaskNode>,
+  readDetail: ReadDetail,
+): Promise<void> {
+  if (!node.childrenUnknown) return;
+  const detail = await readDetail(node.id);
+  if (!isTaskDetailShape(detail) || detail.id !== node.id) {
+    throw new Error(`Invalid task detail for ${node.id}`);
+  }
+  node.workflowStatus = detail.workflowStatus;
+  node.childrenUnknown = false;
+  for (const child of detail.children) {
+    if (node.children.some((item) => item.id === child.id)) continue;
+    const entry = map.get(child.id) ?? nodeFromDetailChild(child, node.id);
+    entry.parentId = node.id;
+    map.set(entry.id, entry);
+    node.children.push(entry);
+  }
+}
+
 async function extendTaskPath(
   base: TaskNeighborhood,
   path: TaskPath,
   readDetail: ReadDetail,
-  publish?: (value: TaskNeighborhood, pendingDirectory?: boolean) => void,
 ): Promise<TaskNeighborhood> {
-  if (![...base.map.values()].some((node) => node.childrenUnknown)) {
-    publish?.(base);
-    return base;
-  }
+  if (![...base.map.values()].some((node) => node.childrenUnknown)) return base;
   const map = new Map<string, TaskNode>(
     [...base.map].map(([id, node]) => [id, { ...node, children: [] }]),
   );
@@ -545,34 +562,27 @@ async function extendTaskPath(
     current: base.current && map.get(base.current.id),
     absoluteRoot: base.absoluteRoot && map.get(base.absoluteRoot.id),
   };
-  const hydrate = async (node: TaskNode): Promise<void> => {
-    if (!node.childrenUnknown) return;
-    const detail = await readDetail(node.id);
-    if (!isTaskDetailShape(detail) || detail.id !== node.id) {
-      throw new Error(`Invalid task detail for ${node.id}`);
-    }
-    node.workflowStatus = detail.workflowStatus;
-    node.childrenUnknown = false;
-    for (const child of detail.children) {
-      if (node.children.some((item) => item.id === child.id)) continue;
-      const entry = map.get(child.id) ?? nodeFromDetailChild(child, node.id);
-      entry.parentId = node.id;
-      map.set(entry.id, entry);
-      node.children.push(entry);
-    }
-  };
-
   const prefix: TaskPath = { absolute: path.absolute, segments: [] };
   for (const segment of path.segments) {
     if (segment !== "." && segment !== "..") {
       await Promise.all(
-        resolveNeighborhoodPathNodes(neighborhood, prefix, true).map(hydrate),
+        resolveNeighborhoodPathNodes(neighborhood, prefix, true).map((node) =>
+          hydrateTaskNode(node, map, readDetail),
+        ),
       );
     }
     prefix.segments.push(segment);
   }
-  if (!publish) return neighborhood;
+  return neighborhood;
+}
 
+async function publishNeighborhoodMenu(
+  neighborhood: TaskNeighborhood,
+  path: TaskPath,
+  readDetail: ReadDetail,
+  publish: (value: TaskNeighborhood) => void,
+  showPartial: boolean,
+): Promise<void> {
   const resolved = resolveNeighborhoodPathNodes(
     neighborhood,
     path,
@@ -581,7 +591,7 @@ async function extendTaskPath(
   const directory = resolved.length === 1 ? resolved[0] : undefined;
   const hydrateRow = async (node: TaskNode): Promise<void> => {
     try {
-      await hydrate(node);
+      await hydrateTaskNode(node, neighborhood.map, readDetail);
     } catch (error) {
       log.debug("Task detail unavailable for menu row", {
         taskId: node.id,
@@ -591,9 +601,9 @@ async function extendTaskPath(
   };
   if (directory?.childrenUnknown) {
     if (path.trailingSlash) {
-      await hydrate(directory);
+      await hydrateTaskNode(directory, neighborhood.map, readDetail);
     } else {
-      publish(neighborhood, true);
+      if (showPartial) publish(neighborhood);
       await hydrateRow(directory);
     }
   }
@@ -610,7 +620,6 @@ async function extendTaskPath(
       publish(neighborhood);
     }),
   );
-  return neighborhood;
 }
 
 export async function loadTaskNeighborhood(
@@ -653,39 +662,36 @@ export function createNeighborhoodSource(
           onChange();
           return;
         }
-        const publish = (
-          next: LiveState<TaskNeighborhood>,
-          pendingDirectory = false,
-        ) => {
+        const publish = (next: LiveState<TaskNeighborhood>) => {
           if (current !== revision) return;
-          // A refresh should not replace selectable rows with a partial directory.
-          if (
-            pendingDirectory &&
-            expanded !== undefined &&
-            !isLiveError(expanded)
-          )
-            return;
           expanded = next;
           onChange();
         };
-        void extendTaskPath(
-          value,
-          path,
-          readDetail,
-          menu ? publish : undefined,
-        ).then(
-          (next) => {
-            if (!menu) publish(next);
-          },
-          (error: unknown) => {
+        void extendTaskPath(value, path, readDetail)
+          .then(async (next) => {
+            if (current !== revision) return;
+            if (!menu) {
+              publish(next);
+              return;
+            }
+            // A refresh keeps its selectable rows until the directory is ready.
+            const showPartial = expanded === undefined || isLiveError(expanded);
+            await publishNeighborhoodMenu(
+              next,
+              path,
+              readDetail,
+              publish,
+              showPartial,
+            );
+          })
+          .catch((error: unknown) => {
             publish({
               error:
                 error instanceof Error
                   ? error.message
                   : "Task detail unavailable",
             });
-          },
-        );
+          });
       };
       const stopBase = base.watch(refresh);
       refresh();

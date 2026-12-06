@@ -727,6 +727,8 @@ whether they have children. A child summary returned by the owner's detail
 may lack a host label and still need that read. Each row updates as its detail
 arrives; browsing a child loads the next level rather than prefetching the
 subtree. Typed paths use the same detail lookup for missing intermediate nodes.
+Path resolution only fills those missing steps; the menu separately decides
+which visible rows to load and when to repaint.
 
 ---
 
