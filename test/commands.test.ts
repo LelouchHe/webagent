@@ -1564,10 +1564,9 @@ describe("commands", () => {
         assert.ok(messageLines().some((l) => l.includes("Reloading")));
         assert.ok(messageLines().some((l) => l.includes("Agent reloaded")));
         assert.equal(state.busy, true);
-        reloadFeedback.noteAgentReloadStart("mock");
         assert.equal(
           reloadFeedback.finishReloadFeedbackFromEvent("mock"),
-          true,
+          false,
         );
       });
 
@@ -1588,6 +1587,21 @@ describe("commands", () => {
             (l: string) => l.includes("agent crashed") || l.includes("Failed"),
           ),
         );
+      });
+
+      it("sends no body for an instance-level reload", async () => {
+        setFetch(() => ({
+          ok: true,
+          json: async () => ({ ok: true }),
+          text: async () => '{"ok":true}',
+        }));
+        state.taskId = null;
+        await commands.handleSlashCommand("/reload");
+        const reloadCall = fetchCalls.find(
+          (call) => call.url === "/api/v1/agents/reload",
+        );
+        assert.ok(reloadCall);
+        assert.equal(reloadCall.init?.body, undefined);
       });
     });
   });

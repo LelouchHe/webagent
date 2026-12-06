@@ -62,19 +62,6 @@ function mapForwardAttempt(
       host,
     };
   }
-  if (attempt.kind === "response_too_large") {
-    return {
-      kind: "terminal",
-      status: HTTP_STATUS.BAD_GATEWAY,
-      contentType: "application/json",
-      body: Buffer.from(
-        JSON.stringify({
-          error: "Upstream response exceeded the relay limit",
-          code: "response_too_large",
-        }),
-      ),
-    };
-  }
   if (
     attempt.status === HTTP_STATUS.UNAUTHORIZED &&
     attempt.wwwAuthenticate
@@ -126,12 +113,6 @@ function classifyCandidateTerminal(
     status === HTTP_STATUS.GATEWAY_TIMEOUT
   ) {
     const parsed = tryParseJsonObject(body);
-    if (
-      status === HTTP_STATUS.BAD_GATEWAY &&
-      parsed?.code === "response_too_large"
-    ) {
-      return { kind: "terminal", response };
-    }
     if (
       parsed?.code === "host_error" ||
       parsed?.code === "upstream_unauthorized"

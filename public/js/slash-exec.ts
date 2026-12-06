@@ -16,11 +16,7 @@ import {
 import { addSystem, formatLocalTime } from "./render.ts";
 import { switchToTask } from "./task-navigation.ts";
 import * as api from "./api.ts";
-import {
-  beginReloadFeedback,
-  cancelReloadFeedback,
-  finishReloadFeedbackFromHttp,
-} from "./reload-feedback.ts";
+import { reloadCurrentAgent } from "./reload-action.ts";
 import { log, type LogLevel } from "./log.ts";
 import { TOKEN_STORAGE_KEY } from "./login-core.ts";
 import { HTTP_STATUS } from "../../src/http-status.ts";
@@ -383,20 +379,7 @@ export async function handleSlashCommand(text: string): Promise<boolean> {
       return true;
 
     case "/reload": {
-      addSystem("Reloading agent…");
-      const feedback = beginReloadFeedback(state.taskId);
-      api
-        .reloadAgent(state.taskId ?? undefined)
-        .then(() => {
-          finishReloadFeedbackFromHttp(feedback);
-        })
-        .catch((err) => {
-          if (cancelReloadFeedback(feedback)) {
-            addSystem(
-              `err: ${err instanceof Error ? err.message : "Failed to reload agent"}`,
-            );
-          }
-        });
+      reloadCurrentAgent();
       return true;
     }
 

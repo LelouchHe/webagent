@@ -16,9 +16,6 @@ export function writeAgentReloadResult(
         error: "Task manager not available",
       });
       return;
-    case "invalid_input":
-      json(res, HTTP_STATUS.BAD_REQUEST, { error: result.message });
-      return;
     case "no_binding":
       json(res, HTTP_STATUS.CONFLICT, {
         error: "Task has no agent to reload",
@@ -48,9 +45,6 @@ export async function handleTaskAgentReload(
   rawTaskId: string,
 ): Promise<void> {
   const taskId = decodeURIComponent(rawTaskId);
-  const result = await ctx.deps.system.reloadAgent(async () => ({
-    kind: "ok",
-    taskId,
-  }));
+  const result = await ctx.deps.system.reloadAgent(taskId);
   writeAgentReloadResult(ctx.res, result);
 }

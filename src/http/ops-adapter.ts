@@ -175,6 +175,13 @@ export type BodyReadOutcome =
 
 export function readFullRequestBody(
   req: IncomingMessage,
+): Promise<Exclude<BodyReadOutcome, { kind: "too_large" }>>;
+export function readFullRequestBody(
+  req: IncomingMessage,
+  maxBytes: number,
+): Promise<BodyReadOutcome>;
+export function readFullRequestBody(
+  req: IncomingMessage,
   maxBytes?: number,
 ): Promise<BodyReadOutcome> {
   return new Promise((resolve) => {
@@ -543,15 +550,6 @@ export function createOpsAdapter(deps: OpsAdapterDeps): OpsAdapter {
         : await readFullRequestBody(req);
     if (bodyResult.kind === "aborted") {
       if (!isResponseClosed(res)) res.end();
-      return;
-    }
-    if (bodyResult.kind === "too_large") {
-      sendJsonError(
-        res,
-        HTTP_STATUS.PAYLOAD_TOO_LARGE,
-        "Request body is too large",
-        "request_too_large",
-      );
       return;
     }
     if (bodyResult.kind === "error") {

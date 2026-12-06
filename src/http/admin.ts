@@ -210,9 +210,7 @@ async function handleAgentProbe(
 }
 
 async function handleAgentsReload(ctx: RouteContext): Promise<void> {
-  const result = await ctx.deps.system.reloadAgent(async () => ({
-    kind: "ok",
-  }));
+  const result = await ctx.deps.system.reloadAgent();
   writeAgentReloadResult(ctx.res, result);
 }
 

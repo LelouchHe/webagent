@@ -57,12 +57,6 @@ export function finishReloadFeedbackFromEvent(agentId: string): boolean {
   return true;
 }
 
-export function noteAgentReloadStart(agentId: string): void {
-  if (pending?.httpCompleted && pending.agentId === agentId) {
-    clearPending();
-  }
-}
-
 export function cancelReloadFeedback(token: symbol): boolean {
   if (pending?.token !== token) return false;
   const report = state.taskId === pending.taskId;

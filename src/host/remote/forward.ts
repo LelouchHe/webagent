@@ -6,6 +6,7 @@ import {
   type SyncTimer,
 } from "../../shared/sync/index.ts";
 import { errorMessage } from "../../types.ts";
+import { HTTP_STATUS } from "../../http-status.ts";
 import { buildRemoteUrl, createTimeoutSignal } from "./http.ts";
 import { FORWARD_REQUEST_TIMEOUT_MS } from "./timeouts.ts";
 
@@ -34,7 +35,6 @@ export type ForwardHttpAttemptResult =
       readonly wwwAuthenticate?: string;
       readonly body: Buffer;
     }
-  | { readonly kind: "response_too_large" }
   | { readonly kind: "aborted" }
   | { readonly kind: "timeout"; readonly reason: string }
   | { readonly kind: "network"; readonly reason: string };
@@ -49,11 +49,11 @@ export interface ForwardHttpDeps {
 
 async function readForwardResponseBody(
   response: Response,
-): Promise<{ kind: "ok"; bytes: Buffer } | { kind: "response_too_large" }> {
+): Promise<{ bytes: Buffer; tooLarge: boolean }> {
   const chunks: Buffer[] = [];
   let bytesRead = 0;
   const reader = response.body?.getReader();
-  if (!reader) return { kind: "ok", bytes: Buffer.alloc(0) };
+  if (!reader) return { bytes: Buffer.alloc(0), tooLarge: false };
   for (;;) {
     const next = await reader.read();
     if (next.done) break;
@@ -61,11 +61,19 @@ async function readForwardResponseBody(
     bytesRead += chunk.length;
     if (bytesRead > MAX_RELAY_BODY_BYTES) {
       await reader.cancel("relay response limit exceeded").catch(() => {});
-      return { kind: "response_too_large" };
+      return {
+        bytes: Buffer.from(
+          JSON.stringify({
+            error: "Upstream response exceeded the relay limit",
+            code: "response_too_large",
+          }),
+        ),
+        tooLarge: true,
+      };
     }
     chunks.push(chunk);
   }
-  return { kind: "ok", bytes: Buffer.concat(chunks, bytesRead) };
+  return { bytes: Buffer.concat(chunks, bytesRead), tooLarge: false };
 }
 
 function forwardResponse(
@@ -193,8 +201,14 @@ export async function executeForwardHttpAttempt(
         { fetch: deps.fetchImpl },
       );
       const body = await readForwardResponseBody(response);
-      if (body.kind === "response_too_large") return body;
-      return forwardResponse(response, body.bytes);
+      return body.tooLarge
+        ? {
+            kind: "response",
+            status: HTTP_STATUS.BAD_GATEWAY,
+            contentType: "application/json",
+            body: body.bytes,
+          }
+        : forwardResponse(response, body.bytes);
     } catch (error) {
       if (cancelInFlight && input.signal?.aborted) {
         return { kind: "aborted" };

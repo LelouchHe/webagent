@@ -241,6 +241,7 @@ async function readAndBufferBody(
   }
   if (outcome.kind === "too_large") {
     if (!isResponseClosed(res)) {
+      const socket = res.socket;
       res.writeHead(HTTP_STATUS.PAYLOAD_TOO_LARGE, {
         "Content-Type": "application/json",
         Connection: "close",
@@ -251,6 +252,7 @@ async function readAndBufferBody(
           code: "request_too_large",
         }),
       );
+      socket?.end();
     }
     return { kind: "done" };
   }

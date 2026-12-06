@@ -19,7 +19,7 @@ import {
 /**
  * A reload is agent-scoped, not workspace-scoped.
  *
- * `POST /api/v1/bridge/reload { taskId }` reloads the agent bound to that task.
+ * `POST /api/v1/tasks/:id/reload` reloads the agent bound to that task.
  * A client watching a *different* agent's task must not learn about it: no busy
  * state, no reload transcript line, no interruption of its own history or
  * stream. The reverse case is the control that keeps the negative assertions
@@ -202,6 +202,22 @@ test("reloading one agent leaves a client watching another agent's task alone", 
     await expect(page.locator("#messages")).toContainText(RELOADED_LINE);
     await expect(page.locator("#send-btn")).toHaveText(IDLE_LABEL);
     expect(await busyTransitions(page)).toBeGreaterThan(0);
+    const observerSuccessCount = await page
+      .locator("#messages .system-msg")
+      .filter({ hasText: /reloaded\.$/ })
+      .count();
+    expect(observerSuccessCount).toBe(1);
+
+    await sendPrompt(page, "/reload");
+    await expect
+      .poll(() =>
+        page
+          .locator("#messages .system-msg")
+          .filter({ hasText: /reloaded\.$/ })
+          .count(),
+      )
+      .toBe(2);
+    await expect(page.locator("#send-btn")).toHaveText(IDLE_LABEL);
 
     // A is usable again after its own reload, with its history intact. The
     // switch is in-page (a hash-only `goto` does not reload the document), so

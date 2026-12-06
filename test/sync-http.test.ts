@@ -450,7 +450,17 @@ describe("REST forwarding via shared/sync/http", () => {
         async forwardHttpRequest(host) {
           return host === "bad"
             ? { kind: "timeout", reason: "stalled" }
-            : { kind: "response_too_large" };
+            : {
+                kind: "response",
+                status: 502,
+                contentType: "application/json",
+                body: Buffer.from(
+                  JSON.stringify({
+                    error: "Upstream response exceeded the relay limit",
+                    code: "response_too_large",
+                  }),
+                ),
+              };
         },
       },
     });

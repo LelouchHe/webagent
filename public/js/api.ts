@@ -121,7 +121,7 @@ export async function withTimeout<T>(
 
 function postWrite<T = unknown>(
   url: string,
-  body: Record<string, unknown>,
+  body?: Record<string, unknown>,
   clientOpId?: string,
   preset: {
     timeoutMs: number;
@@ -275,7 +275,7 @@ export type ArchiveTaskResult = ArchiveTaskResponse;
 export function archiveTask(id: string): Promise<ArchiveTaskResult> {
   return postWrite<ArchiveTaskResult>(
     `/api/v1/tasks/${encodeURIComponent(id)}/archive`,
-    {},
+    undefined,
   );
 }
 
@@ -284,7 +284,7 @@ export type UnarchiveTaskResult = UnarchiveTaskResponse;
 export function unarchiveTask(id: string): Promise<UnarchiveTaskResult> {
   return postWrite<UnarchiveTaskResult>(
     `/api/v1/tasks/${encodeURIComponent(id)}/unarchive`,
-    {},
+    undefined,
   );
 }
 
@@ -635,7 +635,7 @@ export function reloadAgent(taskId?: string): Promise<void> {
     taskId === undefined
       ? "/api/v1/agents/reload"
       : "/api/v1/tasks/" + encodeURIComponent(taskId) + "/reload",
-    {},
+    undefined,
     undefined,
     SYNC_REQUEST_DEFAULTS.slowWrite,
     true,

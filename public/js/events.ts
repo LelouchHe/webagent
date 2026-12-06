@@ -32,10 +32,7 @@ import {
   setRuntimeHydrationReconciler,
   setSnapshotExtrasApplier,
 } from "./state.ts";
-import {
-  finishReloadFeedbackFromEvent,
-  noteAgentReloadStart,
-} from "./reload-feedback.ts";
+import { finishReloadFeedbackFromEvent } from "./reload-feedback.ts";
 import {
   addMessage,
   addSystem,
@@ -2592,7 +2589,6 @@ export function handleEvent(
       break;
 
     case "agent_reloading":
-      noteAgentReloadStart(msg.agentId);
       // Reload state belongs to one agent. A reload of an agent this client is
       // not watching is not this task's busy state.
       if (state.taskAgentId === null || msg.agentId !== state.taskAgentId) {
