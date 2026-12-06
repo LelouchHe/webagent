@@ -151,6 +151,10 @@ spot gaps, and decide what still needs to be added without reading every spec.
     Tab expansion and Enter parity, chain `R2` `@..` and children, and absolute
     `/` resolution from the hub's local Root even when the owner's Root is
     archived
+  - `@` loads visible remote rows by task ID for workflow status and expansion.
+    A held peer does not block other rows, and opening another level fetches
+    its remote rows without prefetching grandchildren. Enter can resolve a
+    typed path through multiple hosts without first switching views.
   - omitted `parentAgentId` on external-parent detail triggers existing
     `GET /api/v1/tasks/:parentId` lookup so matching non-default agents show no
     status-bar mismatch prefix

@@ -178,7 +178,7 @@ export function buildTaskCommandCandidates(
     // Only a parent or direct child can receive a message; any other target
     // is navigation, so the hint must not promise a send that Enter refuses.
     return deriveLive(
-      createNeighborhoodSource(state.taskId, parsed.path),
+      createNeighborhoodSource(state.taskId, parsed.path, false),
       (neighborhood) => {
         const targets = resolveMessageTargets(neighborhood, parsed.path);
         if (targets.length !== 1) return [];
