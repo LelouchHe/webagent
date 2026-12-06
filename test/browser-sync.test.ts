@@ -367,6 +367,17 @@ describe("contract-08 browser sync mechanisms", () => {
           { type: "liveness_ack", probeId: "after-bye" },
         ],
       );
+      const snapshots = messages.filter(
+        (message) => message.type === "diag" && message.event === "liveness",
+      );
+      assert.equal(snapshots.length, 2);
+      assert.deepEqual(
+        snapshots.map((message) =>
+          message.type === "diag" ? message.data?.ports : undefined,
+        ),
+        [1, 0],
+        "the hub state snapshot reaches the probing port even after bye",
+      );
       hub.dispose();
     });
 
@@ -812,7 +823,9 @@ describe("contract-08 browser sync mechanisms", () => {
 
       const tab1 = createDirectPortPair();
       const tab1Msgs: HubToTabMessage[] = [];
-      tab1.tabPort.onMessage((m) => tab1Msgs.push(m));
+      tab1.tabPort.onMessage((m) => {
+        if (m.type !== "diag") tab1Msgs.push(m);
+      });
       hub.attach(tab1.hubPort);
       tab1.tabPort.postMessage({
         type: "hello",
@@ -833,7 +846,9 @@ describe("contract-08 browser sync mechanisms", () => {
       // A second tab joins while the first dial is still awaiting stream response.
       const tab2 = createDirectPortPair();
       const tab2Msgs: HubToTabMessage[] = [];
-      tab2.tabPort.onMessage((m) => tab2Msgs.push(m));
+      tab2.tabPort.onMessage((m) => {
+        if (m.type !== "diag") tab2Msgs.push(m);
+      });
       hub.attach(tab2.hubPort);
       tab2.tabPort.postMessage({
         type: "hello",
@@ -872,7 +887,9 @@ describe("contract-08 browser sync mechanisms", () => {
       // A third tab joins during retry backoff -> immediately sees red (disconnected) indicator.
       const tab3 = createDirectPortPair();
       const tab3Msgs: HubToTabMessage[] = [];
-      tab3.tabPort.onMessage((m) => tab3Msgs.push(m));
+      tab3.tabPort.onMessage((m) => {
+        if (m.type !== "diag") tab3Msgs.push(m);
+      });
       hub.attach(tab3.hubPort);
       tab3.tabPort.postMessage({
         type: "hello",

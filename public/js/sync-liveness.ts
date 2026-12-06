@@ -8,6 +8,7 @@ export class SyncLivenessProbe {
   private active: {
     owner: object;
     probeId: string;
+    sentAt: number;
     timer: ReturnType<typeof setTimeout>;
   } | null = null;
   private readonly send: (probeId: string) => void;
@@ -31,7 +32,8 @@ export class SyncLivenessProbe {
       this.active = null;
       this.onTimeout();
     }, TIMEOUT_MS);
-    this.active = { owner, probeId, timer };
+    this.active = { owner, probeId, sentAt: Date.now(), timer };
+    clog.info("liveness probe sent", { probeId });
     this.send(probeId);
   }
 
@@ -39,6 +41,10 @@ export class SyncLivenessProbe {
     if (this.active?.owner !== owner || this.active.probeId !== probeId) {
       return;
     }
+    clog.info("liveness probe acked", {
+      probeId,
+      rttMs: Date.now() - this.active.sentAt,
+    });
     this.cancel();
   }
 

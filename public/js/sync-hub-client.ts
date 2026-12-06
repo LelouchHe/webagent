@@ -9,6 +9,7 @@ import {
 } from "./sync-hub.ts";
 import { browserHttp, getStoredToken } from "./auth-fetch.ts";
 import { getLogLevel, log } from "./log.ts";
+import { logHubDiag } from "./sync-diag.ts";
 
 const clog = log.scope("sse");
 const WORKER_READY_TIMEOUT_MS = 2_000;
@@ -57,6 +58,13 @@ export function connectToSyncHub(callbacks: {
   let disposed = false;
   let fallbackHub: SyncHub | null = null;
   let activePort: TabPortClient | null = null;
+  const deliver = (msg: HubToTabMessage): void => {
+    if (msg.type === "diag") {
+      logHubDiag(msg.event, msg.data);
+      return;
+    }
+    callbacks.onMessage(msg);
+  };
 
   const startFallback = (): void => {
     if (disposed || fallbackHub) return;
@@ -77,7 +85,7 @@ export function connectToSyncHub(callbacks: {
         callbacks.onReady(client, hub);
         return;
       }
-      callbacks.onMessage(msg);
+      deliver(msg);
     });
     hub.attach(hubPort);
   };
@@ -141,7 +149,7 @@ export function connectToSyncHub(callbacks: {
           callbacks.onReady(client, null);
           return;
         }
-        callbacks.onMessage(msg);
+        deliver(msg);
       };
       port.start();
     }

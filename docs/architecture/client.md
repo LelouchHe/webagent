@@ -212,6 +212,14 @@ protocol and normally acknowledges synchronously. This is a resume-time worker
 check, not a periodic heartbeat; SSE reconnection remains owned by the hub
 supervisor.
 
+For diagnosis, the hub reports `diag` messages that the tab writes to the
+`sse` log scope (visible at `info`): stream attempts, responses, handshakes,
+EOF, and failures to every attached port, and a state snapshot (phase, time
+since the last stream frame and the last timer tick) on the probing port with
+each `liveness_ack`. The tab also logs page visibility, `pagehide`/`pageshow`,
+and each probe's send and acknowledgement. Diagnostics never change sync
+behavior.
+
 **SSE message handling:**
 
 - `connected` event → stores `state.clientId`, reports visibility via REST
