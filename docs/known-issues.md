@@ -469,11 +469,11 @@ time. An entry without a "closing condition" is a wish, not an issue.
   observe a real device sequence with `bye` followed by no persisted `pageshow`;
   then re-register the port through the existing `hello` path rather than
   selecting a different transport.
-- **A slow SharedWorker can be mistaken for a dead worker on resume.** The
-  two-second probe is deliberately bounded: if the page has no reload-sensitive
-  local work it may perform one extra reload, otherwise it only displays a
-  refresh-required notice. *Closing:* evidence that a bounded probe has a
-  materially different safe response path on supported browsers.
+- **A resume-time reload can discard content sent within its two-second probe
+  window.** Content submitted during that window but not yet delivered may be
+  lost when the page reloads; a slow SharedWorker that answers just after the
+  deadline also causes one extra reload. *Closing:* observe an actual content
+  loss in real use.
 - **The 5-second SSE grace period on last-tab close is a best-effort upper
   bound.** Browsers decide when to terminate a `SharedWorker` once it has zero
   active documents (HTML Standard §10.2.3); WebAgent does not add leader

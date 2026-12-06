@@ -7,7 +7,6 @@ import { setLogLevel, setLogRenderer } from "../public/js/log.ts";
 let state: any;
 let dom: any;
 let connection: any;
-let resetTaskUI: (options?: { preserveNavigationTarget?: boolean }) => void;
 let timeoutCalls: number[];
 let timeoutFns: (() => void)[];
 let timeoutDueAt: number[];
@@ -126,7 +125,6 @@ before(async () => {
   const stateMod = await import("../public/js/state.ts");
   state = stateMod.state;
   dom = stateMod.dom;
-  resetTaskUI = stateMod.resetTaskUI;
   connection = await import("../public/js/connection.ts");
   const render = await import("../public/js/render.ts");
   setLogRenderer(render.addSystem);
@@ -283,6 +281,13 @@ describe("sync worker liveness on resume", () => {
 
   it("reloads after a ready worker silently drops the resume probe", async () => {
     const port = await connectThroughFakeWorker();
+    port.emit({
+      type: "connected",
+      clientId: "client-recovery",
+      pendingCount: 0,
+      authGen: 1,
+      reconnected: false,
+    });
     resumePage();
 
     assert.equal(livenessMessages(port).length, 1);
@@ -307,9 +312,21 @@ describe("sync worker liveness on resume", () => {
     resumePage();
     const probe = livenessMessages(port).at(-1);
     assert.ok(probe);
+    const probeIndex = timeoutCalls.lastIndexOf(LIVENESS_TIMEOUT_MS);
+    assert.ok(probeIndex >= 0);
 
     port.emit({ type: "disconnected", authGen: 1 });
+    assert.equal(
+      clearedTimeouts.has(probeIndex + 1),
+      false,
+      "SSE disconnect must leave the port probe deadline armed",
+    );
     port.emit({ type: "liveness_ack", probeId: probe.probeId });
+    assert.equal(
+      clearedTimeouts.has(probeIndex + 1),
+      true,
+      "matching port acknowledgement must cancel the real deadline",
+    );
     advanceTimersBy(LIVENESS_TIMEOUT_MS);
 
     assert.equal(reloadCount, 0);
@@ -350,83 +367,6 @@ describe("sync worker liveness on resume", () => {
     assert.equal(reloadCount, 1);
   });
 
-  for (const [label, install] of [
-    [
-      "composer text",
-      () => {
-        dom.input.value = "unsent draft";
-      },
-    ],
-    [
-      "pending attachments",
-      () => {
-        state.pendingAttachments.push({
-          kind: "file",
-          file: new File(["x"], "draft.txt", { type: "text/plain" }),
-          mimeType: "text/plain",
-          name: "draft.txt",
-        });
-      },
-    ],
-    [
-      "a submitted send awaiting completion",
-      () => {
-        state.sentMessageOpId = "pending-send";
-      },
-    ],
-  ] as const) {
-    it(`shows one notice instead of reloading with ${label}`, async () => {
-      await connectThroughFakeWorker();
-      install();
-      resumePage();
-      advanceTimersBy(LIVENESS_TIMEOUT_MS);
-
-      assert.equal(reloadCount, 0);
-      const notices = [...dom.messages.querySelectorAll(".system-msg")].filter(
-        (element) =>
-          element.textContent?.includes("sync worker connection is lost"),
-      );
-      assert.equal(notices.length, 1);
-      assert.match(notices[0].textContent ?? "", /refresh/i);
-    });
-  }
-
-  it("does not reload when a task switch makes pending state unknowable", async () => {
-    await connectThroughFakeWorker();
-    state.taskSwitchGen = 1;
-    resumePage();
-    advanceTimersBy(LIVENESS_TIMEOUT_MS);
-
-    assert.equal(reloadCount, 0);
-    assert.match(
-      dom.messages.textContent ?? "",
-      /sync worker connection is lost.*refresh/i,
-    );
-    resetTaskUI();
-    await flush();
-    assert.equal(
-      (dom.messages.textContent ?? "").match(/sync worker connection is lost/g)
-        ?.length,
-      1,
-    );
-  });
-
-  it("does not duplicate the notice when warning logs render inline", async () => {
-    setLogLevel("warn");
-    await connectThroughFakeWorker();
-    dom.input.value = "unsent draft";
-    resumePage();
-    advanceTimersBy(LIVENESS_TIMEOUT_MS);
-    resumePage();
-    advanceTimersBy(LIVENESS_TIMEOUT_MS);
-
-    const notices = [...dom.messages.querySelectorAll(".system-msg")].filter(
-      (element) =>
-        /sync worker connection (?:is )?lost/i.test(element.textContent ?? ""),
-    );
-    assert.equal(notices.length, 1);
-  });
-
   it("cancels the deadline when the page becomes hidden", async () => {
     await connectThroughFakeWorker();
     resumePage();
@@ -444,10 +384,6 @@ describe("sync worker liveness on resume", () => {
 
     assert.ok(clearedTimeouts.has(probeIndex + 1));
     assert.equal(reloadCount, 0);
-    assert.equal(
-      dom.messages.textContent?.includes("sync worker connection is lost"),
-      false,
-    );
   });
 
   it("does not reload with the in-tab fallback", async () => {
@@ -457,6 +393,12 @@ describe("sync worker liveness on resume", () => {
     connection.connect();
     await flush();
     resumePage();
+    const probeIndex = timeoutCalls.lastIndexOf(LIVENESS_TIMEOUT_MS);
+    assert.ok(probeIndex >= 0, "resume must arm the liveness deadline");
+    assert.ok(
+      clearedTimeouts.has(probeIndex + 1),
+      "in-tab acknowledgement must clear the real deadline",
+    );
     advanceTimersBy(LIVENESS_TIMEOUT_MS);
 
     assert.equal(reloadCount, 0);

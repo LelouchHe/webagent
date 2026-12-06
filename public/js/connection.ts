@@ -413,7 +413,6 @@ let navigationOwnerTaskId: string | null = null;
 
 onTaskReset(() => {
   sendVisibility(null);
-  syncLiveness.reinstateNoticeAfterReset();
 });
 
 setTaskFocusNotifier((taskId) => {

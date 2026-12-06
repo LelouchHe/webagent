@@ -1336,8 +1336,8 @@ spot gaps, and decide what still needs to be added without reading every spec.
   - incremental sync on reconnect when task matches
   - visibility-change sync (hidden→visible)
   - SharedWorker resume liveness with current-id acknowledgements, stale
-    reply rejection, deadline cancellation, draft/send/attachment protection,
-    and transparent in-tab fallback
+    reply rejection, deadline cancellation, unconditional timeout reload, and
+    transparent in-tab fallback
   - task-switch abort on generation change
   - no-op sync when no new events
 

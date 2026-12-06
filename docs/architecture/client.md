@@ -196,23 +196,21 @@ with a numbered `check_liveness` message and arms a two-second deadline before
 sending. The hub replies directly on that port with `liveness_ack` for the same
 id. The reply only proves that the worker is alive; it does not prove
 authentication or SSE connectivity. A reply ends the probe only while it
-belongs to the current connection generation and probe id. Hiding the page or
-disposing the connection cancels the deadline.
+belongs to the current tab-to-hub port session and probe id. Hiding the page
+or disposing the connection cancels the deadline.
 
 ```
 tab -> active hub: check_liveness(id)
 tab: arm 2s deadline first
 hub -> sending tab port: liveness_ack(id)
 tab: matching id -> cancel deadline
-tab: deadline -> reload if no local work would be lost
-              -> otherwise show one refresh-required notice
+tab: deadline -> reload page
 ```
 
-Reload safety is decided only from existing state: composer text, pending
-attachments, or a submitted send whose own echo has not completed. The
-in-tab hub follows the same probe protocol and normally acknowledges
-synchronously. This is a resume-time worker check, not a periodic heartbeat;
-SSE reconnection remains owned by the hub supervisor.
+The deadline always reloads the page. The in-tab hub follows the same probe
+protocol and normally acknowledges synchronously. This is a resume-time worker
+check, not a periodic heartbeat; SSE reconnection remains owned by the hub
+supervisor.
 
 **SSE message handling:**
 
