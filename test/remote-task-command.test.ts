@@ -420,8 +420,56 @@ describe("PR ③: browser @ navigation on hub & remote tasks and bare create", (
     assert.equal(detailReadCounts.get("r2-leaf"), undefined);
     assert.deepEqual(switchedTo, []);
 
+    for (let i = 0; i < menuRows().indexOf("R2Chain/"); i++) {
+      commands.handleSlashMenuKey(
+        new window.KeyboardEvent("keydown", { key: "ArrowDown" }),
+      );
+    }
+    const selected = () =>
+      dom.slashMenu
+        .querySelector(".selected .slash-primary")
+        ?.textContent.trim();
+    assert.equal(selected(), "R2Chain/");
+    await topology.loadTaskListFresh();
+    await tick();
+    assert.equal(
+      selected(),
+      "R2Chain/",
+      "a list refresh must not reset nested selection",
+    );
+
     await taskCommand.executeTaskCommand("@R1Title/R2Chain/ChainLeaf");
     assert.deepEqual(switchedTo, ["r2-leaf"]);
+  });
+
+  it("keeps navigation available while an exact target's child list is slow or unavailable", async (t) => {
+    state.taskId = "p-hub";
+    topology.setCurrentTask("p-hub", { parentId: "root-hub", agentId: "mock" });
+    const fetch = globalThis.fetch;
+    let finish!: (response: Response) => void;
+    const detail = new Promise<Response>((resolve) => {
+      finish = resolve;
+    });
+    t.after(() => {
+      finish(jsonResp({ error: "Peer unavailable" }, 502));
+      globalThis.fetch = fetch;
+    });
+    globalThis.fetch = async (input, init) =>
+      input === "/api/v1/tasks/r2-owner2" ? detail : fetch(input, init);
+
+    await openMenuAndWait("@R1Title/R2Chain", "navigate");
+    assert.ok(
+      menuRows().includes("navigate"),
+      "navigate before the child list arrives",
+    );
+    assert.ok(menuRows().includes(".."));
+    finish(jsonResp({ error: "Peer unavailable" }, 502));
+    await tick();
+    assert.ok(
+      menuRows().includes("navigate"),
+      "navigate after the child list fails",
+    );
+    assert.ok(menuRows().includes(".."));
   });
 
   it("shows a local sibling's children from a remote view, even when its summary has no host", async () => {
@@ -881,6 +929,14 @@ describe("PR ③: browser @ navigation on hub & remote tasks and bare create", (
     const ambigRows = menuRows();
     assert.ok(ambigRows.includes("Worker/"));
     assert.ok(ambigRows.includes("Worker"));
+
+    await tick();
+    const remoteReads = detailReadCounts.get("remote-worker");
+    dom.input.value = "@Worker/";
+    commands.updateSlashMenu();
+    await tick();
+    assert.deepEqual(menuRows(), [], "an ambiguous directory is not browsable");
+    assert.equal(detailReadCounts.get("remote-worker"), remoteReads);
   });
 
   it("omitted parentAgentId on external-parent detail triggers parent lookup so matching non-default agent shows no mismatch prefix", async () => {

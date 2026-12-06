@@ -530,9 +530,12 @@ async function extendTaskPath(
   base: TaskNeighborhood,
   path: TaskPath,
   readDetail: ReadDetail,
-  publish?: (value: TaskNeighborhood) => void,
+  publish?: (value: TaskNeighborhood, pendingDirectory?: boolean) => void,
 ): Promise<TaskNeighborhood> {
-  if (![...base.map.values()].some((node) => node.childrenUnknown)) return base;
+  if (![...base.map.values()].some((node) => node.childrenUnknown)) {
+    publish?.(base);
+    return base;
+  }
   const map = new Map<string, TaskNode>(
     [...base.map].map(([id, node]) => [id, { ...node, children: [] }]),
   );
@@ -576,22 +579,34 @@ async function extendTaskPath(
     !path.trailingSlash,
   );
   const directory = resolved.length === 1 ? resolved[0] : undefined;
-  if (directory) await hydrate(directory);
+  const hydrateRow = async (node: TaskNode): Promise<void> => {
+    try {
+      await hydrate(node);
+    } catch (error) {
+      log.debug("Task detail unavailable for menu row", {
+        taskId: node.id,
+        error,
+      });
+    }
+  };
+  if (directory?.childrenUnknown) {
+    if (path.trailingSlash) {
+      await hydrate(directory);
+    } else {
+      publish(neighborhood, true);
+      await hydrateRow(directory);
+    }
+  }
   publish(neighborhood);
   const visible =
-    directory?.children ?? resolveNeighborhoodPathNodes(neighborhood, path);
+    directory?.children ??
+    (path.trailingSlash
+      ? []
+      : resolveNeighborhoodPathNodes(neighborhood, path));
   await Promise.all(
     visible.map(async (node) => {
       if (!node.childrenUnknown) return;
-      try {
-        await hydrate(node);
-      } catch (error) {
-        log.debug("Task detail unavailable for menu row", {
-          taskId: node.id,
-          error,
-        });
-        return;
-      }
+      await hydrateRow(node);
       publish(neighborhood);
     }),
   );
@@ -633,11 +648,23 @@ export function createNeighborhoodSource(
       const refresh = () => {
         const current = ++revision;
         const value = base.read();
-        expanded = undefined;
-        onChange();
-        if (value === "loading" || isLiveError(value)) return;
-        const publish = (next: LiveState<TaskNeighborhood>) => {
+        if (value === "loading" || isLiveError(value)) {
+          expanded = undefined;
+          onChange();
+          return;
+        }
+        const publish = (
+          next: LiveState<TaskNeighborhood>,
+          pendingDirectory = false,
+        ) => {
           if (current !== revision) return;
+          // A refresh should not replace selectable rows with a partial directory.
+          if (
+            pendingDirectory &&
+            expanded !== undefined &&
+            !isLiveError(expanded)
+          )
+            return;
           expanded = next;
           onChange();
         };
