@@ -137,6 +137,7 @@ spot gaps, and decide what still needs to be added without reading every spec.
     `parentAgentId` omitted for external parents
 - `test/remote-task-command.test.ts` (PR ③/④ browser `@` remote neighborhood, parent-relative `@host` status bar, hub-relative `/switch` `agent@host:cwd` row coordinates, placement-201 parent refresh, `/exit` parent fallback + 404/5xx-unknown recovery, and bare `+`/`/new` unit tests)
   - browsing `@..` from a remote Task loads the next parent only when needed; `..` completes `@../..` for navigation without expanding message scope, and an unreadable ancestor is shown as unavailable
+  - a round-trip Task (local, archived top here, external parent on the owner) climbs to that parent and its parent with Enter (`@..`, `@../..`) and lists the parent's children with Tab (`@../`), even before the relation refresh for transcript marks answers. The bare picker shows expandable local children before and after the external parent responds
   - local and remote `@` completion preserve the input's anchor: relative stays relative, and explicitly absolute stays absolute
   - hub `@` and `/switch` include remote child placeholders (`R1`); `/switch`
     uses one hub-relative `agent@host:cwd` coordinate (remote placeholders
@@ -299,8 +300,6 @@ spot gaps, and decide what still needs to be added without reading every spec.
 - `test/hosts-routes.test.ts` and `test/events.test.ts`
   - an owner task list includes its external parent as an unknown remote entry
     without a host/title, without an added SQL read
-  - a live `system_message(kind=task_created)` proves remote id existence to
-    reference marks without switching the viewed task
 ## Unit / Integration Scenarios
 
 ### Multi-agent runtime
@@ -478,17 +477,18 @@ spot gaps, and decide what still needs to be added without reading every spec.
   - entry labels are baseline-relative to the current task (same agent → none,
     other agent → its id, no baseline → all); a null binding never prints one
   - concurrent list callers in one generation share one request
-  - the baseline taken after the stream handshake supersedes an in-flight
-    startup read, so a task created while the stream was registering is live
-    rather than exited (`test/connection.test.ts` drives the real connect)
   - a connection takes a startup baseline read and a post-handshake read, each
     its own request: neither joins the other in either order, and both orders
     are pinned (a dedupe is exactly what made the count depend on which read
     started first). A task-switch generation change during the config await
     still skips the startup read, so that connection takes only the handshake
     one
-  - a successful handshake baseline still applies when the later startup read
-    fails; the startup read does not raise the floor above it
+  - a normal switch marks history from its single activation detail request
+  - registration re-reads relations after an early activation, or invalidates
+    an activation detail still in flight; if the read after registration
+    fails, the pre-registration detail does not supply marks
+  - a switch can render history before runtime hydration without applying the
+    previous task's relation marks
   - the display cache records the list a read resolved with, keeps it across a
     reconnect while the row-label baseline is withdrawn, is never replaced by
     an older response, keeps a list whose connection generation was superseded
@@ -545,41 +545,30 @@ spot gaps, and decide what still needs to be added without reading every spec.
     is identical or only adds a path (ArrowDown to the second path, then Tab
     fills it); a selected row without a key falls back to the first row
 
-- `test/task-ref-marks.test.ts` (one reference per Task, four states)
-  - a live reference is completely unmarked (no strike, no appended name, no
-    screen-reader note), and no row ever carries a state of its own
+- `test/task-ref-marks.test.ts` (one reference per Task, four states, judged by relation)
+  - a reference is live only while the named Task is the viewed Task itself,
+    its parent, or a direct child, read from the viewed Task's detail; active
+    or archived plays no part: a child archived together with its parent stays
+    live, a child detached by its own archive is struck and stays struck after
+    the parent is archived too, cross-host edges (external parent, remote
+    child) count like local ones, an unreadable parent stays related with an
+    unknown name, and a sibling a user messaged is struck
   - a rename strikes the name the row recorded and appends the current one,
-    with a `(renamed)` note; a rename back to the old name removes every part
-    of the mark again; several renames show only the latest name
-  - an exited reference is struck with an `(exited)` note and appends nothing;
-    an exit after a rename drops the appended name (exited wins over renamed)
-  - nothing is marked before a list arrives: the reference stays live-looking
-    (unknown), and a delete learned without a list is still no claim; a failed
-    read and a list from an older connection generation leave it unmarked
-  - a listed task is marked after its `task_deleted`, and a list read issued
-    before the delete cannot resurrect it; a listed task without a title is
-    neither exited nor renamed
-  - a live row resolves its target from `targetTaskId` (not the row's own
-    `taskId`) and is marked when that other task is deleted while the client
-    views the parent
-  - a task this client saw created after the applied snapshot (or before a
-    later, still-older one) is never marked; a create event without a title
-    keeps the listed one, and a create announced after the list marked its
-    reference exited clears that mark again (driven through `handleEvent`,
-    the path every creation initiator now feeds)
-  - rows rendered before the boot list read are re-evaluated when it arrives
-  - a remote child in the list read counts as existing for references (live
-    with a mirrored title, unknown without one) but never enters the local
-    task list (`test/hosts-routes.test.ts` covers the REST list appending a
-    listed parent's remote children)
-  - `task_title_updated` refreshes a row that names a Task the client is not
-    viewing, and applies to a row rendered after it; the current Task's header
-    is untouched by another Task's rename
+    with a `(renamed)` note; a rename back removes every part of the mark;
+    several renames show only the latest name; leaving after a rename drops
+    the appended name (exited wins over renamed)
+  - nothing is marked before relations are read or when the read fails; a
+    relative whose title is unknown is neither exited nor renamed
+  - only the newest relation read applies, whatever order answers arrive in; a
+    failed newest read clears the previous answer; a read from a superseded
+    connection generation is dropped; a new generation keeps the viewed task
+    so the handshake's re-read still knows what to read
+  - live structural events (create, delete, rename, archive) re-read the
+    relations; the activation announcement and a replayed created row do not
   - each reference of a collaboration row is judged on its own id on every
-    copy: one side's rename or exit never marks the other; the live envelope
-    marks the same references its replayed copy does
-  - both sides of a cancellation row mark the other Task, and the source side
-    marks both of its references by id
+    copy, the row's own Task included; the live envelope marks the same
+    references its replayed copy does
+  - both sides of a cancellation row mark the other Task by id
   - a row whose raw labels are missing, or whose reference does not sit at its
     anchored edge, is left fully unmarked rather than guessed
   - two references that can only be placed on the same span (a title that is
@@ -613,7 +602,7 @@ spot gaps, and decide what still needs to be added without reading every spec.
   - a failed update transaction marks nothing and keeps the account open
 
 - `test/collaboration-route.test.ts`
-  - a human send over REST reaches a cross-tree target with exactly source and target projections, and a self target is refused
+  - a human send over REST reaches only the source's parent or a direct child: a cross-tree task or a sibling returns `403 target_not_allowed` and writes nothing, Root (the parent's parent here) is allowed, and a self target is refused
   - the sender's read attaches `queued` and then, after handover, `delivered` plus an ISO `deliveredAt` at egress, while the stored event never carries delivery state
 
 - `test/api-module.test.ts` (request building)
@@ -1331,12 +1320,6 @@ spot gaps, and decide what still needs to be added without reading every spec.
   - version display in `?` / help command
 
 - `test/connection.test.ts`
-  - a live reference is not marked exited when its task was created between the
-    startup list read and the stream handshake: the handshake forces a fresh
-    baseline (asserted on the rendered row, not on the request alone)
-  - a failed handshake read does not fall back to the pre-registration read:
-    the client stays unloaded (no claim) instead of marking a task created
-    during registration as exited
   - hash-based task resume
   - last-task auto-resume with the Root fallback, identified by the task list's `isRoot` flag rather than by the id's value
   - new-task creation when no previous task exists
@@ -1423,6 +1406,7 @@ spot gaps, and decide what still needs to be added without reading every spec.
 
 - `test/slash-menu.test.ts`
   - Tab fills input without executing (top-level, notify submenu, config submenu)
+  - the `@` picker offers a message only to the parent or a direct child: a sibling row is navigation only, and the hint after `@<target> ` says `navigation only` for a sibling and `type message to send` for the parent
   - query-dependent `fetchKey` partitioning, monotonic stale/ABA suppression, and separate display/fill values
   - `/view` cwd listing, local filtering, `~`-preserving Tab completion, folder Tab continuation, and one-level drill-down
   - click on submenu item executes the command
@@ -1883,8 +1867,8 @@ spot gaps, and decide what still needs to be added without reading every spec.
     whether the activation came from the task detail or from the create
     broadcast, and the coordinate is already correct (the payload carries
     `parentId` + `parentAgentId`). A fresh connection takes two list reads in
-    this flow — the startup baseline and the post-handshake baseline — and the
-    test pins that count so an activation cannot silently add a third
+    this flow — the startup read and the post-handshake read — and the test
+    pins that count so an activation cannot silently add a third
   - `/switch` rows state an agent only for rows whose agent differs from the
     current task's; a menu reopened after a switch uses the new baseline, and
     an already-open menu re-renders when the current binding changes

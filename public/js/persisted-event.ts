@@ -25,7 +25,7 @@ import {
   noteTaskArchived,
   noteTaskUnarchived,
 } from "./task-topology.ts";
-import { pruneCreatedTasksAbsentFrom } from "./task-ref-marks.ts";
+import { invalidateTaskRelations } from "./task-relations.ts";
 import type * as api from "./api.ts";
 import type { AgentEvent } from "../../src/types.ts";
 
@@ -41,11 +41,8 @@ function handleTopologyFeedEntry(raw: Record<string, unknown>): void {
       data.kind === "task_unarchive" ||
       data.kind === "task_created"
     ) {
-      void loadTaskListFresh()
-        .then((tasks) => {
-          pruneCreatedTasksAbsentFrom(tasks);
-        })
-        .catch(() => {});
+      void loadTaskListFresh().catch(() => {});
+      invalidateTaskRelations();
     }
   } catch {
     /* ignore malformed topology entry */

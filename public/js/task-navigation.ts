@@ -1,9 +1,9 @@
 import { ApiError, consumeMessage, getTask } from "./api.ts";
 import { HTTP_STATUS } from "../../src/http-status.ts";
 import {
+  activateTaskFromDetail,
   announceNavigationRoute,
   drainNavigationEvents,
-  handleEvent,
   loadHistory,
 } from "./events.ts";
 import { addSystem, scrollToBottom } from "./render.ts";
@@ -15,7 +15,7 @@ import {
   setHashTaskId,
   state,
 } from "./state.ts";
-import { setViewedTaskArchived } from "./task-topology.ts";
+import { taskRelationsRevision } from "./task-relations.ts";
 
 export type NavigationResult =
   "switched" | "unchanged" | "ignored" | "retryable-error" | "terminal-error";
@@ -53,6 +53,7 @@ export async function switchToTask(taskId: string): Promise<NavigationResult> {
   announceNavigationRoute(taskId);
 
   try {
+    const revision = taskRelationsRevision();
     const [task, loaded] = await Promise.all([
       getTask(taskId, { warm: true }),
       loadHistory(taskId),
@@ -64,18 +65,7 @@ export async function switchToTask(taskId: string): Promise<NavigationResult> {
       throw new Error("Failed to hydrate task snapshot");
     }
     if (!isCurrentNavigation()) return "ignored";
-    handleEvent({
-      type: "task_created",
-      taskId: task.id,
-      agentId: task.agentId ?? null,
-      parentId: task.parentId,
-      parentAgentId: task.parentAgentId,
-      cwd: task.cwd,
-      cwdDisplay: task.cwdDisplay,
-      title: task.title,
-      configOptions: task.configOptions,
-    });
-    setViewedTaskArchived(task.id, task.archived);
+    activateTaskFromDetail(task, revision);
     drainNavigationEvents(taskId);
     if (loaded) scrollToBottom(true);
     return "switched";

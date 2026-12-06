@@ -84,15 +84,19 @@ and the remainder is the message body.
   `@<title> <message>`, or use `@<title>` alone to open the new Task.
 
 The rows that name a Task stay in the flow after its title changes or after it
-exits — they record what happened — so each reference they carry is marked
-instead. A reference has exactly one of four states:
+leaves — they record what happened — so each reference they carry is marked
+instead. Only relations decide: a reference is judged by whether the named Task
+is still this Task itself, its parent, or a direct child. Active or archived
+does not matter — archiving a tree keeps the relations inside it — and
+cross-host relations count like local ones. A reference has exactly one of four
+states:
 
 | State | Row text | Meaning |
 |---|---|---|
-| live | `@x` | the Task exists and is still called `x` |
-| renamed | struck `@x`, then `@y` | the Task exists and is now called `y` |
-| exited | struck `@x` | the Task no longer exists |
-| unknown | `@x` | no list yet, a failed read, or an unplaceable reference |
+| live | `@x` | still this Task, its parent, or a direct child, and still called `x` |
+| renamed | struck `@x`, then `@y` | still related, and now called `y` |
+| exited | struck `@x` | no longer related: deleted, detached by its own archive, or never a parent or child |
+| unknown | `@x` | relations not read yet, a failed read, a relative whose name is unknown, or an unplaceable reference |
 
 Only the reference is marked; the row is never muted. The row is history and
 keeps its normal contrast: an exited reference does not make the sentence
@@ -130,10 +134,12 @@ The reference is placed by task id, never by the shape of the title: titles
 repeat, and a title may contain quotes, spaces, or the words between two
 references. A mark is applied only when the rebuilt reference lands exactly
 where the ids say it does, beside the other reference the row names. Everything
-is derived when the row renders, from the shared Task list plus the live
-create, rename, and delete events; it is never stored, so a reload re-derives
-it, and a failed list read leaves the reference unmarked rather than claiming
-the Task is gone or renamed.
+is derived when the row renders, from the viewed Task's relations, read from its
+detail (answered by the Task's owner) on a view switch, on each reconnect, and on
+live structural events; it is never stored, so a reload re-derives it, and a
+failed read leaves the reference unmarked rather than claiming the Task is gone
+or renamed. A parent reference is never shown as renamed, because the detail
+does not carry the parent's name.
 
 A `+`-created Task is user-owned and interactive. It can receive messages and
 child results, but the runtime does not automatically require a typed

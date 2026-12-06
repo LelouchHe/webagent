@@ -624,8 +624,7 @@ describe("14a one-stream recovery acceptance (5, 6, 7, 8)", () => {
       const topology = await import("../public/js/task-topology.ts");
       const { dom } = await import("../public/js/state.ts");
 
-      // Simulate X having been created/seen on this open connection, and render an @OldName ref in the DOM
-      refMarks.noteTaskCreated(childX.id, "OldName");
+      // Render an @OldName ref to P's remote child X; its mark follows P's relations.
       const rowEl = document.createElement("div");
       const refEl = document.createElement("span");
       refEl.className = "task-ref";
@@ -633,7 +632,6 @@ describe("14a one-stream recovery acceptance (5, 6, 7, 8)", () => {
       rowEl.appendChild(refEl);
       document.body.appendChild(rowEl);
       refMarks.registerTaskRefRow(rowEl, refEl, childX.id, "OldName");
-      refMarks.noteTaskCreated(roundTripZ.id, "RoundTripZ");
       const deepRow = document.createElement("div");
       const deepRef = document.createElement("span");
       deepRef.className = "task-ref";
@@ -710,9 +708,10 @@ describe("14a one-stream recovery acceptance (5, 6, 7, 8)", () => {
         1_500,
         "the real switcher must repaint from the local resync",
       );
-      assert.ok(
-        refEl.textContent.includes("NewTitle"),
-        `rendered @ ref must show NewTitle, got: ${refEl.textContent}`,
+      await waitUntil(
+        () => refEl.textContent.includes("NewTitle"),
+        1_500,
+        "rendered @ ref must show NewTitle after the relations re-read",
       );
       dom.input.value = "@";
       commands.updateSlashMenu();

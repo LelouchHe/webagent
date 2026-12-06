@@ -1,12 +1,5 @@
 import type { LocalTaskRelationFact } from "../host/api.ts";
-
-export function isDirectRelative(
-  source: LocalTaskRelationFact,
-  target: LocalTaskRelationFact,
-): boolean {
-  if (source.id === target.id) return false;
-  return source.parentId === target.id || target.parentId === source.id;
-}
+import { isDirectRelative } from "../shared/task-relations.ts";
 
 export function assertLocalHistoryTarget(
   source: LocalTaskRelationFact | undefined,

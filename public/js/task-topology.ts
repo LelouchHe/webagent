@@ -27,7 +27,7 @@
 import type { TaskSummary } from "../../src/types.ts";
 import * as api from "./api.ts";
 import { HTTP_STATUS } from "../../src/http-status.ts";
-import { applyTaskListSnapshot, resetTaskRefMarks } from "./task-ref-marks.ts";
+import { resetTaskRelations, setRelationsView } from "./task-relations.ts";
 import type { LiveSource, LiveState } from "./live-source.ts";
 
 /** The confirmed parent of a task, with its binding and relative host when known. */
@@ -76,30 +76,17 @@ let viewedTaskArchived = false;
 let parentRef: ParentRef | null = null;
 let pending: { generation: number; promise: Promise<TaskTreeData> } | null =
   null;
-/**
- * Read order within one generation. Two reads can be in flight — the startup
- * one and the one the stream handshake forces — and the older response must
- * not overwrite the newer baseline.
- */
+/** Issue order of list reads; the shown list only moves forward. */
 let listRequestSeq = 0;
-let listAppliedSeq = 0;
-/**
- * The lowest request sequence that may become this generation's baseline.
- * Raised when the handshake takes a fresh read: from then on a startup read
- * that started before the stream registered must not apply, even if the fresh
- * read fails. Staying unloaded claims nothing; applying the old read would
- * claim that a task created during registration does not exist.
- */
-let listRequiredSeq = 0;
 /**
  * What `taskListSource` shows: the last list a read resolved with. A picker
  * that watches the source paints it at once and repaints when a newer read
  * lands, instead of waiting a round trip on every open.
  *
- * It is deliberately not part of the baseline machinery above:
+ * It is deliberately not part of the per-generation state above:
  *
- * - it never claims that a connection's list has arrived (`listLoaded`,
- *   `listRequiredSeq` and `applyTaskListSnapshot` keep their own answers);
+ * - it never claims that a connection's list has arrived (`listLoaded` keeps
+ *   its own answer);
  * - it survives a generation change, because a reconnect is exactly when a
  *   menu would otherwise wait a round trip, and every watch refreshes it;
  * - order is decided by one rule only: a read may only replace it when it was
@@ -136,14 +123,13 @@ function notifyChange(): void {
 export function beginTaskTopologyGeneration(): void {
   generation += 1;
   listLoaded = false;
-  listRequiredSeq = 0;
   viewedTaskId = null;
   viewedTaskArchived = false;
   parentRef = null;
   pending = null;
-  // The shared list is also the base for "which referenced tasks still
-  // exist"; a new connection re-learns it and may have missed events.
-  resetTaskRefMarks();
+  // A new connection may have missed structural events; the next activation
+  // reads the viewed task's relations again.
+  resetTaskRelations();
   notifyChange();
 }
 
@@ -483,10 +469,8 @@ async function resolveParentFromDetail(
 /**
  * Start one read of the task list and apply it when it is still the newest.
  *
- * A result is applied only when it belongs to the current connection
- * generation and no newer read has been applied: the generation guard keeps a
- * read from a dead stream out, and the sequence guard keeps a read issued
- * before the stream registered from overwriting the baseline taken after it.
+ * A read marks the list loaded only for the connection generation that issued
+ * it, so a read from a dead stream cannot speak for the new one.
  */
 function startTaskListRequest(): {
   generation: number;
@@ -505,18 +489,12 @@ function startTaskListRequest(): {
       displayRemote = remote;
       displayError = null;
     }
-    if (
-      requestGeneration === generation &&
-      seq > listAppliedSeq &&
-      seq >= listRequiredSeq
-    ) {
-      listAppliedSeq = seq;
+    if (requestGeneration === generation && !listLoaded) {
       listLoaded = true;
-      applyTaskListSnapshot([...tasks, ...remote]);
       notifyChange();
     }
     // Display watchers last, so a repaint can never stand between a read and
-    // its baseline.
+    // the loaded flag.
     if (shown) notifyListWatchers();
     return { tasks, remote };
   });
@@ -601,12 +579,12 @@ export async function loadTaskList(): Promise<TaskSummary[]> {
 }
 
 /**
- * A list read that never joins an in-flight request. Structural archive facts
- * use this so a read issued before the fact cannot keep a stale membership for
- * the refreshed marks.
+ * A list read that never joins an in-flight request: the caller needs a read
+ * that started now (a new connection, a structural fact), not one issued
+ * before it.
  */
 export function loadTaskListFresh(): Promise<TaskSummary[]> {
-  return readBaseline();
+  return readFresh();
 }
 
 /** The list containing the current task; used by explicit `@` targets. */
@@ -622,18 +600,10 @@ export async function loadCurrentTreeTaskList(): Promise<TaskSummary[]> {
 }
 
 /**
- * Issue a baseline read that never dedupes onto an in-flight one.
- *
- * `loadTaskList` shares a pending request; a baseline read must not, because
- * the caller's guarantee ("this read started at moment X") is the whole point.
- * When the handshake and the startup read are both in flight they are two
- * separate reads, in either order.
- *
- * A caller that reports its own failure to the user still receives the tasks;
- * only whether the result becomes the baseline depends on the request order
- * guards above.
+ * Issue a read that never dedupes onto an in-flight one: `loadTaskList` shares
+ * a pending request, but a fresh read promises it started now.
  */
-async function readBaseline(): Promise<TaskSummary[]> {
+async function readFresh(): Promise<TaskSummary[]> {
   const request = startTaskListRequest();
   pending = request;
   try {
@@ -643,35 +613,6 @@ async function readBaseline(): Promise<TaskSummary[]> {
   }
 }
 
-/**
- * The baseline taken once the stream is registered. This is the read that may
- * speak for the collection: tasks created before registration are in the list,
- * and tasks created afterwards arrive as events on the now-registered stream.
- *
- * It also raises the floor for what may become the baseline, so an earlier
- * read — the startup one, or a menu read — cannot override it. The floor is
- * the sequence this read is about to take, so only reads issued at or after
- * registration can apply.
- */
-export function refreshTaskListBaseline(): Promise<TaskSummary[]> {
-  listRequiredSeq = listRequestSeq + 1;
-  return readBaseline();
-}
-
-/**
- * The startup baseline, issued in parallel with the stream registration.
- *
- * It does not raise the floor: if the handshake already happened, this read
- * started after registration and is a valid baseline too (and remains usable
- * when the handshake read fails). If it started before the handshake, the
- * handshake's floor excludes it, which is what keeps a task created while
- * registering from being marked exited.
- */
-export function loadStartupTaskList(): Promise<TaskSummary[]> {
-  return readBaseline();
-}
-
-/** Test seam: how many watches of `taskListSource` are live. */
 export function taskListWatchCountForTest(): number {
   return listWatchers.size;
 }
@@ -685,12 +626,11 @@ export function resetTaskTopologyForTest(): void {
   parentRef = null;
   pending = null;
   listRequestSeq = 0;
-  listAppliedSeq = 0;
-  listRequiredSeq = 0;
   displayList = null;
   displayRemote = [];
   displaySeq = 0;
   displayError = null;
   listWatchers.clear();
-  resetTaskRefMarks();
+  setRelationsView(null);
+  resetTaskRelations();
 }

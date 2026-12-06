@@ -628,7 +628,7 @@ describe("ESLint architecture dependency boundary matrix", () => {
     }
   });
 
-  it("enforces C3 closed dependency boundary on src/commands/** and audited pure leaf src/shared/task-title.ts", async () => {
+  it("enforces C3 closed dependency boundary on src/commands/** and audited pure leaves", async () => {
     async function boundaryErrors(
       relPath: string,
       code: string,
@@ -653,12 +653,13 @@ describe("ESLint architecture dependency boundary matrix", () => {
         .map((message) => `${message.ruleId}: ${message.message}`);
     }
 
-    // Allowed in src/commands/: sibling './*.ts', '../api/index.ts', '../host/api.ts', '../shared/task-title.ts'
+    // Allowed in src/commands/: siblings, ports, and audited pure leaves.
     for (const [file, specifier] of [
       ["src/commands/reads.ts", "./relations.ts"],
       ["src/commands/reads.ts", "../api/index.ts"],
       ["src/commands/reads.ts", "../host/api.ts"],
       ["src/commands/reads.ts", "../shared/task-title.ts"],
+      ["src/commands/collaboration.ts", "../shared/task-relations.ts"],
     ] as const) {
       const errors = await boundaryErrors(
         file,
@@ -903,16 +904,17 @@ describe("ESLint architecture dependency boundary matrix", () => {
       );
     }
 
-    // Audited pure leaf src/shared/task-title.ts is transitively locked to zero imports
-    for (const specifier of ["../store/index.ts", "./time.ts", "node:path"]) {
-      const errors = await boundaryErrors(
-        "src/shared/task-title.ts",
-        `import type * as x from "${specifier}";\nexport type X = typeof x;\n`,
-      );
-      assert.ok(
-        errors.length > 0,
-        `audited pure leaf src/shared/task-title.ts must not import ${specifier}`,
-      );
+    for (const leaf of ["task-title", "task-relations"]) {
+      for (const specifier of ["../store/index.ts", "./time.ts", "node:path"]) {
+        const errors = await boundaryErrors(
+          `src/shared/${leaf}.ts`,
+          `import type * as x from "${specifier}";\nexport type X = typeof x;\n`,
+        );
+        assert.ok(
+          errors.length > 0,
+          `audited pure leaf ${leaf} must not import ${specifier}`,
+        );
+      }
     }
 
     // Only server.ts (composition root) may import commands/index.ts; no deep imports anywhere

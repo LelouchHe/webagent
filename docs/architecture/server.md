@@ -483,7 +483,8 @@ dependency boundaries with zero exceptions:
 - **Commands (`src/commands/**`)**: closed allowlist directory covering both
   `TaskOps` and `DirectoryOps`. Files in `src/commands/` may only import sibling
   `./*.ts` files, `../api/index.ts`, `../host/api.ts`, and the audited
-  zero-import leaf `../shared/task-title.ts` (itself locked to zero imports).
+  leaves `../shared/task-title.ts` and `../shared/task-relations.ts` (each locked
+  to zero imports).
   `store/`, `task/`, concrete `host/` modules, entrypoints, dynamic `import()`,
   `require()`, and `TSImportType` are all banned. Only `src/server.ts` (and
   tests) may import `src/commands/index.ts`, which exposes

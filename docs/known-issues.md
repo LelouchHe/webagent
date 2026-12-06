@@ -216,12 +216,19 @@ time. An entry without a "closing condition" is a wish, not an issue.
   the client does not retain a separate at-least-on-success obligation beyond
   its normal reconnect/list behavior. *Closing:* add explicit retry only if
   real traces show healthy SSE with transient local list GET failures.
-- **Reconnect reference marks are based only on the local task list.** A task
-  not covered by that list — including a deeper remote descendant or a
-  round-trip external-parent task such as Z — has its `@` reference marked
-  `exited` after either a physical reconnect or a `resync`. *Closing:* change
-  the list's coverage or the reference-state source only after real usage
-  shows that behavior is material.
+- **Reference marks while viewing a remote task can lag a structural change.**
+  Marks follow the viewed task's relations, re-read from its detail on a view
+  switch, on each stream handshake, and on live structural events. Some
+  changes reach the viewer without such an event: on the owner, archiving or
+  deleting a same-owner child of the viewed remote task (once detached, the
+  linked stream can no longer resolve it to the external edge), and on the hub,
+  a read issued before the peer applied `child_left` / `child_title`. Changes
+  that broadcast nothing (the empty-task sweep, consume cleanup) are in the
+  same class. The mark stays as last read — at worst a stale strike or a
+  missing one — until the next switch or reconnect. A parent reference is never
+  shown as renamed: the detail names the parent but not its title. *Closing:*
+  a post-commit relation notification over the existing relay, if real use
+  shows stale marks matter.
 - **Cold-opening a remote task while its owner is offline falls into the
   existing fallback.** Reopen the task after its owner returns. *Closing:*
   accepted offline boundary; no hub-side task snapshot cache planned.
@@ -421,29 +428,6 @@ time. An entry without a "closing condition" is a wish, not an issue.
   the bootstrap flow. *Closing:* key the notice on the replacement task id
   (recorded from the delete response) at the activation path instead of passing
   a flag through the fallback.
-
-- **An internally deleted task leaves a ghost entry in a client's live set.**
-  Some deletions happen inside the manager and broadcast nothing: the 60s
-  empty-task sweep (`TaskManager.tryCleanupEmptyTasks`) and the consume
-  cleanup drop rows directly, while clients derive "live" from
-  `listSnapshot ∪ created − deleted` over the events they received. A client
-  that received the matching `task_created` therefore keeps a task that no
-  longer exists as live, so a reference to it would not be marked exited and
-  the collection would not drop it until the next successful list read replaces
-  the base. The consume carrier is no longer announced when it is created, but
-  a baseline read taken while it briefly exists keeps it the same way; both are
-  one class. The error direction is safe — a missing mark, never a wrong one. *Closing:* broadcast `task_deleted`
-  from the manager's own deletions as well, or make the derived set subscribe
-  to every deletion source instead of only the event stream.
-
-- **A list read that fails after a baseline does not downgrade existing marks.**
-  `loadTaskList` applies only successful reads, so a later 503 leaves the last
-  baseline in place. Exits are permanent, so an exited mark cannot become
-  false; only a `renamed` reference can keep a current name that has since
-  changed, and its old-name strike was correct when it was derived. This is
-  deliberate: clearing marks on a failed read would turn "cannot check" into
-  "no claim" and lose correct information. *Closing:* none expected; treat the
-  next successful read as the correction.
 
 - **The empty-task GC can fail a foreign key.** `Store.deleteEmptyTasks` throws
   `FOREIGN KEY constraint failed` for a zero-event task that still has a share

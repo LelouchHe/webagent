@@ -4,7 +4,7 @@ import {
   beginTaskTopologyGeneration,
   entryAgentLabel,
   isParentResolved,
-  loadStartupTaskList,
+  loadTaskListFresh,
   loadTaskList,
   observeTaskCreated,
   observeTaskDeleted,
@@ -385,8 +385,8 @@ describe("task list display cache", () => {
         }),
     );
     try {
-      const first = loadStartupTaskList();
-      const second = loadStartupTaskList();
+      const first = loadTaskListFresh();
+      const second = loadTaskListFresh();
       assert.equal(releases.length, 2);
       releases[1](new Response(JSON.stringify([task("new", "pi")])));
       await second;

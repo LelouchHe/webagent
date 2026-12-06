@@ -98,6 +98,7 @@ All frontend source lives in `public/js/*.ts`. esbuild bundles it into a content
 | **`api.ts`**               | REST client — typed `fetch` wrappers for every server endpoint                                      | `createTask()`, `sendMessage()`, `cancelTask()`, etc.                                     |
 | **`agent-directory.ts`**   | The configured agent directory from `GET /config` / bootstrap: ids in configuration order, default agent (no liveness) | `installAgentDirectory()`, `configuredAgentIds()`, `getDefaultAgentId()`                          |
 | **`task-topology.ts`**     | The current task's parent reference, the list-arrival flag, and the pickers' display cache | `loadTaskList()`, `taskListSource`, `setCurrentTask()`, `noteTaskArchived()`, `parentOf()`, `isParentResolved()`, `entryAgentLabel()` |
+| **`task-relations.ts`**    | The viewed task's self, parent, and direct children, derived from task detail | `currentTaskRelations()`, `setRelationsView()`, `invalidateTaskRelations()` |
 | **`create-command.ts`**    | Coordinate grammar and path rules: `agent@host:cwd` parsing, cwd resolution and probe, cross-host path validation, preview, failure rescue | `parseCoordinate()`, `resolveCreateCwd()`, `validateCrossHostPath()`, `agentRescueCommand()` |
 | **`coordinate-input.ts`**  | The one coordinate menu shared by `+` / `/new` / `/clear`: action row, host rows, recent-path then live-directory rows, hint and warnings, all read from the target machine | `buildCoordinateMenuCandidates()` |
 | **`coordinate-submit.ts`** | The one submit pipeline behind that menu: captured submission context, generation fences, owner/target addressing, target agent check, path precheck | `captureSubmissionContext()`, `resolveCoordinateSubmission()`, `targetAddress()` |
@@ -677,21 +678,48 @@ therefore paints at once and repaints when the fresh result lands, and the
 watch stops with the menu's data scope. With nothing fetched yet the value is
 `"loading"`, and a failure is shown only while there is no list at all.
 
-The shown list is display only and deliberately separate from the baseline
-machinery above:
+The shown list is display only and does not determine transcript marks:
 
-- It never stands in for an answer about a connection: `listLoaded`,
-  `listAppliedSeq` / `listRequiredSeq`, `applyTaskListSnapshot` and the
-  generation guards keep their own meaning.
+- It never stands in for `listLoaded`, which records whether this
+  connection has loaded the list.
 - It survives reconnects and task switches, because a reconnect is exactly when
   the round trip would otherwise be visible; every watch refreshes it.
 - One rule decides its order: a read may replace it only if it was issued after
   the read that produced the current entry, so a late response cannot overwrite
   a newer list. A failed read leaves the previous one in place.
-- Typed-input execution never reads it: Enter on an `@` target and every
-  execution path call `loadTaskList()` themselves. A clicked row painted from
+- Enter on a typed `@` target loads a task neighborhood rather than acting
+  on a cached menu row. A clicked row painted from
   an earlier list acts at once; a target deleted in the meantime fails the switch,
   which returns to the previous Task (`switchToTask`).
+
+### Task Relations
+
+Transcript marks follow the viewed task's current relations, not its archive
+classification or the pickers' display list. A failed detail read leaves the
+marks unknown. The detail names the parent but not its title, so a parent
+reference cannot show a rename.
+
+```text
+[Task detail (owner)] ---> [task-relations.ts] ---> [task-ref-marks.ts]
+        |                          |
+        | missing ancestor detail  | parent edge
+        v                          v
+     +-----------------------------------+
+     |       task-neighborhood.ts        | ------> [@ Enter / Tab]
+     +-----------------------------------+
+                        ^
+                        |
+             [Task tree (active/archived)]
+```
+
+Activation reuses its detail unless an invalidation intervened. A create
+without detail, a new stream registration, or a live structural event can
+trigger a fresh read; only the latest read applies. A history load clears
+another task's relation snapshot before rendering its first row.
+
+Relative navigation can use the parent ID from activation while the relation
+snapshot is loading. It uses the task tree when it covers the requested path
+and fetches missing external ancestors without replacing the local subtree.
 
 ---
 

@@ -114,6 +114,12 @@ export async function handleCollaborationMessageRoute(
     case "target_not_found":
       json(res, HTTP_STATUS.NOT_FOUND, { error: "Target task not found" });
       return;
+    case "target_not_allowed":
+      json(res, HTTP_STATUS.FORBIDDEN, {
+        error: "Target must be the source task's parent or direct child",
+        code: "target_not_allowed",
+      });
+      return;
     case "same_task":
       json(res, HTTP_STATUS.BAD_REQUEST, {
         error: "Source and target task must differ",

@@ -376,9 +376,9 @@ export default tseslint.config(
             noOwnPackageIndex("commands"),
             {
               regex:
-                "^(?!\\./[^/\\\\]+\\.ts$|\\.\\./api/index\\.ts$|\\.\\./host/api\\.ts$|\\.\\./shared/task-title\\.ts$).*",
+                "^(?!\\./[^/\\\\]+\\.ts$|\\.\\./api/index\\.ts$|\\.\\./host/api\\.ts$|\\.\\./shared/task-(?:title|relations)\\.ts$).*",
               message:
-                "Task commands in src/commands/ may only import sibling './*.ts' modules, '../api/index.ts', '../host/api.ts', and explicitly audited pure leaf modules ('../shared/task-title.ts').",
+                "Task commands in src/commands/ may only import sibling './*.ts' modules, '../api/index.ts', '../host/api.ts', and explicitly audited pure leaf modules ('../shared/task-title.ts' and '../shared/task-relations.ts').",
             },
           ],
         },
@@ -391,7 +391,11 @@ export default tseslint.config(
   // api/index.ts): transitively closed so they can never become a backdoor
   // into store/, task/, host/, or arbitrary top-level helpers.
   {
-    files: ["src/shared/task-title.ts", "src/http-status.ts"],
+    files: [
+      "src/shared/task-title.ts",
+      "src/shared/task-relations.ts",
+      "src/http-status.ts",
+    ],
     rules: {
       "no-restricted-imports": [
         "error",

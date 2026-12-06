@@ -8,7 +8,7 @@ import type {
   UserCaller,
 } from "../api/index.ts";
 import type { TaskHost } from "../host/api.ts";
-import { isDirectRelative } from "./relations.ts";
+import { isDirectRelative } from "../shared/task-relations.ts";
 
 export interface TaskCollaborationCommands {
   sendCollaborationMessage(

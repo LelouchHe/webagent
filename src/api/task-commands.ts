@@ -372,6 +372,7 @@ export type SendCollaborationMessageResult =
   | { kind: "target_not_found" }
   | { kind: "conflict" }
   | { kind: "same_task" }
+  | { kind: "target_not_allowed" }
   | { kind: "live_task_not_found"; message: string }
   | { kind: "failed"; message: string };
 

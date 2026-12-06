@@ -474,22 +474,23 @@ describe("core neutrality baseline: caller-separated list, read, and send semant
     });
   });
 
-  it("keeps REST collaboration send and MCP task_send distinct on sibling reach, actor path, and op-id echo", async () => {
-    // Sibling-to-sibling: REST user send succeeds (202) and echoes clientOpId
-    // (replay / zero-side-effect idempotency is covered in
-    // test/collaboration-message-idempotency.test.ts), while MCP agent send refuses.
-    const opId = randomUUID();
-    const restSend = await reqJson(
+  it("applies one reach rule to REST collaboration send and MCP task_send [behavior proof]", async () => {
+    // Sibling-to-sibling: both the user (REST) and the agent (MCP) are
+    // refused; a message reaches only a parent or a direct child.
+    const restSibling = await reqJson(
       port,
       "POST",
       `/api/v1/tasks/${childAId}/messages`,
       {
-        opId,
+        opId: randomUUID(),
         body: { targetTaskId: childBId, body: "user sibling message" },
       },
     );
-    assert.equal(restSend.status, 202);
-    assert.equal((restSend.body as { clientOpId?: string }).clientOpId, opId);
+    assert.equal(restSibling.status, 403);
+    assert.equal(
+      (restSibling.body as { code?: string }).code,
+      "target_not_allowed",
+    );
 
     const mcpSiblingSend = await mcpCall(port, childACap, "task_send", {
       target: childBId,
@@ -497,6 +498,22 @@ describe("core neutrality baseline: caller-separated list, read, and send semant
     });
     assert.equal(mcpSiblingSend.isError, true);
     assert.match(mcpSiblingSend.text, /target_not_allowed/);
+
+    // The parent is reachable on both paths; REST echoes its clientOpId
+    // (replay / zero-side-effect idempotency is covered in
+    // test/collaboration-message-idempotency.test.ts).
+    const opId = randomUUID();
+    const restParent = await reqJson(
+      port,
+      "POST",
+      `/api/v1/tasks/${childAId}/messages`,
+      {
+        opId,
+        body: { targetTaskId: rootId, body: "user parent message" },
+      },
+    );
+    assert.equal(restParent.status, 202);
+    assert.equal((restParent.body as { clientOpId?: string }).clientOpId, opId);
 
     const mcpParentSend = await mcpCall(port, childACap, "task_send", {
       target: rootId,

@@ -165,22 +165,42 @@ export function buildTaskCommandCandidates(
   // Once a target is followed by whitespace, keep the compact action hint in
   // the same prefix vocabulary as the candidate rows.
   if (parsed.remainder !== "") {
-    if (parsed.target !== "" && parsed.remainder.trim() === "") {
+    if (parsed.target === "" || parsed.remainder.trim() !== "") return [];
+    if (parsed.path.trailingSlash) {
       return [
         {
-          spec: {
-            primary: parsed.path.trailingSlash
-              ? "browse · remove / to select this Task"
-              : parsed.marker === "@!"
-                ? "type message to force-send"
-                : "type message to send",
-          },
-          prefix: parsed.path.trailingSlash ? "›" : "↵",
+          spec: { primary: "browse · remove / to select this Task" },
+          prefix: "›",
           kind: "placeholder",
         },
       ];
     }
-    return [];
+    // Only a parent or direct child can receive a message; any other target
+    // is navigation, so the hint must not promise a send that Enter refuses.
+    return deriveLive(
+      createNeighborhoodSource(state.taskId, parsed.path),
+      (neighborhood) => {
+        const targets = resolveMessageTargets(neighborhood, parsed.path);
+        if (targets.length !== 1) return [];
+        const scopeIds = new Set(
+          getNeighborhoodLocalScope(neighborhood).map((n) => n.id),
+        );
+        const sendable = scopeIds.has(targets[0].id);
+        return [
+          {
+            spec: {
+              primary: !sendable
+                ? "navigation only · Enter opens this Task"
+                : parsed.marker === "@!"
+                  ? "type message to force-send"
+                  : "type message to send",
+            },
+            prefix: "↵",
+            kind: "placeholder",
+          },
+        ];
+      },
+    );
   }
 
   return deriveLive(

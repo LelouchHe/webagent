@@ -145,7 +145,7 @@ All paths, query parameters, request/response schemas, and status codes are auth
 - `POST /api/v1/tasks/:id/archive` / `POST /api/v1/tasks/:id/unarchive` — detach or re-attach a task subtree
 - `POST /api/v1/tasks/:id/bash` / `POST /api/v1/tasks/:id/bash/cancel` — run or cancel a shell command
 - `GET /api/v1/tasks/:id/permissions` / `POST /api/v1/tasks/:id/permissions/:reqId` — list or resolve pending permissions
-- `POST /api/v1/tasks/:sourceTaskId/messages` — send a collaboration message to another task
+- `POST /api/v1/tasks/:sourceTaskId/messages` — send a collaboration message to the source task's parent or a direct child (`targetTaskId` in the body); an existing local task outside that scope returns `403` with `code: "target_not_allowed"`. Self-targets and cross-instance sends retain their existing errors.
 - `GET /api/v1/tasks/:id/status` — lightweight runtime status probe
 - `GET /api/v1/tasks/:id/snapshot` — read-only recovery cut (`lastEventSeq`, `streaming` watermark, `imageReferences`, `configOptions`, `agentCommands`; `?warm=1`)
 - `GET /api/v1/tasks/:id/events` — `FeedEntry<StoredEvent>[]` history and forward catch-up (`after`, `before`, `upTo`, `limit`, `thinking`, `text`)

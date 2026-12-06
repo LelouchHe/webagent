@@ -59,6 +59,8 @@ describe("shared task navigation", () => {
           id: "message-task",
           cwd: "/tmp",
           title: "Message",
+          parentId: null,
+          children: [{ id: "child", title: "child", workflowStatus: "idle" }],
           configOptions: [],
         });
       }
@@ -83,7 +85,21 @@ describe("shared task navigation", () => {
           id: "back-task",
           cwd: "/tmp",
           title: "Back",
+          parentId: null,
+          children: [],
           configOptions: [],
+        });
+      }
+      if (
+        url === "/api/v1/tasks/back-task" ||
+        url === "/api/v1/tasks/message-task"
+      ) {
+        return response({
+          parentId: null,
+          title: null,
+          children: url.endsWith("/message-task")
+            ? [{ id: "child", title: "child" }]
+            : [],
         });
       }
       if (url.startsWith("/api/v1/tasks/back-task/events?limit=")) {
@@ -191,6 +207,38 @@ describe("shared task navigation", () => {
     assert.equal(state.taskId, "message-task");
   });
 
+  it("uses the activation detail to mark history without a second detail request", async () => {
+    delayedHistory = Promise.resolve(
+      new Response(
+        JSON.stringify({
+          events: ["child", "former-child"].map((id, index) => ({
+            seq: index + 1,
+            task_id: "message-task",
+            type: "system_message",
+            data: JSON.stringify({
+              kind: "task_created",
+              taskId: id,
+              taskTitle: id,
+              title: `Created task @${id}`,
+            }),
+          })),
+        }),
+      ),
+    );
+    assert.equal(await navigation.switchToTask("message-task"), "switched");
+    const refs = [...dom.messages.querySelectorAll(".task-ref")];
+    assert.deepEqual(
+      refs.map((ref) => ref.getAttribute("data-ref-state")),
+      [null, "exited"],
+    );
+    assert.deepEqual(
+      fetchCalls
+        .filter(({ url }) => url.split("?")[0] === "/api/v1/tasks/message-task")
+        .map(({ url }) => url),
+      ["/api/v1/tasks/message-task?warm=1"],
+    );
+  });
+
   it("does not let a competing task creation hijack a switch", async () => {
     state.taskId = "current-task";
     let releaseHistory!: (response: Response) => void;
@@ -250,6 +298,61 @@ describe("shared task navigation", () => {
     assert.ok(tool?.classList.contains("completed"));
     assert.equal(state.pendingToolCallIds.size, 0);
     assert.equal(state.busy, false);
+  });
+
+  it("does not mark new history using the previous task's relations while hydration is pending", async () => {
+    await navigation.switchToTask("back-task");
+    const relations = await import("../public/js/task-relations.ts");
+    for (let i = 0; i < 30 && !relations.currentTaskRelations(); i++) {
+      await Promise.resolve();
+    }
+    assert.equal(relations.currentTaskRelations()?.taskId, "back-task");
+
+    delayedHistory = Promise.resolve(
+      new Response(
+        JSON.stringify({
+          events: [
+            {
+              seq: 1,
+              task_id: "message-task",
+              type: "system_message",
+              data: JSON.stringify({
+                kind: "task_created",
+                taskId: "child",
+                taskTitle: "child",
+                title: "Created task @child",
+              }),
+            },
+          ],
+        }),
+      ),
+    );
+    let release!: (response: Response) => void;
+    delayedSnapshot = new Promise((resolve) => {
+      release = resolve;
+    });
+    const snapshotRequested = new Promise<void>((resolve) => {
+      onDelayedSnapshotFetch = resolve;
+    });
+    const switching = navigation.switchToTask("message-task");
+    try {
+      await snapshotRequested;
+      const ref = dom.messages.querySelector(".task-ref");
+      assert.ok(ref, "history is visible before hydration");
+      assert.equal(ref.getAttribute("data-ref-state"), null);
+    } finally {
+      release(
+        new Response(
+          JSON.stringify({
+            version: 1,
+            seq: 0,
+            task: {},
+            runtime: { busy: null },
+          }),
+        ),
+      );
+      await switching;
+    }
   });
 
   it("does not complete a switch when snapshot hydration fails", async () => {

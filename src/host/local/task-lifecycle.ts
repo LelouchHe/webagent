@@ -337,6 +337,8 @@ export function createLocalTaskLifecycle(deps: LocalTaskLifecycleDeps) {
           return { kind: "target_not_found" };
         case "same_task":
           return { kind: "same_task" };
+        case "target_not_allowed":
+          return { kind: "target_not_allowed" };
         case "replayed":
           return {
             kind: "replayed",

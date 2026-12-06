@@ -1991,8 +1991,7 @@ describe("MCP Task tool host", () => {
       assert.equal(announced.length, 1);
       const event = announced[0];
       assert.equal(event.taskId, created.task.id);
-      // `noteTaskCreated(taskId, title)` needs both, or the client can only
-      // prove existence and has to leave the reference unknown.
+      // The announcement carries the title and parent clients render with.
       assert.equal(event.title, "Agent child");
       assert.equal(event.parentId, "alpha");
       assert.equal(event.agentId, "test-agent");
