@@ -2280,6 +2280,16 @@
               }
             }
           },
+          "403": {
+            "description": "Target is not the source task's parent or direct child (code: target_not_allowed)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas/common.json#/$defs/ErrorResponse"
+                }
+              }
+            }
+          },
           "404": {
             "description": "Task not routed within scope (code: task_not_routed), or local source/target/live task not found",
             "content": {

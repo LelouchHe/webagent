@@ -1057,7 +1057,8 @@ describe("slash menu — Tab vs Click behavior", () => {
     assert.doesNotMatch(dom.slashMenu.textContent, /child/);
 
     // A typed concrete path prioritizes the target, but also offers its child
-    // path as a second browse hint.
+    // path as a second browse hint. `tests` is a sibling: navigation only, a
+    // message reaches only the parent or a direct child.
     dom.input.value = "@../tests";
     commands.updateSlashMenu();
     await new Promise((r) => setTimeout(r, 10));
@@ -1071,13 +1072,25 @@ describe("slash menu — Tab vs Click behavior", () => {
       [
         {
           primary: "navigate",
-          secondary: "or send a message",
+          secondary: undefined,
           prefix: "↵",
         },
         { primary: "..", secondary: "idle", prefix: "" },
         { primary: "unit", secondary: "idle", prefix: "" },
       ],
     );
+
+    // After a target and a space, the hint follows what Enter will do: a
+    // sibling is navigation only, the parent can receive a message.
+    dom.input.value = "@../tests ";
+    commands.updateSlashMenu();
+    await new Promise((r) => setTimeout(r, 10));
+    assert.match(dom.slashMenu.textContent, /navigation only/);
+    assert.doesNotMatch(dom.slashMenu.textContent, /type message to send/);
+    dom.input.value = "@.. ";
+    commands.updateSlashMenu();
+    await new Promise((r) => setTimeout(r, 10));
+    assert.match(dom.slashMenu.textContent, /type message to send/);
 
     // The parent Task is represented by a direct navigate command rather than
     // a duplicate title/browse pair.

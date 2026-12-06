@@ -677,21 +677,42 @@ therefore paints at once and repaints when the fresh result lands, and the
 watch stops with the menu's data scope. With nothing fetched yet the value is
 `"loading"`, and a failure is shown only while there is no list at all.
 
-The shown list is display only and deliberately separate from the baseline
-machinery above:
+The shown list is display only and does not determine transcript marks:
 
-- It never stands in for an answer about a connection: `listLoaded`,
-  `listAppliedSeq` / `listRequiredSeq`, `applyTaskListSnapshot` and the
-  generation guards keep their own meaning.
+- It never stands in for `listLoaded`, which records whether this
+  connection has loaded the list.
 - It survives reconnects and task switches, because a reconnect is exactly when
   the round trip would otherwise be visible; every watch refreshes it.
 - One rule decides its order: a read may replace it only if it was issued after
   the read that produced the current entry, so a late response cannot overwrite
   a newer list. A failed read leaves the previous one in place.
-- Typed-input execution never reads it: Enter on an `@` target and every
-  execution path call `loadTaskList()` themselves. A clicked row painted from
+- Enter on a typed `@` target loads a task neighborhood rather than acting
+  on a cached menu row. A clicked row painted from
   an earlier list acts at once; a target deleted in the meantime fails the switch,
   which returns to the previous Task (`switchToTask`).
+
+### Task Relations
+
+Transcript marks follow the viewed task's current relations, not its archive
+classification or the pickers' display list. A failed detail read leaves the
+marks unknown. The detail names the parent but not its title, so a parent
+reference cannot show a rename.
+
+```text
+Activation with detail -> reuse the detail if no invalidation intervened
+Create without detail / stream registration / live structural event
+    -> GET viewed task detail (answered by its owner)
+    -> latest read only -> self + parent + direct children -> transcript marks
+
+@ Enter / Tab -> task neighborhood
+    -> use the task tree when it covers the requested path
+    -> for missing external ancestry, follow the task detail chain
+```
+
+Activation already supplies the parent ID, so relative navigation can use
+that edge while the reference marks are still loading. The picker keeps the
+local subtree available while fetching external ancestors. A history load
+clears another task's relation snapshot before rendering its first row.
 
 ---
 

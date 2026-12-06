@@ -1,33 +1,30 @@
-// Marks the reference a row makes to another task: whether that task still
-// exists, and whether the name the row records is still its current name.
+// Marks the reference a row makes to another task: whether that task is still
+// related to the task whose transcript holds the row, and whether the name the
+// row records is still its current name.
 //
 // A row that names another task outlives both facts. The row itself is
 // history — it keeps the title it was written with, forever — so the mark is
 // derived when the row renders and never written back to the event, the
 // database, or anything else. Each reference has exactly one of four states:
 //
-//     live      @x            the task exists and is still called x
-//     renamed   ~~@x~~ @y     the task exists and is now called y
-//     exited    ~~@x~~        the task is no longer in the active tree
-//                             (deleted or archived)
-//     unknown   @x            no list yet, a failed read, or a title that
-//                             cannot be attributed
+//     live      @x            x is this task, its parent, or a direct child,
+//                             and is still called x
+//     renamed   ~~@x~~ @y     still related, and now called y
+//     exited    ~~@x~~        no longer this task's parent or child (deleted,
+//                             detached by archive or `child_left`, or never a
+//                             relative, such as a sibling a user messaged)
+//     unknown   @x            relations not read yet, a failed read, or a
+//                             relative whose title is unknown
+//
+// Only relations decide; whether a task is active or archived does not. An
+// archived tree keeps every edge inside it, and cross-host edges (an external
+// parent, a remote child) count like local ones. The relation set comes from
+// `task-relations.ts`, which reads the viewed task's detail from its owner.
 //
 // Only the reference is marked. The row keeps its normal contrast: an exited
 // reference does not make the sentence around it harder to read, and opacity
 // would hide a row that is still the only record of what happened from
 // assistive technology.
-//
-// The live collection is a base plus increments, because a list response can
-// be older than an event already applied:
-//
-//     live = listSnapshot ∪ created − deleted, overlaid by title updates
-//
-// `listSnapshot` is the newest applied list read (ids and titles), `created`
-// only grows for what this connection saw appear, `deleted` is sticky and only
-// grows (task ids are UUIDs and never reused; a delete this connection missed
-// is healed by the next list response, which no longer contains it), and a
-// `task_title_updated` overlay outlives a list read issued before the rename.
 //
 // A reference is placed by task id, never by the shape of the title: titles
 // repeat, contain quotes and spaces, and even contain the words between two
@@ -35,13 +32,14 @@
 // reference stays unmarked unless the rebuilt text lands exactly where its id
 // says it does, beside the other reference the row names.
 //
-// Downgrade is the only acceptable failure: no list yet, a failed read, a
-// response belonging to a superseded connection generation, a missing raw
-// label, or an unplaceable reference leaves the reference alone. A live task
-// must never be labelled exited. The caller that applies a list owns that
-// generation guard (`loadTaskList`).
+// Downgrade is the only acceptable failure: no relations yet, a failed read, a
+// missing raw label, or an unplaceable reference leaves the reference alone.
 
 import { formatTaskReference } from "../../src/shared/task-reference.ts";
+import {
+  currentTaskRelations,
+  onTaskRelationsChange,
+} from "./task-relations.ts";
 
 /** One rendered reference, kept so a collection change can re-evaluate it. */
 interface RegisteredRef {
@@ -59,36 +57,6 @@ interface RegisteredRef {
 
 /** Rendered references, so a collection change can re-evaluate them. */
 const refs = new Map<HTMLElement, RegisteredRef>();
-
-/** Base ids and titles from the last applied task list; null until one arrives. */
-let listSnapshot: Map<string, string | null> | null = null;
-/** Tasks this connection saw created, with the title the event carried. */
-const createdTitles = new Map<string, string | null>();
-/** Titles this connection saw renamed; newer than any list read. */
-const titleUpdates = new Map<string, string>();
-/** Tasks this connection saw deleted; sticky, because ids are never reused. */
-const deletedIds = new Set<string>();
-/** Derived `live` table; null while no list has been applied. */
-let live: Map<string, string | null> | null = null;
-
-function rebuildLive(): void {
-  if (listSnapshot === null) {
-    live = null;
-    return;
-  }
-  const next = new Map(listSnapshot);
-  for (const [id, title] of createdTitles) {
-    // A create event proves the id exists. It only speaks for the title when
-    // it carried one; otherwise a title from the list stands.
-    if (title !== null) next.set(id, title);
-    else if (!next.has(id)) next.set(id, null);
-  }
-  for (const [id, title] of titleUpdates) {
-    if (next.has(id)) next.set(id, title);
-  }
-  for (const id of deletedIds) next.delete(id);
-  live = next;
-}
 
 /** The task fields a system row carries; only `kind` and `title` are required. */
 export interface TaskRefRowInput {
@@ -269,11 +237,14 @@ interface RefState {
 }
 
 function deriveState(ref: RegisteredRef): RefState {
-  if (live === null) return { state: "unknown", currentTitle: null };
-  if (!live.has(ref.taskId)) return { state: "exited", currentTitle: null };
-  const currentTitle = live.get(ref.taskId) ?? null;
-  // A listed task without a title cannot prove the recorded name is current,
-  // so it is left alone instead of being called renamed.
+  const relations = currentTaskRelations();
+  if (relations === null) return { state: "unknown", currentTitle: null };
+  if (!relations.titles.has(ref.taskId)) {
+    return { state: "exited", currentTitle: null };
+  }
+  const currentTitle = relations.titles.get(ref.taskId) ?? null;
+  // A relative without a known title cannot prove the recorded name is
+  // current, so it is left alone instead of being called renamed.
   if (currentTitle === null) return { state: "unknown", currentTitle: null };
   return {
     state: currentTitle === ref.label ? "live" : "renamed",
@@ -347,80 +318,4 @@ export function registerTaskRefRow(
   applyRef(registered);
 }
 
-/**
- * Apply one successful list read as the new base. Called only for a result
- * that belongs to the current connection generation.
- */
-export function applyTaskListSnapshot(
-  tasks: Iterable<{ id: string; title: string | null }>,
-): void {
-  const next = new Map<string, string | null>();
-  for (const task of tasks) next.set(task.id, task.title ?? null);
-  listSnapshot = next;
-  rebuildLive();
-  refreshTaskRefMarks();
-}
-
-/** A task appeared while this connection was open (it may postdate a read). */
-export function noteTaskCreated(
-  taskId: string,
-  title: string | null = null,
-): void {
-  createdTitles.set(taskId, title);
-  rebuildLive();
-  // A base that predates the create may have marked the reference exited;
-  // the event proves it exists again.
-  refreshTaskRefMarks();
-}
-
-/** A task was renamed while this connection was open. */
-export function noteTaskTitleUpdated(taskId: string, title: string): void {
-  titleUpdates.set(taskId, title);
-  rebuildLive();
-  refreshTaskRefMarks();
-}
-
-/**
- * Drop `createdTitles` entries that the refreshed active list no longer
- * contains. Called after an archive refresh: the archived subtree is absent
- * from the active list, so a task this connection created inside it must stop
- * counting as live. A plain list read does not prune, because it may predate a
- * create event.
- */
-export function pruneCreatedTasksAbsentFrom(
-  tasks: Iterable<{ id: string }>,
-): void {
-  const listed = new Set<string>();
-  for (const task of tasks) listed.add(task.id);
-  let changed = false;
-  for (const id of [...createdTitles.keys()]) {
-    if (!listed.has(id)) {
-      createdTitles.delete(id);
-      changed = true;
-    }
-  }
-  if (!changed) return;
-  rebuildLive();
-  refreshTaskRefMarks();
-}
-
-/** A task was deleted while this connection was open. */
-export function noteTaskDeleted(taskId: string): void {
-  deletedIds.add(taskId);
-  rebuildLive();
-  refreshTaskRefMarks();
-}
-
-/**
- * Drop everything learned from one connection generation. A reconnect starts a
- * new collection: its events may be missed, so nothing may outlive the stream
- * that observed it, and the next list read is the new baseline.
- */
-export function resetTaskRefMarks(): void {
-  listSnapshot = null;
-  createdTitles.clear();
-  titleUpdates.clear();
-  deletedIds.clear();
-  live = null;
-  refreshTaskRefMarks();
-}
+onTaskRelationsChange(refreshTaskRefMarks);

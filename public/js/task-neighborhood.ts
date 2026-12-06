@@ -14,11 +14,16 @@ import {
   type LiveState,
 } from "./live-source.ts";
 import {
+  currentParentId,
   isViewedTaskArchived,
   loadTaskTree,
   taskTreeSource,
   type TaskTreeData,
 } from "./task-topology.ts";
+import {
+  currentTaskRelations,
+  onTaskRelationsChange,
+} from "./task-relations.ts";
 
 export interface TaskNode {
   id: string;
@@ -93,13 +98,14 @@ export function buildLocalTreeMap(tree: TaskTreeData): Map<string, TaskNode> {
       children: [],
     });
   }
-  for (const node of map.values()) {
-    if (node.parentId) {
-      const parent = map.get(node.parentId);
-      if (parent) parent.children.push(node);
-    }
-  }
+  linkTaskNodes(map);
   return map;
+}
+
+function linkTaskNodes(map: Map<string, TaskNode>): void {
+  for (const node of map.values()) {
+    if (node.parentId) map.get(node.parentId)?.children.push(node);
+  }
 }
 
 function findTreeTop(node: TaskNode, map: Map<string, TaskNode>): TaskNode {
@@ -160,15 +166,38 @@ function buildRemoteNeighborhood(
       }
     }
   }
-  for (const node of map.values()) {
-    if (node.parentId) map.get(node.parentId)?.children.push(node);
-  }
+  linkTaskNodes(map);
 
   return {
     map,
     current: map.get(currentDetail.id),
     absoluteRoot: undefined,
   };
+}
+
+function addExternalAncestry(
+  local: TaskNeighborhood,
+  detail: TaskNeighborhood,
+): TaskNeighborhood {
+  if (!detail.current?.parentId) return local;
+  for (const [id, node] of detail.map) {
+    if (!local.map.has(id)) local.map.set(id, { ...node, children: [] });
+  }
+  // Detail supplies the missing upward links. Keep the local subtree, since
+  // detail only describes the direct children of the tasks it visited.
+  const seen = new Set<string>();
+  for (
+    let node: TaskNode | undefined = detail.current;
+    node && !seen.has(node.id);
+    node = node.parentId ? detail.map.get(node.parentId) : undefined
+  ) {
+    seen.add(node.id);
+    const localNode = local.map.get(node.id);
+    if (localNode) localNode.parentId = node.parentId;
+  }
+  for (const node of local.map.values()) node.children = [];
+  linkTaskNodes(local.map);
+  return local;
 }
 
 export function compareTaskNodes(a: TaskNode, b: TaskNode): number {
@@ -257,6 +286,11 @@ export function formatNodeTargetPath(
   return quoteShellWord(node.id);
 }
 
+/**
+ * Tasks a user `@` message may reach from the current task: its parent and
+ * its direct children, the same rule agents follow. Everything else in the
+ * neighborhood (siblings included) is navigation only.
+ */
 export function getNeighborhoodLocalScope(
   neighborhood: TaskNeighborhood,
 ): TaskNode[] {
@@ -265,12 +299,7 @@ export function getNeighborhoodLocalScope(
   const out: TaskNode[] = [...current.children];
   if (current.parentId) {
     const parent = neighborhood.map.get(current.parentId);
-    if (parent) {
-      out.push(parent);
-      for (const sibling of parent.children) {
-        if (sibling.id !== current.id) out.push(sibling);
-      }
-    }
+    if (parent) out.push(parent);
   }
   return out.sort(compareTaskNodes);
 }
@@ -345,6 +374,17 @@ const EMPTY_REMOTE_NEIGHBORHOOD: TaskNeighborhood = {
   absoluteRoot: undefined,
 };
 
+function neededAncestorCount(path: TaskPath, includeBrowseParent: boolean) {
+  let depth = 0;
+  let count = 0;
+  for (const segment of path.segments) {
+    if (segment === "..") depth--;
+    else if (segment !== ".") depth++;
+    count = Math.max(count, -depth);
+  }
+  return includeBrowseParent ? Math.max(count, 1 - depth) : count;
+}
+
 async function fetchRemoteNeighborhood(
   currentId: string,
   path: TaskPath,
@@ -359,15 +399,10 @@ async function fetchRemoteNeighborhood(
     return EMPTY_REMOTE_NEIGHBORHOOD;
   }
 
-  let depth = 0;
-  let ancestorCount = 1;
-  for (const segment of path.segments) {
-    if (segment === "..") depth--;
-    else if (segment !== ".") depth++;
-    ancestorCount = Math.max(ancestorCount, -depth);
-  }
-  if (includeBrowseParent) ancestorCount = Math.max(ancestorCount, 1 - depth);
-
+  const ancestorCount = Math.max(
+    1,
+    neededAncestorCount(path, includeBrowseParent),
+  );
   const ancestors: TaskDetail[] = [];
   const seen = new Set([currentId]);
   let parentId = currentDetail.parentId;
@@ -392,6 +427,22 @@ async function fetchRemoteNeighborhood(
 
 function containsLocalTask(tree: TaskTreeData, taskId: string): boolean {
   return tree.tasks.some((task) => task.id === taskId);
+}
+
+/**
+ * The tree lists `taskId` without a parent, but its relations name one: an
+ * external parent, which lives on the peer that created the task and is
+ * therefore never in this instance's tree. Relative paths then follow the
+ * detail chain, which routes to that peer.
+ */
+function hasParentOutsideTree(tree: TaskTreeData, taskId: string): boolean {
+  const relations = currentTaskRelations();
+  const parentId =
+    relations?.taskId === taskId ? relations.parentId : currentParentId(taskId);
+  return (
+    parentId !== null &&
+    tree.tasks.find((task) => task.id === taskId)?.parentId === null
+  );
 }
 
 let archivedTaskTreeSource: LiveSource<TaskTreeData> = refreshingSource(() =>
@@ -435,14 +486,27 @@ export async function loadTaskNeighborhood(
   if (currentId === null) {
     return buildLocalNeighborhood(null, await loadTaskTree());
   }
+  const fromTree = async (tree: TaskTreeData): Promise<TaskNeighborhood> => {
+    const local = buildLocalNeighborhood(currentId, tree);
+    if (
+      path.absolute ||
+      neededAncestorCount(path, false) === 0 ||
+      !hasParentOutsideTree(tree, currentId)
+    )
+      return local;
+    return addExternalAncestry(
+      local,
+      await fetchRemoteNeighborhood(currentId, path),
+    );
+  };
   if (isViewedTaskArchived()) {
     const archivedTree = await tryLoadArchivedTree();
     if (archivedTree && containsLocalTask(archivedTree, currentId)) {
-      return buildLocalNeighborhood(currentId, archivedTree);
+      return fromTree(archivedTree);
     }
     const activeTree = await loadTaskTree();
     if (containsLocalTask(activeTree, currentId)) {
-      return buildLocalNeighborhood(currentId, activeTree);
+      return fromTree(activeTree);
     }
     if (path.absolute) {
       return buildLocalNeighborhood(null, activeTree);
@@ -451,11 +515,11 @@ export async function loadTaskNeighborhood(
   }
   const activeTree = await loadTaskTree();
   if (containsLocalTask(activeTree, currentId)) {
-    return buildLocalNeighborhood(currentId, activeTree);
+    return fromTree(activeTree);
   }
   const archivedTree = await tryLoadArchivedTree();
   if (archivedTree && containsLocalTask(archivedTree, currentId)) {
-    return buildLocalNeighborhood(currentId, archivedTree);
+    return fromTree(archivedTree);
   }
   if (path.absolute) {
     return buildLocalNeighborhood(null, activeTree);
@@ -468,8 +532,7 @@ export async function loadTaskNeighborhood(
  * - Keeps local tasks subscribed live to `taskTreeSource` /
  *   `archivedTaskTreeSource`, deciding active vs archived by actual list
  *   membership so concurrent topology changes update an open menu.
- * - Uses `onceSource` only for the remote detail fallback when neither local
- *   list contains `currentId`.
+ * - Uses `onceSource` for a missing task or missing external ancestry.
  */
 export function createNeighborhoodSource(
   currentId: string | null,
@@ -502,31 +565,43 @@ export function createNeighborhoodSource(
       : { kind: "miss", tree: state };
   }
 
+  const needsDetail = (tree: TaskTreeData): boolean =>
+    !absolute &&
+    neededAncestorCount(path, true) > 0 &&
+    hasParentOutsideTree(tree, currentId);
+  const fromTree = (tree: TaskTreeData): TaskNeighborhood => {
+    const local = buildLocalNeighborhood(currentId, tree);
+    if (!needsDetail(tree) || !detailSource) return local;
+    const detail = detailSource.read();
+    return detail === "loading" || isLiveError(detail)
+      ? local
+      : addExternalAncestry(local, detail);
+  };
+  const startDetail = (onChange: () => void): void => {
+    if (detailSource !== null) return;
+    detailSource = onceSource(() =>
+      fetchRemoteNeighborhood(currentId, path, true),
+    );
+    stopDetail = detailSource.watch(onChange);
+  };
+
   return {
     read(): LiveState<TaskNeighborhood> {
       const active = readLocal(taskTreeSource);
       const archived = readLocal(archivedTaskTreeSource);
       if (startArchived) {
-        if (archived.kind === "match") {
-          return buildLocalNeighborhood(currentId, archived.tree);
-        }
+        if (archived.kind === "match") return fromTree(archived.tree);
         if (archived.kind === "loading") return "loading";
-        if (active.kind === "match") {
-          return buildLocalNeighborhood(currentId, active.tree);
-        }
+        if (active.kind === "match") return fromTree(active.tree);
         if (active.kind === "loading") return "loading";
         if (active.kind === "error") return { error: active.error };
         if (absolute) return buildLocalNeighborhood(null, active.tree);
         return detailSource ? detailSource.read() : "loading";
       }
-      if (active.kind === "match") {
-        return buildLocalNeighborhood(currentId, active.tree);
-      }
+      if (active.kind === "match") return fromTree(active.tree);
       if (active.kind === "loading") return "loading";
       if (active.kind === "error") return { error: active.error };
-      if (archived.kind === "match") {
-        return buildLocalNeighborhood(currentId, archived.tree);
-      }
+      if (archived.kind === "match") return fromTree(archived.tree);
       if (archived.kind === "loading" && secondaryStarted) return "loading";
       if (absolute) return buildLocalNeighborhood(null, active.tree);
       return detailSource ? detailSource.read() : "loading";
@@ -539,6 +614,9 @@ export function createNeighborhoodSource(
       const reconcile = (): void => {
         if (stopped) return;
         const primaryState = readLocal(primary);
+        if (primaryState.kind === "match" && needsDetail(primaryState.tree)) {
+          startDetail(handleChange);
+        }
         const primaryDoneWithoutMatch =
           primaryState.kind === "miss" ||
           (startArchived && primaryState.kind === "error");
@@ -551,11 +629,12 @@ export function createNeighborhoodSource(
           const secondaryDoneWithoutMatch =
             secondaryState.kind === "miss" ||
             (!startArchived && secondaryState.kind === "error");
-          if (secondaryDoneWithoutMatch && detailSource === null) {
-            detailSource = onceSource(() =>
-              fetchRemoteNeighborhood(currentId, path, true),
-            );
-            stopDetail = detailSource.watch(handleChange);
+          if (
+            secondaryDoneWithoutMatch ||
+            (secondaryState.kind === "match" &&
+              needsDetail(secondaryState.tree))
+          ) {
+            startDetail(handleChange);
           }
         }
       };
@@ -567,11 +646,15 @@ export function createNeighborhoodSource(
       };
 
       const stopPrimary = primary.watch(handleChange);
+      const stopRelations = absolute
+        ? undefined
+        : onTaskRelationsChange(handleChange);
       reconcile();
 
       return () => {
         stopped = true;
         stopPrimary();
+        stopRelations?.();
         stopSecondary?.();
         stopDetail?.();
       };

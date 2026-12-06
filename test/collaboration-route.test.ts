@@ -758,7 +758,7 @@ describe("S3 collaboration write routes", () => {
     }
   });
 
-  it("allows a cross-tree target with only source and target projections", async () => {
+  it("rejects a target that is not the source's parent or direct child [behavior proof]", async () => {
     store.createTask(
       "other-parent",
       tmpDir,
@@ -779,23 +779,32 @@ describe("S3 collaboration write routes", () => {
     store.updateTaskTitle("other", "other");
     tasks.liveTasks.add("other");
 
-    const response = await request(port, "/api/v1/tasks/parent/messages", {
-      targetTaskId: "other",
-      body: "跨树派活",
-    });
-
-    assert.equal(response.status, 202);
-    const messageId = response.body.messageId as string;
-    assert.deepEqual(store.listCollaborationProjections(messageId), [
-      { task_id: "parent", role: "source" },
-      { task_id: "other", role: "target" },
-    ]);
-    await waitFor(
-      () =>
-        store.getCollaborationDelivery(response.body.deliveryId as string)
-          ?.status === "delivered",
-      { message: "expected the cross-tree delivery to submit" },
+    for (const targetTaskId of ["other", "other-parent", store.rootTaskId]) {
+      const response = await request(port, "/api/v1/tasks/parent/messages", {
+        targetTaskId,
+        body: "跨树派活",
+      });
+      if (targetTaskId === store.rootTaskId) {
+        // Root is parent's parent: allowed.
+        assert.equal(response.status, 202, targetTaskId);
+        continue;
+      }
+      assert.equal(response.status, 403, targetTaskId);
+      assert.equal(response.body.code, "target_not_allowed");
+    }
+    const otherEvents = await get(port, "/api/v1/tasks/other/events");
+    assert.equal(
+      JSON.stringify(otherEvents.body).includes("跨树派活"),
+      false,
+      "a rejected send writes nothing to the target",
     );
+
+    // A direct child is still reachable.
+    const child = await request(port, "/api/v1/tasks/parent/messages", {
+      targetTaskId: "sibling",
+      body: "派活",
+    });
+    assert.equal(child.status, 202);
   });
 
   it("rejects sending a task a message addressed to itself", async () => {

@@ -16,12 +16,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
   unified endpoint with `source=link&after=<pos>`. Browser and hub clients
   must update together. See [API](docs/api.md#sse-event-reference).
 
+- **User collaboration messages reach only the parent or a direct child.** `POST /api/v1/tasks/:sourceTaskId/messages` now returns `403` (`code: "target_not_allowed"`) for an unrelated local target; the browser `@` picker shows siblings as navigation only. See [API](docs/api.md).
+
 ### Added
 
 - **Remote task creation accepts `model` and `thinking`.** The hub forwards them to the owner, which validates them against the new session exactly as a local create does. `POST /api/v1/tasks` and `POST /api/v1/tasks/:id/create` accept the same optional fields; an unsupported or invalid value returns `400` and creates nothing. See [API](docs/api.md).
 
 ### Fixed
 
+- **Task references are marked by relation, not by the active list.** References to the viewed Task, its parent, and its direct children are not marked as exited. This includes a round-trip Task created back on this instance by a remote child and a child archived together with its parent.
+- **`@..` climbs from a round-trip Task to its remote parent.** A Task whose parent lives on another instance used to have nowhere to go up from; Enter and Tab now follow its detail to the parent.
 - **Remote task creation accepts agents whose config choices send `_meta: null`.** ACP allows a null `_meta`; Copilot sends one, and the calling instance used to report an incomplete create response even though the owner had created the task.
 
 ## [0.14.0] - 2026-12-02

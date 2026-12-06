@@ -329,7 +329,7 @@ describe("PR ② review edge cases: pre-send disconnect, completed-op replay, tw
       const firstAccepted = await apiRequest(
         hub.origin,
         "POST",
-        `/api/v1/tasks/${localPeerId}/messages`,
+        `/api/v1/tasks/${hub.store.rootTaskId}/messages`,
         {
           token: hub.userToken,
           opId: replayOpId,
@@ -350,7 +350,7 @@ describe("PR ② review edge cases: pre-send disconnect, completed-op replay, tw
       const retried = await apiRequest(
         hub.origin,
         "POST",
-        `/api/v1/tasks/${localPeerId}/messages`,
+        `/api/v1/tasks/${hub.store.rootTaskId}/messages`,
         {
           token: hub.userToken,
           opId: replayOpId,

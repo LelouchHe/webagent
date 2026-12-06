@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { buildCollaborationSystemMessage } from "../collaboration-message.ts";
+import { isDirectRelative } from "../shared/task-relations.ts";
 import type {
   CollaborationDeliveryRow,
   CollaborationMessageInput,
@@ -33,7 +34,8 @@ export type IdempotentCollaborationMessageResult =
   | { kind: "conflict" }
   | { kind: "source_not_found" }
   | { kind: "target_not_found" }
-  | { kind: "same_task" };
+  | { kind: "same_task" }
+  | { kind: "target_not_allowed" };
 
 export class CollaborationMessagesStore {
   private readonly store: StoreInternal;
@@ -61,7 +63,8 @@ export class CollaborationMessagesStore {
    * Check order:
    *   1. Source task exists (live)
    *   2. Deterministic message-id replay lookup (before target checks)
-   *   3. Target task exists (live) and differs from source
+   *   3. Target task exists (live), differs from source, and is the
+   *      source's parent or direct child (the same rule agents follow)
    *   4. Create message, projections, source event, and delivery
    */
   createOrReplay(
@@ -100,6 +103,14 @@ export class CollaborationMessagesStore {
         const targetTask = this.store.getTask(input.directTargetTaskId);
         if (!targetTask) return { kind: "target_not_found" };
         if (targetTask.id === sourceTask.id) return { kind: "same_task" };
+        if (
+          !isDirectRelative(
+            { id: sourceTask.id, parentId: sourceTask.parent_id },
+            { id: targetTask.id, parentId: targetTask.parent_id },
+          )
+        ) {
+          return { kind: "target_not_allowed" };
+        }
 
         const created = this.insertInTransaction(
           {

@@ -234,7 +234,12 @@ describe("events", () => {
 
           observers[0].callback([{ isIntersecting: true }]);
           await Promise.resolve();
-          assert.equal(fetchCalls.length, 1);
+          // Count history pages only; activation also reads task relations.
+          const historyCalls = () =>
+            fetchCalls.filter((call: { url: string }) =>
+              call.url.includes("/events"),
+            );
+          assert.equal(historyCalls().length, 1);
 
           state.pendingNavigationTaskId = "s1";
           events.handleEvent({
@@ -249,8 +254,8 @@ describe("events", () => {
           observers[1].callback([{ isIntersecting: true }]);
           await Promise.resolve();
           await Promise.resolve();
-          assert.equal(fetchCalls.length, 2);
-          assert.ok(fetchCalls[1].url.includes("before=5"));
+          assert.equal(historyCalls().length, 2);
+          assert.ok(historyCalls()[1].url.includes("before=5"));
         } finally {
           (globalThis as any).IntersectionObserver =
             originalIntersectionObserver;
@@ -5830,9 +5835,7 @@ describe("events", () => {
 
   describe("replay queue (dedup on reconnect)", () => {
     it("drops live events queued under a superseded connection generation", async () => {
-      const marks = await import("../public/js/task-ref-marks.ts");
       const topology = await import("../public/js/task-topology.ts");
-      marks.resetTaskRefMarks();
 
       let resolveFetch!: Function;
       globalThis.fetch = (() =>
@@ -5843,23 +5846,21 @@ describe("events", () => {
       const historyPromise = events.loadHistory("s1");
       assert.equal(state.replayInProgress, true);
 
-      // A task is announced on the stream this replay belongs to.
+      // A row arrives on the stream this replay belongs to.
       events.handleEvent({
-        type: "task_created",
-        taskId: "ghost",
-        title: "ghost",
-        configOptions: [],
-      });
+        type: "system_message",
+        taskId: "s1",
+        kind: "info",
+        title: "stale-row",
+        body: "",
+      } as any);
 
       assert.equal(state.replayQueue.length, 1);
 
       // The stream dies before the replay settles: a new connection
-      // generation starts and the old collection is dropped, while the old
-      // replay is still waiting for its response.
+      // generation starts, while the old replay is still waiting.
       stateMod.beginConnectionEpoch();
       topology.beginTaskTopologyGeneration();
-      // The new connection takes its own baseline, with no tasks at all.
-      marks.applyTaskListSnapshot([]);
 
       resolveFetch({
         ok: true,
@@ -5868,73 +5869,10 @@ describe("events", () => {
       });
       await historyPromise;
 
-      // Had the stale event been drained, `ghost` would be live despite being
-      // absent from every baseline this client has. It must stay unknown.
-      const row = render.addSystemMessage({
-        title: "Created task @ghost",
-        taskRef: { kind: "task_created", taskId: "ghost", taskTitle: "ghost" },
-      });
-      assert.equal(
-        row.querySelector(".task-ref")?.getAttribute("data-ref-state"),
-        "exited",
-      );
-    });
-
-    it("learns remote existence from a live created row without switching", async () => {
-      const marks = await import("../public/js/task-ref-marks.ts");
-      marks.resetTaskRefMarks();
-      marks.applyTaskListSnapshot([{ id: "s1", title: null }]);
-      state.taskId = "s1";
-      events.handleEvent({
-        type: "system_message",
-        taskId: "s1",
-        kind: "task_created",
-        targetTaskId: "remote-child",
-        taskTitle: "Remote child",
-        title: 'Created task @"Remote child"',
-      });
-      const row = render.addSystemMessage({
-        title: 'Created task @"Remote child"',
-        taskRef: {
-          kind: "task_created",
-          taskId: "remote-child",
-          taskTitle: "Remote child",
-        },
-      });
-      assert.equal(
-        row.querySelector(".task-ref")?.getAttribute("data-ref-state"),
-        null,
-      );
-      assert.equal(state.taskId, "s1");
-    });
-
-    it("does not learn remote existence from a replayed created row", async () => {
-      const marks = await import("../public/js/task-ref-marks.ts");
-      marks.resetTaskRefMarks();
-      marks.applyTaskListSnapshot([{ id: "s1", title: null }]);
-      events.replayEvent(
-        "system_message",
-        {
-          kind: "task_created",
-          targetTaskId: "replayed-child",
-          taskTitle: "Replayed child",
-          title: 'Created task @"Replayed child"',
-        },
-        [{ taskId: "s1" } as never],
-        0,
-      );
-      const row = render.addSystemMessage({
-        title: 'Created task @"Replayed child"',
-        taskRef: {
-          kind: "task_created",
-          taskId: "replayed-child",
-          taskTitle: "Replayed child",
-        },
-      });
-      assert.equal(
-        row.querySelector(".task-ref")?.getAttribute("data-ref-state"),
-        "exited",
-      );
+      // The stale event belongs to the dead stream: it is discarded, not
+      // drained into the new generation.
+      assert.equal(state.replayQueue.length, 0);
+      assert.equal(dom.messages.textContent.includes("stale-row"), false);
     });
 
     it("drops a history read that started before the connection generation ended", async () => {

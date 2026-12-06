@@ -14,7 +14,8 @@ and connected machines. Use the browser or build on the same
   interacted with. See [Hashless startup](task-ux.md#hashless-startup).
 - `/switch` lists active Tasks. `/archive` takes a Task and its subtree out of
   the default list without deleting them. See [Task lifecycle](task-lifecycle.md).
-- Task references in history show when another Task was renamed or exited.
+- Task references in history show when a related Task was renamed or is no
+  longer this Task's parent or child.
   See [Task UX](task-ux.md#task-paths).
 
 ## Multiple agents
@@ -135,7 +136,7 @@ Commands with submenus (`/model`, `/mode`, `/think`, `/notify`, `/switch`, `/cle
 | `/help` (or `?`)      | Show help                                                                                                                     |
 | `+<title> [coordinate-or-cwd]` | Create a named child task without switching to it. See [agent and host coordinates](task-ux.md#choose-an-agent-or-host). |
 | `@<task-path>` | Navigate to a visible Task, or browse one level with a trailing `/` (for example `@../`). |
-| `@<task-path> <body>` | Send a graceful collaboration message to a reachable parent, direct child, or sibling Task selected through the path picker. Targets marked `navigation` are rejected for delivery. |
+| `@<task-path> <body>` | Send a graceful collaboration message to the parent or a direct child, selected through the path picker. Any other Task (a sibling included) is `navigation` only and is rejected for delivery. |
 | `/model [name]`       | Switch model (fuzzy match, e.g. `/model opus`)                                                                                |
 | `/new [coordinate-or-cwd]` | Create and open an unnamed child task, optionally on another agent or host. |
 | `/mode [name]`        | Switch mode (Agent / Plan / Autopilot)                                                                                        |

@@ -110,6 +110,7 @@ describe("PR ③: browser @ navigation on hub & remote tasks and bare create", (
   let deleteHandler: ((id: string) => Promise<Response> | Response) | null;
   let taskActions: typeof import("../public/js/task-actions.ts");
   let eventsMod: typeof import("../public/js/events.ts");
+  let relations: typeof import("../public/js/task-relations.ts");
 
   before(async () => {
     setupDOM();
@@ -124,6 +125,7 @@ describe("PR ③: browser @ navigation on hub & remote tasks and bare create", (
     taskNavigation = await import("../public/js/task-navigation.ts");
     taskActions = await import("../public/js/task-actions.ts");
     eventsMod = await import("../public/js/events.ts");
+    relations = await import("../public/js/task-relations.ts");
   });
 
   after(() => {
@@ -439,6 +441,89 @@ describe("PR ③: browser @ navigation on hub & remote tasks and bare create", (
     assert.ok(menuRows().includes("HubParent/"));
     await taskCommand.executeTaskCommand("@/HubParent");
     assert.deepEqual(switchedTo, ["r1-sub", "hub-sib", "p-hub", "p-hub"]);
+  });
+
+  it("climbs from a round-trip task to its external parent with Enter and Tab [behavior proof]", async (t) => {
+    // R1 (on owner) created rt-c back on this hub. Here rt-c is an archived
+    // top with no local parent; only its detail names R1.
+    archivedListEntries = [
+      localTask("rt-c", "RoundTrip", null, {
+        isRoot: false,
+        source: "agent",
+        archived: true,
+      }),
+      localTask("local-child", "LocalChild", "rt-c", { archived: true }),
+      localTask("local-grandchild", "LocalGrandchild", "local-child", {
+        archived: true,
+      }),
+    ];
+    detailsById.set(
+      "rt-c",
+      detailResponse({
+        id: "rt-c",
+        title: "RoundTrip",
+        parentId: "r1-owner",
+        cwd: "/hub/work",
+        archived: true,
+        children: [
+          { id: "local-child", title: "LocalChild", workflowStatus: "idle" },
+        ],
+      }),
+    );
+    detailsById
+      .get("r1-owner")!
+      .children.push({ id: "rt-c", title: "RoundTrip", host: "hub" });
+    const view = (): void => {
+      state.taskId = "rt-c";
+      topology.setCurrentTask("rt-c", {
+        parentId: "r1-owner",
+        agentId: "mock",
+      });
+      topology.setViewedTaskArchived("rt-c", true);
+      // Activation already knows the parent, even if the mark refresh
+      // has not returned yet.
+      relations.setRelationsView(null);
+    };
+
+    view();
+    let releaseParent!: () => void;
+    const parentReady = new Promise<void>((resolve) => {
+      releaseParent = resolve;
+    });
+    const fetch = globalThis.fetch;
+    globalThis.fetch = async (input, init) => {
+      if (input === "/api/v1/tasks/r1-owner") await parentReady;
+      return fetch(input, init);
+    };
+    t.after(() => {
+      releaseParent();
+      globalThis.fetch = fetch;
+    });
+    await openMenuAndWait("@", "LocalChild");
+    assert.ok(
+      menuRows().includes("LocalChild/"),
+      "local children are immediately browsable",
+    );
+    releaseParent();
+    for (let i = 0; i < 30 && !menuRows().includes(".."); i++) await tick();
+    assert.ok(menuRows().includes(".."), "external parent appears when read");
+    assert.ok(
+      menuRows().includes("LocalChild/"),
+      "the parent does not replace the local subtree",
+    );
+
+    await openMenuAndWait("@../", "OwnerSub");
+    assert.ok(
+      menuRows().includes("OwnerSub"),
+      "Tab lists the parent's children",
+    );
+
+    await taskCommand.executeTaskCommand("@..");
+    assert.deepEqual(switchedTo, ["r1-owner"]);
+
+    view();
+    await taskCommand.executeTaskCommand("@../..");
+    assert.deepEqual(switchedTo, ["r1-owner", "p-hub"]);
   });
 
   it("supports @.. and direct children from chain R2 on owner2", async () => {

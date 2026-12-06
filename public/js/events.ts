@@ -69,13 +69,13 @@ import {
   setCurrentTask,
   setViewedTaskArchived,
 } from "./task-topology.ts";
+import { taskRefFieldsFrom } from "./task-ref-marks.ts";
 import {
-  noteTaskCreated,
-  noteTaskDeleted,
-  noteTaskTitleUpdated,
-  taskRefFieldsFrom,
-  pruneCreatedTasksAbsentFrom,
-} from "./task-ref-marks.ts";
+  clearOtherTaskRelations,
+  invalidateTaskRelations,
+  setRelationsView,
+  taskRelationsRevision,
+} from "./task-relations.ts";
 import { applyConnectedLogLevel } from "./log.ts";
 import { log } from "./log.ts";
 import { NOTIFY_TIP_DENIED_KEY, NOTIFY_TIP_KEY } from "./local-reset.ts";
@@ -340,6 +340,7 @@ async function fallbackToNextTaskImpl(
     // The server can name an archived parent (exiting a task inside an
     // archived tree). Existence is answered by its own read; only the ordinary
     // fallback looks at the active list.
+    let revision = taskRelationsRevision();
     const next = await resolveFallbackTask(preferredTaskId, expiredId);
     if (
       gen !== state.taskSwitchGen ||
@@ -357,6 +358,7 @@ async function fallbackToNextTaskImpl(
         task = next.task;
         loaded = await loadHistory(next.id);
       } else {
+        revision = taskRelationsRevision();
         [task, loaded] = await Promise.all([
           api.getTask(next.id, { warm: true }),
           loadHistory(next.id),
@@ -381,18 +383,7 @@ async function fallbackToNextTaskImpl(
         return;
       }
       if (!hydrated) throw new Error("Failed to hydrate fallback task");
-      handleEvent({
-        type: "task_created",
-        taskId: task.id,
-        agentId: task.agentId ?? null,
-        parentId: task.parentId,
-        parentAgentId: task.parentAgentId,
-        cwd: task.cwd,
-        cwdDisplay: task.cwdDisplay,
-        title: task.title,
-        configOptions: task.configOptions,
-      });
-      setViewedTaskArchived(task.id, task.archived);
+      activateTaskFromDetail(task, revision);
       if (loaded) scrollToBottom(true);
       if (rootReplaced) addSystem(ROOT_REPLACED_NOTICE);
       return;
@@ -605,6 +596,7 @@ export function applyPersistedEvent(
 const HISTORY_PAGE_SIZE = 200;
 
 export async function loadHistory(sid: string): Promise<boolean> {
+  clearOtherTaskRelations(sid);
   invalidateHistoryLoads();
   const replayToken = ++replayLoadToken;
   state.replayInProgress = true;
@@ -1899,10 +1891,35 @@ export function drainNavigationEvents(taskId: string): void {
   for (const event of matching) handleEvent(event);
 }
 
+export function activateTaskFromDetail(
+  detail: TaskDetail,
+  revision: number,
+): void {
+  handleEvent(
+    {
+      type: "task_created",
+      taskId: detail.id,
+      agentId: detail.agentId ?? null,
+      parentId: detail.parentId,
+      parentAgentId: detail.parentAgentId,
+      cwd: detail.cwd,
+      cwdDisplay: detail.cwdDisplay,
+      title: detail.title,
+      configOptions: detail.configOptions,
+    },
+    { relationSeed: { detail, revision } },
+  );
+  setViewedTaskArchived(detail.id, detail.archived);
+}
+
 // eslint-disable-next-line complexity -- TODO: refactor event type switch with helper functions
 export function handleEvent(
   msg: AgentEvent,
-  opts?: { fromPersisted?: boolean; fromHubControl?: boolean },
+  opts?: {
+    fromPersisted?: boolean;
+    fromHubControl?: boolean;
+    relationSeed?: { detail: TaskDetail; revision: number };
+  },
 ) {
   const fromPersisted = opts?.fromPersisted === true;
   // The status bar's reference binding is consumed *before* the per-view
@@ -1911,33 +1928,44 @@ export function handleEvent(
   if (!fromPersisted) {
     if (msg.type === "task_created") {
       observeTaskCreated(msg.taskId, msg.agentId ?? null);
-      noteTaskCreated(msg.taskId, msg.title ?? null);
+      // A new child changes the viewed task's relations. The task being
+      // opened (navigation or this tab's own create) is not one: the view
+      // change itself reads its relations.
+      const ownCreate =
+        state.awaitingNewTask &&
+        msg.clientOpId !== undefined &&
+        msg.clientOpId === state.pendingNewTaskOpId;
+      if (
+        !opts?.relationSeed &&
+        !ownCreate &&
+        msg.parentId &&
+        msg.taskId !== state.pendingNavigationTaskId
+      ) {
+        invalidateTaskRelations(msg.parentId);
+      }
     } else if (
       msg.type === "system_message" &&
       msg.kind === "task_created" &&
       msg.targetTaskId
     ) {
-      noteTaskCreated(msg.targetTaskId, msg.taskTitle ?? null);
+      invalidateTaskRelations();
     } else if (msg.type === "task_deleted") {
       observeTaskDeleted(msg.taskId);
-      noteTaskDeleted(msg.taskId);
+      invalidateTaskRelations();
     } else if (msg.type === "task_title_updated") {
-      noteTaskTitleUpdated(msg.taskId, msg.title);
+      invalidateTaskRelations();
     } else if (
       msg.type === "system_message" &&
       (msg.kind === "task_archive" || msg.kind === "task_unarchive")
     ) {
       if (msg.kind === "task_archive") {
         noteTaskArchived(msg.taskId);
-        void loadTaskListFresh()
-          .then((tasks) => {
-            pruneCreatedTasksAbsentFrom(tasks);
-          })
-          .catch(() => undefined);
+        void loadTaskListFresh().catch(() => undefined);
       } else {
         noteTaskUnarchived(msg.taskId);
         void loadTaskListFresh().catch(() => undefined);
       }
+      invalidateTaskRelations();
     }
   }
   if (msg.type === "inbox_count_changed") {
@@ -2111,6 +2139,7 @@ export function handleEvent(
           ? { parentId: msg.parentId, agentId: msg.parentAgentId }
           : undefined,
       );
+      setRelationsView(msg.taskId, opts?.relationSeed);
       if (isTaskActivation) rearmHistoryObserverAfterTaskActivation();
       state.taskCwd = msg.cwd ?? state.taskCwd;
       state.taskCwdDisplay = msg.cwdDisplay ?? msg.cwd ?? state.taskCwdDisplay;

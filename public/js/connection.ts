@@ -25,6 +25,7 @@ import {
   scrollToBottom,
 } from "./render.ts";
 import {
+  activateTaskFromDetail,
   handleEvent,
   applyPersistedEvent,
   drainNavigationEvents,
@@ -46,14 +47,16 @@ import {
 } from "./auth-fetch.ts";
 import {
   beginTaskTopologyGeneration,
-  loadStartupTaskList,
   loadTaskList,
-  refreshTaskListBaseline,
-  setViewedTaskArchived,
+  loadTaskListFresh,
 } from "./task-topology.ts";
+import {
+  invalidateTaskRelations,
+  taskRelationsRevision,
+} from "./task-relations.ts";
 import { handleHubControlEvent } from "./persisted-event.ts";
 import { applyConnectedLogLevel, log } from "./log.ts";
-import type { AgentEvent, TaskDetail } from "../../src/types.ts";
+import type { AgentEvent } from "../../src/types.ts";
 import {
   getStartupMessageIntent,
   processStartupMessageIntent,
@@ -408,7 +411,7 @@ onTaskReset(() => {
 
 setTaskFocusNotifier((taskId) => {
   sendVisibility();
-  // Synthetic task_created from installTaskFromDetail is owned by resumeAndLoad /
+  // Synthetic task_created from activateTaskFromDetail is owned by resumeAndLoad /
   // switchToTask; only auto-start a consumer for newly created tasks (/new).
   if (navigationOwnerTaskId === taskId) return;
   focusTask(taskId, { needTailLoad: false });
@@ -447,7 +450,9 @@ function handleHubConnected(
   if (msg.clientId !== prevClientId) {
     void registerPushEndpoint(msg.clientId);
   }
-  void refreshTaskListBaseline().catch(() => {});
+  void loadTaskListFresh().catch(() => {});
+  // Structural events may have been missed while disconnected.
+  invalidateTaskRelations();
   if (!initializedOnce) initializedOnce = true;
   setConnectionStatus("connected", "connected");
   // R3: If a physical disconnect interrupted an initial navigation before
@@ -684,7 +689,7 @@ async function initializeTaskAndIntent(connectionEpoch: number): Promise<void> {
       return;
     }
   }
-  void loadStartupTaskList().catch(() => {});
+  void loadTaskListFresh().catch(() => {});
   await initTask(connectionEpoch);
   if (
     connectionEpoch !== state.connectionEpoch ||
@@ -750,21 +755,6 @@ async function initTask(connectionEpoch: number): Promise<void> {
   requestBootstrapTask();
 }
 
-function installTaskFromDetail(task: TaskDetail): void {
-  handleEvent({
-    type: "task_created",
-    taskId: task.id,
-    agentId: task.agentId ?? null,
-    parentId: task.parentId,
-    parentAgentId: task.parentAgentId,
-    cwd: task.cwd,
-    cwdDisplay: task.cwdDisplay,
-    title: task.title,
-    configOptions: task.configOptions,
-  });
-  setViewedTaskArchived(task.id, task.archived);
-}
-
 async function resumeAndLoad(
   taskId: string,
   incremental: boolean,
@@ -786,12 +776,13 @@ async function resumeAndLoad(
   navigationOwnerTaskId = taskId;
   sendFocus(taskId);
   try {
+    const revision = taskRelationsRevision();
     const [task] = await Promise.all([
       api.getTask(taskId, { warm: true }),
       incremental ? Promise.resolve(true) : loadHistory(taskId),
     ]);
     if (!isCurrent()) return;
-    installTaskFromDetail(task);
+    activateTaskFromDetail(task, revision);
     drainNavigationEvents(taskId);
     navigationOwnerTaskId = null;
     // Start consumer; bounded recovery runs only once BOTH focus_ack AND connected are ready.

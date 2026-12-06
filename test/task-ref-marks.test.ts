@@ -1,27 +1,68 @@
-import { describe, it, before, after, beforeEach } from "node:test";
+import { describe, it, before, after, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { setupDOM, teardownDOM, resetState } from "./frontend-setup.ts";
 import { buildCollaborationSystemMessage } from "../src/collaboration-message.ts";
 
 /**
- * A row that names another task keeps naming it after it is renamed or
- * deleted. The mark is derived, never stored: the applied task list is a base,
- * and the live `task_created` / `task_deleted` / `task_title_updated` events
- * observed by this connection are incremental exceptions to it.
+ * A row that names another task keeps naming it after it is renamed, deleted,
+ * or detached. The mark is derived, never stored, from one relation set: the
+ * viewed task itself, its parent, and its direct children, read from the task
+ * detail (routed to the task's owner). Active or archived plays no part.
  *
  * A reference has four states — live, renamed, exited, unknown — and the
- * forbidden outcome is calling a live task exited, so every unknown state (no
- * list, failed read, superseded generation, missing raw label, unplaceable
- * reference) must leave the reference alone.
+ * forbidden outcome is calling a related task exited, so every unknown state
+ * (relations not read, failed read, superseded read, missing raw label,
+ * unplaceable reference) must leave the reference alone.
  */
+
+interface WorldTask {
+  title: string | null;
+  parentId?: string | null;
+  /** Child ids; a `{ id, host }` entry is a remote child. */
+  children?: Array<string | { id: string; host: string }>;
+}
 
 describe("task-reference marks", () => {
   let state: any;
   let dom: any;
   let render: typeof import("../public/js/render.ts");
   let marks: typeof import("../public/js/task-ref-marks.ts");
-  let topology: typeof import("../public/js/task-topology.ts");
+  let relations: typeof import("../public/js/task-relations.ts");
   let events: typeof import("../public/js/events.ts");
+
+  /** What each task's owner answers for `GET /api/v1/tasks/:id`. */
+  let world: Record<string, WorldTask> = {};
+  let failReads = false;
+  /** Held detail reads, released by the test in any order. */
+  let hold: Array<() => void> | null = null;
+  let detailReads = 0;
+  const previousFetch = globalThis.fetch;
+
+  function detailOf(id: string, task: WorldTask): unknown {
+    return {
+      id,
+      title: task.title,
+      source: "user",
+      model: null,
+      mode: null,
+      parentId: task.parentId ?? null,
+      archived: false,
+      configOptions: [],
+      children: (task.children ?? []).map((child) =>
+        typeof child === "string"
+          ? {
+              id: child,
+              title: child in world ? world[child].title : null,
+              workflowStatus: "idle",
+            }
+          : {
+              id: child.id,
+              title: child.id in world ? world[child.id].title : null,
+              host: child.host,
+            },
+      ),
+    };
+  }
 
   before(async () => {
     setupDOM();
@@ -30,24 +71,73 @@ describe("task-reference marks", () => {
     dom = stateMod.dom;
     render = await import("../public/js/render.ts");
     marks = await import("../public/js/task-ref-marks.ts");
-    topology = await import("../public/js/task-topology.ts");
+    relations = await import("../public/js/task-relations.ts");
     events = await import("../public/js/events.ts");
   });
 
   after(() => {
+    globalThis.fetch = previousFetch;
     teardownDOM();
   });
 
   beforeEach(() => {
     resetState(state, dom);
-    marks.resetTaskRefMarks();
+    relations.setRelationsView(null);
+    relations.resetTaskRelations();
+    world = {};
+    failReads = false;
+    hold = null;
+    detailReads = 0;
+    globalThis.fetch = async (input: RequestInfo | URL) => {
+      const url = (
+        typeof input === "string"
+          ? input
+          : input instanceof URL
+            ? input.href
+            : input.url
+      ).split("?")[0];
+      const match = /^\/api\/v1\/tasks\/([^/]+)$/.exec(url);
+      if (!match) return new Response("[]", { status: 200 });
+      const id = decodeURIComponent(match[1]);
+      detailReads += 1;
+      // Snapshot the answer at request time, like a server would.
+      const task = id in world ? world[id] : undefined;
+      const answer =
+        failReads || task === undefined
+          ? new Response(JSON.stringify({ error: "nope" }), {
+              status: failReads ? 500 : 404,
+            })
+          : new Response(JSON.stringify(detailOf(id, task)), { status: 200 });
+      if (hold) {
+        const queue = hold;
+        await new Promise<void>((resolve) => queue.push(resolve));
+      }
+      return answer;
+    };
   });
 
-  /** Apply a list read given as `id → title` pairs. */
-  function snapshot(titles: Record<string, string | null>): void {
-    marks.applyTaskListSnapshot(
-      Object.entries(titles).map(([id, title]) => ({ id, title })),
-    );
+  afterEach(() => {
+    globalThis.fetch = previousFetch;
+  });
+
+  function tick(): Promise<void> {
+    return new Promise((resolve) => setTimeout(resolve, 0));
+  }
+
+  async function settle(): Promise<void> {
+    for (let i = 0; i < 10; i++) await tick();
+  }
+
+  /** View `taskId` and wait for its relations to be read. */
+  async function viewTask(taskId: string): Promise<void> {
+    relations.setRelationsView(null);
+    relations.setRelationsView(taskId);
+    await settle();
+  }
+
+  async function reread(): Promise<void> {
+    relations.invalidateTaskRelations();
+    await settle();
   }
 
   function renderCreatedRow(taskId: string, taskTitle = "child"): HTMLElement {
@@ -71,13 +161,9 @@ describe("task-reference marks", () => {
   }
 
   interface RefView {
-    /** The declared state: `exited` / `renamed`, or null when none is claimed. */
     state: string | null;
-    /** The row's own reference text, the strike target. */
     name: string | null;
-    /** The appended current name, present only for a renamed reference. */
     current: string | null;
-    /** The screen-reader note, present only for a declared state. */
     sr: string | null;
   }
 
@@ -110,10 +196,6 @@ describe("task-reference marks", () => {
     return summary;
   }
 
-  function tick(): Promise<void> {
-    return new Promise((resolve) => setTimeout(resolve, 0));
-  }
-
   function assertLive(ref: HTMLElement, name: string): void {
     assert.deepEqual(view(ref), {
       state: null,
@@ -124,71 +206,34 @@ describe("task-reference marks", () => {
   }
 
   describe("the four reference states", () => {
-    it("claims nothing before a task list has arrived", () => {
+    it("claims nothing before relations are read, or when the read fails", async () => {
       const row = renderCreatedRow("child");
       assertLive(refSpan(row), "@child");
 
-      // A delete learned from the stream without a list is still no claim.
-      marks.noteTaskDeleted("child");
+      failReads = true;
+      await viewTask("parent");
       assertLive(refSpan(row), "@child");
     });
 
-    it("treats a listed remote child as existing, but not as a local task", async () => {
-      const previous = globalThis.fetch;
-      globalThis.fetch = async () =>
-        new Response(
-          JSON.stringify([
-            { id: "root", title: null, parent_id: null },
-            {
-              id: "remote-known",
-              host: "owner",
-              parent_id: "root",
-              title: "remote-child",
-            },
-            {
-              id: "remote-untitled",
-              host: "owner",
-              parent_id: "root",
-              title: null,
-              unreachable: true,
-            },
-          ]),
-        );
-      try {
-        const tasks = await topology.loadTaskList();
-        assert.deepEqual(
-          tasks.map((task) => task.id),
-          ["root"],
-        );
-      } finally {
-        globalThis.fetch = previous;
-      }
-      assertLive(
-        refSpan(renderCreatedRow("remote-known", "remote-child")),
-        "@remote-child",
-      );
-      // No mirrored title yet: unknown, never struck.
-      assert.equal(
-        view(refSpan(renderCreatedRow("remote-untitled", "other"))).state,
-        null,
-      );
+    it("leaves a reference to a direct child completely unmarked", async () => {
+      world = {
+        parent: { title: "parent", children: ["child"] },
+        child: { title: "child", parentId: "parent" },
+      };
+      await viewTask("parent");
+      assertLive(refSpan(renderCreatedRow("child")), "@child");
     });
 
-    it("leaves a live reference completely unmarked", () => {
-      snapshot({ root: null, child: "child" });
-      const row = renderCreatedRow("child");
-      assertLive(refSpan(row), "@child");
-      // The row itself carries no state: it is history, never marked.
-      assert.equal(row.hasAttribute("data-exited"), false);
-      assert.equal(row.getAttribute("style"), null);
-      assert.equal(visibleText(summaryOf(row)), "Created task @child");
-    });
-
-    it("strikes the recorded name and appends the current one after a rename", () => {
-      snapshot({ root: null, child: "child" });
+    it("strikes the recorded name and appends the current one after a rename", async () => {
+      world = {
+        parent: { title: "parent", children: ["child"] },
+        child: { title: "child", parentId: "parent" },
+      };
+      await viewTask("parent");
       const row = renderCreatedRow("child");
 
-      marks.noteTaskTitleUpdated("child", "renamed child");
+      world.child.title = "renamed child";
+      await reread();
       const ref = refSpan(row);
       assert.equal(view(ref).state, "renamed");
       // The row's own words are struck; the current name follows them.
@@ -207,17 +252,19 @@ describe("task-reference marks", () => {
       );
     });
 
-    it("strikes only, and appends nothing, once a renamed task exits", () => {
-      snapshot({ root: null, child: "child" });
+    it("strikes only, and appends nothing, once a renamed relative leaves", async () => {
+      world = {
+        parent: { title: "parent", children: ["child"] },
+        child: { title: "renamed child", parentId: "parent" },
+      };
+      await viewTask("parent");
       const row = renderCreatedRow("child");
-
-      marks.noteTaskTitleUpdated("child", "renamed child");
       assert.equal(view(refSpan(row)).state, "renamed");
 
-      // Exited wins over renamed: the current name no longer exists to offer.
-      marks.noteTaskDeleted("child");
-      const ref = refSpan(row);
-      assert.deepEqual(view(ref), {
+      // Exited wins over renamed: the current name no longer applies here.
+      world.parent.children = [];
+      await reread();
+      assert.deepEqual(view(refSpan(row)), {
         state: "exited",
         name: "@child",
         current: null,
@@ -226,261 +273,340 @@ describe("task-reference marks", () => {
       assert.equal(visibleText(summaryOf(row)), "Created task @child");
     });
 
-    it("returns to live when the task is renamed back", () => {
-      snapshot({ root: null, child: "child" });
-      const row = renderCreatedRow("child");
-      const ref = refSpan(row);
-
-      marks.noteTaskTitleUpdated("child", "other");
-      assert.equal(view(ref).state, "renamed");
-      marks.noteTaskTitleUpdated("child", "child");
-      // Every part of the mark is removed again, not left behind.
-      assertLive(ref, "@child");
-      assert.equal(visibleText(summaryOf(row)), "Created task @child");
-    });
-
-    it("shows only the latest name across several renames", () => {
-      snapshot({ root: null, child: "v1" });
+    it("returns to live when renamed back, and shows only the latest name", async () => {
+      world = {
+        parent: { title: "parent", children: ["child"] },
+        child: { title: "v2", parentId: "parent" },
+      };
+      await viewTask("parent");
       const row = renderCreatedRow("child", "v1");
       const ref = refSpan(row);
-
-      marks.noteTaskTitleUpdated("child", "v2");
       assert.equal(view(ref).current, " @v2");
-      marks.noteTaskTitleUpdated("child", "v3");
+
+      world.child.title = "v3";
+      await reread();
       // No history is recorded: the row only learns the name to use now.
       assert.equal(view(ref).name, "@v1");
       assert.equal(view(ref).current, " @v3");
       assert.equal(ref.querySelectorAll(".task-ref-current").length, 1);
       assert.equal(ref.querySelectorAll(".visually-hidden").length, 1);
+
+      world.child.title = "v1";
+      await reread();
+      // Every part of the mark is removed again, not left behind.
+      assertLive(ref, "@v1");
+      assert.equal(visibleText(summaryOf(row)), "Created task @v1");
     });
 
-    it("strikes a reference whose task is gone, and clears when it returns", () => {
-      snapshot({ root: null, child: "child" });
-      const row = renderCreatedRow("child");
-      const ref = refSpan(row);
-
-      marks.noteTaskDeleted("child");
-      assert.deepEqual(view(ref), {
-        state: "exited",
-        name: "@child",
-        current: null,
-        sr: " (exited)",
-      });
-      // A delete is sticky within a generation, but a new collection can
-      // legitimately re-derive the reference as live.
-      marks.resetTaskRefMarks();
-      snapshot({ child: "child" });
-      assertLive(ref, "@child");
-    });
-
-    it("makes no claim for a listed task whose title is unknown", () => {
-      // The id exists, so it is not exited; without a title there is nothing
-      // to compare, so it is not renamed either.
-      snapshot({ root: null, child: null });
-      const row = renderCreatedRow("child");
-      assertLive(refSpan(row), "@child");
-    });
-
-    it("refreshes a reference from a title update for a task it is not viewing", () => {
-      state.taskId = "parent";
-      state.taskTitle = "parent";
-      snapshot({ parent: "parent", child: "child" });
-      const row = renderCreatedRow("child");
-
-      // The rename is broadcast while the client is watching another task.
-      events.handleEvent({
-        type: "task_title_updated",
-        taskId: "child",
-        title: "renamed child",
-      });
-
-      const ref = refSpan(row);
-      assert.equal(view(ref).state, "renamed");
-      assert.equal(view(ref).current, ' @"renamed child"');
-      // The current task's own header is untouched by another task's rename.
-      assert.equal(state.taskTitle, "parent");
-    });
-
-    it("applies a rename broadcast before the row is rendered", () => {
-      snapshot({ child: "child" });
-      events.handleEvent({
-        type: "task_title_updated",
-        taskId: "child",
-        title: "renamed child",
-      });
-      const row = renderCreatedRow("child");
-      assert.equal(view(refSpan(row)).state, "renamed");
-      assert.equal(view(refSpan(row)).current, ' @"renamed child"');
+    it("makes no claim for a relative whose title is unknown", async () => {
+      world = {
+        parent: { title: "parent", children: ["child"] },
+        child: { title: null, parentId: "parent" },
+      };
+      await viewTask("parent");
+      assertLive(refSpan(renderCreatedRow("child")), "@child");
     });
   });
 
-  describe("collection derivation", () => {
-    it("marks a listed task once it is deleted, and a stale list cannot revive it", () => {
-      snapshot({ root: null, child: "child" });
-      const row = renderCreatedRow("child");
-      assertLive(refSpan(row), "@child");
-
-      marks.noteTaskDeleted("child");
-      assert.equal(view(refSpan(row)).state, "exited");
-
-      // A list read issued before the delete resolves after it: the union must
-      // not resurrect the deleted task.
-      snapshot({ root: null, child: "child" });
-      assert.equal(view(refSpan(row)).state, "exited");
-    });
-
-    it("does not mark a task created after the applied snapshot", () => {
-      // The read was taken before the child existed; the create event arrived
-      // after it resolved.
-      snapshot({ root: null });
-      marks.noteTaskCreated("child", "child");
-
-      const row = renderCreatedRow("child");
-      assertLive(refSpan(row), "@child");
-
-      // A snapshot that still predates the create cannot overturn the event.
-      snapshot({ root: null });
-      assertLive(refSpan(row), "@child");
-    });
-
-    it("keeps a listed title when the create event carries none", () => {
-      snapshot({ child: "child" });
-      marks.noteTaskCreated("child");
-      const row = renderCreatedRow("child");
-      assertLive(refSpan(row), "@child");
-    });
-
-    it("clears an exited mark when the created task arrives", () => {
-      // The list predates the create, so the reference looks dead; the create
-      // event is newer and must undo that claim.
-      snapshot({ root: null });
-      const row = renderCreatedRow("child");
-      assert.equal(view(refSpan(row)).state, "exited");
-
-      marks.noteTaskCreated("child", "child");
-      assertLive(refSpan(row), "@child");
-    });
-
-    it("stops calling a reference exited when the missed create arrives", () => {
-      // The scenario the creation broadcast closes: a client is viewing the
-      // parent, its list predates the child, and the child is created by
-      // another initiator. Before the event the reference looks dead.
-      state.taskId = "parent";
-      state.taskTitle = "parent";
-      snapshot({ parent: "parent" });
-      const row = renderCreatedRow("child");
-      assert.equal(view(refSpan(row)).state, "exited");
-
-      // The announced creation is the client's only evidence, and it carries
-      // the id and the name the reference is judged against.
+  describe("relations decide, not active or archived", () => {
+    it("keeps a child live when the parent's tree is archived with it", async () => {
+      // X archived with Y inside: from X, Y is still its child.
+      world = {
+        x: { title: "x", children: ["y"] },
+        y: { title: "y", parentId: "x" },
+      };
+      await viewTask("x");
+      const row = renderCreatedRow("y", "y");
       events.handleEvent({
-        type: "task_created",
-        taskId: "child",
-        title: "child",
-        configOptions: [],
+        type: "system_message",
+        taskId: "x",
+        kind: "task_archive",
+        title: "Task archived",
+        body: "",
       });
-
-      assert.equal(state.taskId, "parent", "the client stays on its task");
-      assertLive(refSpan(row), "@child");
+      await settle();
+      assertLive(refSpan(row), "@y");
     });
 
-    it("judges by task id, not by the name the row shares with another task", () => {
-      // Titles are unique per sibling, not globally: another live task may
-      // carry the name this reference was written with. The id decides.
-      snapshot({ a: "shared", b: "other" });
-      const row = renderCreatedRow("gone", "shared");
-      assert.equal(
-        view(refSpan(row)).state,
-        "exited",
-        "a same-named live task must not revive a deleted one",
-      );
-      // Renaming the live same-named task changes nothing about this row.
-      marks.noteTaskTitleUpdated("a", "a2");
+    it("strikes a child detached by its own archive, also after the parent is archived", async () => {
+      world = {
+        x: { title: "x", children: ["y"] },
+        y: { title: "y", parentId: "x" },
+      };
+      await viewTask("x");
+      const row = renderCreatedRow("y", "y");
+
+      world.x.children = [];
+      world.y.parentId = null;
+      events.handleEvent({
+        type: "system_message",
+        taskId: "y",
+        kind: "task_archive",
+        title: "Task archived",
+        body: "",
+      });
+      await settle();
       assert.equal(view(refSpan(row)).state, "exited");
-    });
-
-    it("re-evaluates rows already rendered when the list arrives", () => {
-      // History replay renders before the boot list read resolves.
-      const row = renderCreatedRow("gone", "gone");
-      assertLive(refSpan(row), "@gone");
-
-      snapshot({ root: null });
-      assert.equal(view(refSpan(row)).state, "exited");
-    });
-
-    it("marks a live row from its target id when another task is deleted", () => {
-      // A second client watching the parent: the row and the delete both arrive
-      // over the live envelope, where `taskId` is the row's own (live) task and
-      // `targetTaskId` is the task it names.
-      state.taskId = "parent";
-      snapshot({ parent: "parent", child: "child" });
 
       events.handleEvent({
         type: "system_message",
-        taskId: "parent",
-        kind: "task_created",
-        messageId: "m1",
-        sourceTaskId: "parent",
-        targetTaskId: "child",
-        role: "source",
-        taskTitle: "child",
-        title: "Created task @child",
-        body: "Task ID    child",
+        taskId: "x",
+        kind: "task_archive",
+        title: "Task archived",
+        body: "",
       });
+      await settle();
+      assert.equal(view(refSpan(row)).state, "exited");
+    });
 
-      const rows = dom.messages.querySelectorAll(".system-msg");
-      assert.equal(rows.length, 1);
-      assertLive(refSpan(rows[0]), "@child");
+    it("treats cross-host edges like local ones", async () => {
+      // C was created by remote B: its external parent is B. B, viewed from
+      // its owner, lists C as a remote child.
+      world = {
+        c: { title: "c", parentId: "b" },
+        b: { title: "b", children: [{ id: "c", host: "hub" }] },
+      };
+      await viewTask("c");
+      const parentRef = render.addSystemMessage({
+        title: "Cancelled by @b",
+        body: "reason: stop",
+        taskRef: {
+          kind: "task_cancel",
+          ownTaskId: "c",
+          sourceTaskId: "b",
+          sourceLabel: "b",
+          targetTaskId: "c",
+          targetLabel: "c",
+        },
+      });
+      assertLive(refSpan(parentRef), "@b");
 
-      // The child is deleted while this client is viewing the parent: the
-      // delete must still re-evaluate the row, and it must be resolved through
-      // `targetTaskId` (a live-task row would never be marked otherwise).
+      await viewTask("b");
+      assertLive(refSpan(renderCreatedRow("c", "c")), "@c");
+    });
+
+    it("keeps an unreadable parent related, with its title unknown", async () => {
+      // An owner cannot always route to its external parent by id.
+      world = { c: { title: "c", parentId: "far" } };
+      await viewTask("c");
+      const row = render.addSystemMessage({
+        title: "Cancelled by @far",
+        body: "reason: stop",
+        taskRef: {
+          kind: "task_cancel",
+          ownTaskId: "c",
+          sourceTaskId: "far",
+          sourceLabel: "far",
+          targetTaskId: "c",
+          targetLabel: "c",
+        },
+      });
+      assertLive(refSpan(row), "@far");
+    });
+
+    it("strikes a sibling a user messaged: it was never a relative", async () => {
+      world = {
+        p: { title: "p", children: ["a", "s"] },
+        a: { title: "a", parentId: "p" },
+        s: { title: "s", parentId: "p" },
+      };
+      await viewTask("a");
+      const row = render.addSystemMessage({
+        title: "@a sent @s",
+        body: "hello",
+        taskRef: {
+          kind: "collaboration",
+          ownTaskId: "a",
+          sourceTaskId: "a",
+          sourceLabel: "a",
+          targetTaskId: "s",
+          targetLabel: "s",
+        },
+      });
+      const spans = refSpans(row);
+      // The task's own reference is related to itself.
+      assertLive(spans[0], "@a");
+      assert.equal(view(spans[1]).state, "exited");
+    });
+  });
+
+  describe("reading relations", () => {
+    it("applies only the newest read, whatever order the answers arrive in", async () => {
+      world = {
+        parent: { title: "parent", children: ["child"] },
+        child: { title: "child", parentId: "parent" },
+      };
+      await viewTask("parent");
+      const row = renderCreatedRow("child");
+
+      hold = [];
+      const held = hold;
+      // An older read starts while the child is still attached …
+      relations.invalidateTaskRelations();
+      await settle();
+      // … the child is detached, and a newer read starts.
+      world.parent.children = [];
+      relations.invalidateTaskRelations();
+      await settle();
+      assert.equal(held.length, 2);
+      // The newer answer lands first, then the older one.
+      held[1]();
+      await settle();
+      held[0]();
+      await settle();
+      assert.equal(view(refSpan(row)).state, "exited");
+    });
+
+    it("drops the previous answer when the newest read fails", async () => {
+      world = {
+        parent: { title: "parent", children: ["child"] },
+        child: { title: "child", parentId: "parent" },
+      };
+      await viewTask("parent");
+      const row = renderCreatedRow("child", "old");
+      assert.equal(view(refSpan(row)).state, "renamed");
+
+      failReads = true;
+      await reread();
+      assertLive(refSpan(row), "@old");
+    });
+
+    it("drops a read that resolves after the connection generation changed", async () => {
+      world = {
+        parent: { title: "parent", children: [] },
+      };
+      hold = [];
+      const held = hold;
+      relations.setRelationsView("parent");
+      await settle();
+      const row = renderCreatedRow("child");
+      relations.resetTaskRelations();
+      held[0]();
+      await settle();
+      assertLive(refSpan(row), "@child");
+    });
+
+    it("keeps the viewed task across a new generation and re-reads on demand", async () => {
+      world = {
+        parent: { title: "parent", children: ["child"] },
+        child: { title: "child", parentId: "parent" },
+      };
+      await viewTask("parent");
+      const row = renderCreatedRow("child");
+      assertLive(refSpan(row), "@child");
+
+      // A reconnect that keeps the same task never activates it again: the
+      // generation reset makes the relations unknown, and the handshake's
+      // re-read must still know which task to read.
+      world.parent.children = [];
+      relations.resetTaskRelations();
+      assertLive(refSpan(row), "@child");
+      await reread();
+      assert.equal(view(refSpan(row)).state, "exited");
+    });
+
+    it("re-reads on live structural events, but not on the activation announcement", async () => {
+      world = {
+        parent: { title: "parent", children: ["child"] },
+        child: { title: "child", parentId: "parent" },
+      };
+      const topology = await import("../public/js/task-topology.ts");
+      topology.resetTaskTopologyForTest();
+      // Topology already views the task, so the announcement below starts no
+      // parent lookup of its own; only relation reads are counted.
+      topology.setCurrentTask("parent", { parentId: null, agentId: null });
+      await viewTask("parent");
+      const readsBefore = detailReads;
+
+      state.pendingNavigationTaskId = "parent";
+      events.handleEvent({
+        type: "task_created",
+        taskId: "parent",
+        title: "parent",
+        configOptions: [],
+      } as any);
+      await settle();
+      assert.equal(detailReads, readsBefore, "activation does not re-read");
+      state.pendingNavigationTaskId = null;
+
+      // A new child of the viewed task is a new relation.
+      state.taskId = "parent";
+      const newRow = renderCreatedRow("new-child", "new-child");
+      assert.equal(view(refSpan(newRow)).state, "exited");
+      world["new-child"] = { title: "new-child", parentId: "parent" };
+      world.parent.children = ["child", "new-child"];
+      events.handleEvent({
+        type: "task_created",
+        taskId: "new-child",
+        parentId: "parent",
+        title: "new-child",
+        configOptions: [],
+      } as any);
+      await settle();
+      assertLive(refSpan(newRow), "@new-child");
+
+      const row = renderCreatedRow("child");
+      world.child.title = "renamed child";
+      events.handleEvent({
+        type: "task_title_updated",
+        taskId: "child",
+        title: "renamed child",
+      });
+      await settle();
+      assert.equal(view(refSpan(row)).state, "renamed");
+
+      world.parent.children = [];
       events.handleEvent({
         type: "task_deleted",
         taskId: "child",
         agentId: null,
       });
-      assert.equal(state.taskId, "parent");
-      assert.equal(view(refSpan(rows[0])).state, "exited");
+      await settle();
+      assert.equal(view(refSpan(row)).state, "exited");
     });
 
-    it("drops a list that resolves after the connection generation changed", async () => {
-      const row = renderCreatedRow("gone", "gone");
-      const previous = globalThis.fetch;
-      let resolveResponse: (value: Response) => void = () => {};
-      globalThis.fetch = () =>
-        new Promise<Response>((resolve) => {
-          resolveResponse = resolve;
-        });
-      try {
-        const pending = topology.loadTaskList();
-        // The stream dropped while the read was in flight.
-        topology.beginTaskTopologyGeneration();
-        resolveResponse(
-          new Response(JSON.stringify([{ id: "root", title: null }])),
-        );
-        await pending;
-      } finally {
-        globalThis.fetch = previous;
-      }
-      // `gone` is absent from that list, but the list belongs to a dead
-      // generation: no claim may be made from it.
-      assertLive(refSpan(row), "@gone");
+    it("re-reads a remote child relation from detail after a live created row", async () => {
+      world = { s1: { title: "s1" } };
+      await viewTask("s1");
+      const row = renderCreatedRow("remote-child");
+      assert.equal(view(refSpan(row)).state, "exited");
+
+      world.s1.children = ["remote-child"];
+      world["remote-child"] = { title: "child", parentId: "s1" };
+      state.taskId = "s1";
+      events.handleEvent({
+        type: "system_message",
+        taskId: "s1",
+        kind: "task_created",
+        targetTaskId: "remote-child",
+        taskTitle: "child",
+        title: "Created task @child",
+      });
+      await settle();
+      assertLive(refSpan(row), "@child");
+      assert.equal(state.taskId, "s1");
     });
 
-    it("leaves references unmarked when the list read fails", async () => {
-      const row = renderCreatedRow("gone", "gone");
-      const previous = globalThis.fetch;
-      globalThis.fetch = async () =>
-        new Response(JSON.stringify({ error: "no" }), {
-          status: 503,
-        });
-      try {
-        await assert.rejects(topology.loadTaskList());
-      } finally {
-        globalThis.fetch = previous;
-      }
-      assertLive(refSpan(row), "@gone");
+    it("does not re-read or change relations for a replayed created row", async () => {
+      world = { s1: { title: "s1" } };
+      await viewTask("s1");
+      const row = renderCreatedRow("replayed-child");
+      assert.equal(view(refSpan(row)).state, "exited");
+      const readsBefore = detailReads;
+      events.replayEvent(
+        "system_message",
+        {
+          kind: "task_created",
+          targetTaskId: "replayed-child",
+          taskTitle: "Replayed child",
+          title: 'Created task @"Replayed child"',
+        },
+        [{ taskId: "s1" } as never],
+        0,
+      );
+      await settle();
+      assert.equal(detailReads, readsBefore);
+      assert.equal(view(refSpan(row)).state, "exited");
     });
   });
 
@@ -511,8 +637,12 @@ describe("task-reference marks", () => {
       });
     }
 
-    it("judges every reference of a collaboration row on its own id", () => {
-      snapshot({ a: "a", b: "b" });
+    it("judges every reference of a collaboration row on its own id", async () => {
+      world = {
+        a: { title: "a", children: ["b"] },
+        b: { title: "b", parentId: "a" },
+      };
+      await viewTask("a");
       const row = renderCollaborationRow({
         title: "@a sent @b",
         ownTaskId: "a",
@@ -529,20 +659,26 @@ describe("task-reference marks", () => {
         "the row's wording is unchanged",
       );
 
-      // The target exits: only its own reference is marked.
-      marks.noteTaskDeleted("b");
+      // The target leaves: only its own reference is marked.
+      world.a.children = [];
+      await reread();
       assertLive(spans[0], "@a");
       assert.equal(view(spans[1]).state, "exited");
 
-      // The source is renamed: only its own reference is marked.
-      marks.noteTaskTitleUpdated("a", "a2");
+      // The source (this task itself) is renamed: only its reference is marked.
+      world.a.title = "a2";
+      await reread();
       assert.equal(view(spans[0]).state, "renamed");
       assert.equal(view(spans[0]).current, " @a2");
       assert.equal(view(spans[1]).state, "exited");
     });
 
-    it("marks the source reference on the target-side projection", () => {
-      snapshot({ a: "a", b: "b" });
+    it("marks the source reference on the target-side projection", async () => {
+      world = {
+        a: { title: "a", children: ["b"] },
+        b: { title: "b", parentId: "a" },
+      };
+      await viewTask("b");
       const row = renderCollaborationRow({
         title: "@a sent @b",
         ownTaskId: "b",
@@ -551,13 +687,18 @@ describe("task-reference marks", () => {
       assert.equal(spans[0].textContent, "@a");
       assert.equal(spans[1].textContent, "@b");
 
-      marks.noteTaskDeleted("a");
+      world.b.parentId = null;
+      await reread();
       assert.equal(view(spans[0]).state, "exited");
       assertLive(spans[1], "@b");
     });
 
-    it("marks the other task on both sides of a cancellation row", () => {
-      snapshot({ a: "a", b: "b" });
+    it("marks the other task on both sides of a cancellation row", async () => {
+      world = {
+        a: { title: "a", children: ["b"] },
+        b: { title: "b", parentId: "a" },
+      };
+      await viewTask("a");
       const sourceSide = render.addSystemMessage({
         title: "@a cancelled @b",
         body: "reason: stop",
@@ -570,6 +711,19 @@ describe("task-reference marks", () => {
           targetLabel: "b",
         },
       });
+      const sourceSpans = refSpans(sourceSide);
+      assert.deepEqual(
+        sourceSpans.map((span) => span.textContent),
+        ["@a", "@b"],
+      );
+      world.a.children = [];
+      await reread();
+      assertLive(sourceSpans[0], "@a");
+      assert.equal(view(sourceSpans[1]).state, "exited");
+
+      dom.messages.replaceChildren();
+      world.a.children = ["b"];
+      await viewTask("b");
       const targetSide = render.addSystemMessage({
         title: "Cancelled by @a",
         body: "reason: stop",
@@ -582,26 +736,14 @@ describe("task-reference marks", () => {
           targetLabel: "b",
         },
       });
-      const sourceSpans = refSpans(sourceSide);
-      assert.deepEqual(
-        sourceSpans.map((span) => span.textContent),
-        ["@a", "@b"],
-      );
       assert.equal(refSpan(targetSide).textContent, "@a");
-
-      marks.noteTaskDeleted("a");
-      // The canceller left: both rows lose the reference that named it, and the
-      // cancelled task on the source side is untouched.
-      assert.equal(view(sourceSpans[0]).state, "exited");
-      assertLive(sourceSpans[1], "@b");
+      assertLive(refSpan(targetSide), "@a");
+      world.b.parentId = null;
+      await reread();
       assert.equal(view(refSpan(targetSide)).state, "exited");
-
-      marks.noteTaskDeleted("b");
-      assert.equal(view(sourceSpans[1]).state, "exited");
     });
 
     it("claims nothing when the raw labels are missing", () => {
-      snapshot({});
       // Rows written before the raw labels existed still name their tasks in
       // `data`, but no reference can be rebuilt: nothing is claimed, and the
       // row is not marked either.
@@ -630,10 +772,14 @@ describe("task-reference marks", () => {
       assert.equal(created.textContent, "Created task @child");
     });
 
-    it("marks the live collaboration envelope from its raw labels", () => {
+    it("marks the live collaboration envelope from its raw labels", async () => {
       // A second client watching the source task: row and delete both arrive live.
       state.taskId = "a";
-      snapshot({ a: "a", b: "b" });
+      world = {
+        a: { title: "a", children: ["b"] },
+        b: { title: "b", parentId: "a" },
+      };
+      await viewTask("a");
       events.handleEvent({
         type: "system_message",
         taskId: "a",
@@ -657,16 +803,20 @@ describe("task-reference marks", () => {
         ["@a", "@b"],
       );
 
+      world.a.children = [];
       events.handleEvent({ type: "task_deleted", taskId: "b", agentId: null });
+      await settle();
       assert.equal(view(spans[1]).state, "exited");
       assertLive(spans[0], "@a");
 
       // A rename of the source refreshes the same live row.
+      world.a.title = "a2";
       events.handleEvent({
         type: "task_title_updated",
         taskId: "a",
         title: "a2",
       });
+      await settle();
       assert.equal(view(spans[0]).state, "renamed");
       assert.equal(view(spans[0]).current, " @a2");
     });
@@ -931,7 +1081,6 @@ describe("task-reference marks", () => {
     });
 
     it("leaves an unplaceable reference unmarked while the row is text", () => {
-      snapshot({});
       const row = render.addSystemMessage({
         title: "@child was created",
         taskRef: { kind: "task_created", taskId: "child", taskTitle: "child" },
@@ -939,227 +1088,5 @@ describe("task-reference marks", () => {
       assert.equal(refSpans(row).length, 0);
       assert.equal(row.textContent, "@child was created");
     });
-  });
-
-  it("strikes an archived task and unstrikes it after unarchive", async () => {
-    topology.resetTaskTopologyForTest();
-    state.taskId = "parent";
-    snapshot({ parent: "parent", child: "child" });
-    const row = renderCreatedRow("child");
-    assertLive(refSpan(row), "@child");
-
-    let active: Record<string, string> = { parent: "parent" };
-    const previousFetch = globalThis.fetch;
-    globalThis.fetch = ((url: string) => {
-      if (url.split("?")[0] === "/api/v1/tasks") {
-        return Promise.resolve({
-          ok: true,
-          text: () =>
-            Promise.resolve(
-              JSON.stringify(
-                Object.entries(active).map(([id, title]) => ({ id, title })),
-              ),
-            ),
-        });
-      }
-      return Promise.resolve({ ok: true, text: () => Promise.resolve("{}") });
-    }) as typeof fetch;
-    try {
-      events.handleEvent({
-        type: "system_message",
-        taskId: "child",
-        kind: "task_archive",
-        title: "Task archived",
-        body: "",
-      });
-      for (let i = 0; i < 20 && view(refSpan(row)).state !== "exited"; i++) {
-        await tick();
-      }
-      assert.equal(view(refSpan(row)).state, "exited");
-
-      active = { parent: "parent", child: "child" };
-      events.handleEvent({
-        type: "system_message",
-        taskId: "child",
-        kind: "task_unarchive",
-        title: "Task unarchived",
-        body: "",
-      });
-      for (let i = 0; i < 20 && view(refSpan(row)).state !== null; i++) {
-        await tick();
-      }
-      assertLive(refSpan(row), "@child");
-    } finally {
-      globalThis.fetch = previousFetch;
-    }
-  });
-
-  it("strikes a task created in this connection after archive", async () => {
-    topology.resetTaskTopologyForTest();
-    state.taskId = "parent";
-    snapshot({ parent: "parent" });
-    marks.noteTaskCreated("child", "child");
-    const row = renderCreatedRow("child");
-    assertLive(refSpan(row), "@child");
-
-    const previousFetch = globalThis.fetch;
-    globalThis.fetch = ((url: string) => {
-      if (url.split("?")[0] === "/api/v1/tasks") {
-        return Promise.resolve({
-          ok: true,
-          text: () =>
-            Promise.resolve(
-              JSON.stringify([{ id: "parent", title: "parent" }]),
-            ),
-        });
-      }
-      return Promise.resolve({ ok: true, text: () => Promise.resolve("{}") });
-    }) as typeof fetch;
-    try {
-      events.handleEvent({
-        type: "system_message",
-        taskId: "child",
-        kind: "task_archive",
-        title: "Task archived",
-        body: "",
-      });
-      for (let i = 0; i < 20 && view(refSpan(row)).state !== "exited"; i++) {
-        await tick();
-      }
-      assert.equal(view(refSpan(row)).state, "exited");
-    } finally {
-      globalThis.fetch = previousFetch;
-    }
-  });
-
-  it("keeps an archived task struck when a rename follows a stale list read", async () => {
-    topology.resetTaskTopologyForTest();
-    state.taskId = "parent";
-    snapshot({ parent: "parent" });
-    marks.noteTaskCreated("child", "child");
-    const row = renderCreatedRow("child");
-    assertLive(refSpan(row), "@child");
-
-    let release!: () => void;
-    let listReads = 0;
-    const held = new Promise<Record<string, unknown>>((resolve) => {
-      release = () => {
-        resolve({
-          ok: true,
-          text: () =>
-            Promise.resolve(
-              JSON.stringify([
-                { id: "parent", title: "parent" },
-                { id: "child", title: "child" },
-              ]),
-            ),
-        });
-      };
-    });
-    const previousFetch = globalThis.fetch;
-    globalThis.fetch = ((url: string) => {
-      if (url.split("?")[0] === "/api/v1/tasks") {
-        listReads += 1;
-        if (listReads === 1) return held;
-        return Promise.resolve({
-          ok: true,
-          text: () =>
-            Promise.resolve(
-              JSON.stringify([{ id: "parent", title: "parent" }]),
-            ),
-        });
-      }
-      return Promise.resolve({ ok: true, text: () => Promise.resolve("{}") });
-    }) as typeof fetch;
-    try {
-      // A list read starts before the archive and stays in flight.
-      const inFlight = topology.loadTaskList();
-      events.handleEvent({
-        type: "system_message",
-        taskId: "child",
-        kind: "task_archive",
-        title: "Task archived",
-        body: "",
-      });
-      release();
-      await inFlight;
-      for (let i = 0; i < 20; i++) await tick();
-
-      events.handleEvent({
-        type: "task_title_updated",
-        taskId: "child",
-        title: "new",
-      });
-      await tick();
-
-      // The archived task stays exited; the rename must not resurrect it.
-      assert.equal(view(refSpan(row)).state, "exited");
-    } finally {
-      globalThis.fetch = previousFetch;
-    }
-  });
-
-  it("shows the renamed state after restoring an archived renamed task", async () => {
-    topology.resetTaskTopologyForTest();
-    state.taskId = "parent";
-    snapshot({ parent: "parent", child: "old" });
-    marks.noteTaskTitleUpdated("child", "new");
-    const row = renderCreatedRow("child", "old");
-    assert.deepEqual(view(refSpan(row)), {
-      state: "renamed",
-      name: "@old",
-      current: " @new",
-      sr: " (renamed)",
-    });
-
-    let active: Record<string, string> = { parent: "parent" };
-    const previousFetch = globalThis.fetch;
-    globalThis.fetch = ((url: string) => {
-      if (url.split("?")[0] === "/api/v1/tasks") {
-        return Promise.resolve({
-          ok: true,
-          text: () =>
-            Promise.resolve(
-              JSON.stringify(
-                Object.entries(active).map(([id, title]) => ({ id, title })),
-              ),
-            ),
-        });
-      }
-      return Promise.resolve({ ok: true, text: () => Promise.resolve("{}") });
-    }) as typeof fetch;
-    try {
-      events.handleEvent({
-        type: "system_message",
-        taskId: "child",
-        kind: "task_archive",
-        title: "Task archived",
-        body: "",
-      });
-      for (let i = 0; i < 20 && view(refSpan(row)).state !== "exited"; i++) {
-        await tick();
-      }
-      assert.equal(view(refSpan(row)).state, "exited");
-
-      active = { parent: "parent", child: "new" };
-      events.handleEvent({
-        type: "system_message",
-        taskId: "child",
-        kind: "task_unarchive",
-        title: "Task unarchived",
-        body: "",
-      });
-      for (let i = 0; i < 20 && view(refSpan(row)).state !== "renamed"; i++) {
-        await tick();
-      }
-      assert.deepEqual(view(refSpan(row)), {
-        state: "renamed",
-        name: "@old",
-        current: " @new",
-        sr: " (renamed)",
-      });
-    } finally {
-      globalThis.fetch = previousFetch;
-    }
   });
 });

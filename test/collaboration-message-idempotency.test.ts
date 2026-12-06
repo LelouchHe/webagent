@@ -139,8 +139,9 @@ describe("REST collaboration message constructive idempotency", () => {
     store.ensureRootTask(dir);
     store.attachAgentSession(store.rootTaskId, "mock", "sess-root");
     store.createTask("task-a", dir, "auto", "mock", "sess-a", store.rootTaskId);
-    store.createTask("task-b", dir, "auto", "mock", "sess-b", store.rootTaskId);
-    store.createTask("task-c", dir, "auto", "mock", "sess-c", store.rootTaskId);
+    // Messages reach a parent or direct child: b and c are a's children.
+    store.createTask("task-b", dir, "auto", "mock", "sess-b", "task-a");
+    store.createTask("task-c", dir, "auto", "mock", "sess-c", "task-a");
 
     const origUpdateLastActive = store.updateTaskLastActive.bind(store);
     store.updateTaskLastActive = (id: string) => {
