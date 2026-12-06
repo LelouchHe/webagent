@@ -43,11 +43,12 @@ export type TabToHubMessage =
       expectedAuthGen?: number;
       admissionId?: string;
     }
-  | { type: "check_liveness" }
+  | { type: "check_liveness"; probeId: string }
   | { type: "bye" };
 
 export type HubToTabMessage =
   | { type: "ready" }
+  | { type: "liveness_ack"; probeId: string }
   | {
       type: "connection_status";
       status: "connecting" | "disconnected";
@@ -360,6 +361,10 @@ export class SyncHub {
         this.handleAuthUpdate(entry, msg);
         return;
       case "check_liveness":
+        entry.port.postMessage({
+          type: "liveness_ack",
+          probeId: msg.probeId,
+        });
         this.supervisor.checkLiveness();
         return;
       case "bye":

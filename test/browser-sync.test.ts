@@ -343,6 +343,33 @@ describe("contract-08 browser sync mechanisms", () => {
   });
 
   describe("SyncHub multi-tab coordination", () => {
+    it("acknowledges the sending port before authentication and membership", () => {
+      const hub = new SyncHub();
+      const tab = createDirectPortPair();
+      const messages: HubToTabMessage[] = [];
+      tab.tabPort.onMessage((message) => messages.push(message));
+      hub.attach(tab.hubPort);
+
+      tab.tabPort.postMessage({
+        type: "check_liveness",
+        probeId: "pre-auth",
+      });
+      tab.tabPort.postMessage({ type: "bye" });
+      tab.tabPort.postMessage({
+        type: "check_liveness",
+        probeId: "after-bye",
+      });
+
+      assert.deepEqual(
+        messages.filter((message) => message.type === "liveness_ack"),
+        [
+          { type: "liveness_ack", probeId: "pre-auth" },
+          { type: "liveness_ack", probeId: "after-bye" },
+        ],
+      );
+      hub.dispose();
+    });
+
     it("shares one SSE across two tabs, broadcasts topology + pendingCount, aggregates visibility, and enforces 5s grace", async () => {
       let now = 1_000;
       const timers = new Map<
