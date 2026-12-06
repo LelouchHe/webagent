@@ -74,7 +74,9 @@ but leaves handshake and stall timers to the hub.
 ## Transport primitives
 
 - **Send one HTTP attempt: `sendSyncHttp`.** Supply a URL, method, optional
-  headers and raw byte body, and an abort signal. It fixes `redirect: "error"`
+  headers, an optional body (bytes, string, or `FormData`), an optional abort
+  signal, and optionally `keepalive` (a request that outlives the page). It
+  fixes `redirect: "error"`
   and returns the unread `Response` or propagates the transport error. It
   does not add credentials, start timers, classify responses, or retry.
 - **Read an open SSE response: `readSseFrames`.** Supply the response body and

@@ -694,7 +694,7 @@ time. An entry without a "closing condition" is a wish, not an issue.
     a plain path.
 
   The reviewed shape, if this is ever worth it: on a cold hashed load only,
-  start `/config` and a *provisional* history render beside the ticket mint;
+  start `/config` and a *provisional* history render beside the stream open;
   after `connected`, run the existing full load (history and detail, then
   snapshot) and replace the provisional render. The transcript appears two
   rounds earlier; settlement stays at six. *Closing:* cold-load latency on a

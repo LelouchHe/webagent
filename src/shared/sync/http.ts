@@ -4,8 +4,9 @@ export interface SyncHttpRequest {
   readonly url: string;
   readonly method: string;
   readonly headers?: HeadersInit;
-  readonly body?: Uint8Array;
-  readonly signal: AbortSignal;
+  readonly body?: Uint8Array | string | FormData;
+  readonly signal?: AbortSignal;
+  readonly keepalive?: boolean;
 }
 
 export interface SyncHttpOptions {
@@ -28,13 +29,15 @@ export function sendSyncHttp(
   const init: RequestInit = {
     method: request.method,
     redirect: "error",
-    signal: request.signal,
   };
-  if (request.headers !== undefined) {
-    init.headers = request.headers;
-  }
+  if (request.signal !== undefined) init.signal = request.signal;
+  if (request.headers !== undefined) init.headers = request.headers;
+  if (request.keepalive === true) init.keepalive = true;
   if (request.body !== undefined && method !== "GET" && method !== "HEAD") {
-    init.body = Uint8Array.from(request.body);
+    init.body =
+      request.body instanceof Uint8Array
+        ? Uint8Array.from(request.body)
+        : request.body;
   }
   return fetchFn(request.url, init);
 }

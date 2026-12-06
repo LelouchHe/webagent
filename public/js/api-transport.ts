@@ -10,7 +10,7 @@ import {
   type SyncRequestTransport,
   type SyncTimer,
 } from "../../src/shared/sync/index.ts";
-import { getStoredToken } from "./auth-fetch.ts";
+import { browserHttp, getStoredToken } from "./auth-fetch.ts";
 
 export class ApiError extends Error {
   name = "ApiError";
@@ -63,7 +63,6 @@ interface BrowserSyncRequest {
   method: string;
   headers?: Record<string, string>;
   body?: string;
-  credentials?: RequestCredentials;
   pinnedToken: string | null;
   expectEmpty?: boolean;
 }
@@ -121,13 +120,13 @@ const browserTransport: SyncRequestTransport<BrowserSyncRequest, unknown> = {
     if (req.pinnedToken && !headers.Authorization) {
       headers.Authorization = `Bearer ${req.pinnedToken}`;
     }
-    const init: RequestInit = { signal };
-    if (req.method !== "GET") init.method = req.method;
-    if (Object.keys(headers).length > 0) init.headers = headers;
-    if (req.body !== undefined) init.body = req.body;
-    if (req.credentials !== undefined) init.credentials = req.credentials;
-    // eslint-disable-next-line no-restricted-globals -- browser command transport (close: migrate browser to shared/sync/http in 14b or later)
-    const res = await fetch(req.url, init);
+    const res = await browserHttp({
+      url: req.url,
+      method: req.method,
+      headers,
+      body: req.body,
+      signal,
+    });
     const status =
       typeof res.status === "number"
         ? res.status
@@ -197,7 +196,6 @@ export interface SyncApiCallOptions {
   retries?: number;
   backoffMs?: SyncRequestBackoff;
   signal?: AbortSignal;
-  credentials?: RequestCredentials;
   expectEmpty?: boolean;
 }
 
@@ -222,7 +220,6 @@ export async function sendApiRaw(
       method,
       headers,
       body: serializedBody,
-      credentials: opts.credentials,
       pinnedToken: getStoredToken(),
       expectEmpty: opts.expectEmpty,
     },

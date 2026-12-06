@@ -1,23 +1,34 @@
 /**
- * Monkey-patches globalThis.fetch to inject `Authorization: Bearer <token>`
- * on same-origin /api/* requests, and to clear the token + redirect to /login
- * on 401 responses from those same paths. All other requests pass through
- * untouched (cross-origin, non-/api, etc.) so we never leak the token.
+ * Explicit browser HTTP over `sendSyncHttp`: adds `Authorization: Bearer
+ * <token>` to same-origin /api/* requests, and clears the token + redirects to
+ * /login on 401 responses from those same paths. Other URLs never receive the
+ * token.
  */
 import { TOKEN_STORAGE_KEY } from "./login-core.ts";
 import { HTTP_STATUS } from "../../src/http-status.ts";
+import {
+  sendSyncHttp,
+  type SyncHttpFetch,
+  type SyncHttpRequest,
+} from "../../src/shared/sync/index.ts";
 
-interface AuthFetchOptions {
-  /** Underlying fetch to wrap. Defaults to globalThis.fetch at install time. */
-  baseFetch?: typeof fetch;
+interface BrowserHttpOptions {
+  /** Underlying fetch; defaults to the platform fetch. Tests pass a stub. */
+  fetch?: SyncHttpFetch;
   /** Called when a same-origin /api/* request returns 401. Defaults to
    *  redirecting via location.replace. Tests pass a stub. */
   onUnauthorized?: (loginUrl: string) => void;
 }
 
-let originalFetch: typeof fetch | null = null;
-let installedOnUnauthorized: ((loginUrl: string) => void) | null = null;
 const tokenChangeListeners = new Set<(token: string | null) => void>();
+
+let storageListenerInstalled = false;
+function handleStorageEvent(event: StorageEvent): void {
+  if (event.key !== TOKEN_STORAGE_KEY) return;
+  for (const listener of tokenChangeListeners) {
+    listener(event.newValue ?? null);
+  }
+}
 
 function defaultRedirect(loginUrl: string): void {
   // Use replace() so the user can't "Back" into the unauthenticated state.
@@ -35,6 +46,10 @@ export function getStoredToken(): string | null {
 export function onStoredTokenChange(
   listener: (token: string | null) => void,
 ): () => void {
+  if (!storageListenerInstalled && typeof window !== "undefined") {
+    window.addEventListener("storage", handleStorageEvent);
+    storageListenerInstalled = true;
+  }
   tokenChangeListeners.add(listener);
   return () => {
     tokenChangeListeners.delete(listener);
@@ -64,7 +79,7 @@ export function handleUnauthorizedToken(
     // ignore storage failures (private mode, quota); redirect anyway
   }
   for (const listener of tokenChangeListeners) listener(null);
-  (onUnauthorized ?? installedOnUnauthorized ?? defaultRedirect)("/login");
+  (onUnauthorized ?? defaultRedirect)("/login");
   return true;
 }
 
@@ -88,12 +103,6 @@ function usesUrlCapability(pathname: string): boolean {
   );
 }
 
-function extractInputUrl(input: RequestInfo | URL): string {
-  if (typeof input === "string") return input;
-  if (input instanceof URL) return input.toString();
-  return input.url;
-}
-
 function extractBearerToken(headers: Headers): string | null {
   const raw = headers.get("Authorization");
   if (!raw) return null;
@@ -101,75 +110,41 @@ function extractBearerToken(headers: Headers): string | null {
   return match ? match[1] : null;
 }
 
-let storageListenerInstalled = false;
-function handleStorageEvent(event: StorageEvent): void {
-  if (event.key !== TOKEN_STORAGE_KEY) return;
-  for (const listener of tokenChangeListeners) {
-    listener(event.newValue ?? null);
-  }
-}
+export async function browserHttp(
+  request: SyncHttpRequest,
+  opts: BrowserHttpOptions = {},
+): Promise<Response> {
+  const pathname = apiPathname(request.url);
+  const isApi = pathname?.startsWith("/api/") ?? false;
 
-export function installAuthFetch(opts: AuthFetchOptions = {}): () => void {
-  // eslint-disable-next-line no-restricted-properties -- wraps global fetch for bearer auth and 401 handling (close: when auth/401 behavior is replaced)
-  const base = opts.baseFetch ?? globalThis.fetch.bind(globalThis);
-  const onUnauthorized = opts.onUnauthorized ?? defaultRedirect;
-  installedOnUnauthorized = onUnauthorized;
-
-  if (!storageListenerInstalled && typeof window !== "undefined") {
-    window.addEventListener("storage", handleStorageEvent);
-    storageListenerInstalled = true;
-  }
-
-  // Stash original so uninstall can restore.
-  // eslint-disable-next-line no-restricted-properties -- stashes global fetch for uninstall (close: when auth/401 behavior is replaced)
-  originalFetch ??= globalThis.fetch;
-
-  const wrapped: typeof fetch = async (input, init) => {
-    const url = extractInputUrl(input);
-    const pathname = apiPathname(url);
-    const isApi = pathname?.startsWith("/api/") ?? false;
-
-    let nextInit = init;
-    let sentToken: string | null = null;
-    if (isApi) {
-      const baseHeaders =
-        init?.headers ?? (input instanceof Request ? input.headers : undefined);
-      const headers = new Headers(baseHeaders);
-      sentToken = extractBearerToken(headers);
-      if (sentToken === null) {
-        const token = getStoredToken();
-        if (token) {
-          headers.set("Authorization", `Bearer ${token}`);
-          sentToken = token;
-          nextInit = { ...(init ?? {}), headers };
-        }
+  let next = request;
+  let sentToken: string | null = null;
+  if (isApi) {
+    const headers = new Headers(request.headers);
+    sentToken = extractBearerToken(headers);
+    if (sentToken === null) {
+      const token = getStoredToken();
+      if (token) {
+        headers.set("Authorization", `Bearer ${token}`);
+        sentToken = token;
+        next = { ...request, headers };
       }
     }
-
-    const res = await base(input, nextInit);
-
-    if (
-      isApi &&
-      res.status === HTTP_STATUS.UNAUTHORIZED &&
-      pathname !== null &&
-      !usesUrlCapability(pathname)
-    ) {
-      handleUnauthorizedToken(sentToken, onUnauthorized);
-    }
-
-    return res;
-  };
-
-  // eslint-disable-next-line no-restricted-properties -- installs wrapped global fetch (close: when auth/401 behavior is replaced)
-  globalThis.fetch = wrapped;
-  return uninstallAuthFetch;
-}
-
-export function uninstallAuthFetch(): void {
-  if (originalFetch) {
-    // eslint-disable-next-line no-restricted-properties -- restores original global fetch (close: when auth/401 behavior is replaced)
-    globalThis.fetch = originalFetch;
-    originalFetch = null;
   }
-  installedOnUnauthorized = null;
+
+  const res = await sendSyncHttp(
+    next,
+    opts.fetch ? { fetch: opts.fetch } : undefined,
+  );
+
+  if (
+    isApi &&
+    res.status === HTTP_STATUS.UNAUTHORIZED &&
+    pathname !== null &&
+    !usesUrlCapability(pathname)
+  ) {
+    handleUnauthorizedToken(sentToken, opts.onUnauthorized);
+  }
+
+  return res;
 }

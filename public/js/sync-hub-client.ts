@@ -8,6 +8,7 @@ import {
   type TabToHubMessage,
 } from "./sync-hub.ts";
 import { getStoredToken } from "./auth-fetch.ts";
+import { sendSyncHttp } from "../../src/shared/sync/index.ts";
 import { log } from "./log.ts";
 
 const clog = log.scope("sse");
@@ -148,8 +149,8 @@ export function postFallbackClearVisibilityBeacon(
   const rev = fallbackHub.nextVisibilityRev();
   const url = `/api/v1/clients/${encodeURIComponent(clientId)}/visibility`;
   try {
-    // eslint-disable-next-line no-restricted-globals -- SharedWorker fallback pagehide keepalive visibility clear (close: 14b)
-    void fetch(url, {
+    void sendSyncHttp({
+      url,
       method: "POST",
       headers: {
         "Content-Type": "application/json",

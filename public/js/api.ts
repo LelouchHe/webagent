@@ -702,9 +702,7 @@ export function publishSharePreview(
 }
 
 export function listShares(): Promise<OwnerSharesListResponse> {
-  return request<OwnerSharesListResponse>("/api/v1/shares", {
-    credentials: "same-origin",
-  });
+  return request<OwnerSharesListResponse>("/api/v1/shares");
 }
 
 export function revokeTaskShare(
@@ -718,9 +716,7 @@ export function revokeTaskShare(
 }
 
 export function getShareDisplayName(): Promise<ShareDisplayNameResponse> {
-  return request<ShareDisplayNameResponse>("/api/v1/share/by", {
-    credentials: "same-origin",
-  });
+  return request<ShareDisplayNameResponse>("/api/v1/share/by");
 }
 
 export function setShareDisplayName(

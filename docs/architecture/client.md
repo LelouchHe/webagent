@@ -112,7 +112,7 @@ The remaining modules, by area:
 | Input area | `input-actions.ts` (attach / send button slots), `input-focus-recovery.ts` (iOS keyboard focus recovery) |
 | Rendering | `render-event.ts` (shared content-event renderer, also used by the share viewer), `markdown-stream.ts` (streaming markdown pipeline), `highlight.ts` (lazy highlight.js), `math.ts` (Temml), `structured-diff.ts`, `plan-view.ts`, `plan-panel.ts`, `orphan-tool-updates.ts`, `stored-image.ts`, `markdown-image-references.ts`, `lightbox.ts`, `relative-time.ts`, `path-display.ts` |
 | Files | `file-browser.ts` (`/view` path semantics), `view-command.ts` (`/view` menu), `file-viewer.ts` (read-only viewer) |
-| Shell | `auth-fetch.ts` (Bearer injection, 401 handling), `login.ts` / `login-core.ts`, `theme.ts`, `log.ts` (in-page logger), `local-reset.ts`, `inbox-indicator.ts`, `live-source.ts` |
+| Shell | `auth-fetch.ts` (`browserHttp`: Bearer injection, 401 handling), `login.ts` / `login-core.ts`, `theme.ts`, `log.ts` (in-page logger), `local-reset.ts`, `inbox-indicator.ts`, `live-source.ts` |
 | Share viewer | `share/viewer.ts`, `share/commands.ts`, `share/attachment-rewriter.ts` — see [Share Links](../share.md) |
 | Browser sync | `sync-hub.ts` (one physical SSE + tab ports), `sync-client.ts` (SharedWorker/fallback transport), `sync-worker.ts` (static same-origin SharedWorker), and the generic `src/shared/sync` consumer |
 
@@ -697,23 +697,12 @@ machinery above:
 
 ## API Client (`api.ts`)
 
-Thin wrapper around `fetch` with error handling. All server communication goes through this module.
-
-**Core pattern:**
-
-```typescript
-async function request<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, init);
-  if (!res.ok) {
-    // Parse error body, throw ApiError with status
-    throw new ApiError(res.status, message);
-  }
-  const text = await res.text();
-  return text ? JSON.parse(text) : undefined;
-}
-```
-
-Uses `res.text()` + `JSON.parse()` instead of `res.json()` to handle empty bodies (204 responses).
+Typed REST calls with error handling. Requests run through `sendSyncRequest`
+(`api-transport.ts`), whose transport sends each attempt with `browserHttp`
+(`auth-fetch.ts`): `sendSyncHttp` plus Bearer injection on same-origin
+`/api/*` URLs and the conditional 401 logout (skipped for signed-URL
+capabilities and for a token that has since changed). Non-2xx responses become
+`ApiError`; empty bodies (204) are accepted.
 
 **Exported functions** (each maps to one REST endpoint):
 
