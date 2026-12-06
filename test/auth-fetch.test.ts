@@ -7,7 +7,6 @@ import { TOKEN_STORAGE_KEY } from "../public/js/login-core.ts";
 interface FetchCall {
   url: string;
   headers: Headers;
-  method: string;
 }
 
 function recordedFetch(response: Response): {
@@ -23,7 +22,7 @@ function recordedFetch(response: Response): {
           ? input.toString()
           : input.url;
     const headers = new Headers(init?.headers);
-    calls.push({ url, headers, method: init?.method ?? "GET" });
+    calls.push({ url, headers });
     return response;
   }) as typeof fetch;
   return { fetch: fn, calls };
@@ -207,5 +206,51 @@ describe("browserHttp", () => {
     assert.equal(calls[0].redirect, "error");
     assert.equal(calls[1].body, "{}");
     assert.equal(calls[1].keepalive, true);
+  });
+});
+
+describe("postFallbackClearVisibilityBeacon", () => {
+  const realFetch = globalThis.fetch;
+
+  beforeEach(() => {
+    setupDOM();
+    localStorage.setItem(TOKEN_STORAGE_KEY, "wat_test");
+  });
+
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+    teardownDOM();
+  });
+
+  it("clears the current token when the keepalive clear returns 401", async () => {
+    const { postFallbackClearVisibilityBeacon } =
+      await import("../public/js/sync-hub-client.ts");
+    let seen: RequestInit | undefined;
+    let settle!: () => void;
+    const done = new Promise<void>((resolve) => {
+      settle = resolve;
+    });
+    globalThis.fetch = (async (
+      _input: RequestInfo | URL,
+      init?: RequestInit,
+    ) => {
+      seen = init;
+      queueMicrotask(settle);
+      return new Response("{}", { status: 401 });
+    });
+    const replaced: string[] = [];
+    location.replace = (url: string | URL) => {
+      replaced.push(String(url));
+    };
+    const hub = {
+      getClientId: () => "cl-1",
+      nextVisibilityRev: () => 1,
+    } as unknown as Parameters<typeof postFallbackClearVisibilityBeacon>[0];
+    postFallbackClearVisibilityBeacon(hub);
+    await done;
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.equal(seen?.keepalive, true);
+    assert.equal(localStorage.getItem(TOKEN_STORAGE_KEY), null);
+    assert.deepEqual(replaced, ["/login"]);
   });
 });

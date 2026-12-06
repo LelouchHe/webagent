@@ -45,15 +45,12 @@ export function getStoredToken(): string | null {
 
 export function onStoredTokenChange(
   listener: (token: string | null) => void,
-): () => void {
+): void {
   if (!storageListenerInstalled && typeof window !== "undefined") {
     window.addEventListener("storage", handleStorageEvent);
     storageListenerInstalled = true;
   }
   tokenChangeListeners.add(listener);
-  return () => {
-    tokenChangeListeners.delete(listener);
-  };
 }
 
 /**
@@ -65,13 +62,13 @@ export function onStoredTokenChange(
 export function handleUnauthorizedToken(
   sentToken: string | null,
   onUnauthorized?: (loginUrl: string) => void,
-): boolean {
+): void {
   const current = getStoredToken();
   if (sentToken !== null && current !== null && current !== sentToken) {
-    return false;
+    return;
   }
   if (sentToken === null && current !== null) {
-    return false;
+    return;
   }
   try {
     localStorage.removeItem(TOKEN_STORAGE_KEY);
@@ -80,7 +77,6 @@ export function handleUnauthorizedToken(
   }
   for (const listener of tokenChangeListeners) listener(null);
   (onUnauthorized ?? defaultRedirect)("/login");
-  return true;
 }
 
 /** Same-origin pathname, or null for malformed/cross-origin URLs. */
