@@ -230,14 +230,14 @@ describe("postFallbackClearVisibilityBeacon", () => {
     const done = new Promise<void>((resolve) => {
       settle = resolve;
     });
-    globalThis.fetch = (async (
+    globalThis.fetch = async (
       _input: RequestInfo | URL,
       init?: RequestInit,
     ) => {
       seen = init;
       queueMicrotask(settle);
       return new Response("{}", { status: 401 });
-    });
+    };
     const replaced: string[] = [];
     location.replace = (url: string | URL) => {
       replaced.push(String(url));
