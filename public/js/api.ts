@@ -32,7 +32,6 @@ import type {
   RemoteChildTaskSummary,
   RevokeShareResponse,
   ShareDisplayNameResponse,
-  SseTicketResponse,
   StoredEvent,
   SystemConfigResponse,
   SystemVersionResponse,
@@ -636,20 +635,6 @@ export function reloadAgent(taskId?: string): Promise<void> {
     SYNC_REQUEST_DEFAULTS.slowWrite,
     true,
   );
-}
-
-// --- SSE ticket ---
-
-export function mintSseTicket(
-  signal?: AbortSignal,
-): Promise<SseTicketResponse> {
-  return request("/api/v1/sse-ticket", {
-    method: "POST",
-    body: {},
-    opId: null,
-    timeoutMs: FAST_TIMEOUT_MS,
-    signal,
-  });
 }
 
 // --- Push ---

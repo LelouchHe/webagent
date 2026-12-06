@@ -42,14 +42,3 @@ export function generateShareToken(): string {
 export function generateApiToken(): string {
   return API_TOKEN_PREFIX + randomBytes(32).toString("base64url");
 }
-
-/**
- * Single-use SSE ticket. 32 base64url chars / 192 bits.
- *
- * Lifecycle is short (default 60s TTL, deleted on consume), so length
- * sits between share and API tokens — well above brute-force feasibility,
- * comfortably below "user pastes this manually".
- */
-export function generateSseTicket(): string {
-  return randomBytes(24).toString("base64url");
-}

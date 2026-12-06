@@ -30,6 +30,7 @@ describe("tool-result images: the live frame", () => {
     const sse = new SseManager();
     sse.add({
       id: "frame-client",
+      source: "tasks",
       res: {
         writableEnded: false,
         write(data: string) {

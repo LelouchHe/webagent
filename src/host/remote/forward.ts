@@ -35,7 +35,7 @@ export type ForwardHttpAttemptResult =
 
 export interface ForwardHttpDeps {
   readonly baseUrl: string;
-  readonly fetchImpl: SyncHttpFetch;
+  readonly fetchImpl?: SyncHttpFetch;
   readonly resolveToken: (signal?: AbortSignal) => Promise<string>;
   readonly defaultTimeoutMs: number;
   readonly timer?: SyncTimer;

@@ -1,87 +1,14 @@
 import { canonicalCwd } from "../cwd-path.ts";
 import type { WorkflowStatus } from "../shared/workflow-status.ts";
-import {
-  type LinkRemoteRole,
-  type RemoteChildEdgeChange,
-  type TaskRow,
-} from "./types.ts";
+import { type LinkRemoteRole, type TaskRow } from "./types.ts";
 import type { StoreInternal } from "./internal.ts";
 
 export class RemoteRelationsStore {
   private readonly store: StoreInternal;
   private hasExternalParents = false;
-  private knownChildEdgesByLocalTask: Map<
-    string,
-    Array<{ host: string; remoteTaskId: string }>
-  > | null = null;
-  private pendingEdgeChanges: RemoteChildEdgeChange[] = [];
-  private readonly edgeObservers = new Set<
-    (changes: readonly RemoteChildEdgeChange[]) => void
-  >();
 
   constructor(store: StoreInternal) {
     this.store = store;
-  }
-
-  onRemoteChildEdgesCommitted(
-    observer: (changes: readonly RemoteChildEdgeChange[]) => void,
-  ): () => void {
-    this.edgeObservers.add(observer);
-    return () => {
-      this.edgeObservers.delete(observer);
-    };
-  }
-
-  withEdgeCheckpoint<T>(fn: () => T): T {
-    const checkpoint = this.pendingEdgeChanges.length;
-    try {
-      return fn();
-    } catch (error) {
-      this.pendingEdgeChanges.length = checkpoint;
-      throw error;
-    }
-  }
-
-  flushEdgeChanges(): void {
-    const batch = this.pendingEdgeChanges;
-    this.pendingEdgeChanges = [];
-    if (batch.length === 0) return;
-    if (this.knownChildEdgesByLocalTask !== null) {
-      for (const change of batch) {
-        if (change.kind === "added") {
-          const list =
-            this.knownChildEdgesByLocalTask.get(change.localParentTaskId) ?? [];
-          if (
-            !list.some(
-              (edge) =>
-                edge.host === change.host &&
-                edge.remoteTaskId === change.remoteTaskId,
-            )
-          ) {
-            list.push({ host: change.host, remoteTaskId: change.remoteTaskId });
-            this.knownChildEdgesByLocalTask.set(change.localParentTaskId, list);
-          }
-        } else {
-          const list = this.knownChildEdgesByLocalTask.get(
-            change.localParentTaskId,
-          );
-          if (!list) continue;
-          const next = list.filter(
-            (edge) =>
-              !(
-                edge.host === change.host &&
-                edge.remoteTaskId === change.remoteTaskId
-              ),
-          );
-          if (next.length === 0) {
-            this.knownChildEdgesByLocalTask.delete(change.localParentTaskId);
-          } else {
-            this.knownChildEdgesByLocalTask.set(change.localParentTaskId, next);
-          }
-        }
-      }
-    }
-    for (const observer of this.edgeObservers) observer(batch);
   }
 
   setHasExternalParents(value: boolean): void {
@@ -160,7 +87,7 @@ export class RemoteRelationsStore {
     remote_task_id: string;
     remote_host: string;
   }> {
-    const rows = this.store.db
+    return this.store.db
       .prepare(
         `SELECT local_task_id, remote_task_id, remote_host
            FROM remote_tasks
@@ -171,19 +98,6 @@ export class RemoteRelationsStore {
       remote_task_id: string;
       remote_host: string;
     }>;
-    if (this.pendingEdgeChanges.length === 0) {
-      const next = new Map<
-        string,
-        Array<{ host: string; remoteTaskId: string }>
-      >();
-      for (const row of rows) {
-        const list = next.get(row.local_task_id) ?? [];
-        list.push({ host: row.remote_host, remoteTaskId: row.remote_task_id });
-        next.set(row.local_task_id, list);
-      }
-      this.knownChildEdgesByLocalTask = next;
-    }
-    return rows;
   }
 
   getRemoteChild(
@@ -366,12 +280,6 @@ export class RemoteRelationsStore {
            VALUES (?, ?, 'child', ?, ?)`,
         )
         .run(localParentTaskId, remoteTaskId, remoteHost, storedTitle);
-      this.pendingEdgeChanges.push({
-        kind: "added",
-        host: remoteHost,
-        remoteTaskId,
-        localParentTaskId,
-      });
       if (creation) {
         this.store.saveEvent(
           localParentTaskId,
@@ -419,16 +327,7 @@ export class RemoteRelationsStore {
            AND remote_task_id = ?`,
       )
       .run(remoteHost, localParentTaskId, remoteTaskId);
-    if (result.changes > 0) {
-      this.pendingEdgeChanges.push({
-        kind: "removed",
-        host: remoteHost,
-        remoteTaskId,
-        localParentTaskId,
-      });
-      return true;
-    }
-    return false;
+    return result.changes > 0;
   }
 
   deleteExternalParentLinkInTransaction(localTaskId: string): boolean {
@@ -441,61 +340,7 @@ export class RemoteRelationsStore {
     return result.changes > 0;
   }
 
-  recordRemovedChildEdges(localTaskId: string): void {
-    if (this.edgeObservers.size === 0) return;
-    if (this.knownChildEdgesByLocalTask !== null) {
-      const seen = new Set<string>();
-      for (const edge of this.knownChildEdgesByLocalTask.get(localTaskId) ??
-        []) {
-        seen.add(`${edge.host}\0${edge.remoteTaskId}`);
-        this.pendingEdgeChanges.push({
-          kind: "removed",
-          host: edge.host,
-          remoteTaskId: edge.remoteTaskId,
-          localParentTaskId: localTaskId,
-        });
-      }
-      for (const change of this.pendingEdgeChanges) {
-        if (
-          change.kind === "added" &&
-          change.localParentTaskId === localTaskId
-        ) {
-          const key = `${change.host}\0${change.remoteTaskId}`;
-          if (!seen.has(key)) {
-            seen.add(key);
-            this.pendingEdgeChanges.push({
-              kind: "removed",
-              host: change.host,
-              remoteTaskId: change.remoteTaskId,
-              localParentTaskId: localTaskId,
-            });
-          }
-        }
-      }
-      return;
-    }
-    const childEdges = this.store.db
-      .prepare(
-        `SELECT remote_task_id, remote_host
-           FROM remote_tasks
-           WHERE local_task_id = ? AND remote_role = 'child'`,
-      )
-      .all(localTaskId) as Array<{
-      remote_task_id: string;
-      remote_host: string;
-    }>;
-    for (const edge of childEdges) {
-      this.pendingEdgeChanges.push({
-        kind: "removed",
-        host: edge.remote_host,
-        remoteTaskId: edge.remote_task_id,
-        localParentTaskId: localTaskId,
-      });
-    }
-  }
-
   deleteRemoteRelationsForLocalTaskInTransaction(localTaskId: string): void {
-    this.recordRemovedChildEdges(localTaskId);
     this.store.db
       .prepare("DELETE FROM remote_tasks WHERE local_task_id = ?")
       .run(localTaskId);

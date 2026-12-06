@@ -12,14 +12,47 @@ test("SSE reconnect keeps the same task without duplicating history", async ({
 }) => {
   await page.addInitScript(() => {
     delete (window as any).SharedWorker;
-    const NativeES = window.EventSource;
-    class TrackingES extends NativeES {
-      constructor(url: string | URL, init?: EventSourceInit) {
-        super(url, init);
-        (window as any).__latestEventSource = this;
+    const nativeFetch = window.fetch.bind(window);
+    window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+      const response = await nativeFetch(input, init);
+      const url = String(
+        typeof input === "string"
+          ? input
+          : input instanceof URL
+            ? input.href
+            : input.url,
+      );
+      if (
+        !url.includes("/api/v1/events/stream?source=tasks") ||
+        !response.body
+      ) {
+        return response;
       }
-    }
-    window.EventSource = TrackingES as typeof EventSource;
+      const reader = response.body.getReader();
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          (window as any).__interruptTaskStream = () => {
+            void reader.cancel();
+            controller.close();
+          };
+          const pump = async () => {
+            for (;;) {
+              const chunk = await reader.read();
+              if (chunk.done) {
+                controller.close();
+                return;
+              }
+              controller.enqueue(chunk.value);
+            }
+          };
+          void pump().catch(() => controller.close());
+        },
+        cancel() {
+          return reader.cancel();
+        },
+      });
+      return new Response(body, response);
+    };
   });
 
   await gotoConnected(page);
@@ -32,10 +65,9 @@ test("SSE reconnect keeps the same task without duplicating history", async ({
 
   const taskId = await currentTaskId(page);
 
-  // Simulate SSE connection drop: trigger the onerror handler which runs cleanup + schedules reconnect
+  // End the current fetch response as an unexpected EOF.
   await page.evaluate(() => {
-    const es = (window as any).__latestEventSource;
-    if (es?.onerror) es.onerror(new Event("error"));
+    (window as any).__interruptTaskStream();
   });
 
   await expectConnectionStatus(page, "disconnected");
@@ -55,14 +87,47 @@ test("SSE reconnect recovers a reply completed while the stream was down", async
 }) => {
   await page.addInitScript(() => {
     delete (window as any).SharedWorker;
-    const NativeES = window.EventSource;
-    class TrackingES extends NativeES {
-      constructor(url: string | URL, init?: EventSourceInit) {
-        super(url, init);
-        (window as any).__latestEventSource = this;
+    const nativeFetch = window.fetch.bind(window);
+    window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+      const response = await nativeFetch(input, init);
+      const url = String(
+        typeof input === "string"
+          ? input
+          : input instanceof URL
+            ? input.href
+            : input.url,
+      );
+      if (
+        !url.includes("/api/v1/events/stream?source=tasks") ||
+        !response.body
+      ) {
+        return response;
       }
-    }
-    window.EventSource = TrackingES as typeof EventSource;
+      const reader = response.body.getReader();
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          (window as any).__interruptTaskStream = () => {
+            void reader.cancel();
+            controller.close();
+          };
+          const pump = async () => {
+            for (;;) {
+              const chunk = await reader.read();
+              if (chunk.done) {
+                controller.close();
+                return;
+              }
+              controller.enqueue(chunk.value);
+            }
+          };
+          void pump().catch(() => controller.close());
+        },
+        cancel() {
+          return reader.cancel();
+        },
+      });
+      return new Response(body, response);
+    };
   });
 
   await gotoConnected(page);
@@ -70,8 +135,7 @@ test("SSE reconnect recovers a reply completed while the stream was down", async
 
   await sendPrompt(page, "completed during reconnect");
   await page.evaluate(() => {
-    const es = (window as any).__latestEventSource;
-    if (es?.onerror) es.onerror(new Event("error"));
+    (window as any).__interruptTaskStream();
   });
   await expectConnectionStatus(page, "disconnected");
 

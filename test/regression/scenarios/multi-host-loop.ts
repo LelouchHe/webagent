@@ -76,7 +76,7 @@ export default scenario<State>({
     link: {
       target: "owner",
       postPath: "/api/v1/link/entries",
-      watchPath: "/api/v1/link/watch",
+      watchPath: "/api/v1/events/stream?source=link",
     },
   },
   instances: {
@@ -375,6 +375,7 @@ export default scenario<State>({
       {
         name: "owner-restart-report-uses-external-parent-fallback",
         action: async (client) => {
+          const beforeRestartClientId = client.sseClientId("hub");
           const restart = await client.restart("owner", () =>
             waitForHost(client, "hub", "owner", "unreachable"),
           );
@@ -384,11 +385,41 @@ export default scenario<State>({
             "owner",
             "connected",
           );
+          const replacementClientId = await client.waitForSseReconnect(
+            "hub",
+            beforeRestartClientId,
+          );
+          const localMarker = "replacement-local-marker";
+          await client
+            .instance("hub")
+            .rest("PUT", `/api/v1/tasks/${state.parentId}/title`, {
+              value: localMarker,
+            });
+          await client.waitForSseFrame("hub", replacementClientId, {
+            type: "task_title_updated",
+            taskId: state.parentId,
+            title: localMarker,
+          });
+          await client
+            .instance("hub")
+            .rest("PUT", `/api/v1/tasks/${state.parentId}/title`, {
+              value: "root",
+            });
+          await client.waitForSseFrame("hub", replacementClientId, {
+            type: "task_title_updated",
+            taskId: state.parentId,
+            title: "root",
+          });
           const prompt = await client
             .instance("owner")
             .rest("POST", `/api/v1/tasks/${readRemoteId(state)}/prompt`, {
               text: "finish after owner restart",
             });
+          await client.waitForSseFrame("hub", replacementClientId, {
+            type: "message_chunk",
+            taskId: readRemoteId(state),
+            text: "Completion recorded.",
+          });
           const queuedReports = await waitForRows(
             state.hubDb,
             `SELECT d.status, d.source_category

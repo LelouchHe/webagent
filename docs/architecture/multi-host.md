@@ -248,43 +248,28 @@ retained. A database reset discards the queue and cursors.
 
 ## Three paths for every remote call
 
-A hub talks to an owner in exactly three ways, all opened by the side that
-holds the edge's parent. Anything that changes collaboration state and must not
-be lost travels on the **link**; commands are a **request** (explicit MCP
-calls, or browser REST forwarded raw by task id); live events come up the
-**SSE relay**, one subscription per remote child edge.
+A hub talks to an owner in three transport roles, all opened by the side that
+holds the edge's parent. Anything that changes collaboration state and must
+not be lost travels on the **link**; commands are **requests**; live task frames
+use one `linked-tasks` reader per configured peer. That peer also keeps an
+independent `link` reader, so it uses two streams without per-edge fan-out.
 
 ```text
-                 hub                                              owner
- +--------------------------------------+               +--------------------------+
- | link (durable, ordered, receipts)    |               |                          |
- |   task_send to R1  -> hub outbox  ---|--- PUSH ----->| POST /api/v1/link/entries|
- |   receipts         -> hub outbox  ---|               |                          |
- |   reports, receipts <- consumer   <--|--- WATCH -----| GET  /api/v1/link/watch  |
- |                                   <--|--- READ  -----| GET  /api/v1/link/outbox |
- +--------------------------------------+               |                          |
- | request (shared/sync/request)        |               |                          |
- |   create (opId, bounded retry)    ---|-------------->| POST   /api/v1/tasks     |
- |   cancel (hop UUID, fenced retry) ---|-------------->| POST   /tasks/:id/cancel |
- |   delete (hop UUID, fenced retry) ---|-------------->| DELETE /api/v1/tasks/:id |
- |   task_list status                ---|-------------->| GET    /tasks/:id/status |
- |   task_query / task_read          ---|-------------->| GET    /tasks/:id/events |
- |   agent_list (one attempt)        ---|-------------->| GET    /api/v1/agents    |
- |   agent_get  (one attempt)        ---|-------------->| GET    /agents/:agentId  |
- |   agent_get probe (no opId)       ---|-------------->| POST   /agents/:id/probe |
- |   browser REST by task id: same     ---|-------------->| /api/v1/tasks/:id/...    |
- |   raw request, X-WebAgent-Parents    |               |  (routing layer, local)  |
- +--------------------------------------+               |                          |
- | SSE relay (one per child edge P->R)  |               |                          |
- |   ticket with per-hop bearer      ---|-------------->| POST /api/v1/sse-ticket  |
- |   scoped stream, raw frames       <--|--- STREAM ----| GET /events/stream (R)   |
- +--------------------------------------+               +--------------------------+
+ hub (holds the parent)                                   owner
+  |== link ---- GET /events/stream?source=link&after=N ====>|  durable entries, replayed from N
+  |-- link ---- POST /link/entries ------------------------->|  outbox push, op id, receipt
+  |== live ---- GET /events/stream?source=linked-tasks =====>|  task frames under delegated roots
+  |-- request - REST + X-Client-Op-Id (shared/sync/http) -->|  commands and reads
+
+ one handler serves every source: bearer auth, one heartbeat, hash revocation
+ browser ------ GET /events/stream?source=tasks ----------> its own instance
 ```
 
 | Path | Guarantees | Result on failure |
 | --- | --- | --- |
 | link | committed locally first; delivered once, in order; outcome comes back as a receipt | stays queued; resumes after reconnect |
 | request | one call, three results: success, rejected (owner `4xx`), unknown (network, timeout, `5xx`, unreadable body) | rejected is returned; unknown is retried only when the operation has an op id, otherwise returned |
+| live tasks | lossy task frames plus durable `feed`/`pos`; upstream continuity loss requests recovery | linked peers receive root resync; the server closes `tasks` streams and browsers reconnect through normal EOF recovery |
 
 ## Single HTTP request primitive
 
@@ -298,10 +283,8 @@ Direct network primitive usage outside `src/shared/sync/` is forbidden by the
 built-in `no-restricted-globals` and `no-restricted-properties` ESLint rules
 (`eslint.config.js`). The rules cover the Web network globals, not Node
 `http`/`https` or `undici` imports, and catch the natural ways of writing a
-request, not deliberate evasion. On the server, the only remaining ratchet is
-the default `fetch` binding in `connection.ts`, which the link watch and SSE
-relay (both until contract-14) still call directly; browser call sites carry
-their own line-level ratchet disables.
+request, not deliberate evasion. Browser visibility and pagehide transports
+retain only their explicitly documented 14b ratchet disables.
 
 ```text
  REST request, target    MCP tool / hub-internal      link push            link outbox read
@@ -355,8 +338,8 @@ Three layers compose over `shared/sync/http`, each keeping its own rules:
   resolution); outbox catch-up read resolves credentials under the feed signal
   and then starts an independent 8s timer (`linkOutboxRead`), rejecting
   `401`/`403` as `unauthorized` before reading the response body and mapping
-  2xx body read failures to `invalid_response`. Link watch remains an SSE
-  ratchet until the unified stream transport lands.
+  2xx body read failures to `invalid_response`. Link live replay uses
+  `source=link` on the unified bearer SSE endpoint.
 
 Per-operation timeouts are centrally registered in
 `src/host/remote/timeouts.ts` (`REMOTE_TIMEOUTS`) with each operation's value,
@@ -390,7 +373,7 @@ share one honest wire contract for `X-Client-Op-Id` (single physical header,
 headers return `400 invalid_op_id`):
 
 - **Rejected (`400 op_id_not_supported`)**: `POST /api/v1/tokens`,
-  `POST /api/v1/sse-ticket`, `POST /api/v1/tasks/:id/attachments`, and
+  `POST /api/v1/tasks/:id/attachments`, and
   `POST /api/v1/agents/:agentId/probe`
   (one-time credentials, streaming multipart upload, and live in-memory capability probes).
 - **Bypassed (fact-based primary keys)**: `POST /api/v1/tasks` and
@@ -1012,7 +995,7 @@ cleaning up only what it created.
   ```text
    owner: rename R1 (R1 has external parent P @ hub)
      one tx: tasks.title = new  +  outbox relation(child_title, P, R1, new)
-   hub ◀──link watch / outbox read── owner      (link down: waits, resumes in order)
+   hub ◀──link SSE / outbox read── owner       (link down: waits, resumes in order)
    hub: one tx with the cursor: edge P → R1 from this peer?  yes → remote_tasks.title = new
         (wrong peer or removed edge → ignored; never treated as child_left)
    hub readers (send label, list placeholder, detail children, …) → getRemoteChildTitle
@@ -1391,93 +1374,72 @@ cross-cutting rules so individual features do not diverge:
 ## SSE relay
 
 Live events travel up the exact same remote child edges that REST task-id
-addressing traverses downward.
-
-- **Connection model:** the machine holding a remote child edge's local parent
-  is an ordinary client of the machine holding the child, using the same
-  ticket-based flow as a browser. REST addresses down `(P → R)`; SSE subscribes
-  up `(P ← R)`.
-- **One upstream per remote child edge:** `RemoteSseRelay`
-  (`src/host/remote/sse-relay.ts`) maintains one always-on upstream per
-  `remote_tasks` row with role `child` (opened at startup and on post-commit
-  edge creation; stopped and cancelled on edge removal via delete cascade or
-  `child_left`). Each connect mints a ticket via `POST /api/v1/sse-ticket` with
-  the per-hop bearer, then opens `GET /api/v1/events/stream?ticket=…` with
-  `X-WebAgent-Parents: <remote child id>`. Stream admission remains ticket-only;
-  a present scope header must be well-formed (`400`) and name a live local task
-  (`404 task_not_routed`), never falling back to unscoped. Relay failures (e.g.,
-  upstream `401`) are logged with existing host failure reasons without altering
-  the host-state model.
+addressing traverses downward. Each configured peer pair keeps two persistent
+bearer streams: `source=linked-tasks` for task frames and
+`source=link&after=<applied>` for durable link entries.
 
 ```text
- edges: hub P → R1 @ owner;  owner Q → R2 @ owner2  (Q inside R1's subtree)
+ C: task W  <- delegated by B:X          B: task X  <- delegated by A:P
 
- subscribe (each: ticket with the per-hop bearer, then the stream)
-   hub   ──GET /events/stream, Parents: R1──▶ owner
-   owner ──GET /events/stream, Parents: R2──▶ owner2
+ C --frame {feed: W, ...}, root: W---> B   (C, W) -> direct child row -> local parent X
+                                           strip root; X's top-level ancestor is X,
+                                           external parent owned by "A" -> root = X
+ B --frame {feed: W, ...}, root: X---> A   (B, X) -> direct child row -> local parent P
+                                           strip root; forward through SseManager
+ A --frame {feed: W, ...}------------> browser (source=tasks, no root)
 
- a frame of a task under R2, same bytes on every hop
-   owner2 ──▶ owner    via edge Q→R2: scope R1 contains Q → push
-   owner  ──▶ hub      via edge P→R1: browser is unscoped → push
-   hub    ──▶ browser  SyncFeedConsumer applies by feed/pos/prev
+ not sent on linked-tasks: tasks outside a delegated root, instance frames,
+ message_consumed
 ```
 
-- **Scoped push and raw relay:** `SseManager` (`src/sse-manager.ts`) evaluates
-  delivery using injected local ancestry facts (`src/host/local/sse-facts.ts`)
-  without branching on who called:
-  - A subscription with scope `S` receives local task `T` when `S` is `T` or an
-    ancestor of `T`, and relayed frames from edge `(local parent P → child R)`
-    when `S` is `P` or an ancestor of `P`. Persisted feed entries and their
-    `tool_call_raw_output` companion are scoped together.
-  - Unscoped subscriptions (browsers) receive all local frames and all relayed
-    frames.
-  - Relayed frames are written byte-identical (no re-projection, label
-    enrichment, or attachment re-signing). Per-stream `connected` and
-    `heartbeat` frames are never relayed; scoped streams carry task frames only.
-- **Why there are no loops:** every task has at most one parent, so frames
-  follow one unique upward ancestor path. Even when two machines hold opposite
-  edges (`A → B` and `B → A`), each edge's upstream is scoped to its own remote
-  child subtree and pushes only to ancestors of that edge's local parent.
-  Machine cycles are not task cycles; no frame ids, hop counts, or dedupe tables
-  are needed.
+The owner filters a frame by relation facts. For a local or forwarded task, it
+finds the live top-level local ancestor. If that root has an external parent
+owned by the authenticated token name, it emits the task frame with an outer
+`root` field. Instance frames and `message_consumed` are excluded.
+
+The hub resolves `(peer, root)` through its direct remote child row to the local
+parent task, strips the incoming `root`, and forwards the unchanged payload
+through `SseManager.forwardRemoteFrame()`. The next hop computes a new root from
+that local parent. Attachment signatures, display labels, and
+`permission_request.rawInput` remain unchanged.
+
+The relation lookup is live for every frame, so a new child edge joins its
+existing peer stream and a removed edge immediately stops matching. Each hop
+crosses a creation-time parent/child relation upward; there is no global
+topology or hop cache. Round-trip delegation can revisit one machine and
+duplicate ephemeral frames, while durable feed entries still deduplicate by
+`feed`/`pos`.
+
+Every successful linked-task connection, including the first, emits `resync`
+for the local parents of that peer's child edges. A resync signal closes every
+local `tasks` subscriber (not filtered by task), so browsers take their normal
+EOF reconnect path. A `linked-tasks` subscriber receives `{type:"resync",
+root}` only for roots delegated by its token name; its hub maps the root to a
+local parent and repeats the same step one hop up.
 
 ```text
-        machine A                    machine B
-   ┌────────────┐     P → R1     ┌────────────┐
-   │ P          │───────────────▶│ R1         │
-   │ S          │◀───────────────│ Q          │
-   └────────────┘     Q → S      └────────────┘
+ A:P delegated B:X; B:X delegated C:W; B's linked-tasks stream to C reconnects
 
- A's upstream to B: scope R1, carries only R1's subtree → P's subscribers
- B's upstream to A: scope S,  carries only S's subtree  → Q's subscribers
+ browser(B)       B                        C          A                 browser(A)
+    |             |---- linked-tasks ----->|          |                     |
+    |             |<--- connected ---------|          |                     |
+    |             | edges to C -> local parents {X}   |                     |
+    |<-- close ---| close all tasks streams on B      |                     |
+    |             |-- resync {root: X} -------------->| (B, X) -> parent P  |
+    |             |                        |          |------- close ------>|
+    |             |                        |          | resync to A's own linked-tasks
+    |             |                        |          | subscribers if P is delegated
+    | each closed browser reconnects:
+    |   GET /snapshot -> lastEventSeq; GET /tasks/:id/events?after=pos&upTo=lastEventSeq
+
+ link fact child_title / child_left applied -> close local tasks streams only;
+ nothing is sent on linked-tasks
 ```
 
-Each upstream carries only its own child's subtree. A frame of `R1` reaches
-A because `R1` is in scope `R1`; it would return to B only if `P` lay inside
-`S`'s subtree, which would make `R1` a descendant of `S` — the task's single
-ancestor path revisiting B (round-trip delegation), not a loop. B's browsers
-then see `R1`'s ephemeral frames twice; this is a documented known limit.
-
-- **Recovery without hub sync state:** durable feed entries already carry
-  `feed`/`pos`/`prev`, so browser `SyncFeedConsumer` ignores overlap and catches
-  up through routed `GET /api/v1/tasks/:id/events?after=`. When an upstream
-  reconnects after a drop (not on its first connect — opening an edge never
-  disturbs browsers), `SseManager` disconnects exactly the subscribers reachable
-  by that edge (unscoped subscribers plus scoped subscribers whose scope
-  contains `localParentTaskId`, using the same ancestry check as push) so they
-  reconnect, snapshot, and catch up without disturbing unrelated streams.
-
-```text
- edge P → R1, upstream connected
-   hub ──✕── owner                              upstream drops (owner restart / network)
-   hub ──ticket + stream, Parents: R1──▶ owner   retry with the existing backoff
-   hub ◀──connected── owner                      a reconnect, not a first connect
-   hub: end streams that P reaches (unscoped browsers, scopes containing P);
-        streams whose scope does not contain P stay open
-   browser ──reconnect, snapshot, events?after=──▶ hub   catch up through routed REST
-```
-
-A first connect (startup or a newly created edge) disconnects nobody.
+The replacement browser stream is the ordinary reconnect: a new clientId and
+connection epoch, a snapshot for `lastEventSeq`, then bounded events. Work the
+old epoch had in flight (`/new`, `/clear`) is abandoned as on any disconnect;
+see [`known-issues.md`](../known-issues.md).
 
 - **Detail relations and browser `@` navigation:** `GET /api/v1/tasks/:id`
   projects `children` (live local children `{ id, title, workflowStatus }` plus
@@ -1530,7 +1492,7 @@ Two rules follow from it:
 | E7 | An external child's title on the hub follows owner-side renames eventually via `relation(child_title)` stored on `remote_tasks.title` (falling back to the creation record when null); a rename before the hub records the child edge is not synced. | Approved |
 | E8 | Deleting P is a synchronous children-first command: if a remote child cannot be deleted, the delete fails and preserves P; it is not all-or-nothing, and remote children already confirmed deleted are not restored. | Approved |
 | E9 | R1's `task_list` has no entry for its external parent P, and reading P is refused; R1 may still `task_send` to P. | Approved |
-| E10 | Remote create requires an explicit agent and does not accept model or thinking overrides. | Approved |
+| E10 | Remote create requires an explicit agent. | Approved |
 | E11 | Task-id addressing reaches only tasks in this instance's downward direct-child subtrees; unrelated tasks on an owner return `404 task_not_routed`. | Approved |
 | E12 | Remote `archive`, `unarchive`, `prompt` with attachment references, and cross-instance collaboration messages return `409 remote_unsupported`; attachments, share links, and file viewer remain local (deferred to contract-12). | Approved |
 | E13 | Opening inbox from a remote task materializes and consumes on the hub with hub defaults (deferred to contract-12). | Approved |
@@ -1559,7 +1521,7 @@ Two rules follow from it:
 | Remote delete, title sync, and archive boundary | Yes, direct remote `DELETE` forwarded raw (owner emits `child_left`), synchronous children-first parent DELETE, owner `relation(child_title)` title sync stored on `remote_tasks.title`, hub archive preserves live remote child edges; remote `archive`/`unarchive` return `409 remote_unsupported` |
 | Host display (`@host`) | Yes, status bar `@host` relative to parent, `/switch` hub-relative `agent@host:cwd` for remote placeholders and local rows, `@` candidates omit host |
 | Remote agent directory (`agent_list` / `agent_get` with on-demand probe) | Yes, one-attempt requests; cold owner agents probed via `POST /agents/:id/probe` |
-| SSE relay, detail `children`, & browser `@` remote navigation | Yes, per-edge ticket SSE relay (`X-WebAgent-Parents`), scoped push, connect-time ancestor recovery, detail `children` + external `parentId`, `@` remote neighborhood, bare `+`/`/new` |
+| SSE relay, detail `children`, & browser `@` remote navigation | Yes, one `linked-tasks` stream per peer with live relation filtering and `root` remapping, `resync` recovery, detail `children` + external `parentId`, `@` remote neighborhood, bare `+`/`/new` |
 | Server-side search | No |
 
 See [Known issues](../known-issues.md) for limits and closing conditions.

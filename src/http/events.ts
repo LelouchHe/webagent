@@ -1,5 +1,5 @@
 import { HTTP_STATUS } from "../http-status.ts";
-import type { SseClient } from "../sse-manager.ts";
+import type { SseClient, SseSource } from "../sse-manager.ts";
 import type { AgentEvent } from "../types.ts";
 import {
   json,
@@ -8,67 +8,66 @@ import {
   type RouteContext,
   type RouteDispatchResult,
 } from "./shared.ts";
-import {
-  parseParentsScopeHeader,
-  TASK_NOT_ROUTED_CODE,
-} from "./task-routing.ts";
 
-function handleSseTicket(ctx: RouteContext): void {
-  const { req, res, deps } = ctx;
-  const principal = principalByRequest.get(req);
-  if (!principal) {
-    json(res, HTTP_STATUS.UNAUTHORIZED, { error: "Unauthorized" });
-    return;
+function parseStreamSource(params: URLSearchParams): SseSource | null {
+  const sources = params.getAll("source");
+  if (sources.length !== 1) return null;
+  const source = sources[0];
+  if (source === "tasks" || source === "linked-tasks" || source === "link") {
+    return source;
   }
-  if (!deps.ticketStore) {
-    json(res, HTTP_STATUS.NOT_IMPLEMENTED, {
-      error: "SSE not available",
-    });
-    return;
-  }
-  const ticket = deps.ticketStore.mint({
-    tokenName: principal.name,
-    scope: principal.scope,
-    hash: principal.hash,
-  });
-  json(res, HTTP_STATUS.OK, { ticket, expiresIn: 60 });
+  return null;
+}
+
+function parseLinkAfter(params: URLSearchParams): number | null {
+  const values = params.getAll("after");
+  if (values.length === 0) return 0;
+  if (values.length > 1) return null;
+  const raw = values[0];
+  if (!/^\d+$/.test(raw)) return null;
+  const parsed = Number(raw);
+  return Number.isSafeInteger(parsed) ? parsed : null;
 }
 
 function handleEventsStream(ctx: RouteContext): void {
-  const { req, res, url, deps } = ctx;
+  const { req, res, requestParams, deps } = ctx;
   const { sseManager } = deps;
-  let tokenName: string | undefined;
-  if (deps.authStore) {
-    const ticket =
-      new URLSearchParams(url.split("?")[1] ?? "").get("ticket") ?? "";
-    const principal = deps.ticketStore?.consume(ticket);
-    if (!principal) {
-      json(res, HTTP_STATUS.UNAUTHORIZED, {
-        error: "Invalid or expired ticket",
-      });
-      return;
-    }
-    tokenName = principal.tokenName;
-  }
 
-  const scope = parseParentsScopeHeader(req);
-  if (scope.kind === "invalid") {
+  const source = parseStreamSource(requestParams);
+  if (!source) {
     json(res, HTTP_STATUS.BAD_REQUEST, {
-      error: "Invalid X-WebAgent-Parents header",
-      code: "invalid_parents_scope",
+      error: "source must be a single value: tasks, linked-tasks, or link",
     });
     return;
   }
-  let scopeTaskId: string | undefined;
-  if (scope.kind === "subtree") {
-    if (!sseManager.isLiveLocalTask(scope.rootTaskId)) {
-      json(res, HTTP_STATUS.NOT_FOUND, {
-        error: "Task not found",
-        code: TASK_NOT_ROUTED_CODE,
+
+  let after = 0;
+  if (source === "link") {
+    const parsedAfter = parseLinkAfter(requestParams);
+    if (parsedAfter === null) {
+      json(res, HTTP_STATUS.BAD_REQUEST, {
+        error: "after must be a single non-negative integer",
       });
       return;
     }
-    scopeTaskId = scope.rootTaskId;
+    after = parsedAfter;
+  } else if (requestParams.getAll("after").length > 0) {
+    json(res, HTTP_STATUS.BAD_REQUEST, {
+      error: "after is only valid for source=link",
+    });
+    return;
+  }
+
+  const principal = principalByRequest.get(req);
+  if ((deps.authStore || source !== "tasks") && !principal) {
+    json(res, HTTP_STATUS.UNAUTHORIZED, { error: "Unauthorized" });
+    return;
+  }
+  if (source === "link" && !deps.linkSyncOwner) {
+    json(res, HTTP_STATUS.SERVICE_UNAVAILABLE, {
+      error: "Link sync is not configured",
+    });
+    return;
   }
 
   const clientId = sseManager.generateClientId();
@@ -79,11 +78,62 @@ function handleEventsStream(ctx: RouteContext): void {
     Connection: "keep-alive",
   });
 
+  if (source === "link") {
+    const linkState: { closed: boolean; unsubscribe: (() => void) | null } = {
+      closed: false,
+      unsubscribe: null,
+    };
+    const stopWatch = (): void => {
+      linkState.closed = true;
+      const fn = linkState.unsubscribe;
+      linkState.unsubscribe = null;
+      fn?.();
+    };
+    const client: SseClient = {
+      id: clientId,
+      res,
+      source: "link",
+      tokenName: principal!.name,
+      tokenHash: principal!.hash,
+      onClose: stopWatch,
+    };
+    sseManager.add(client);
+    try {
+      res.write("event: connected\ndata: {}\n\n");
+    } catch {
+      sseManager.remove(clientId, "write-failed");
+      return;
+    }
+    const unsub = deps.linkSyncOwner!.watch(principal!.name, after, {
+      entry: (frame) => {
+        if (res.writableEnded) throw new Error("link_watch_closed");
+        res.write(
+          `event: entry\nid: ${frame.pos}\ndata: ${JSON.stringify(frame)}\n\n`,
+        );
+      },
+      closed: () => {
+        try {
+          res.end();
+        } catch {
+          /* already torn down */
+        }
+        sseManager.remove(clientId, "owner-closed");
+      },
+    });
+    if (linkState.closed) {
+      unsub();
+    } else {
+      linkState.unsubscribe = unsub;
+    }
+    return;
+  }
+
   const client: SseClient = {
     id: clientId,
     res,
-    tokenName,
-    scopeTaskId,
+    source,
+    tokenName: principal?.name,
+    tokenHash: principal?.hash,
   };
   sseManager.add(client);
 
@@ -139,12 +189,6 @@ async function handleTaskEvents(
 export function handleEventRoutes(ctx: RouteContext): RouteDispatchResult {
   const { req, res, url, path, requestParams, deps } = ctx;
 
-  // POST /api/v1/sse-ticket
-  if (url === "/api/v1/sse-ticket" && req.method === "POST") {
-    handleSseTicket(ctx);
-    return true;
-  }
-
   // GET /api/v1/tasks/:id/status
   const statusMatch = url.match(/^\/api\/v1\/tasks\/([^/]+)\/status\/?$/);
   if (statusMatch && req.method === "GET") {
@@ -192,8 +236,8 @@ export function handleEventRoutes(ctx: RouteContext): RouteDispatchResult {
     return handleTaskEvents(ctx, eventsMatch[1]);
   }
 
-  // GET /api/v1/events/stream — global SSE stream
-  if (url.startsWith("/api/v1/events/stream") && req.method === "GET") {
+  // GET /api/v1/events/stream — unified SSE stream (tasks | linked-tasks | link)
+  if (path === "/api/v1/events/stream" && req.method === "GET") {
     handleEventsStream(ctx);
     return true;
   }

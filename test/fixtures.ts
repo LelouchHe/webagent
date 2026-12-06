@@ -169,7 +169,6 @@ export type TestRequestHandlerDeps = Omit<
     RequestHandlerDeps,
     | "debugLevel"
     | "authStore"
-    | "ticketStore"
     | "onRequestBodyReadStart"
     | "mcpEndpoint"
     | "opsClock"
@@ -223,7 +222,6 @@ export function createTestRequestHandler(
     limits: deps.limits,
     debugLevel: deps.debugLevel,
     authStore: deps.authStore,
-    ticketStore: deps.ticketStore,
     onRequestBodyReadStart: deps.onRequestBodyReadStart,
     attachmentSecret: deps.attachmentSecret,
     mcpEndpoint: deps.mcpEndpoint,

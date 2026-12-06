@@ -74,7 +74,7 @@ export default scenario<State>({
     link: {
       target: "owner",
       postPath: "/api/v1/link/entries",
-      watchPath: "/api/v1/link/watch",
+      watchPath: "/api/v1/events/stream?source=link",
     },
   },
   instances: {

@@ -26,12 +26,7 @@ import {
   TaskRemoteCreateUnknownError,
 } from "../../api/index.ts";
 import { log } from "../../log.ts";
-import {
-  HostConnection,
-  HostConnectionFailure,
-  type HostTaskCancelRequest,
-} from "./connection.ts";
-import { openRemoteTaskEventStream } from "./sse-relay.ts";
+import { HostConnection, type HostTaskCancelRequest } from "./connection.ts";
 import {
   executeForwardHttpAttempt,
   type ForwardHttpAttemptInput,
@@ -217,22 +212,6 @@ export class HostRegistry implements RemoteTaskCreateTransport {
         defaultTimeoutMs: this.forwardTimeoutMs,
       },
       input,
-    );
-  }
-
-  async openTaskEventStream(
-    host: string,
-    remoteTaskId: string,
-    signal: AbortSignal,
-  ): Promise<ReadableStream<Uint8Array>> {
-    const connection = this.connections.get(host);
-    if (!connection) {
-      throw new HostConnectionFailure("network");
-    }
-    return openRemoteTaskEventStream(
-      connection.forwardContext(),
-      remoteTaskId,
-      signal,
     );
   }
 

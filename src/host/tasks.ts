@@ -13,7 +13,6 @@ import {
   TaskCreateInputError,
   TaskHostNotConfiguredError,
   TaskRemoteCancelError,
-  TaskRemoteCreateConfigError,
   TaskRemoteCreatePartialSuccessError,
 } from "../api/index.ts";
 import type { Store } from "../store/index.ts";
@@ -29,6 +28,8 @@ export interface RemoteTaskCreateInput {
   parentId: string;
   title?: string;
   cwd?: string;
+  model?: string;
+  thinking?: string;
   source: string;
 }
 
@@ -271,10 +272,6 @@ export function createTaskHost(deps: {
           : result;
       }
 
-      if (input.model) throw new TaskRemoteCreateConfigError("model");
-      if (input.thinking) {
-        throw new TaskRemoteCreateConfigError("thinking");
-      }
       const remoteHost = target.host;
       if (!remoteHost.trim()) {
         throw new TaskCreateInputError(
@@ -315,6 +312,8 @@ export function createTaskHost(deps: {
           parentId: localParentId,
           ...(input.title === undefined ? {} : { title: input.title }),
           ...(input.cwd === undefined ? {} : { cwd: input.cwd }),
+          ...(input.model === undefined ? {} : { model: input.model }),
+          ...(input.thinking === undefined ? {} : { thinking: input.thinking }),
           source: input.source ?? (caller.kind === "agent" ? "agent" : "auto"),
         },
         verifyBeforeSend,

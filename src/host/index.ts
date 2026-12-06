@@ -9,7 +9,7 @@ export * from "./local/sse-facts.ts";
 export * from "./remote/connection.ts";
 export * from "./remote/credentials.ts";
 export * from "./remote/forward.ts";
+export * from "./remote/linked-tasks-stream.ts";
 export * from "./remote/registry.ts";
-export * from "./remote/sse-relay.ts";
 export * from "./remote/state.ts";
 export * from "./tasks.ts";

@@ -89,7 +89,7 @@ export const ConfigSelectChoiceSchema = z.object({
   value: z.string(),
   name: z.string(),
   description: z.string().nullable().optional(),
-  _meta: z.record(z.string(), z.unknown()).optional(),
+  _meta: z.record(z.string(), z.unknown()).nullable().optional(),
 });
 export type ConfigSelectChoice = z.infer<typeof ConfigSelectChoiceSchema>;
 

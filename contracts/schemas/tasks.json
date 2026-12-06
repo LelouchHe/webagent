@@ -515,6 +515,12 @@
         },
         "agentId": {
           "type": "string"
+        },
+        "model": {
+          "type": "string"
+        },
+        "thinking": {
+          "type": "string"
         }
       }
     },
@@ -532,6 +538,12 @@
           "type": "string"
         },
         "agentId": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
+        },
+        "thinking": {
           "type": "string"
         }
       }

@@ -146,7 +146,11 @@ describe("host connection helpers", () => {
                   name: "Model",
                   description: "Select the model for this session",
                   currentValue: "m1",
-                  options: [{ value: "m1", name: "M1", description: null }],
+                  // ACP allows a nullish choice `_meta`; Copilot sends `null`.
+                  options: [
+                    { value: "m1", name: "M1", description: null },
+                    { value: "auto", name: "Auto", _meta: null },
+                  ],
                   _meta: { vendor: "x" },
                 },
                 {

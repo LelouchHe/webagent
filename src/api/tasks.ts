@@ -354,17 +354,6 @@ export class TaskRemoteCreatePartialSuccessError extends CreateError {
   }
 }
 
-export class TaskRemoteCreateConfigError extends CreateError {
-  readonly kind = "remote_config";
-  readonly logicalId: "model" | "thinking";
-
-  constructor(logicalId: "model" | "thinking") {
-    super("remote_task_create_config_unsupported");
-    this.name = "TaskRemoteCreateConfigError";
-    this.logicalId = logicalId;
-  }
-}
-
 export class TaskCreateInputError extends CreateError {
   readonly kind = "input";
   readonly code: string;
@@ -404,7 +393,6 @@ export type TaskCreateError =
   | TaskCreateDeletedError
   | TaskCreateInputError
   | TaskHostNotConfiguredError
-  | TaskRemoteCreateConfigError
   | TaskRemoteCreateRejectedError
   | TaskRemoteCreateNotSentError
   | TaskRemoteCreateUnknownError
@@ -504,7 +492,6 @@ export type TaskCreateFailure =
   | { kind: "deleted"; message: string }
   | { kind: "input"; code: string; clientMessage: string }
   | { kind: "host_not_configured"; host: string }
-  | { kind: "remote_config"; logicalId: "model" | "thinking" }
   | { kind: "rejected"; host: string; status: number; reason: string }
   | { kind: "not_sent"; host: string; reason: string }
   | { kind: "unknown"; host: string; reason: string }

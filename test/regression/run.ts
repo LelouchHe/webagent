@@ -80,6 +80,8 @@ interface Instance {
   env: NodeJS.ProcessEnv;
   abortSse: AbortController;
   sse: Json[];
+  reconnectSse: Json[];
+  observedSseFrames: Array<{ clientId: string; event: JsonObject }>;
   sseError: Error | null;
   stepCursor: {
     sse: number;
@@ -167,11 +169,29 @@ async function runScenarioPair(
   const definition = module.default;
   const first = await runOnce(name, definition);
   const second = await runOnce(name, definition);
-  if (JSON.stringify(first) !== JSON.stringify(second)) {
-    throw failure(name, "A/A results differ", first, second);
+  if (
+    JSON.stringify(first.observation) !== JSON.stringify(second.observation)
+  ) {
+    throw failure(
+      name,
+      "A/A results differ",
+      first.observation,
+      second.observation,
+    );
   }
+  const reconnectSse = stableReconnectSse(
+    first.reconnectSse,
+    second.reconnectSse,
+  );
+  const observation =
+    reconnectSse.length === 0
+      ? first.observation
+      : ({
+          ...(first.observation as JsonObject),
+          reconnectSse,
+        } as Json);
   const goldenPath = join(GOLDEN_DIR, `${name}.json`);
-  const text = `${JSON.stringify(first, null, 2)}\n`;
+  const text = `${JSON.stringify(observation, null, 2)}\n`;
   if (update) {
     writeFileSync(
       goldenPath,
@@ -186,16 +206,21 @@ async function runScenarioPair(
   }
   const goldenText = readFileSync(goldenPath, "utf8");
   const golden = JSON.parse(goldenText) as Json;
-  if (JSON.stringify(golden) !== JSON.stringify(first)) {
-    throw failure(name, "golden changed", golden, first);
+  if (JSON.stringify(golden) !== JSON.stringify(observation)) {
+    throw failure(name, "golden changed", golden, observation);
   }
   return { name, durationMs: performance.now() - started };
+}
+
+interface RunObservation {
+  observation: Json;
+  reconnectSse: Array<{ name: string; events: Json[] }>;
 }
 
 async function runOnce(
   name: string,
   definition: RegressionScenario<unknown>,
-): Promise<Json> {
+): Promise<RunObservation> {
   const { instances, forwarders } = await createInstances(name, definition);
   const primary = [...instances.values()][0];
   try {
@@ -235,7 +260,21 @@ async function runOnce(
             name: instance.name,
             snapshot: databaseSnapshot(instance),
           }));
-    return normalize({ steps, snapshot }, instances, forwarders) as Json;
+    return {
+      observation: normalize(
+        { steps, snapshot },
+        instances,
+        forwarders,
+      ) as Json,
+      reconnectSse: normalize(
+        [...instances.values()].map((instance) => ({
+          name: instance.name,
+          events: instance.reconnectSse,
+        })),
+        instances,
+        forwarders,
+      ) as RunObservation["reconnectSse"],
+    };
   } catch (error) {
     throw new Error(
       `${error instanceof Error ? error.message : String(error)}\nmock:\n${[
@@ -350,6 +389,8 @@ async function createInstances(
         env: plan.env,
         abortSse: new AbortController(),
         sse: [],
+        reconnectSse: [],
+        observedSseFrames: [],
         sseError: null,
         stepCursor: { sse: 0, mock: 0, observer: 0 },
         busy: new Set(),
@@ -454,6 +495,42 @@ function createClient(
     }),
     restart: async (name: string, whileStopped?: () => Promise<Json>) =>
       restartInstance(requireInstance(instances, name), whileStopped),
+    sseClientId: (name: string) => {
+      const clientId = requireInstance(instances, name).sseClientId;
+      if (!clientId) throw new Error(`[${name}] has no SSE clientId`);
+      return clientId;
+    },
+    waitForSseReconnect: async (name: string, previousClientId: string) => {
+      await waitUntil(
+        () =>
+          requireInstance(instances, name).sseClientId !== null &&
+          requireInstance(instances, name).sseClientId !== previousClientId,
+        5_000,
+        `${name}: replacement SSE handshake after ${previousClientId}`,
+      );
+      const clientId = requireInstance(instances, name).sseClientId;
+      if (!clientId) throw new Error(`[${name}] lost replacement SSE clientId`);
+      return clientId;
+    },
+    waitForSseFrame: async (
+      name: string,
+      clientId: string,
+      expected: JsonObject,
+    ) => {
+      await waitUntil(
+        () =>
+          requireInstance(instances, name).observedSseFrames.some(
+            (frame) =>
+              frame.clientId === clientId &&
+              Object.entries(expected).every(
+                ([key, value]) =>
+                  JSON.stringify(frame.event[key]) === JSON.stringify(value),
+              ),
+          ),
+        5_000,
+        `${name}: SSE ${clientId} marker ${JSON.stringify(expected)}`,
+      );
+    },
     forwarder: (name: string) => {
       const forwarder = forwarders.get(name);
       if (!forwarder) throw new Error(`Unknown regression forwarder: ${name}`);
@@ -503,24 +580,16 @@ function createInstanceClient(instance: Instance) {
 }
 
 async function connectSse(instance: Instance): Promise<void> {
-  const previousLength = instance.sse.length;
-  const ticket = await timed(`${instance.name}: SSE ticket`, () =>
-    fetch(`${instance.origin}/api/v1/sse-ticket`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${TOKEN}` },
-    }),
-  );
-  const ticketBody = (await ticket.json()) as { ticket: string };
-  if (!ticket.ok || typeof ticketBody.ticket !== "string") {
-    throw new Error(
-      `[${instance.name}] SSE ticket returned ${ticket.status}: ${JSON.stringify(ticketBody)}`,
-    );
-  }
+  const reconnect = instance.sseClientId !== null;
+  instance.sseClientId = null;
+  instance.sseFramesConsumed = 0;
+  instance.relayedSseFrames.clear();
+  instance.relayedSseLogCursor = 0;
   const response = await timed(`${instance.name}: SSE connect`, () =>
-    fetch(
-      `${instance.origin}/api/v1/events/stream?ticket=${encodeURIComponent(ticketBody.ticket)}`,
-      { signal: instance.abortSse.signal },
-    ),
+    fetch(`${instance.origin}/api/v1/events/stream?source=tasks`, {
+      headers: { Authorization: `Bearer ${TOKEN}` },
+      signal: instance.abortSse.signal,
+    }),
   );
   if (!response.ok) {
     throw new Error(
@@ -528,13 +597,18 @@ async function connectSse(instance: Instance): Promise<void> {
     );
   }
   if (!response.body) throw new Error(`[${instance.name}] SSE has no body`);
-  void consumeSse(instance, response.body);
+  void consumeSse(instance, response.body, reconnect).finally(() => {
+    if (!instance.abortSse.signal.aborted && instance.sseError === null) {
+      void connectSse(instance).catch((error) => {
+        instance.sseError =
+          error instanceof Error ? error : new Error(String(error));
+      });
+    }
+  });
   await waitUntil(
     () => {
       if (instance.sseError) throw instance.sseError;
-      return instance.sse
-        .slice(previousLength)
-        .some((event) => (event as JsonObject).type === "connected");
+      return instance.sseClientId !== null;
     },
     2_000,
     `${instance.name}: SSE connected event`,
@@ -544,6 +618,7 @@ async function connectSse(instance: Instance): Promise<void> {
 async function consumeSse(
   instance: Instance,
   body: ReadableStream<Uint8Array>,
+  reconnect: boolean,
 ): Promise<void> {
   const decoder = new TextDecoder();
   let buffer = "";
@@ -562,18 +637,7 @@ async function consumeSse(
           .join("\n");
         if (data && !data.startsWith("{}")) {
           const event = JSON.parse(data) as Json;
-          if (typeof event === "object" && event && "type" in event) {
-            if (
-              event.type === "connected" &&
-              typeof event.clientId === "string"
-            ) {
-              instance.sseClientId = event.clientId;
-            }
-            if (!isRelayedSseFrame(instance, instance.sseFramesConsumed)) {
-              instance.sse.push(event);
-              trackBusy(instance, event);
-            }
-          }
+          observeSseEvent(instance, event, reconnect);
         }
         boundary = buffer.indexOf("\n\n");
       }
@@ -583,13 +647,35 @@ async function consumeSse(
       instance.sseError =
         error instanceof Error ? error : new Error(String(error));
     }
-  } finally {
-    if (!instance.abortSse.signal.aborted && instance.sseError === null) {
-      instance.sseError = new Error(
-        `[${instance.name}] SSE stream closed unexpectedly`,
-      );
-    }
   }
+}
+
+function observeSseEvent(
+  instance: Instance,
+  event: Json,
+  reconnect: boolean,
+): void {
+  if (typeof event !== "object" || !event || !("type" in event)) return;
+  if (event.type === "connected" && typeof event.clientId === "string") {
+    instance.sseClientId = event.clientId;
+  }
+  if (event.type !== "connected" && typeof instance.sseClientId === "string") {
+    instance.observedSseFrames.push({
+      clientId: instance.sseClientId,
+      event,
+    });
+  }
+  if (!reconnect && !isRelayedSseFrame(instance, instance.sseFramesConsumed)) {
+    instance.sse.push(event);
+  } else if (
+    reconnect &&
+    event.type !== "connected" &&
+    isStableReconnectFrame(event) &&
+    !isRelayedSseFrame(instance, instance.sseFramesConsumed)
+  ) {
+    instance.reconnectSse.push(event);
+  }
+  trackBusy(instance, event);
 }
 
 function isRelayedSseFrame(instance: Instance, frameIndex: number): boolean {
@@ -619,6 +705,50 @@ function trackBusy(instance: Instance, event: JsonObject): void {
   if (!runtime || !("busy" in runtime)) return;
   if (runtime.busy === null) instance.busy.delete(event.taskId);
   else instance.busy.add(event.taskId);
+}
+
+const UNREPLAYABLE_RECONNECT_FRAME_TYPES = new Set([
+  "message_chunk",
+  "thought_chunk",
+  "tool_call_raw_output",
+  "collaboration_delivery",
+  "bash_output",
+  "state_patch",
+]);
+
+function isStableReconnectFrame(event: JsonObject): boolean {
+  return (
+    typeof event.type === "string" &&
+    !UNREPLAYABLE_RECONNECT_FRAME_TYPES.has(event.type)
+  );
+}
+
+function stableReconnectSse(
+  first: RunObservation["reconnectSse"],
+  second: RunObservation["reconnectSse"],
+): RunObservation["reconnectSse"] {
+  const secondByName = new Map(
+    second.map((instance) => [
+      instance.name,
+      new Set(instance.events.map((event) => JSON.stringify(event))),
+    ]),
+  );
+  return first.flatMap((instance) => {
+    const secondEvents = secondByName.get(instance.name);
+    if (!secondEvents) return [];
+    const seen = new Set<string>();
+    const events = instance.events
+      .filter((event) => {
+        const encoded = JSON.stringify(event);
+        if (seen.has(encoded) || !secondEvents.has(encoded)) return false;
+        seen.add(encoded);
+        return true;
+      })
+      .sort((left, right) =>
+        JSON.stringify(left).localeCompare(JSON.stringify(right)),
+      );
+    return events.length === 0 ? [] : [{ name: instance.name, events }];
+  });
 }
 
 async function settle(
@@ -698,14 +828,11 @@ function uncoveredBusyTasks(instance: Instance): JsonObject[] {
   );
   const sessions = taskSessions(instance);
   return [...instance.busy]
-    .map((taskId) => {
+    .flatMap((taskId) => {
       const sessionId = sessions.get(taskId);
-      const wait = sessionId === undefined ? undefined : waits.get(sessionId);
-      return {
-        taskId,
-        sessionId: sessionId ?? null,
-        wait: wait?.label ?? null,
-      };
+      if (sessionId === undefined) return [];
+      const wait = waits.get(sessionId);
+      return [{ taskId, sessionId, wait: wait?.label ?? null }];
     })
     .filter((task) => task.wait === null);
 }

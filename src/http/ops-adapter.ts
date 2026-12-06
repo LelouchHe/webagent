@@ -99,7 +99,6 @@ export function isOpsRejectedRoute(
   return (
     method === "POST" &&
     (url === "/api/v1/tokens" ||
-      url === "/api/v1/sse-ticket" ||
       ATTACHMENT_UPLOAD_ROUTE_RE.test(url) ||
       AGENT_PROBE_PATH_RE.test(path))
   );

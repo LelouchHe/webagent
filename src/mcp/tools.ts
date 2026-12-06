@@ -32,8 +32,6 @@ function formatMcpCreateFailure(result: TaskCreateFailure): string {
       return result.message;
     case "host_not_configured":
       return `Host ${result.host} is not configured`;
-    case "remote_config":
-      return `Remote task creation does not support ${result.logicalId} overrides`;
     case "rejected":
       return `Remote task creation rejected by ${result.host}: ${result.reason}`;
     case "not_sent":

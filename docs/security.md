@@ -132,7 +132,6 @@ Whitelisted paths (no auth required):
 | `GET /login`, `/login.html`                                      | Login page                                                                |
 | `GET /manifest.json`, `/sw.js`, `/favicon.ico`, `/theme-init.js` | PWA + early-paint helpers needed before login                             |
 | `GET /js/*.js`, `/styles*.css`, `/icons/*`                       | Static bundles (content-hashed)                                           |
-| `GET /api/v1/events/stream`                                      | SSE — auth via short-lived ticket in query string instead (see below)     |
 | `GET /api/v1/attachments/*`                                           | Auth via HMAC signature in query string instead (see below)               |
 | `GET /api/v1/files/content`                                           | Auth via a path-bound HMAC signature; file info/list remain Bearer-only   |
 
@@ -166,15 +165,15 @@ accordingly.
 - Form submits on Enter or via the Sign in button (mobile: Sign in button is essential since iOS soft keyboards may not fire form-submit on virtual Enter).
 - On 200, store token + `location.replace('/')`. On 401, show error in `#error` and stay on `/login`.
 
-## SSE Ticket
+## SSE Stream
 
-`EventSource` cannot set custom headers, so SSE auth uses a short-lived ticket:
-
-1. Client `POST /api/v1/sse-ticket` with `Authorization: Bearer <token>` → server generates a 32-byte random ticket, stores `{ticket, principal, exp: now+60s}` in memory, returns `{ticket}`.
-2. Client opens `EventSource('/api/v1/events/stream?ticket=' + ticket)`. Server consumes the ticket (single-use, deleted on first match) and binds the SSE connection to the resolved principal.
-3. The 15s heartbeat doubles as a recheck: if the underlying token is revoked (and `auth.json` reloaded via `SIGHUP`), the next heartbeat write fails and the SSE stream closes.
-
-Tickets are in-memory only; restarting the server invalidates all of them. Clients reconnect automatically and re-issue.
+`GET /api/v1/events/stream?source=...` uses normal Bearer authentication. The
+browser's SharedWorker and multi-host peers open the response with
+`sendSyncHttp`, then parse frames with `readSseFrames`; no URL capability is
+stored. Every admitted client records the credential hash. The shared 15s
+heartbeat rechecks `AuthStore`; revocation closes all three source kinds within
+one heartbeat. A same-name replacement opens a new credential generation
+without changing the old generation's late response handling.
 
 ## Signed Content URLs
 

@@ -32,7 +32,6 @@ import {
   TOKEN_DELETE_ROUTE_RE,
 } from "../src/http/index.ts";
 import { SseManager } from "../src/sse-manager.ts";
-import { TicketStore } from "../src/sse-ticket.ts";
 import { Store } from "../src/store/index.ts";
 
 const ROOT = resolve(import.meta.dirname, "..");
@@ -380,16 +379,14 @@ function buildProbeRequest(
       openApiPath === "/s/_/{file}" ? "styles.css" : "probe.txt",
     );
 
-  if (openApiPath === "/api/v1/link/watch") {
-    url += "?after=-1";
-  } else if (openApiPath === "/api/v1/files/info") {
+  if (openApiPath === "/api/v1/files/info") {
     url += "?path=relative-probe";
   } else if (openApiPath === "/api/v1/files/list") {
     url += "?path=relative-probe";
   } else if (openApiPath === "/api/v1/files/content") {
     url += "?path=relative-probe";
   } else if (openApiPath === "/api/v1/events/stream") {
-    url += "?ticket=invalid-probe";
+    url += "?source=invalid-probe";
   } else if (openApiPath === "/api/v1/tasks/{id}/share/preview") {
     headers["x-share-token"] = token24;
   }
@@ -467,7 +464,6 @@ describe("OpenAPI bidirectional route coverage", () => {
     const adminCreated = await authStore.addToken("admin-probe", "admin");
     const hostCreated = await authStore.addToken("peer-probe", "api");
     const sseManager = new SseManager();
-    const ticketStore = new TicketStore();
     const linkSyncOwner = new LinkSyncOwner(store);
     const attachmentSecret = Buffer.alloc(32, 9);
     const agentDirectory = createLocalAgentDirectory({ agentIds: ["copilot"] });
@@ -509,7 +505,6 @@ describe("OpenAPI bidirectional route coverage", () => {
       ...core,
       sseManager,
       authStore,
-      ticketStore,
       push: {
         getPublicKey: () => "vapid-test-key",
         subscribe() {},
@@ -564,7 +559,6 @@ describe("OpenAPI bidirectional route coverage", () => {
       // Full ClientOpId classification check against ops-adapter policy
       const OPS_REJECTED_OR_PEER_WRITE_ROUTES = new Set([
         "POST /api/v1/tokens",
-        "POST /api/v1/sse-ticket",
         "POST /api/v1/tasks/{id}/attachments",
         "POST /api/v1/agents/{agentId}/probe",
         "POST /api/v1/link/entries",

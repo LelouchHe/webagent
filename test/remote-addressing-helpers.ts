@@ -12,16 +12,16 @@ import { ExecutionAuthority } from "../src/execution-authority.ts";
 import {
   createLocalSseFacts,
   HostRegistry,
-  RemoteSseRelay,
+  LinkSyncHubConsumer,
+  LinkSyncOwner,
+  LinkedTasksStream,
   type HostUnreachableReason,
-  type RemoteSseRelayEdge,
 } from "../src/host/index.ts";
 
 type HostConfig = { url: string; token: string };
 type HostFetch = typeof globalThis.fetch;
 import { CapabilityStore, createMcpEndpoint } from "../src/mcp/index.ts";
 import { SseManager } from "../src/sse-manager.ts";
-import { TicketStore } from "../src/sse-ticket.ts";
 import type { StreamClock } from "../src/shared/stream-supervisor.ts";
 import { Store } from "../src/store/index.ts";
 import { TaskManager } from "../src/task/index.ts";
@@ -101,10 +101,9 @@ export interface AddressingNode {
   capabilities: CapabilityStore;
   hostRegistry: HostRegistry;
   sseManager: SseManager;
-  remoteSseRelay: RemoteSseRelay | null;
-  relayConnects: RemoteSseRelayEdge[];
+  relayConnects: Array<{ host: string }>;
   relayFailures: Array<{
-    edge: RemoteSseRelayEdge;
+    host: string;
     reason: HostUnreachableReason;
   }>;
   userToken: string;
@@ -130,7 +129,11 @@ export interface AddressingNode {
   setSetConfigReadInputHook(fn: ((taskId: string) => void) | undefined): void;
   setExecutionAvailable(available: boolean): void;
   mintPeerToken(name: string): Promise<string>;
-  wirePeers(peers: PeerLinkSpec[]): Promise<void>;
+  wirePeers(
+    peers: PeerLinkSpec[],
+    opts?: { deferStart?: boolean },
+  ): Promise<void>;
+  startPeers(): void;
   opsCount(): number;
   restart(peers?: PeerLinkSpec[], opts?: { keepPort?: boolean }): Promise<void>;
   close(opts?: { keepDir?: boolean }): Promise<void>;
@@ -300,12 +303,11 @@ export async function createAddressingNode(
   let tasks!: TaskManager;
   let capabilities!: CapabilityStore;
   let hostRegistry!: HostRegistry;
+  let linkSyncOwner!: LinkSyncOwner;
   let sseManager!: SseManager;
-  let ticketStore!: TicketStore;
-  let remoteSseRelay: RemoteSseRelay | null = null;
-  const relayConnects: RemoteSseRelayEdge[] = [];
+  const relayConnects: Array<{ host: string }> = [];
   const relayFailures: Array<{
-    edge: RemoteSseRelayEdge;
+    host: string;
     reason: HostUnreachableReason;
   }> = [];
   let server!: http.Server;
@@ -415,18 +417,16 @@ export async function createAddressingNode(
     },
   });
 
-  const buildSseAndRelay = () => {
-    ticketStore = new TicketStore();
+  const buildSse = () => {
     if (!options.enableSseRelay) {
       sseManager = Object.assign(new SseManager(), { broadcast() {} });
-      remoteSseRelay = null;
-      return;
+      return null;
     }
     sseManager = new SseManager();
     const localSseFacts = createLocalSseFacts({ store });
-    sseManager.setScopeFacts(localSseFacts);
+    sseManager.setRelationFacts(localSseFacts);
     sseManager.setRevocationCheck(
-      (tokenName) => !authStore.hasTokenName(tokenName),
+      (tokenHash) => !authStore.hasTokenHash(tokenHash),
     );
     tasks.state.onPatch((event) => {
       sseManager.broadcast(event);
@@ -440,28 +440,84 @@ export async function createAddressingNode(
     tasks.setTaskCreatedBroadcast((event) => {
       sseManager.broadcast(event);
     });
-    remoteSseRelay = new RemoteSseRelay({
-      openStream: (host, remoteTaskId, signal) =>
-        hostRegistry.openTaskEventStream(host, remoteTaskId, signal),
-      listEdges: () => localSseFacts.listRemoteChildEdges(),
-      onEdgesChanged: (observer) =>
-        localSseFacts.onRemoteChildEdgesCommitted(observer),
-      onReconnected: (edge) => {
-        sseManager.disconnectSubscribersForParent(edge.localParentTaskId);
-      },
-      onConnected: (edge) => {
-        relayConnects.push(edge);
-      },
-      onFrame: (edge, rawFrame) => {
-        sseManager.relayRawFrame(rawFrame, edge.localParentTaskId);
-      },
-      onFailure: (edge, reason) => {
-        relayFailures.push({ edge, reason });
-      },
-      retryDelay: options.sseRetryDelay ?? (() => 50),
-      clock: options.sseClock,
-    });
+    return localSseFacts;
   };
+
+  const createHostRegistry = (
+    hostConfigs: Record<string, HostConfig>,
+    localSseFacts: ReturnType<typeof createLocalSseFacts> | null,
+  ) =>
+    new HostRegistry(hostConfigs, {
+      fetch: makeTrackedFetch(hostConfigs),
+      forwardTimeoutMs: options.forwardTimeoutMs,
+      listLinks: () =>
+        store.listRemoteChildren().map((row) => ({
+          localTaskId: row.local_task_id,
+          remoteTaskId: row.remote_task_id,
+          host: row.remote_host,
+        })),
+      ...(localSseFacts
+        ? {
+            createLinkWorker: ({ host, connection }) => {
+              const stream = new LinkedTasksStream({
+                host,
+                openStream: (signal) =>
+                  connection.openLinkedTasksStream(signal),
+                onConnected: () => {
+                  relayConnects.push({ host });
+                  sseManager.emitResync(
+                    localSseFacts.listRemoteChildParents(host),
+                  );
+                },
+                onResync: (root) => {
+                  const localParent = localSseFacts.resolveRemoteChildParent(
+                    host,
+                    root,
+                  );
+                  if (localParent) sseManager.emitResync([localParent]);
+                },
+                onFrame: (root, frame) => {
+                  const localParent = localSseFacts.resolveRemoteChildParent(
+                    host,
+                    root,
+                  );
+                  if (localParent) {
+                    sseManager.forwardRemoteFrame(frame, localParent);
+                  }
+                },
+                onFailure: (reason) => {
+                  relayFailures.push({ host, reason });
+                },
+                retryDelay: options.sseRetryDelay ?? (() => 50),
+                clock: options.sseClock,
+              });
+              const link = new LinkSyncHubConsumer({
+                host,
+                store,
+                transport: connection.feedTransport(),
+                retryDelay: options.sseRetryDelay ?? (() => 50),
+                clock: options.sseClock,
+                effects: {
+                  resyncLocalTasks: () => {
+                    sseManager.emitLocalResync();
+                  },
+                },
+              });
+              return {
+                start: () => {
+                  link.start();
+                  stream.start();
+                },
+                stop: () => {
+                  link.stop();
+                  stream.stop();
+                },
+                wakeOutbox: () => {},
+              };
+            },
+          }
+        : {}),
+    });
 
   const boot = async (
     peers: PeerLinkSpec[],
@@ -507,16 +563,16 @@ export async function createAddressingNode(
     capabilities = new CapabilityStore();
 
     const hostConfigs = await buildHostConfigs(peers);
-    hostRegistry = new HostRegistry(hostConfigs, {
-      fetch: makeTrackedFetch(hostConfigs),
-      forwardTimeoutMs: options.forwardTimeoutMs,
-      listLinks: () =>
-        store.listRemoteChildren().map((row) => ({
-          localTaskId: row.local_task_id,
-          remoteTaskId: row.remote_task_id,
-          host: row.remote_host,
-        })),
+    const localSseFacts = buildSse();
+    linkSyncOwner = new LinkSyncOwner(store);
+    store.onOutboxCommitted((entries) => {
+      for (const entry of entries) {
+        if (entry.remote_role === "parent") {
+          linkSyncOwner.publish(entry.entry_id);
+        }
+      }
     });
+    hostRegistry = createHostRegistry(hostConfigs, localSseFacts);
     tasks.setRemoteTaskDeleter((host, taskId, beforeSend) =>
       hostRegistry.deleteRemote(host, taskId, beforeSend),
     );
@@ -526,7 +582,6 @@ export async function createAddressingNode(
       return origEnsureResumed(bridge, taskId);
     };
 
-    buildSseAndRelay();
     const taskOps = wrapTaskOps(
       createLocalTaskOps({
         store,
@@ -555,13 +610,13 @@ export async function createAddressingNode(
       agentIds: [...agentIds],
       hostRegistry,
       sseManager,
-      ticketStore,
       publicDir: join(dir, "public"),
       dataDir: dir,
       limits: { bash_output: 1024, image_upload: 1024 },
       attachmentSecret: Buffer.alloc(32, 7),
       authStore,
       mcpEndpoint,
+      linkSyncOwner,
     });
 
     server = http.createServer((req, res) => {
@@ -577,13 +632,14 @@ export async function createAddressingNode(
     );
     port = (server.address() as AddressInfo).port;
     origin = `http://127.0.0.1:${port}`;
-    remoteSseRelay?.start();
+    if (options.enableSseRelay) {
+      hostRegistry.start();
+    }
   };
 
   await boot(currentPeers);
 
   const shutdown = async () => {
-    remoteSseRelay?.stop();
     sseManager.stopHeartbeat();
     for (const client of [...sseManager.clients.values()]) {
       try {
@@ -632,9 +688,6 @@ export async function createAddressingNode(
     get sseManager() {
       return sseManager;
     },
-    get remoteSseRelay() {
-      return remoteSseRelay;
-    },
     relayConnects,
     relayFailures,
     get userToken() {
@@ -672,26 +725,24 @@ export async function createAddressingNode(
       peerTokens.set(name, created);
       return created;
     },
-    async wirePeers(peers: PeerLinkSpec[]) {
+    async wirePeers(peers: PeerLinkSpec[], opts?: { deferStart?: boolean }) {
       currentPeers = peers;
-      remoteSseRelay?.stop();
       hostRegistry.stopAll();
       const hostConfigs = await buildHostConfigs(peers);
-      const nextRegistry = new HostRegistry(hostConfigs, {
-        fetch: makeTrackedFetch(hostConfigs),
-        forwardTimeoutMs: options.forwardTimeoutMs,
-        listLinks: () =>
-          store.listRemoteChildren().map((row) => ({
-            localTaskId: row.local_task_id,
-            remoteTaskId: row.remote_task_id,
-            host: row.remote_host,
-          })),
-      });
-      hostRegistry = nextRegistry;
+      sseManager.stopHeartbeat();
+      for (const client of [...sseManager.clients.values()]) {
+        try {
+          client.res.end();
+        } catch {
+          /* ignore */
+        }
+        sseManager.remove(client.id, "rewire");
+      }
+      const localSseFacts = buildSse();
+      hostRegistry = createHostRegistry(hostConfigs, localSseFacts);
       tasks.setRemoteTaskDeleter((host, taskId, beforeSend) =>
         hostRegistry.deleteRemote(host, taskId, beforeSend),
       );
-      buildSseAndRelay();
       const taskOps = wrapTaskOps(
         createLocalTaskOps({
           store,
@@ -719,13 +770,13 @@ export async function createAddressingNode(
         agentIds: [...agentIds],
         hostRegistry,
         sseManager,
-        ticketStore,
         publicDir: join(dir, "public"),
         dataDir: dir,
         limits: { bash_output: 1024, image_upload: 1024 },
         attachmentSecret: Buffer.alloc(32, 7),
         authStore,
         mcpEndpoint,
+        linkSyncOwner,
       });
       server.removeAllListeners("request");
       server.on("request", (req, res) => {
@@ -736,7 +787,12 @@ export async function createAddressingNode(
           void run();
         }
       });
-      remoteSseRelay?.start();
+      if (options.enableSseRelay && !opts?.deferStart) {
+        hostRegistry.start();
+      }
+    },
+    startPeers() {
+      hostRegistry.start();
     },
     opsCount() {
       const db = new Database(join(dir, "webagent.db"), { readonly: true });

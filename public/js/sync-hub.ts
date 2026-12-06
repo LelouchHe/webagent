@@ -8,6 +8,7 @@ import {
   type StreamAttempt,
   type StreamClock,
 } from "../../src/shared/stream-supervisor.ts";
+import { readSseFrames, sendSyncHttp } from "../../src/shared/sync/index.ts";
 import { HTTP_STATUS } from "../../src/http-status.ts";
 import type { TaskEventFeedEntry } from "./api.ts";
 
@@ -82,7 +83,6 @@ export interface SyncPort {
 
 export interface SyncHubDeps {
   fetchImpl?: typeof fetch;
-  EventSourceImpl?: typeof EventSource;
   clock?: Partial<StreamClock>;
   graceMs?: number;
   leaseTtlMs?: number;
@@ -138,7 +138,6 @@ function isTopologyFeedEntry(entry: TaskEventFeedEntry): boolean {
 
 export class SyncHub {
   private readonly fetchImpl?: typeof fetch;
-  private readonly EventSourceImpl?: typeof EventSource;
   private readonly graceMs: number;
   private readonly leaseTtlMs: number;
   private readonly clock: StreamClock;
@@ -157,7 +156,7 @@ export class SyncHub {
     "idle";
   private supervisorRunning = false;
   private hasConnectedOnce = false;
-  private eventSource: EventSource | null = null;
+  private streamActive = false;
   private graceTimer: unknown = null;
   private leaseTimer: unknown = null;
   private visibilityRev = 0;
@@ -165,7 +164,6 @@ export class SyncHub {
 
   constructor(deps: SyncHubDeps = {}) {
     this.fetchImpl = deps.fetchImpl;
-    this.EventSourceImpl = deps.EventSourceImpl;
     this.graceMs = deps.graceMs ?? HUB_GRACE_MS;
     this.leaseTtlMs = deps.leaseTtlMs ?? HUB_LEASE_TTL_MS;
     this.clock = {
@@ -185,7 +183,7 @@ export class SyncHub {
         failure.kind === "stalled" ? 0 : RECONNECT_DELAY_MS,
       run: (attempt) => this.openStream(attempt, this.authGen, this.token),
       onFailure: () => {
-        this.teardownEventSource({ enterBackoff: true });
+        this.teardownStream({ enterBackoff: true });
       },
       clock: this.clock,
     });
@@ -237,7 +235,7 @@ export class SyncHub {
     this.cancelGraceTimer();
     this.stopLeaseSweep();
     this.stopSupervisor();
-    this.teardownEventSource();
+    this.teardownStream();
     this.ports.clear();
   }
 
@@ -247,14 +245,8 @@ export class SyncHub {
   ): Promise<Response> {
     return this.fetchImpl
       ? this.fetchImpl(input, init)
-      : // eslint-disable-next-line no-restricted-properties -- EventSource ticket & visibility transport (close: 14b)
+      : // eslint-disable-next-line no-restricted-properties -- visibility POST transport (close: 14b)
         globalThis.fetch(input, init);
-  }
-
-  private createEventSource(url: string): EventSource {
-    // eslint-disable-next-line no-restricted-properties -- EventSource stream (close: 14b)
-    const Ctor = this.EventSourceImpl ?? globalThis.EventSource;
-    return new Ctor(url);
   }
 
   private handleHello(
@@ -403,7 +395,7 @@ export class SyncHub {
     this.authInvalid = false;
     this.authGen += 1;
     this.stopSupervisor();
-    this.teardownEventSource();
+    this.teardownStream();
     this.hasConnectedOnce = false;
     // Disconnect EVERY previously admitted port (including the initiator) so no
     // consumer survives across a credential rotation. Non-initiators also lose
@@ -443,70 +435,81 @@ export class SyncHub {
       authGen,
     });
 
-    let ticket: string;
+    this.supervisor.beginHandshake(attempt);
+
+    let res: Response;
     try {
-      const headers: Record<string, string> = {
-        "Content-Type": "application/json",
-      };
+      const headers: Record<string, string> = {};
       if (token) headers.Authorization = `Bearer ${token}`;
-      const res = await this.doFetch("/api/v1/sse-ticket", {
-        method: "POST",
-        headers,
-        body: "{}",
-        signal: attempt.signal,
-      });
-      if (!attempt.isCurrent() || authGen !== this.authGen) return;
-      if (res.status === HTTP_STATUS.UNAUTHORIZED) {
-        this.handleTerminalUnauthorized(authGen);
-        return;
-      }
-      if (!res.ok) {
-        throw new Error(`sse-ticket HTTP ${res.status}`);
-      }
-      const data = (await res.json()) as { ticket?: string };
-      if (!data.ticket) throw new Error("missing sse ticket");
-      ticket = data.ticket;
+      res = await sendSyncHttp(
+        {
+          url: "/api/v1/events/stream?source=tasks",
+          method: "GET",
+          headers,
+          signal: attempt.signal,
+        },
+        this.fetchImpl ? { fetch: this.fetchImpl } : undefined,
+      );
     } catch (err) {
       if (!attempt.isCurrent() || authGen !== this.authGen) return;
       throw err;
     }
 
+    if (!attempt.isCurrent() || authGen !== this.authGen) {
+      await res.body?.cancel().catch(() => undefined);
+      return;
+    }
+    if (res.status === HTTP_STATUS.UNAUTHORIZED) {
+      await res.body?.cancel().catch(() => undefined);
+      this.handleTerminalUnauthorized(authGen);
+      return;
+    }
+    if (!res.ok) {
+      await res.body?.cancel().catch(() => undefined);
+      throw new Error(`events stream HTTP ${res.status}`);
+    }
+    if (!res.body) {
+      throw new Error("events stream missing body");
+    }
+
+    this.streamActive = true;
+    await this.consumeStreamFrames(res.body, attempt, authGen);
+
+    // Non-aborted EOF: StreamSupervisor does not retry on normal return of
+    // run(), so treat EOF as a current-generation stream fault and reconnect.
     if (!attempt.isCurrent() || authGen !== this.authGen) return;
+    this.teardownStream({ enterBackoff: true });
+    this.supervisor.reconnect(attempt);
+  }
 
-    const es = this.createEventSource(
-      `/api/v1/events/stream?ticket=${encodeURIComponent(ticket)}`,
-    );
-    this.eventSource = es;
-
-    es.onmessage = (e: MessageEvent) => {
-      if (!attempt.isCurrent() || authGen !== this.authGen) {
-        es.close();
-        return;
+  private async consumeStreamFrames(
+    body: ReadableStream<Uint8Array>,
+    attempt: StreamAttempt,
+    authGen: number,
+  ): Promise<void> {
+    try {
+      for await (const { event, data } of readSseFrames(body, attempt.signal)) {
+        if (!attempt.isCurrent() || authGen !== this.authGen) return;
+        this.supervisor.noteActivity(attempt);
+        if (event === "heartbeat") {
+          if (this.clientId) {
+            this.sendVisibilityNow(this.collectVisibleTaskIds());
+          }
+          continue;
+        }
+        if ((event !== undefined && event !== "message") || !data) continue;
+        let raw: Record<string, unknown>;
+        try {
+          raw = JSON.parse(data) as Record<string, unknown>;
+        } catch {
+          continue;
+        }
+        this.handleServerFrame(raw, attempt, authGen);
       }
-      this.supervisor.noteActivity(attempt);
-      let raw: Record<string, unknown>;
-      try {
-        raw = JSON.parse(e.data as string) as Record<string, unknown>;
-      } catch {
-        return;
-      }
-      this.handleServerFrame(raw, attempt, authGen);
-    };
-
-    es.addEventListener("heartbeat", () => {
+    } catch (err) {
       if (!attempt.isCurrent() || authGen !== this.authGen) return;
-      this.supervisor.noteActivity(attempt);
-      if (this.clientId) {
-        this.sendVisibilityNow(this.collectVisibleTaskIds());
-      }
-    });
-
-    es.onerror = () => {
-      es.close();
-      if (!attempt.isCurrent() || authGen !== this.authGen) return;
-      this.teardownEventSource({ enterBackoff: true });
-      this.supervisor.reconnect(attempt);
-    };
+      throw err;
+    }
   }
 
   private handleConnectedHandshake(
@@ -605,7 +608,7 @@ export class SyncHub {
   private handleTerminalUnauthorized(authGen: number): void {
     if (authGen !== this.authGen) return;
     this.stopSupervisor();
-    this.teardownEventSource();
+    this.teardownStream();
     this.token = null;
     this.authInvalid = true;
     const failedGen = this.authGen;
@@ -643,16 +646,10 @@ export class SyncHub {
     }
   }
 
-  private teardownEventSource(opts?: { enterBackoff?: boolean }): void {
-    const es = this.eventSource;
-    this.eventSource = null;
-    if (es) {
-      es.onerror = null;
-      es.onmessage = null;
-      es.close();
-    }
+  private teardownStream(opts?: { enterBackoff?: boolean }): void {
     const hadPhysicalStream =
-      Boolean(es) || this.sseConnected || this.clientId !== null;
+      this.streamActive || this.sseConnected || this.clientId !== null;
+    this.streamActive = false;
     const wasConnecting = this.connectionPhase === "connecting";
     this.connectionPhase = opts?.enterBackoff ? "backoff" : "idle";
     if (hadPhysicalStream) {
@@ -735,7 +732,7 @@ export class SyncHub {
       this.graceTimer = null;
       if (this.ports.size > 0) return;
       this.stopSupervisor();
-      this.teardownEventSource();
+      this.teardownStream();
       this.stopLeaseSweep();
     }, this.graceMs);
     (this.graceTimer as { unref?: () => void } | null)?.unref?.();

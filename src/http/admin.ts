@@ -56,72 +56,6 @@ function handleLinkOutbox(ctx: RouteContext): void {
   });
 }
 
-function handleLinkWatch(ctx: RouteContext): void {
-  const { req, res, requestParams, deps } = ctx;
-  const principal = principalByRequest.get(req);
-  if (!principal) {
-    json(res, HTTP_STATUS.UNAUTHORIZED, { error: "Unauthorized" });
-    return;
-  }
-  if (!deps.linkSyncOwner) {
-    json(res, HTTP_STATUS.SERVICE_UNAVAILABLE, {
-      error: "Link sync is not configured",
-    });
-    return;
-  }
-  const afterParam = requestParams.get("after");
-  const after = afterParam === null ? 0 : Number(afterParam);
-  if (!Number.isInteger(after) || after < 0) {
-    json(res, HTTP_STATUS.BAD_REQUEST, { error: "after must be >= 0" });
-    return;
-  }
-  res.writeHead(HTTP_STATUS.OK, {
-    "Content-Type": "text/event-stream",
-    "Cache-Control": "no-cache",
-    Connection: "keep-alive",
-  });
-  res.write("event: connected\ndata: {}\n\n");
-  let unsubscribe = () => {};
-  unsubscribe = deps.linkSyncOwner.watch(principal.name, after, {
-    entry: (frame) => {
-      if (res.writableEnded) throw new Error("link_watch_closed");
-      res.write(
-        `event: entry\nid: ${frame.pos}\ndata: ${JSON.stringify(frame)}\n\n`,
-      );
-    },
-    heartbeat: () => {
-      if (res.writableEnded) {
-        unsubscribe();
-        return;
-      }
-      if (deps.authStore && !deps.authStore.hasTokenHash(principal.hash)) {
-        unsubscribe();
-        try {
-          res.end();
-        } catch {
-          /* already torn down */
-        }
-        return;
-      }
-      try {
-        res.write("event: heartbeat\ndata: {}\n\n");
-      } catch {
-        unsubscribe();
-      }
-    },
-    closed: () => {
-      try {
-        res.end();
-      } catch {
-        /* already torn down */
-      }
-    },
-  });
-  res.on("close", () => {
-    unsubscribe();
-  });
-}
-
 async function handleLinkEntries(ctx: RouteContext): Promise<void> {
   const { req, res, deps, readBody } = ctx;
   const principal = principalByRequest.get(req);
@@ -449,10 +383,6 @@ export function handleAdminV1Routes(ctx: RouteContext): RouteDispatchResult {
   // --- Host link transport routes ---
   if (path === "/api/v1/link/outbox" && req.method === "GET") {
     handleLinkOutbox(ctx);
-    return true;
-  }
-  if (path === "/api/v1/link/watch" && req.method === "GET") {
-    handleLinkWatch(ctx);
     return true;
   }
   if (path === "/api/v1/link/entries" && req.method === "POST") {

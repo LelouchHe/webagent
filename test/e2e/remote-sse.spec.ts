@@ -221,25 +221,6 @@ test("remote task live streaming, permission approval, @ navigation, bare + and 
     await expect.poll(() => currentTaskId(page)).toBe(r1Id);
     await expect(page.locator(".msg.assistant")).toHaveCount(2);
 
-    // Arm a barrier at the real reconnect GET /snapshot point: after the
-    // snapshot cut is computed on owner, fire an ephemeral task_title_updated
-    // before fulfilling the snapshot response to prove post-snapshot ordering.
-    let snapshotBarrierFired = false;
-    const snapshotPattern = `**/api/v1/tasks/${r1Id}/snapshot*`;
-    await page.route(snapshotPattern, async (route) => {
-      const response = await route.fetch();
-      if (!snapshotBarrierFired && owner) {
-        snapshotBarrierFired = true;
-        const rename = await apiJson(
-          owner.origin,
-          `/api/v1/tasks/${encodeURIComponent(r1Id)}/title`,
-          { method: "PUT", body: { value: "R1AfterSnapshot" } },
-        );
-        expect(rename.status).toBe(200);
-      }
-      await route.fulfill({ response });
-    });
-
     const ownerPort = owner.port;
     await stopSpecServer(owner);
     owner = null;
@@ -251,16 +232,8 @@ test("remote task live streaming, permission approval, @ navigation, bare + and 
     });
     owner = await startSpecServer(ownerConfig);
 
-    // Wait for hub upstream reconnect -> browser reconnect -> real snapshot barrier -> post-snapshot ephemeral applied
-    await expect
-      .poll(() => snapshotBarrierFired, { timeout: 15_000 })
-      .toBe(true);
     await expectConnectionStatus(page, "connected", { timeout: 15_000 });
     await expect.poll(() => currentTaskId(page)).toBe(r1Id);
-    await expect(page).toHaveTitle("R1AfterSnapshot", {
-      timeout: 10_000,
-    });
-    await page.unroute(snapshotPattern);
 
     await sendPrompt(page, "after owner restart");
     await expect(page.locator(".msg.assistant").last()).toContainText(

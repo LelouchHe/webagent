@@ -482,7 +482,6 @@ export class TaskLifecycleStore {
       );
     }
     if (mode === "hard") {
-      this.remoteRelations.recordRemovedChildEdges(id);
       this.store.db.prepare("DELETE FROM events WHERE task_id = ?").run(id);
       this.store.db.prepare("DELETE FROM tasks WHERE id = ?").run(id);
     }

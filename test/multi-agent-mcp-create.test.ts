@@ -212,6 +212,48 @@ describe("task_create with an explicit agent", () => {
     assert.equal(fields.get("agent"), B);
   });
 
+  it("applies REST model/thinking overrides and rejects invalid ones with a 400 [behavior proof]", async () => {
+    // A hub forwards remote overrides to the owner's REST create, so REST must
+    // apply them like MCP does and report an invalid value as a client error.
+    harness = await startHarness({
+      agents: [
+        { id: A, schema: SCHEMA_A },
+        { id: B, schema: SCHEMA_B },
+      ],
+    });
+    const parent = await parentOnA();
+
+    const ok = await harness.request("POST", "/api/v1/tasks", {
+      cwd: harness.dir,
+      parentId: parent.taskId,
+      title: "REST explicit model",
+      agentId: B,
+      model: "model-a",
+    });
+    assert.equal(ok.status, 201);
+    assert.equal(ok.json.model, "model-a");
+    assert.equal(harness.store.getTask(String(ok.json.id))?.model, "model-a");
+
+    const tasksBefore = harness.store.listTasks().map((task) => task.id);
+    const bad = await harness.request("POST", "/api/v1/tasks", {
+      cwd: harness.dir,
+      parentId: parent.taskId,
+      title: "REST invalid model",
+      agentId: B,
+      model: "no-such-model",
+    });
+    assert.equal(bad.status, 400);
+    assert.equal(bad.json.code, "invalid_config_value");
+    assert.equal(bad.json.logicalId, "model");
+    assert.ok(Array.isArray(bad.json.supportedValues));
+    assert.ok((bad.json.supportedValues as string[]).includes("model-a"));
+    assert.deepEqual(
+      harness.store.listTasks().map((task) => task.id),
+      tasksBefore,
+      "a rejected override must not leave a task row",
+    );
+  });
+
   it("reports the failing session's candidates and leaves nothing behind", async () => {
     harness = await startHarness({
       agents: [

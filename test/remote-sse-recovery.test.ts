@@ -3,20 +3,18 @@ import { describe, it } from "node:test";
 import { createAddressingNode } from "./remote-addressing-helpers.ts";
 import {
   countFrames,
-  createControllableClock,
-  hasScopedClient,
+  hasLinkedTasksClient,
   httpJson,
   openSseStream,
   seedLocalTask,
   seedRemoteChildEdge,
-  waitForEnded,
   waitUntil,
   type SseStreamHandle,
 } from "./remote-sse-helpers.ts";
 
 describe("PR ③: SSE relay recovery and detail relations", () => {
   describe("recovery", () => {
-    it("breaks one of two opposite edges -> disconnects ancestor browser only, leaves unrelated reverse stream intact, bounded reconnects, preserves post-snapshot ephemeral ordering", async () => {
+    it("breaks one linked-tasks stream -> closes affected tasks stream, leaves reverse stream intact, and reconnects once", async () => {
       const nodeA = await createAddressingNode({
         name: "A",
         enableSseRelay: true,
@@ -28,11 +26,16 @@ describe("PR ③: SSE relay recovery and detail relations", () => {
         sseRetryDelay: () => 40,
       });
       let browserA: SseStreamHandle | null = null;
-      let browserA2: SseStreamHandle | null = null;
       let browserB: SseStreamHandle | null = null;
       try {
-        await nodeA.wirePeers([{ alias: "B", target: nodeB }]);
-        await nodeB.wirePeers([{ alias: "A", target: nodeA }]);
+        await nodeA.wirePeers([{ alias: "B", target: nodeB }], {
+          deferStart: true,
+        });
+        await nodeB.wirePeers([{ alias: "A", target: nodeA }], {
+          deferStart: true,
+        });
+        nodeA.startPeers();
+        nodeB.startPeers();
 
         const pA = seedLocalTask(
           nodeA,
@@ -66,35 +69,32 @@ describe("PR ③: SSE relay recovery and detail relations", () => {
           title: "R_A",
         });
 
-        // Wait for BOTH relays to finish digesting their first connect (including any first-connect kick)
         await waitUntil(
           () =>
-            hasScopedClient(nodeB, rB.id) &&
-            hasScopedClient(nodeA, rA.id) &&
-            nodeA.relayConnects.some((e) => e.remoteTaskId === rB.id) &&
-            nodeB.relayConnects.some((e) => e.remoteTaskId === rA.id),
-          3_000,
-          "expected both opposite edges to digest first connect",
+            hasLinkedTasksClient(nodeB, "A") &&
+            hasLinkedTasksClient(nodeA, "B") &&
+            nodeA.relayConnects.some((e) => e.host === "B") &&
+            nodeB.relayConnects.some((e) => e.host === "A"),
+          8_000,
+          "expected both linked-tasks streams to complete initial connect",
         );
 
-        // Capture the clientId of B's reverse scoped stream (scope=R_A) on A
         const reverseClientOnA = [...nodeA.sseManager.clients.values()].find(
-          (c) => c.scopeTaskId === rA.id,
+          (c) => c.source === "linked-tasks" && c.tokenName === "B",
         );
-        assert.ok(reverseClientOnA, "reverse scoped stream exists on A");
+        assert.ok(reverseClientOnA, "reverse linked-tasks stream exists on A");
         const reverseClientIdBefore = reverseClientOnA.id;
         const connectsBefore = nodeA.relayConnects.length;
 
         browserA = await openSseStream(nodeA);
         browserB = await openSseStream(nodeB);
-
         const streamOpensBefore = nodeA.outbound.filter((r) =>
           r.path.startsWith("/api/v1/events/stream"),
         ).length;
 
-        // Break ONLY edge P_A@A -> R_B@B by closing A's scoped client on B
+        // Break ONLY A->B linked-tasks stream by closing A's linked-tasks client on B
         const edgeClientOnB = [...nodeB.sseManager.clients.values()].find(
-          (c) => c.scopeTaskId === rB.id,
+          (c) => c.source === "linked-tasks" && c.tokenName === "A",
         );
         assert.ok(edgeClientOnB);
         edgeClientOnB.res.end();
@@ -107,75 +107,17 @@ describe("PR ③: SSE relay recovery and detail relations", () => {
           { from_ref: "agent" },
         );
 
-        // Wait for A's upstream to reconnect -> A disconnects browserA
-        await waitForEnded(
-          browserA,
-          2_000,
-          "expected ancestor browserA to disconnect on upstream reconnect",
-        );
+        await waitUntil(() => browserA!.isEnded(), 3_000);
         assert.equal(
           browserA.isEnded(),
           true,
-          "ancestor browserA disconnected on upstream reconnect",
+          "tasks subscriber closes so browser takes the normal reconnect path",
         );
+        assert.equal(browserA.connectedFrames.length, 1);
         await waitUntil(
           () => nodeA.relayConnects.length === connectsBefore + 1,
           2_000,
-          "expected exactly one reconnect on broken edge",
-        );
-
-        // Reconnect browserA and emit post-snapshot ephemeral frame right at the real GET /snapshot cut point
-        browserA2 = await openSseStream(nodeA);
-        let snapshotIntercepted = false;
-        nodeB.setRequestInterceptor(async (req, _res, next) => {
-          await next();
-          if (
-            !snapshotIntercepted &&
-            req.method === "GET" &&
-            (req.url ?? "").startsWith(
-              `/api/v1/tasks/${encodeURIComponent(rB.id)}/snapshot`,
-            )
-          ) {
-            snapshotIntercepted = true;
-            nodeB.sseManager.broadcast({
-              type: "message_chunk",
-              taskId: rB.id,
-              text: "after-snapshot-ephemeral",
-            });
-          }
-        });
-        const snapResp = await httpJson(
-          nodeA.origin,
-          `/api/v1/tasks/${encodeURIComponent(rB.id)}/snapshot`,
-          { token: nodeA.userToken },
-        );
-        assert.equal(snapResp.status, 200);
-        assert.equal(snapshotIntercepted, true, "snapshot barrier fired");
-        nodeB.setRequestInterceptor(undefined);
-
-        const catchup = await httpJson(
-          nodeA.origin,
-          `/api/v1/tasks/${encodeURIComponent(rB.id)}/events`,
-          { token: nodeA.userToken },
-        );
-        assert.equal(catchup.status, 200);
-        const events = (catchup.json as { events: unknown[] }).events;
-        assert.ok(
-          events.some((e) => JSON.stringify(e).includes("during-outage")),
-          "browserA catches up persisted event via routed events endpoint",
-        );
-
-        await waitUntil(
-          () =>
-            countFrames(
-              browserA2!,
-              (f) =>
-                f.json?.type === "message_chunk" &&
-                f.json.taskId === rB.id &&
-                f.json.text === "after-snapshot-ephemeral",
-            ) === 1,
-          3_000,
-          "expected post-snapshot ephemeral update on reconnected browserA2",
+          "expected exactly one reconnect on broken linked-tasks stream",
         );
 
         // Flush sentinel on the unrelated reverse edge to confirm browserB stays live and open
@@ -197,22 +139,27 @@ describe("PR ③: SSE relay recovery and detail relations", () => {
           "expected unrelated reverse stream to keep delivering to browserB",
         );
 
-        // Unrelated reverse stream (scope=R_A on A) and browserB were NOT disconnected!
+        // Unrelated reverse stream and browserB stay connected.
         assert.equal(
           browserB.isEnded(),
           false,
           "unrelated browserB was not disconnected",
         );
+        assert.equal(
+          countFrames(browserB, (f) => f.json?.type === "resync"),
+          0,
+          "unrelated browserB must not receive resync",
+        );
         const reverseClientAfter = [...nodeA.sseManager.clients.values()].find(
-          (c) => c.scopeTaskId === rA.id,
+          (c) => c.source === "linked-tasks" && c.tokenName === "B",
         );
         assert.equal(
           reverseClientAfter?.id,
           reverseClientIdBefore,
-          "unrelated reverse scoped stream on A was not disconnected",
+          "unrelated reverse linked-tasks stream on A was not disconnected",
         );
 
-        // Reconnects are bounded (exactly 1 reconnect on the broken edge)
+        // Reconnects are bounded (exactly 1 reconnect on the broken stream)
         const streamOpensAfter = nodeA.outbound.filter((r) =>
           r.path.startsWith("/api/v1/events/stream"),
         ).length;
@@ -224,14 +171,13 @@ describe("PR ③: SSE relay recovery and detail relations", () => {
         assert.equal(nodeA.relayConnects.length, connectsBefore + 1);
       } finally {
         browserA?.close();
-        browserA2?.close();
         browserB?.close();
         await nodeA.close();
         await nodeB.close();
       }
     });
 
-    it("creating a remote child never disconnects any browser", async () => {
+    it("creating a remote child never disconnects any browser and flows on the existing linked-tasks connection", async () => {
       const hub = await createAddressingNode({
         name: "hub",
         enableSseRelay: true,
@@ -242,15 +188,18 @@ describe("PR ③: SSE relay recovery and detail relations", () => {
         enableSseRelay: true,
       });
       let browser: SseStreamHandle | null = null;
-      let scopedOnRoot: SseStreamHandle | null = null;
       try {
         await hub.wirePeers([{ alias: "owner", target: owner }]);
+        await waitUntil(
+          () =>
+            hasLinkedTasksClient(owner, "hub") &&
+            hub.relayConnects.some((e) => e.host === "owner"),
+          3_000,
+          "expected linked-tasks connection before creating child edge",
+        );
         browser = await openSseStream(hub);
-        scopedOnRoot = await openSseStream(hub, {
-          scopeTaskId: hub.store.rootTaskId,
-        });
+        const connectsBefore = hub.relayConnects.length;
 
-        // Create a brand new remote child edge while browsers/subscribers are open
         const rNew = seedRemoteChildEdge({
           hub,
           owner,
@@ -261,16 +210,6 @@ describe("PR ③: SSE relay recovery and detail relations", () => {
           title: "NewNoKick",
         });
 
-        await waitUntil(
-          () =>
-            hasScopedClient(owner, rNew.id) &&
-            hub.relayConnects.some((e) => e.remoteTaskId === rNew.id),
-          3_000,
-          "expected new edge upstream to complete first connect",
-        );
-
-        // First connect must NOT disconnect any browser or ancestor subscriber;
-        // live frames flow immediately over the existing uninterrupted streams.
         owner.sseManager.broadcast({
           type: "message_chunk",
           taskId: rNew.id,
@@ -284,194 +223,129 @@ describe("PR ③: SSE relay recovery and detail relations", () => {
                 f.json?.type === "message_chunk" &&
                 f.json.taskId === rNew.id &&
                 f.json.text === "live-on-existing-browser",
-            ) === 1 &&
-            countFrames(
-              scopedOnRoot!,
-              (f) =>
-                f.json?.type === "message_chunk" &&
-                f.json.taskId === rNew.id &&
-                f.json.text === "live-on-existing-browser",
             ) === 1,
           3_000,
-          "expected live output on uninterrupted browser and ancestor stream",
+          "expected live output on uninterrupted browser",
         );
         assert.equal(
           browser.isEnded(),
           false,
           "creating a remote child never disconnects an open browser",
         );
-        assert.equal(
-          scopedOnRoot.isEnded(),
-          false,
-          "creating a remote child never disconnects an ancestor scoped stream",
-        );
         assert.equal(browser.connectedFrames.length, 1);
+        assert.equal(
+          hub.relayConnects.length,
+          connectsBefore,
+          "new edge reuses existing linked-tasks connection without reconnecting",
+        );
       } finally {
         browser?.close();
-        scopedOnRoot?.close();
         await hub.close();
         await owner.close();
       }
     });
 
-    it("cancels in-flight connect and retry on edge removal (delete cascade and child_left) so stale callbacks never reattach", async () => {
-      const clock = createControllableClock();
+    it("stops delivering frames immediately on the same connection after edge removal (delete or child_left)", async () => {
       const hub = await createAddressingNode({
         name: "hub",
         enableSseRelay: true,
         sseRetryDelay: () => 50,
-        sseClock: clock,
       });
       const owner = await createAddressingNode({
         name: "owner",
         enableSseRelay: true,
       });
+      let browser: SseStreamHandle | null = null;
       try {
         await hub.wirePeers([{ alias: "owner", target: owner }]);
-
-        // Hold stream opens so we can remove the edge while an attempt is in-flight
-        let releaseFirstAttempt!: () => void;
-        let firstSignal: AbortSignal | undefined;
-        let streamFetches = 0;
-        hub.setFetchInterceptor(async (input, init, next) => {
-          const url =
-            typeof input === "string"
-              ? input
-              : input instanceof URL
-                ? input.toString()
-                : input.url;
-          if (url.includes("/api/v1/events/stream")) {
-            streamFetches += 1;
-            firstSignal = init?.signal ?? undefined;
-            await new Promise<void>((resolve) => {
-              releaseFirstAttempt = resolve;
-              init?.signal?.addEventListener(
-                "abort",
-                () => {
-                  resolve();
-                },
-                { once: true },
-              );
-            });
-            if (init?.signal?.aborted) {
-              throw new DOMException("Aborted", "AbortError");
-            }
-          }
-          return next(input, init);
-        });
-
-        // Case 1: edge removal via local delete cascade while stream fetch is in flight
-        const localParent = seedLocalTask(
-          hub,
-          "p-del-race",
-          hub.store.rootTaskId,
-          "DelRace",
+        await waitUntil(
+          () => hasLinkedTasksClient(owner, "hub"),
+          3_000,
+          "expected linked-tasks stream",
         );
+        browser = await openSseStream(hub);
+
         const rDel = seedRemoteChildEdge({
           hub,
           owner,
           hostAlias: "owner",
           hubAliasOnOwner: "hub",
-          localParentId: localParent.id,
-          remoteTaskId: "r-del-race",
-          title: "RDel",
-        });
-        await waitUntil(
-          () => streamFetches === 1,
-          2_000,
-          "expected in-flight stream fetch",
-        );
-        const relay = hub.remoteSseRelay;
-        assert.ok(relay);
-        assert.equal(relay.activeEdgeCount(), 1);
-        assert.ok(firstSignal, "expected AbortSignal on stream fetch");
-        assert.equal(firstSignal.aborted, false);
-
-        // Delete parent locally while attempt is in flight -> signal aborts, zero retry timer armed
-        hub.store.deleteTask(localParent.id);
-        assert.equal(
-          firstSignal.aborted,
-          true,
-          "delete cascade aborts in-flight stream fetch signal",
-        );
-        releaseFirstAttempt();
-        assert.equal(relay.activeEdgeCount(), 0);
-        clock.advance(60_000);
-        assert.equal(clock.pendingTimeoutCount(), 0);
-        assert.equal(
-          streamFetches,
-          1,
-          "zero retry fetches fire after delete cascade removal",
-        );
-        assert.equal(hasScopedClient(owner, rDel.id), false);
-
-        // Case 2: edge removal via child_left while retry timer is armed after a real 503 stream fetch
-        let childLeftFetches = 0;
-        hub.setFetchInterceptor(async (input, init, next) => {
-          const url =
-            typeof input === "string"
-              ? input
-              : input instanceof URL
-                ? input.toString()
-                : input.url;
-          if (url.includes("/api/v1/events/stream")) {
-            childLeftFetches += 1;
-            return new Response("upstream down", { status: 503 });
-          }
-          return next(input, init);
-        });
-        const rLeft = seedRemoteChildEdge({
-          hub,
-          owner,
-          hostAlias: "owner",
-          hubAliasOnOwner: "hub",
           localParentId: hub.store.rootTaskId,
-          remoteTaskId: "r-child-left",
-          title: "RLeft",
+          remoteTaskId: "r-del-stop",
+          title: "RDelStop",
+        });
+
+        owner.sseManager.broadcast({
+          type: "message_chunk",
+          taskId: rDel.id,
+          text: "before-remove",
         });
         await waitUntil(
-          () => childLeftFetches === 1 && clock.pendingTimeoutCount() >= 1,
-          2_000,
-          "expected real 503 fetch and armed retry timer",
+          () =>
+            countFrames(browser!, (f) => f.json?.text === "before-remove") ===
+            1,
+          3_000,
         );
-        assert.equal(relay.activeEdgeCount(), 1);
 
-        // Apply child_left link feed operation to remove the edge while retry timer is armed
+        // Remove the external parent relation on owner and child edge on hub via child_left
+        owner.store.deleteTask(rDel.id);
         hub.store.applyLinkFeedOperation({
           remoteRole: "child",
           remoteHost: "owner",
           expectedApplied: 0,
           nextApplied: 1,
           envelope: {
-            id: "child-left-1",
+            id: "11111111-1111-4111-8111-111111111111",
             category: "relation",
             data: {
               kind: "child_left",
               parentTaskId: hub.store.rootTaskId,
-              childTaskId: rLeft.id,
+              childTaskId: rDel.id,
               accountOpen: false,
             },
           },
         });
-        assert.equal(relay.activeEdgeCount(), 0);
-        assert.equal(
-          clock.pendingTimeoutCount(),
-          0,
-          "retry timer cancelled on child_left",
+
+        owner.sseManager.broadcast({
+          type: "message_chunk",
+          taskId: rDel.id,
+          text: "after-remove-dropped",
+        });
+        const rKeep = seedRemoteChildEdge({
+          hub,
+          owner,
+          hostAlias: "owner",
+          hubAliasOnOwner: "hub",
+          localParentId: hub.store.rootTaskId,
+          remoteTaskId: "r-keep-sentinel",
+          title: "RKeep",
+        });
+        owner.sseManager.broadcast({
+          type: "message_chunk",
+          taskId: rKeep.id,
+          text: "sentinel-after-remove",
+        });
+        await waitUntil(
+          () =>
+            countFrames(
+              browser!,
+              (f) => f.json?.text === "sentinel-after-remove",
+            ) === 1,
+          3_000,
         );
-        clock.advance(60_000);
         assert.equal(
-          childLeftFetches,
-          1,
-          "zero retry fetches fire after child_left removal",
+          countFrames(browser, (f) => f.json?.text === "after-remove-dropped"),
+          0,
+          "frames for removed edge must stop immediately on the same connection",
         );
       } finally {
+        browser?.close();
         await hub.close();
         await owner.close();
       }
     });
 
-    it("recovers an open hub page after owner restarts with SQLite kept", async () => {
+    it("recovers live output on a replacement tasks stream after owner restart with SQLite kept", async () => {
       const hub = await createAddressingNode({
         name: "hub",
         enableSseRelay: true,
@@ -482,7 +356,6 @@ describe("PR ③: SSE relay recovery and detail relations", () => {
         enableSseRelay: true,
       });
       let browser1: SseStreamHandle | null = null;
-      let browser2: SseStreamHandle | null = null;
       try {
         await hub.wirePeers([{ alias: "owner", target: owner }]);
         const r1 = seedRemoteChildEdge({
@@ -496,8 +369,8 @@ describe("PR ③: SSE relay recovery and detail relations", () => {
         });
         await waitUntil(
           () =>
-            hasScopedClient(owner, r1.id) &&
-            hub.relayConnects.some((e) => e.remoteTaskId === r1.id),
+            hasLinkedTasksClient(owner, "hub") &&
+            hub.relayConnects.some((e) => e.host === "owner"),
           3_000,
           "expected initial upstream connect to digest before opening browser1",
         );
@@ -507,35 +380,31 @@ describe("PR ③: SSE relay recovery and detail relations", () => {
         // Restart owner on the same port keeping its SQLite dir
         await owner.restart(undefined, { keepPort: true });
 
-        // Hub upstream reconnects to restarted owner and disconnects browser1 to trigger recovery
-        await waitForEnded(
-          browser1,
-          2_000,
-          "expected hub browser to disconnect on owner restart reconnect",
-        );
-        await waitUntil(() => hasScopedClient(owner, r1.id), 3_000);
+        await waitUntil(() => browser1!.isEnded(), 5_000);
+        await waitUntil(() => hasLinkedTasksClient(owner, "hub"), 3_000);
 
-        browser2 = await openSseStream(hub);
+        const afterRestart = await openSseStream(hub);
         owner.sseManager.broadcast({
           type: "message_chunk",
           taskId: r1.id,
           text: "after-owner-restart",
+          epoch: "ep-owner-restart",
+          segmentId: 1,
+          offset: 0,
+          endOffset: 19,
         });
         await waitUntil(
           () =>
             countFrames(
-              browser2!,
-              (f) =>
-                f.json?.type === "message_chunk" &&
-                f.json.taskId === r1.id &&
-                f.json.text === "after-owner-restart",
+              afterRestart,
+              (frame) => frame.json?.text === "after-owner-restart",
             ) === 1,
           3_000,
-          "expected live output after owner restart",
+          "fresh tasks subscriber receives live output after restart",
         );
+        afterRestart.close();
       } finally {
         browser1?.close();
-        browser2?.close();
         await hub.close();
         await owner.close();
       }

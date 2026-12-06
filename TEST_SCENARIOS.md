@@ -108,28 +108,28 @@ spot gaps, and decide what still needs to be added without reading every spec.
   - local-only REST `GET /tasks` and `?archived=true` (zero remote calls,
     `RemoteChildTaskSummary` DTO placeholders) alongside MCP `task_list` live
     `/status` and `unreachable` regression guard
-- `test/remote-sse-relay.test.ts` and `test/remote-sse-recovery.test.ts` (PR ③ multi-instance SSE relay, scoped push, recovery, and detail projection)
+- `test/one-stream-server.test.ts` and `test/one-stream-recovery.test.ts`
+  (unified SSE acceptance)
+  - pure HTTP bearer admission for `tasks`, `linked-tasks`, and `link`;
+    missing/repeated/unknown `source`, invalid or displaced `after`, old route
+    `404`, and live OpenAPI frame validation
   - delivery matrix counted server-side for persisted, `tool_call_raw_output`, and
     ephemeral frames across opposite edges (`A ↔ B`) and chain
     (`hub → owner → owner2`): exact-once delivery to every in-scope stream, zero
     to out-of-scope streams, out-of-subtree local tasks and instance frames
     (including `message_consumed` carrying an in-subtree `taskId`) excluded,
-    byte-identical raw relay
-  - admission and framing: ticket-only stream admission (Bearer rejected),
-    `400 invalid_parents_scope` body on malformed header, `404 task_not_routed`
-    on unknown/tombstoned scope, hub ticket flow (`POST /sse-ticket` then
-    `GET /events/stream?ticket=…`), upstream `401` logged with existing host
-    failure reasons while link state stays healthy, upstream `connected` and
-    `heartbeat` never relayed, and chunk-split SSE frame parsing
-  - recovery and edge lifecycle (barrier- and controllable-clock-driven, no
-    fixed sleeps): breaking one of two opposite edges after both relays digest
-    their first connect reconnects ancestor subscribers with bounded reconnects
-    and real `GET /snapshot`-point post-snapshot ephemeral ordering without
-    disconnecting the unrelated reverse stream; creating a remote child never
-    disconnects any browser or ancestor stream and live frames flow over the
-    existing streams; edge removal via delete cascade or `child_left` aborts
-    in-flight fetch / cancels retry timer with zero extra fetches; owner
-    restart (SQLite kept) recovers an open subscriber
+    forwarded payload and `root` remapping
+  - one peer opens independent `linked-tasks` and `link` streams; `after`
+    replay, handshake-before-watch backlog, bidirectional close/revocation,
+    heartbeat liveness, and source isolation
+  - round-trip and three-instance outages close the affected local `tasks`
+    stream and recover through normal EOF/reconnect; unrelated branches do not
+    receive a `linked-tasks` resync
+  - `child_title` and `child_left` close local `tasks` streams so the task tree,
+    switcher, and rendered `@` references refresh on reconnect; owner pages
+    remain open
+  - attachment signatures and `permission_request.rawInput` survive forwarding
+    unchanged
   - detail relations (`GET /api/v1/tasks/:id`): identical local/remote shape,
     live local children only (`{ id, title, workflowStatus }`), remote child
     edges (`{ id, title, host }`, no `workflowStatus`, zero downstream
@@ -176,7 +176,7 @@ spot gaps, and decide what still needs to be added without reading every spec.
     remote child's report into its hub parent opens none
   - links and task protocol routes use ordinary `api` credentials; peer meaning
     comes from relation facts plus the authenticated token name. Token
-    revocation closes active `/api/v1/link/watch` on heartbeat by hash, while a
+    revocation closes active `source=link` on heartbeat by hash, while a
     same-name replacement continues the same persisted link
   - local send and update records commit with their Host write; injected
     failure leaves no delivery/report or closed account
@@ -185,6 +185,9 @@ spot gaps, and decide what still needs to be added without reading every spec.
     before `config_option_update`
   - remote create facts control the effective row, and a failed second write
     rolls back the hub link while retaining the partial-success child id
+  - remote create forwards `model` / `thinking` unchanged; the owner's REST
+    create applies them like MCP and rejects an invalid value with `400`
+    `invalid_config_value` and no task row
   - remote `task_created` facts persist bare `agentId` plus `host`; rendering
     shows separate `agent:` and `host:` lines
   - inbound remote labels come from the persisted envelope `source_label`
@@ -298,9 +301,6 @@ spot gaps, and decide what still needs to be added without reading every spec.
     without a host/title, without an added SQL read
   - a live `system_message(kind=task_created)` proves remote id existence to
     reference marks without switching the viewed task
-- `test/sse-ticket-routes.test.ts`
-  - two real peer-token/link pairs receive only events for their own Tasks
-
 ## Unit / Integration Scenarios
 
 ### Multi-agent runtime
@@ -1477,7 +1477,7 @@ spot gaps, and decide what still needs to be added without reading every spec.
 
 - `test/tokens.test.ts`
   - share token: 24-char base64url shape (144 bits), url-safe alphabet, uniqueness over 1000 draws
-  - API token and SSE ticket shapes, alphabet, and uniqueness
+  - API token shape, alphabet, and uniqueness
 
 - `test/share-store.test.ts`
   - DDL + state machine: preview (`shared_at IS NULL`) → activated (`shared_at` set)

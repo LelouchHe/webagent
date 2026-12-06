@@ -9,6 +9,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 ### ⚠️ BREAKING
 
 - **Task creation addressing moved from the request body to the URL.** Clients now create child tasks via `POST /api/v1/tasks/:id/create[?host=<neighbor>]` (with no `parentId` or `host` fields in the JSON body), while `POST /api/v1/tasks` is narrowed to local-only creation on the receiving instance (no `host` field, no routing, and no `X-WebAgent-Parents` scoping). As a result, status codes and error precedence on `POST /api/v1/tasks/:id/create` follow standard single-task routing (for example, a missing or tombstoned parent id returns `404 task_not_routed` before body validation rather than `400`), calling `POST /api/v1/tasks` directly with a non-local `parentId` now treats it as an external parent instead of routing to its owner, and `POST /api/v1/tasks` no longer applies `X-WebAgent-Parents` (its OpenAPI contract moves `ParentsScope` and routing/placement `404`/`502`/`504` responses to `POST /api/v1/tasks/{id}/create`, retaining `404 target_deleted` for fact-based replay). See [API](docs/api.md).
+- **SSE integrations must send a bearer token and select `source`.**
+  `GET /api/v1/events/stream` now requires exactly one `source`:
+  `tasks`, `linked-tasks`, or `link`. `POST /api/v1/sse-ticket` and
+  `GET /api/v1/link/watch` are removed; link subscribers replay through the
+  unified endpoint with `source=link&after=<pos>`. Browser and hub clients
+  must update together. See [API](docs/api.md#sse-event-reference).
+
+### Added
+
+- **Remote task creation accepts `model` and `thinking`.** The hub forwards them to the owner, which validates them against the new session exactly as a local create does. `POST /api/v1/tasks` and `POST /api/v1/tasks/:id/create` accept the same optional fields; an unsupported or invalid value returns `400` and creates nothing. See [API](docs/api.md).
+
+### Fixed
+
+- **Remote task creation accepts agents whose config choices send `_meta: null`.** ACP allows a null `_meta`; Copilot sends one, and the calling instance used to report an incomplete create response even though the owner had created the task.
 
 ## [0.14.0] - 2026-12-02
 

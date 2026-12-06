@@ -63,11 +63,6 @@ function respondCreateTaskFailure(
         error: `Host ${err.host} is not configured`,
       });
       return;
-    case "remote_config":
-      json(res, HTTP_STATUS.BAD_REQUEST, {
-        error: `Remote task creation does not support ${err.logicalId} overrides`,
-      });
-      return;
     case "rejected":
       json(res, HTTP_STATUS.BAD_GATEWAY, {
         error: err.reason,
@@ -103,11 +98,23 @@ function respondCreateTaskFailure(
     case "parent_not_found":
       json(res, HTTP_STATUS.BAD_REQUEST, { error: "Parent task not found" });
       return;
-    case "config":
-      json(res, HTTP_STATUS.INTERNAL_SERVER_ERROR, {
-        error: "task_config_override_failed",
+    case "config": {
+      const code =
+        err.reason === "invalid"
+          ? "invalid_config_value"
+          : "unsupported_config";
+      json(res, HTTP_STATUS.BAD_REQUEST, {
+        error:
+          err.reason === "invalid"
+            ? `Agent ${err.agentId} does not accept ${err.logicalId} "${err.requestedValue}"; supported: ${err.supportedValues.join(", ")}`
+            : `Agent ${err.agentId} did not report a ${err.logicalId} option for this session`,
+        code,
+        logicalId: err.logicalId,
+        supportedValues: err.supportedValues,
+        currentValue: err.currentValue,
       });
       return;
+    }
     case "execution_replaced":
     case "target_not_allowed":
     case "task_not_found":
@@ -409,6 +416,8 @@ async function executeCreateTask(
     parentId?: string;
     title?: string;
     agentId?: string;
+    model?: string;
+    thinking?: string;
     host: string | null | undefined;
   },
 ): Promise<void> {
@@ -479,6 +488,8 @@ async function handleCreateTask(ctx: RouteContext): Promise<void> {
     parentId: body.parentId ?? undefined,
     title: body.title,
     agentId: body.agentId,
+    model: body.model,
+    thinking: body.thinking,
     host: null,
   });
 }
@@ -512,6 +523,8 @@ async function handleCreateChildTask(
     parentId,
     title: body.title,
     agentId: body.agentId,
+    model: body.model,
+    thinking: body.thinking,
     host: parsedHost.host,
   });
 }

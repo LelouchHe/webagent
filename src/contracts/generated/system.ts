@@ -146,12 +146,6 @@ export const VisibilityRequestSchema = z.object({
 });
 export type VisibilityRequest = z.infer<typeof VisibilityRequestSchema>;
 
-export const SseTicketResponseSchema = z.strictObject({
-  ticket: z.string(),
-  expiresIn: z.number().int().min(1).max(9007199254740991),
-});
-export type SseTicketResponse = z.infer<typeof SseTicketResponseSchema>;
-
 export const TokenSummarySchema = z.strictObject({
   name: z.string(),
   scope: TokenScopeSchema,

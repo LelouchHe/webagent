@@ -49,9 +49,10 @@ const DEFAULT_CLOCK: StreamClock = {
  * each attempt: superseding it aborts its signal, and stale continuations see
  * `isCurrent() === false`.
  *
- * The watchdog begins before ticket mint/stream creation because EventSource
- * can remain OPEN after NAT rebind, HTTP/3 stall, or OS resume with neither
- * bytes nor an error. Silence is then the only liveness signal.
+ * The watchdog begins before stream request construction because credential
+ * resolution and the fetch can stall. Once open, NAT rebind, HTTP/3 stall, or
+ * OS resume may leave a stream with neither bytes nor an error; silence is
+ * then the only liveness signal.
  */
 export class StreamSupervisor {
   private readonly run: StreamSupervisorOptions["run"];

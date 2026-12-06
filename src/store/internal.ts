@@ -106,6 +106,7 @@ export function emptyLinkApplyEffects(): LinkApplyEffects {
     deliveryStatusIds: [],
     outboxEntryIds: [],
     pushCursorPos: [],
+    localResync: false,
   };
 }
 

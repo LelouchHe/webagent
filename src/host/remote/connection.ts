@@ -9,14 +9,15 @@ import {
 import { HTTP_STATUS } from "../../http-status.ts";
 import { decodeRemoteDeleteRejection } from "./delete-response.ts";
 import {
+  readSseFrames,
   sendSyncRequest,
   type SyncFeedEntry,
   type SyncFeedTransport,
+  type SyncHttpFetch,
   type SyncRequestTransport,
   type SyncTimer,
 } from "../../shared/sync/index.ts";
 import {
-  buildRemoteUrl,
   createTimeoutSignal,
   DEFAULT_REMOTE_TIMER,
   readOptionalJsonBody,
@@ -209,7 +210,7 @@ type FencedRequestOutcome =
   | { kind: "unknown"; reason: string; status?: number; body?: unknown };
 
 export class HostConnection {
-  private readonly fetchImpl: typeof globalThis.fetch;
+  private readonly fetchImpl?: SyncHttpFetch;
   private readonly config: HostConfig;
   private readonly requestTransport: SyncRequestTransport<
     HostHttpRequest,
@@ -222,8 +223,7 @@ export class HostConnection {
 
   constructor(config: HostConfig, options: HostConnectionOptions = {}) {
     this.config = config;
-    // eslint-disable-next-line no-restricted-properties -- default fetch binding for SSE link watch (close: 14a)
-    this.fetchImpl = options.fetch ?? globalThis.fetch;
+    this.fetchImpl = options.fetch;
     this.timer = options.timer ?? DEFAULT_REMOTE_TIMER;
     this.createRetries = Math.max(0, options.createRetries ?? 2);
     this.probeTimeoutMs = options.probeTimeoutMs ?? REMOTE_PROBE_TIMEOUT_MS;
@@ -675,6 +675,33 @@ export class HostConnection {
     }
   }
 
+  async openLinkedTasksStream(
+    signal: AbortSignal,
+  ): Promise<ReadableStream<Uint8Array>> {
+    const token = await this.resolveToken(signal);
+    if (signal.aborted) {
+      throw new Error("linked-tasks stream aborted");
+    }
+    let response: Response;
+    try {
+      response = await sendRemoteJsonHttp({
+        baseUrl: this.config.url,
+        path: "/api/v1/events/stream?source=linked-tasks",
+        method: "GET",
+        token,
+        signal,
+        fetchImpl: this.fetchImpl,
+      });
+    } catch (error) {
+      // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- signal can abort across await
+      if (signal.aborted) throw error;
+      throw new HostConnectionFailure("network", { cause: error });
+    }
+    if (!response.ok) throw this.httpFailure(response.status);
+    if (!response.body) throw new HostConnectionFailure("invalid_response");
+    return response.body;
+  }
+
   private async watchLinkOutbox(input: {
     after: number;
     signal: AbortSignal;
@@ -686,18 +713,14 @@ export class HostConnection {
     if (input.signal.aborted) return;
     let response: Response;
     try {
-      response = await this.fetchImpl(
-        buildRemoteUrl(
-          this.config.url,
-          `/api/v1/link/watch?after=${encodeURIComponent(String(input.after))}`,
-        ),
-        {
-          method: "GET",
-          headers: { Authorization: `Bearer ${token}` },
-          redirect: "error",
-          signal: input.signal,
-        },
-      );
+      response = await sendRemoteJsonHttp({
+        baseUrl: this.config.url,
+        path: `/api/v1/events/stream?source=link&after=${encodeURIComponent(String(input.after))}`,
+        method: "GET",
+        token,
+        signal: input.signal,
+        fetchImpl: this.fetchImpl,
+      });
     } catch (error) {
       // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- signal can abort across await
       if (input.signal.aborted) throw error;
@@ -748,53 +771,27 @@ export class HostConnection {
       entry(entry: SyncFeedEntry<unknown>): void | Promise<void>;
     },
   ): Promise<void> {
-    const reader = body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = "";
     let connected = false;
-    try {
-      while (!input.signal.aborted) {
-        const result = await reader.read();
-        // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- signal can abort across await
-        if (input.signal.aborted) return;
-        if (result.done) throw new HostConnectionFailure("network");
-        buffer += decoder.decode(result.value, { stream: true });
-        let boundary = buffer.indexOf("\n\n");
-        while (boundary >= 0) {
-          const frame = buffer.slice(0, boundary);
-          buffer = buffer.slice(boundary + 2);
-          const lines = frame.split(/\r?\n/);
-          const event = lines
-            .find((line) => line.startsWith("event:"))
-            ?.slice(6)
-            .trim();
-          const data = lines
-            .filter((line) => line.startsWith("data:"))
-            .map((line) => line.slice(5).trimStart())
-            .join("\n");
-          if (event === "connected") {
-            connected = true;
-            input.connected();
-          } else if (connected && event === "heartbeat") {
-            input.activity();
-          } else if (connected && event === "entry" && data) {
-            let parsedJson: unknown;
-            try {
-              parsedJson = JSON.parse(data) as unknown;
-            } catch {
-              throw new HostConnectionFailure("invalid_response");
-            }
-            const parsed = FeedEntrySchema.safeParse(parsedJson);
-            if (!parsed.success)
-              throw new HostConnectionFailure("invalid_response");
-            await input.entry(parsed.data);
-          }
-          boundary = buffer.indexOf("\n\n");
+    for await (const { event, data } of readSseFrames(body, input.signal)) {
+      if (event === "connected") {
+        connected = true;
+        input.connected();
+      } else if (connected && event === "heartbeat") {
+        input.activity();
+      } else if (connected && event === "entry" && data) {
+        let parsedJson: unknown;
+        try {
+          parsedJson = JSON.parse(data) as unknown;
+        } catch {
+          throw new HostConnectionFailure("invalid_response");
         }
+        const parsed = FeedEntrySchema.safeParse(parsedJson);
+        if (!parsed.success)
+          throw new HostConnectionFailure("invalid_response");
+        await input.entry(parsed.data);
       }
-    } finally {
-      reader.releaseLock();
     }
+    if (!input.signal.aborted) throw new HostConnectionFailure("network");
   }
 }
 

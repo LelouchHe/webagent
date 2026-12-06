@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { after, before, beforeEach, describe, it } from "node:test";
 import { setupDOM, teardownDOM, resetState } from "./frontend-setup.ts";
+import { createFakeSseStream, type FakeSseStream } from "./fake-sse-stream.ts";
 
 const RECONNECT_DELAY_MS = 3000;
 const ROOT_ID = "00000000-0000-4000-8000-000000000001";
@@ -12,31 +13,11 @@ describe("connection status indicator transitions", () => {
   let timeoutCalls: number[];
   let timeoutFns: (() => void)[];
   let originalSetTimeout: typeof globalThis.setTimeout;
-
-  class MockEventSource {
-    static instances: MockEventSource[] = [];
-    static CONNECTING = 0;
-    static OPEN = 1;
-    static CLOSED = 2;
-    url: string;
-    readyState = MockEventSource.OPEN;
-    onmessage: ((this: unknown, event: { data: string }) => unknown) | null =
-      null;
-    onerror: ((this: unknown) => unknown) | null = null;
-    constructor(url: string) {
-      this.url = url;
-      MockEventSource.instances.push(this);
-    }
-    addEventListener() {}
-    close() {
-      this.readyState = MockEventSource.CLOSED;
-    }
-  }
+  let streams: FakeSseStream[];
 
   before(async () => {
     originalSetTimeout = globalThis.setTimeout;
     setupDOM();
-    globalThis.EventSource = MockEventSource as unknown as typeof EventSource;
     const stateMod = await import("../public/js/state.ts");
     state = stateMod.state;
     dom = stateMod.dom;
@@ -52,7 +33,7 @@ describe("connection status indicator transitions", () => {
     resetState(state, dom);
     timeoutCalls = [];
     timeoutFns = [];
-    MockEventSource.instances.length = 0;
+    streams = [];
     history.replaceState(null, "", "/");
     globalThis.setTimeout = ((fn: () => void, ms?: number) => {
       timeoutFns.push(fn);
@@ -74,14 +55,21 @@ describe("connection status indicator transitions", () => {
       json: async () => data,
       text: async () => JSON.stringify(data),
     });
-    globalThis.fetch = (async (input: RequestInfo | URL) => {
+    globalThis.fetch = (async (
+      input: RequestInfo | URL,
+      init?: RequestInit,
+    ) => {
       const url =
         typeof input === "string"
           ? input
           : input instanceof URL
             ? input.toString()
             : input.url;
-      if (url === "/api/v1/sse-ticket") return jsonResp({ ticket: "tk" });
+      if (url === "/api/v1/events/stream?source=tasks") {
+        const s = createFakeSseStream(url, init);
+        streams.push(s);
+        return s.response;
+      }
       if (url === "/api/v1/agents") {
         return jsonResp({
           defaultAgentId: "mock",
@@ -123,25 +111,23 @@ describe("connection status indicator transitions", () => {
     await flush(50);
 
     // 1. Initial connection establishes green (connected).
-    const firstEs = MockEventSource.instances[0];
-    assert.ok(firstEs, "initial EventSource must be opened");
-    firstEs.onmessage?.({
-      data: JSON.stringify({
-        type: "connected",
-        clientId: "c-1",
-        pendingCount: 0,
-      }),
+    const firstStream = streams[0];
+    assert.ok(firstStream, "initial SSE stream must be opened");
+    firstStream.emitMessage({
+      type: "connected",
+      clientId: "c-1",
+      pendingCount: 0,
     });
-    await flush(20);
+    await flush(30);
     assert.equal(dom.status.classList.contains("is-connected"), true);
     assert.equal(dom.status.classList.contains("is-connecting"), false);
     assert.equal(dom.status.classList.contains("is-disconnected"), false);
 
-    // 2. Physical disconnect transitions indicator to red (disconnected).
+    // 2. Physical disconnect (EOF) transitions indicator to red (disconnected).
     timeoutFns.length = 0;
     timeoutCalls.length = 0;
-    firstEs.onerror?.();
-    await flush(10);
+    firstStream.eof();
+    await flush(30);
     assert.equal(dom.status.classList.contains("is-disconnected"), true);
     assert.equal(dom.status.classList.contains("is-connecting"), false);
 
@@ -149,7 +135,7 @@ describe("connection status indicator transitions", () => {
     const retryIdx = timeoutCalls.indexOf(RECONNECT_DELAY_MS);
     assert.ok(retryIdx >= 0, "reconnect backoff timer must be scheduled");
     timeoutFns[retryIdx]();
-    await flush(20);
+    await flush(30);
     assert.equal(
       dom.status.classList.contains("is-connecting"),
       true,
@@ -158,17 +144,15 @@ describe("connection status indicator transitions", () => {
     assert.equal(dom.status.classList.contains("is-disconnected"), false);
     assert.equal(dom.status.classList.contains("is-connected"), false);
 
-    // 4. Second EventSource completes handshake -> indicator turns green (connected).
-    const secondEs = MockEventSource.instances[1];
-    assert.ok(secondEs, "second EventSource must be opened on retry");
-    secondEs.onmessage?.({
-      data: JSON.stringify({
-        type: "connected",
-        clientId: "c-2",
-        pendingCount: 0,
-      }),
+    // 4. Second stream completes handshake -> indicator turns green (connected).
+    const secondStream = streams[1];
+    assert.ok(secondStream, "second SSE stream must be opened on retry");
+    secondStream.emitMessage({
+      type: "connected",
+      clientId: "c-2",
+      pendingCount: 0,
     });
-    await flush(20);
+    await flush(30);
     assert.equal(dom.status.classList.contains("is-connected"), true);
     assert.equal(dom.status.classList.contains("is-connecting"), false);
   });
@@ -180,12 +164,15 @@ describe("connection status indicator transitions", () => {
     text: async () => JSON.stringify(data),
   });
 
-  it("does not cancel initial tab /config bootstrap when the first /sse-ticket returns 500", async () => {
-    let ticketCalls = 0;
+  it("does not cancel initial tab /config bootstrap when the first stream dial returns 500", async () => {
+    let dialCalls = 0;
     let releaseConfig!: (resp: ReturnType<typeof jsonResp>) => void;
     const requestedUrls: string[] = [];
 
-    globalThis.fetch = (async (input: RequestInfo | URL) => {
+    globalThis.fetch = (async (
+      input: RequestInfo | URL,
+      init?: RequestInit,
+    ) => {
       const url =
         typeof input === "string"
           ? input
@@ -193,11 +180,16 @@ describe("connection status indicator transitions", () => {
             ? input.toString()
             : input.url;
       requestedUrls.push(url);
-      if (url === "/api/v1/sse-ticket") {
-        ticketCalls += 1;
-        return ticketCalls === 1
-          ? jsonResp({ error: "temporary outage" }, 500)
-          : jsonResp({ ticket: "tk-2" }, 200);
+      if (url === "/api/v1/events/stream?source=tasks") {
+        dialCalls += 1;
+        if (dialCalls === 1) {
+          return new Response(JSON.stringify({ error: "temporary outage" }), {
+            status: 500,
+          });
+        }
+        const s = createFakeSseStream(url, init);
+        streams.push(s);
+        return s.response;
       }
       if (url === "/api/v1/agents") {
         return new Promise<ReturnType<typeof jsonResp>>((resolve) => {
@@ -238,11 +230,11 @@ describe("connection status indicator transitions", () => {
     connection.connect();
     await flush(30);
 
-    // First /sse-ticket failed with 500 while /config is still in flight:
+    // First stream dial failed with 500 while /config is still in flight:
     // indicator must turn red (disconnected) without cancelling initial bootstrap.
-    assert.equal(ticketCalls, 1);
+    assert.equal(dialCalls, 1);
     assert.equal(dom.status.classList.contains("is-disconnected"), true);
-    assert.equal(MockEventSource.instances.length, 0);
+    assert.equal(streams.length, 0);
 
     // /config resolves and REST task bootstrap finishes while still in SSE backoff:
     // task activates, but indicator must stay red (no SSE stream exists yet).
@@ -266,24 +258,22 @@ describe("connection status indicator transitions", () => {
       "REST task bootstrap must not overwrite the red backoff indicator before SSE connects",
     );
     assert.equal(dom.status.classList.contains("is-connected"), false);
-    assert.equal(ticketCalls, 1);
-    assert.equal(MockEventSource.instances.length, 0);
+    assert.equal(dialCalls, 1);
+    assert.equal(streams.length, 0);
 
-    // Retry timer fires -> ticket 200 -> indicator turns yellow -> handshake turns green.
+    // Retry timer fires -> stream 200 -> indicator turns yellow -> handshake turns green.
     const retryIdx = timeoutCalls.indexOf(RECONNECT_DELAY_MS);
     assert.ok(retryIdx >= 0, "reconnect timer must be scheduled after 500");
     timeoutFns[retryIdx]();
     await flush(30);
     assert.equal(dom.status.classList.contains("is-connecting"), true);
 
-    const es = MockEventSource.instances[0];
-    assert.ok(es, "EventSource must open after retry ticket succeeds");
-    es.onmessage?.({
-      data: JSON.stringify({
-        type: "connected",
-        clientId: "c-recovered",
-        pendingCount: 0,
-      }),
+    const stream = streams[0];
+    assert.ok(stream, "SSE stream must open after retry succeeds");
+    stream.emitMessage({
+      type: "connected",
+      clientId: "c-recovered",
+      pendingCount: 0,
     });
     await flush(50);
 
@@ -291,7 +281,7 @@ describe("connection status indicator transitions", () => {
     assert.equal(
       state.taskId,
       ROOT_ID,
-      "initial tab bootstrap must survive first /sse-ticket 500 and activate the task",
+      "initial tab bootstrap must survive first stream 500 and activate the task",
     );
     assert.ok(
       requestedUrls.some((u) => u.split("?")[0] === `/api/v1/tasks/${ROOT_ID}`),

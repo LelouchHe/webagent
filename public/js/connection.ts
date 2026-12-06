@@ -817,7 +817,6 @@ function cleanup(): void {
   beginTaskTopologyGeneration();
   discardInFlightReplays();
   setConnectionStatus("disconnected", "disconnected");
-  state.eventSource = null;
   state.clientId = null;
   // Discard unsealed preview DOM on disconnect without creating duplicate transcript rows.
   previewReconciler.clearActive();

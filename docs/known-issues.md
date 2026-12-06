@@ -61,10 +61,9 @@ time. An entry without a "closing condition" is a wish, not an issue.
   `POST /api/v1/tasks/:id/messages`, `POST /api/v1/link/entries`) deduplicate
   while the underlying fact exists.
   *Closing:* documented contract boundary.
-- **`POST /api/v1/tokens`, `POST /api/v1/sse-ticket`, and
-  `POST /api/v1/tasks/:id/attachments` reject `X-Client-Op-Id` with `400`
-  (`op_id_not_supported`).** One-time plaintext secrets, short-lived SSE
-  tickets, and streaming multipart uploads do not buffer or replay responses.
+- **`POST /api/v1/tokens` and `POST /api/v1/tasks/:id/attachments` reject
+  `X-Client-Op-Id` with `400` (`op_id_not_supported`).** One-time plaintext
+  secrets and streaming multipart uploads do not buffer or replay responses.
   *Closing:* explicit contract exclusion.
 - **A dangling external parent can combine a stale create request with durable
   link state.** A caller can present a parent id that is neither a live local
@@ -173,14 +172,56 @@ time. An entry without a "closing condition" is a wish, not an issue.
   open on the hub, and Web Push suppression is not coordinated cross-host.
   *Closing:* cross-host attachment proxying and push coordination are deferred
   to contract-12.
-- **Frames produced between a new edge's commit and its upstream's first connect
-  are not replayed live.** During the brief millisecond window after a new
-  remote child edge commits and before its upstream finishes its first connect
-  (for example, an agent creates a remote child and messages it immediately
-  while a hub browser already views that child), live frames are not replayed
-  and browsers are not disconnected; the next persisted frame lets the browser
-  catch up through its normal gap fill. *Closing:* accepted trade-off to avoid
-  disturbing browsers on remote child creation.
+- **A frame emitted before the hub records a new child edge has no live route.**
+  The owner can commit and emit the frame before the create response lets the
+  hub persist its direct-child relation. A reopened task uses the normal
+  snapshot to cover durable state. Once the hub's `linked-tasks` stream to
+  that owner connects, the hub closes its local `tasks` streams and sends a
+  root `resync` to its own matching upstream delegates. *Closing:* accepted fourth-version window; if a real workflow needs edge
+  reservation before owner output, revisit create ordering.
+- **A local `resync` closes every browser `tasks` stream.** It fires when a
+  hub's `linked-tasks` stream reconnects to a peer that holds its remote
+  children, when an upstream `resync` arrives for a root it delegated, and when
+  `child_title` or `child_left` is applied. Every tab on that instance then
+  reconnects and catches up, even one viewing an unrelated local task; tabs on
+  instances outside the affected delegation chain are untouched. *Closing:* add per-task
+  filtering only if measured reconnect load becomes material.
+- **A reconnect can invalidate an in-flight browser write.** A real disconnect
+  caused by upstream reconnect, explicit rename, or a remote child departure
+  advances the connection epoch, so an in-flight `/new`, `+`, or `/clear`
+  command may be treated as abandoned. *Closing:* separate command lifetime
+  from physical connection lifetime only if real workflows show this legacy
+  behavior loses committed work.
+- **Physical reconnect can leave presentation or tail state stale.** The
+  pre-14a reconnect path may retain a prior active-task title/cwd after their
+  last live update, or append a duplicate tail when a navigation's history read
+  was interrupted after rendering but before detail activation. A disconnect
+  during cold task selection can also cancel that selection and leave the tab
+  without an active task. Local `resync` reaches these ordinary EOF behaviors
+  more often because it closes every browser `tasks` stream. *Closing:* improve
+  ordinary disconnect recovery if real usage shows these stale, empty, or
+  duplicate UI states are material.
+- **Multiple delegated roots can emit several `resync` frames on one upstream
+  handshake.** Each received frame closes every local `tasks` stream again, so
+  browsers can reconnect several times in a row; no coalescing is implemented.
+  *Closing:* measure load in a workload with many delegated roots before
+  choosing a coalescing primitive.
+- **The SSE handshake and agent state both use the name `connected`.** The
+  handshake has `clientId`; agent `connected` frames have `agent`. The
+  `linked-tasks` stream never carries instance frames, so peer classification
+  remains stable. *Closing:* rename only if a future caller needs a distinct
+  event name.
+- **A failed task-list GET after a reconnect leaves the view on its prior
+  baseline.** The stream may reconnect while the local list read still fails;
+  the client does not retain a separate at-least-on-success obligation beyond
+  its normal reconnect/list behavior. *Closing:* add explicit retry only if
+  real traces show healthy SSE with transient local list GET failures.
+- **Reconnect reference marks are based only on the local task list.** A task
+  not covered by that list — including a deeper remote descendant or a
+  round-trip external-parent task such as Z — has its `@` reference marked
+  `exited` after either a physical reconnect or a `resync`. *Closing:* change
+  the list's coverage or the reference-state source only after real usage
+  shows that behavior is material.
 - **Cold-opening a remote task while its owner is offline falls into the
   existing fallback.** Reopen the task after its owner returns. *Closing:*
   accepted offline boundary; no hub-side task snapshot cache planned.
@@ -627,15 +668,14 @@ time. An entry without a "closing condition" is a wish, not an issue.
   a SharedWorker that owns one `watch` and fans out to tabs over MessagePort
   (planned with the browser migration to the feed model), or document HTTP/2
   as a deployment requirement.
-- **A cold page load waits six serial round trips before it settles.** With a
-  task hash: HTML → assets → `POST /sse-ticket` → `GET /config` (stream opens)
+- **A cold page load waits five serial round trips before it settles.** With a
+  task hash: HTML → assets → `GET /config` (the bearer stream opens in parallel)
   → history + detail → snapshot. Server time is 1–7 ms per call, so this is
   round trips: through Cloudflare from the host (~50 ms RTT) the transcript
-  appears at ~580 ms; a far client pays six times its RTT. Task switches take
+  appears at ~530 ms; a far client pays five times its RTT. Task switches take
   two rounds (history + detail, then snapshot) and are not affected.
 
-  Two of those rounds are historical: task loading has waited for the ticket
-  since Bearer auth made stream setup async (`d2ecf33`), and for `/config`
+  One of those rounds is historical: task loading has waited for `/config`
   since Root identity needed it (`413aab6`, no longer true after `203b921`).
   They stay because removing them is not free:
 

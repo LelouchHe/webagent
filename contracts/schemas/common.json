@@ -108,8 +108,15 @@
           "type": ["string", "null"]
         },
         "_meta": {
-          "type": "object",
-          "additionalProperties": true
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": true
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       }
     },

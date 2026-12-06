@@ -1,6 +1,7 @@
 import { after, afterEach, before, beforeEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { setupDOM, teardownDOM, resetState } from "./frontend-setup.ts";
+import { createFakeSseStream, type FakeSseStream } from "./fake-sse-stream.ts";
 import {
   getAgentDirectory,
   getDefaultAgentId,
@@ -26,50 +27,34 @@ describe("connection", () => {
     static OPEN = 1;
     static CLOSED = 2;
     url: string;
-    readyState = MockEventSource.OPEN;
-    onopen: ((this: any) => any) | null = null;
-    onmessage: ((this: any, event: { data: string }) => any) | null = null;
-    onerror: ((this: any) => any) | null = null;
-    listeners = new Map<string, ((e: { data: string }) => unknown)[]>();
-    constructor(url: string) {
+    readonly stream: FakeSseStream;
+    readonly response: Response;
+    constructor(url: string, init?: RequestInit) {
       this.url = url;
+      this.stream = createFakeSseStream(url, init);
+      this.response = this.stream.response;
       MockEventSource.instances.push(this);
     }
-    addEventListener(type: string, cb: (e: { data: string }) => unknown) {
-      if (!this.listeners.has(type)) this.listeners.set(type, []);
-      this.listeners.get(type)!.push(cb);
+    get readyState(): number {
+      return this.stream.closed ? MockEventSource.CLOSED : MockEventSource.OPEN;
+    }
+    onmessage = (event: { data: string }) => {
+      this.stream.emitMessage(event.data);
+    };
+    onerror = () => {
+      this.stream.eof();
+    };
+    emitHeartbeat() {
+      this.stream.emitHeartbeat();
     }
     close() {
-      this.readyState = MockEventSource.CLOSED;
-    }
-  }
-
-  class MockWebSocket {
-    static instances: MockWebSocket[] = [];
-    url: string;
-    sent: string[] = [];
-    readyState = 1;
-    onopen: (() => void) | null = null;
-    onclose: (() => void) | null = null;
-    onerror: (() => void) | null = null;
-    onmessage: ((event: { data: string }) => any) | null = null;
-    constructor(url: string) {
-      this.url = url;
-      MockWebSocket.instances.push(this);
-    }
-    send(data: string) {
-      this.sent.push(data);
-    }
-    close() {
-      this.onclose?.();
+      this.stream.eof();
     }
   }
 
   before(async () => {
     originalSetTimeout = globalThis.setTimeout;
     setupDOM();
-    globalThis.EventSource = MockEventSource as any;
-    globalThis.WebSocket = MockWebSocket as any;
     const stateMod = await import("../public/js/state.ts");
     state = stateMod.state;
     dom = stateMod.dom;
@@ -89,7 +74,6 @@ describe("connection", () => {
     timeoutCalls = [];
     timeoutFns = [];
     MockEventSource.instances.length = 0;
-    MockWebSocket.instances.length = 0;
     globalThis.fetch = undefined as any;
     history.replaceState(null, "", "/");
     globalThis.setTimeout = ((fn: () => void, ms?: number) => {
@@ -127,10 +111,8 @@ describe("connection", () => {
   ) {
     globalThis.fetch = (async (url: string, init?: RequestInit) => {
       fetchCalls.push({ url, init });
-      // Auto-respond to SSE ticket mints — every connect() call now does
-      // this exchange before opening EventSource.
-      if (url === "/api/v1/sse-ticket" && init?.method === "POST") {
-        return mockResponse({ ticket: "tkt-test", expiresIn: 60 });
+      if (url === "/api/v1/events/stream?source=tasks") {
+        return new MockEventSource(url, init).response;
       }
       if (url === "/api/v1/agents") {
         if (configFailure) {
@@ -212,7 +194,7 @@ describe("connection", () => {
     clientId: string,
     pendingCount = 0,
   ) {
-    return es.onmessage?.({
+    es.onmessage({
       data: JSON.stringify({
         type: "connected",
         rootTaskId: ROOT_ID,
@@ -227,7 +209,7 @@ describe("connection", () => {
     agent: { name: string; version: string },
     agentId = "test-agent",
   ) {
-    return es.onmessage?.({
+    es.onmessage({
       data: JSON.stringify({
         type: "connected",
         agentId,
@@ -260,6 +242,7 @@ describe("connection", () => {
     const es = await latestES();
 
     fireConnected(es, "client-1", 5);
+    await flush();
 
     assert.equal(state.inboxCount, 5);
     assert.equal(dom.inboxCount.textContent, "(5)");
@@ -317,7 +300,7 @@ describe("connection", () => {
 
     connection.connect();
     const es = await latestES();
-    assert.equal(es.url, "/api/v1/events/stream?ticket=tkt-test");
+    assert.equal(es.url, "/api/v1/events/stream?source=tasks");
     // Snapshot hydration must wait until metadata and history are complete.
     await flush();
     const snapshotStartedBeforeReplayFinished = fetchCalls.some(
@@ -503,8 +486,8 @@ describe("connection", () => {
     });
     let listReads = 0;
     setRawFetch(async (url: string, init?: RequestInit) => {
-      if (url === "/api/v1/sse-ticket" && init?.method === "POST")
-        return mockResponse({ ticket: "tkt-test", expiresIn: 60 });
+      if (url === "/api/v1/events/stream?source=tasks")
+        return new MockEventSource(url, init).response;
       if (url.includes("/visibility")) return mockResponse({});
       if (url === "/api/v1/agents") {
         await configReady;
@@ -571,8 +554,8 @@ describe("connection", () => {
     });
     let listReads = 0;
     setRawFetch(async (url: string, init?: RequestInit) => {
-      if (url === "/api/v1/sse-ticket" && init?.method === "POST")
-        return mockResponse({ ticket: "tkt-test", expiresIn: 60 });
+      if (url === "/api/v1/events/stream?source=tasks")
+        return new MockEventSource(url, init).response;
       if (url.includes("/visibility")) return mockResponse({});
       if (url === "/api/v1/agents") {
         await configReady;
@@ -917,7 +900,8 @@ describe("connection", () => {
     state.lastStateSeq = 42;
     state.clientId = "cl-old";
 
-    es.onerror?.();
+    es.onerror();
+    await flush();
 
     assert.equal(es.readyState, MockEventSource.CLOSED);
     assert.equal(dom.status.dataset.state, "disconnected");
@@ -976,7 +960,8 @@ describe("connection", () => {
 
     // Disconnect
     const firstES = await latestES();
-    firstES.onerror?.();
+    firstES.onerror();
+    await flush();
     // Filter to the reconnect cadence: request deadlines also arm timers now,
     // and this test's subject is that exactly one reconnect was scheduled.
     assert.deepEqual(
@@ -1073,8 +1058,8 @@ describe("connection", () => {
     let releaseConfig!: (response: MockResponse) => void;
     globalThis.fetch = (async (url: string, init?: RequestInit) => {
       fetchCalls.push({ url, init });
-      if (url === "/api/v1/sse-ticket" && init?.method === "POST") {
-        return mockResponse({ ticket: "tkt-test", expiresIn: 60 });
+      if (url === "/api/v1/events/stream?source=tasks") {
+        return new MockEventSource(url, init).response;
       }
       if (url === "/api/v1/agents") {
         return new Promise<MockResponse>((resolve) => {
@@ -1089,7 +1074,7 @@ describe("connection", () => {
     const es = await latestES();
     // The stream drops while its config is still in flight. The reconnect is
     // only scheduled (its timer is not run here), so no connection exists.
-    es.onerror?.();
+    es.onerror();
 
     releaseConfig(
       mockResponse({
@@ -1112,8 +1097,8 @@ describe("connection", () => {
     let configCalls = 0;
     globalThis.fetch = (async (url: string, init?: RequestInit) => {
       fetchCalls.push({ url, init });
-      if (url === "/api/v1/sse-ticket" && init?.method === "POST") {
-        return mockResponse({ ticket: "tkt-test", expiresIn: 60 });
+      if (url === "/api/v1/events/stream?source=tasks") {
+        return new MockEventSource(url, init).response;
       }
       if (url === "/api/v1/agents") {
         configCalls += 1;
@@ -1194,7 +1179,8 @@ describe("connection", () => {
     await flush();
     assert.equal(state.taskId, ROOT_ID);
     const firstES = await latestES();
-    firstES.onerror?.();
+    firstES.onerror();
+    await flush();
     const reconnectIndex = timeoutCalls.indexOf(RECONNECT_DELAY_MS);
     assert.ok(reconnectIndex >= 0);
     timeoutFns[reconnectIndex]();
@@ -1512,7 +1498,8 @@ describe("connection", () => {
       // Three heartbeat intervals of traffic, checked in between.
       for (let i = 0; i < 3; i++) {
         now += 15_000;
-        es.listeners.get("heartbeat")?.forEach((cb) => cb({ data: "{}" }));
+        es.emitHeartbeat();
+        await flush();
         connection.checkStreamLiveness();
       }
       await flush();
@@ -1562,7 +1549,8 @@ describe("connection", () => {
       const first = await latestES();
 
       now += 60_000;
-      first.onerror?.();
+      first.onerror();
+      await flush();
       connection.checkStreamLiveness();
       await flush();
 
@@ -1582,23 +1570,19 @@ describe("connection", () => {
       assert.equal(live.length, 1, "no orphaned stream may stay open");
     });
 
-    it("abandons a stream whose ticket resolved after a newer connect", async () => {
-      // The mint is awaited, so a reconnect started during it would otherwise
-      // let the stale continuation construct a second EventSource.
-      let releaseTicket!: (v: unknown) => void;
-      let mintCount = 0;
-      // Bypass setFetch: its helper auto-answers the ticket mint, which is the
-      // very await this test needs to hold open.
+    it("abandons a stream whose dial resolved after a newer connect", async () => {
+      let releaseDial!: (v: Response) => void;
+      let dialCount = 0;
       globalThis.fetch = (async (url: string, init?: RequestInit) => {
         fetchCalls.push({ url, init });
-        if (url === "/api/v1/sse-ticket") {
-          mintCount++;
-          if (mintCount === 1) {
-            return new Promise((resolve) => {
-              releaseTicket = resolve;
+        if (url === "/api/v1/events/stream?source=tasks") {
+          dialCount++;
+          if (dialCount === 1) {
+            return new Promise<Response>((resolve) => {
+              releaseDial = resolve;
             });
           }
-          return mockResponse({ ticket: "tkt-2", expiresIn: 60 });
+          return new MockEventSource(url, init).response;
         }
         if (url.split("?")[0].endsWith("/snapshot"))
           return mockResponse({
@@ -1612,20 +1596,28 @@ describe("connection", () => {
 
       connection.connect();
       await flush();
-      assert.equal(MockEventSource.instances.length, 0, "first mint pending");
+      assert.equal(MockEventSource.instances.length, 0, "first dial pending");
 
       connection.connect();
       await flush();
       const opened = MockEventSource.instances.length;
       assert.equal(opened, 1, "the newer attempt opens exactly one stream");
 
-      releaseTicket(mockResponse({ ticket: "stale", expiresIn: 60 }));
+      const staleStream = createFakeSseStream(
+        "/api/v1/events/stream?source=tasks",
+      );
+      releaseDial(staleStream.response);
       await flush();
 
       assert.equal(
+        staleStream.closed,
+        true,
+        "the superseded dial response body must be cancelled",
+      );
+      assert.equal(
         MockEventSource.instances.length,
         opened,
-        "the superseded mint must not open a stream",
+        "the superseded dial must not open an extra stream",
       );
     });
   });
@@ -1708,6 +1700,7 @@ describe("connection", () => {
 
     // SSE handshake
     fireConnected(es, "cl-reload");
+    await flush();
     assert.equal(state.clientId, "cl-reload");
 
     // Simulate reload in progress for the agent carrying this task
@@ -1717,6 +1710,7 @@ describe("connection", () => {
 
     // Bridge connected event (has agent, no clientId) — must reach handleEvent
     fireBridgeConnected(es, { name: "copilot", version: "2.0" });
+    await flush();
 
     assert.equal(
       state.agentReloading,
