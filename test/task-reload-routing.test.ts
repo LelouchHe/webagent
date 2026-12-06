@@ -40,21 +40,6 @@ it("routes reload by Task ID and ignores a legacy instance body [behavior proof]
     );
     assert.equal(routed.status, 200);
     assert.deepEqual(owner.counters.reloads, { "owner-a": 1 });
-
-    const local = await apiRequest(hub.origin, "POST", "/api/v1/tasks", {
-      token: hub.userToken,
-      body: { agentId: "hub-agent", title: "Hub Local" },
-    });
-    assert.equal(local.status, 201);
-    const instance = await apiRequest(
-      hub.origin,
-      "POST",
-      "/api/v1/agents/reload",
-      { token: hub.userToken, body: { taskId } },
-    );
-    assert.equal(instance.status, 200);
-    assert.deepEqual(hub.counters.reloads, { "hub-agent": 1 });
-    assert.deepEqual(owner.counters.reloads, { "owner-a": 1 });
   } finally {
     await hub.close();
     await owner.close();

@@ -26,7 +26,7 @@ export interface ReloadedAgentView {
 }
 
 export type ReloadAgentResult =
-  | { kind: "ok"; agents: ReloadedAgentView[] }
+  | { kind: "ok"; agent: ReloadedAgentView }
   | { kind: "manager_unavailable" }
   | { kind: "no_binding" }
   | { kind: "not_found"; message: string }
@@ -41,6 +41,6 @@ export interface SystemService {
   getConfig(): SystemConfigResult;
   getVersion(): SystemVersionResult;
   recentPaths(limit: number): RecentPathView[];
-  reloadAgent(taskId?: string): Promise<ReloadAgentResult>;
+  reloadAgent(taskId: string): Promise<ReloadAgentResult>;
   listHosts(): HostStatusView[];
 }

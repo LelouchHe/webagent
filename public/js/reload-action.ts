@@ -3,17 +3,14 @@ import { addSystem } from "./render.ts";
 import { state } from "./state.ts";
 
 export function reloadCurrentAgent(): void {
-  addSystem("Reloading agent…");
   const requestedTaskId = state.taskId;
-  const taskId = requestedTaskId ?? undefined;
+  if (!requestedTaskId) return;
+  addSystem("Reloading agent…");
   api
-    .reloadAgent(taskId)
+    .reloadAgent(requestedTaskId)
     .then((res) => {
       if (state.taskId !== requestedTaskId) return;
-      const label = res.agents
-        .map((agent) => `${agent.name} ${agent.version}`)
-        .join(", ");
-      addSystem(`${label || "Agent"} reloaded.`);
+      addSystem(`${res.agent.name} ${res.agent.version} reloaded.`);
     })
     .catch((err) => {
       if (state.taskId !== requestedTaskId) return;

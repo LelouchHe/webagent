@@ -60,7 +60,7 @@ it("does not write Task A's delayed result into Task B", async () => {
   state.taskId = "b";
   resolve(
     new Response(
-      '{"ok":true,"agents":[{"agentId":"mock","name":"mock-acp","version":"1.2.3"}]}',
+      '{"ok":true,"agent":{"agentId":"mock","name":"mock-acp","version":"1.2.3"}}',
       { status: 200 },
     ),
   );
@@ -73,7 +73,7 @@ it("does not write Task A's delayed result into Task B", async () => {
   state.taskId = "a";
   globalThis.fetch = async () =>
     new Response(
-      '{"ok":true,"agents":[{"agentId":"mock","name":"mock-acp","version":"1.2.3"}]}',
+      '{"ok":true,"agent":{"agentId":"mock","name":"mock-acp","version":"1.2.3"}}',
       { status: 200 },
     );
   reload.reloadCurrentAgent();

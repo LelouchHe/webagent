@@ -103,7 +103,7 @@ REST task commands address tasks solely by task id; each instance knows only its
 - **Routing and forwarding:** when a task id is live locally within scope, the request executes locally. Otherwise the service checks direct remote child edges within scope (trying a direct child match first, or fanning out sequentially to candidate child edges in scope), replacing `X-WebAgent-Parents` with each candidate edge's child task id, authenticating with the per-hop peer bearer token, and forwarding the raw URL and raw body bytes unchanged.
 - **Miss vs. terminal responses:** `404` with `code: "task_not_routed"` is the routing-layer miss signal decided before business execution and `ops` claim. Any other response from a downstream hit (including sub-resource `404` or business `503`) is terminal and returned unchanged.
 - **Gateway errors:** unreachable or errored upstream hops map to `502` (`code: "host_error"`), hop timeouts to `504` (`code: "host_error"`), and a Bearer challenge `401` maps to `502` (`code: "upstream_unauthorized"`). Capability-signature `401` responses remain terminal.
-- **Task-bound operations:** reload, archive, unarchive, attachments, and attachment-bearing prompts all route by the Task ID to the owner. `POST /api/v1/tasks/:id/reload` is task-scoped; `POST /api/v1/agents/reload` remains instance-level and has no request body. `DELETE /api/v1/tasks/:id` continues to forward raw by id.
+- **Task-bound operations:** reload, archive, unarchive, attachments, and attachment-bearing prompts all route by the Task ID to the owner. `POST /api/v1/tasks/:id/reload` is the only reload endpoint. `DELETE /api/v1/tasks/:id` continues to forward raw by id.
 - **Two-endpoint messages:** `POST /api/v1/tasks/:sourceTaskId/messages` routes by the source Task only. The owner runs the ordinary parent/direct-child authorization: `202` for an adjacent local target, `403 target_not_allowed` for a non-adjacent owner-local target, and terminal `404` when the target is not on that owner. Target Task IDs never drive additional route fan-out.
 - **Relay limit:** routing-owned request and response bodies stop at 64 MiB. An over-limit request returns `413 request_too_large`; an over-limit owner response returns terminal `502 response_too_large`. Local streaming handlers remain unchanged when the routing layer did not buffer them.
 - **Explicit-edge calls** (internal parent-delete cascades, MCP status/events/cancel) keep their existing transports; reads, cancel, and cascade delete carry `X-WebAgent-Parents: <target id>` so the receiver only checks its own task and never fans out.
@@ -163,12 +163,10 @@ Machine-level read endpoints (`GET /api/v1/agents`, `GET /api/v1/hosts`, `GET /a
 - `GET /api/v1/agents` — cold-safe configured agent directory (`defaultAgentId`, `agents[{ id, info }]`; read-only, never starts a process; allowed for `api`, `admin`)
 - `GET /api/v1/agents/:agentId` — cold-safe agent detail (`{ id, info, configOptions }`, `configOptions: AgentConfigOption[] | null` without `currentValue`, `null` when unobserved; `404 agent_not_found` for unconfigured id; read-only, never starts a process; allowed for `api`, `admin`)
 - `POST /api/v1/agents/:agentId/probe` — probe a configured agent's config options via an internal probe session (`{ id, info, configOptions }` with non-null `AgentConfigOption[]`, no `currentValue`; may start the agent process on demand; rejects `X-Client-Op-Id` with `400 op_id_not_supported`, never enters `ops`; `404 agent_not_found`, `503 agent_unavailable`, `502 agent_probe_failed`, `504 agent_probe_timeout`; allowed for `api`, `admin`)
-- `POST /api/v1/agents/reload` — restart every agent subprocess already started
-  on this instance; the endpoint has no request body.
 - `POST /api/v1/tasks/:id/reload` — restart the agent bound to that Task; the
-  Task ID routes the request to its owner.
-  Both reload endpoints return `{ ok: true, agents: [{ agentId, name, version }] }`
-  with each restarted agent as its new process reported itself at `initialize`.
+  Task ID routes the request to its owner. Returns
+  `{ ok: true, agent: { agentId, name, version } }`, the name and version the new
+  process reported at `initialize`.
 - `GET /api/v1/config` — workspace static config (`rootTaskId`, `defaultAgentId`, `cancelTimeout`, `recentPathsLimit`)
 - `GET /api/v1/version` — public server version probe (`{ server }`)
 - `GET /api/v1/recent-paths` — recently used task directories (`?limit=`)

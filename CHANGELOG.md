@@ -8,15 +8,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 
 ### ⚠️ BREAKING
 
-- **Task-bound reload moved to the Task URL.** Use
-  `POST /api/v1/tasks/:id/reload` to reload the agent bound to one Task, including
-  a remote Task. `POST /api/v1/agents/reload` is now instance-level and takes no
-  body; older clients that still send `{ taskId }` there reload the instance's
-  agents that are already started instead. Both return
-  `{ ok: true, agents: [{ agentId, name, version }] }`, and `/reload` shows the
-  reloaded agent's name and version. Routed bodies read by the relay also
-  now have a
-  fixed 64 MiB ceiling, far above JSON control requests: an over-limit write
+- **Reload moved to the Task URL.** `POST /api/v1/tasks/:id/reload` reloads the
+  agent bound to one Task, including a remote Task, and returns
+  `{ ok: true, agent: { agentId, name, version } }`. `POST /api/v1/agents/reload`
+  is removed. Routed bodies read by the relay also now have a fixed 64 MiB
+  ceiling, far above JSON control requests: an over-limit write
   with `X-Client-Op-Id` returns `413 request_too_large`.
 - **Task creation addressing moved from the request body to the URL.** Clients now create child tasks via `POST /api/v1/tasks/:id/create[?host=<neighbor>]` (with no `parentId` or `host` fields in the JSON body), while `POST /api/v1/tasks` is narrowed to local-only creation on the receiving instance (no `host` field, no routing, and no `X-WebAgent-Parents` scoping). As a result, status codes and error precedence on `POST /api/v1/tasks/:id/create` follow standard single-task routing (for example, a missing or tombstoned parent id returns `404 task_not_routed` before body validation rather than `400`), calling `POST /api/v1/tasks` directly with a non-local `parentId` now treats it as an external parent instead of routing to its owner, and `POST /api/v1/tasks` no longer applies `X-WebAgent-Parents` (its OpenAPI contract moves `ParentsScope` and routing/placement `404`/`502`/`504` responses to `POST /api/v1/tasks/{id}/create`, retaining `404 target_deleted` for fact-based replay). See [API](docs/api.md).
 - **SSE integrations must send a bearer token and select `source`.**

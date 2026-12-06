@@ -567,30 +567,27 @@
     "AgentReloadResponse": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["ok", "agents"],
+      "required": ["ok", "agent"],
       "properties": {
         "ok": {
           "const": true
         },
-        "agents": {
-          "type": "array",
-          "description": "Agents whose processes this reload restarted, with the name and version each reported at initialize.",
-          "items": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": ["agentId", "name", "version"],
-            "properties": {
-              "agentId": {
-                "type": "string"
-              },
-              "name": {
-                "type": "string"
-              },
-              "version": {
-                "type": "string"
-              }
+        "agent": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["agentId", "name", "version"],
+          "properties": {
+            "agentId": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "version": {
+              "type": "string"
             }
-          }
+          },
+          "description": "The agent this reload restarted, with the name and version it reported at initialize."
         }
       }
     }

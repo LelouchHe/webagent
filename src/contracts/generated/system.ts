@@ -237,12 +237,10 @@ export type PushUnsubscribeRequest = z.infer<
 
 export const AgentReloadResponseSchema = z.strictObject({
   ok: z.literal(true),
-  agents: z.array(
-    z.strictObject({
-      agentId: z.string(),
-      name: z.string(),
-      version: z.string(),
-    }),
-  ),
+  agent: z.strictObject({
+    agentId: z.string(),
+    name: z.string(),
+    version: z.string(),
+  }),
 });
 export type AgentReloadResponse = z.infer<typeof AgentReloadResponseSchema>;

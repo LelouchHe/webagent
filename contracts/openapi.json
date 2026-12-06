@@ -384,49 +384,6 @@
         }
       }
     },
-    "/api/v1/agents/reload": {
-      "post": {
-        "operationId": "reloadAgent",
-        "tags": ["system"],
-        "responses": {
-          "200": {
-            "description": "Agent reloaded",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "./schemas/system.json#/$defs/AgentReloadResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Invalid request",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "./schemas/common.json#/$defs/ErrorResponse"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Task manager is unavailable or no started agent is ready",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "./schemas/common.json#/$defs/ErrorResponse"
-                }
-              }
-            }
-          }
-        },
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/ClientOpId"
-          }
-        ]
-      }
-    },
     "/api/v1/tasks/{id}/reload": {
       "post": {
         "operationId": "reloadTaskAgent",

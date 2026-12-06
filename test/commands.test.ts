@@ -1544,10 +1544,10 @@ describe("commands", () => {
           ok: true,
           json: async () => ({
             ok: true,
-            agents: [{ agentId: "mock", name: "mock-acp", version: "1.2.3" }],
+            agent: { agentId: "mock", name: "mock-acp", version: "1.2.3" },
           }),
           text: async () =>
-            '{"ok":true,"agents":[{"agentId":"mock","name":"mock-acp","version":"1.2.3"}]}',
+            '{"ok":true,"agent":{"agentId":"mock","name":"mock-acp","version":"1.2.3"}}',
         }));
         state.taskId = "s1";
         state.taskAgentId = "mock";
@@ -1583,6 +1583,7 @@ describe("commands", () => {
           json: async () => ({ error: "agent crashed" }),
           text: async () => '{"error":"agent crashed"}',
         }));
+        state.taskId = "s1";
 
         const handled = await commands.handleSlashCommand("/reload");
         await new Promise((r) => setTimeout(r, 0));
@@ -1600,21 +1601,6 @@ describe("commands", () => {
           ).length,
           1,
         );
-      });
-
-      it("sends no body for an instance-level reload", async () => {
-        setFetch(() => ({
-          ok: true,
-          json: async () => ({ ok: true }),
-          text: async () => '{"ok":true}',
-        }));
-        state.taskId = null;
-        await commands.handleSlashCommand("/reload");
-        const reloadCall = fetchCalls.find(
-          (call) => call.url === "/api/v1/agents/reload",
-        );
-        assert.ok(reloadCall);
-        assert.equal(reloadCall.init?.body, undefined);
       });
     });
   });

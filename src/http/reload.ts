@@ -3,13 +3,13 @@ import { HTTP_STATUS } from "../http-status.ts";
 import type { RouteContext } from "./shared.ts";
 import { json } from "./shared.ts";
 
-export function writeAgentReloadResult(
+function writeAgentReloadResult(
   res: RouteContext["res"],
   result: ReloadAgentResult,
 ): void {
   switch (result.kind) {
     case "ok":
-      json(res, HTTP_STATUS.OK, { ok: true, agents: result.agents });
+      json(res, HTTP_STATUS.OK, { ok: true, agent: result.agent });
       return;
     case "manager_unavailable":
       json(res, HTTP_STATUS.SERVICE_UNAVAILABLE, {

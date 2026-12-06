@@ -15,7 +15,6 @@ import { HTTP_STATUS } from "../http-status.ts";
 import { isoFromMillis, isoFromMillisOrNull } from "../shared/time.ts";
 import { errorMessage } from "../types.ts";
 import { AGENT_PROBE_PATH_RE, TOKEN_DELETE_ROUTE_RE } from "./ops-adapter.ts";
-import { writeAgentReloadResult } from "./reload.ts";
 import {
   json,
   principalByRequest,
@@ -209,11 +208,6 @@ async function handleAgentProbe(
   }
 }
 
-async function handleAgentsReload(ctx: RouteContext): Promise<void> {
-  const result = await ctx.deps.system.reloadAgent();
-  writeAgentReloadResult(ctx.res, result);
-}
-
 function handleAdminBasicRoutes(ctx: RouteContext): boolean {
   const { req, res, url, deps } = ctx;
 
@@ -300,12 +294,7 @@ function handleAdminBasicRoutes(ctx: RouteContext): boolean {
 }
 
 function handleAgentRoutes(ctx: RouteContext): RouteDispatchResult {
-  const { req, url, path } = ctx;
-  // POST /api/v1/agents/reload
-  if (url === "/api/v1/agents/reload" && req.method === "POST") {
-    return handleAgentsReload(ctx);
-  }
-
+  const { req, path } = ctx;
   // POST /api/v1/agents/:agentId/probe
   const agentProbeMatch = path.match(AGENT_PROBE_PATH_RE);
   if (agentProbeMatch && req.method === "POST") {

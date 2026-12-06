@@ -631,11 +631,9 @@ export function getRecentPaths(
 
 // --- Agents ---
 
-export function reloadAgent(taskId?: string): Promise<AgentReloadResponse> {
+export function reloadAgent(taskId: string): Promise<AgentReloadResponse> {
   return postWrite<AgentReloadResponse>(
-    taskId === undefined
-      ? "/api/v1/agents/reload"
-      : "/api/v1/tasks/" + encodeURIComponent(taskId) + "/reload",
+    "/api/v1/tasks/" + encodeURIComponent(taskId) + "/reload",
     undefined,
     undefined,
     SYNC_REQUEST_DEFAULTS.slowWrite,

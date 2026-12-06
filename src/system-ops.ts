@@ -84,14 +84,14 @@ export function createSystemService(deps: SystemServiceDeps): SystemService {
       }));
     },
 
-    async reloadAgent(taskId?: string): Promise<ReloadAgentResult> {
+    async reloadAgent(taskId: string): Promise<ReloadAgentResult> {
       if (!tasks) return { kind: "manager_unavailable" };
-      if (taskId && !store.hasBinding(taskId)) {
+      if (!store.hasBinding(taskId)) {
         return { kind: "no_binding" };
       }
       try {
-        const agents = await tasks.reloadAgent(taskId);
-        return { kind: "ok", agents };
+        const agent = await tasks.reloadAgent(taskId);
+        return { kind: "ok", agent };
       } catch (err: unknown) {
         if (err instanceof TaskNotFoundError) {
           return { kind: "not_found", message: err.message };

@@ -1585,7 +1585,7 @@ describe("connection", () => {
         status: 200,
         json: async () => ({
           ok: true,
-          agents: [{ agentId: "mock", name: "mock-acp", version: "1.2.3" }],
+          agent: { agentId: "mock", name: "mock-acp", version: "1.2.3" },
         }),
       },
       text: "mock-acp 1.2.3 reloaded.",

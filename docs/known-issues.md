@@ -45,7 +45,7 @@ time. An entry without a "closing condition" is a wish, not an issue.
   have been revoked; callers re-read live state when needed. *Closing:*
   accepted trade-off of generic response snapshots.
 - **Persisted `5xx` responses replay unchanged for 24 hours.** `ops` has no
-  status-based `abandon` path because routes such as `/api/v1/agents/reload`
+  status-based `abandon` path because routes such as `/api/v1/tasks/:id/reload`
   can produce partial side effects before returning `5xx`. After fixing the
   underlying fault, retry with a new `X-Client-Op-Id`. *Closing:* accepted
   at-most-once invariant.

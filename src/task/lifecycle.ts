@@ -590,29 +590,13 @@ export class TaskLifecycleController {
   }
 
   /**
-   * Reload one agent's process. With a task id the target is that task's
-   * binding agent; without one, only agents that already have a process are
-   * reloaded — an ordinary read must never start one.
+   * Reload the agent bound to one task. Resolving starts the agent when it is
+   * not running; reloading a just-started process is a no-op restart, which
+   * keeps `/reload` "make this agent healthy" rather than "start it twice".
    */
-  async reloadAgent(taskId?: string): Promise<ReloadedAgent[]> {
-    if (taskId) {
-      // Resolving starts the agent when it is not running; reloading a
-      // just-started process is a no-op restart, which keeps `/reload` "make
-      // this agent healthy" rather than "start it twice".
-      const { agentId } = await this.deps.resolveTaskExecution(taskId);
-      return [await this.reloadStartedAgent(agentId)];
-    }
-    const started = this.deps.agents
-      .listExisting()
-      .filter((adapter) => adapter.bridge !== null);
-    if (started.length === 0) {
-      throw new AgentNotReadyError(this.deps.store.rootTaskId);
-    }
-    const reloaded: ReloadedAgent[] = [];
-    for (const adapter of started) {
-      reloaded.push(await this.reloadStartedAgent(adapter.agentId));
-    }
-    return reloaded;
+  async reloadAgent(taskId: string): Promise<ReloadedAgent> {
+    const { agentId } = await this.deps.resolveTaskExecution(taskId);
+    return this.reloadStartedAgent(agentId);
   }
 
   /**

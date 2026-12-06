@@ -915,7 +915,7 @@ describe("Push API routes", () => {
   });
 });
 
-describe("POST /api/v1/agents/reload", () => {
+describe("POST /api/v1/tasks/:id/reload", () => {
   let store: Store;
   let tmpDir: string;
   let publicDir: string;
@@ -976,28 +976,30 @@ describe("POST /api/v1/agents/reload", () => {
   });
 
   it("returns 200 on successful reload", async () => {
+    store.createTask("task-a", tmpDir, "auto", "test-agent", "session-a");
     let restartCalled = false;
     mockBridge.restart = async () => {
       restartCalled = true;
       mockBridge.agentInfo = { name: "mock-acp", version: "1.2.3" };
     };
 
-    const res = await makeRequest(port, "POST", "/api/v1/agents/reload");
+    const res = await makeRequest(port, "POST", "/api/v1/tasks/task-a/reload");
     assert.equal(res.status, 200);
     const body = JSON.parse(res.body);
     assert.deepEqual(body, {
       ok: true,
-      agents: [{ agentId: "test-agent", name: "mock-acp", version: "1.2.3" }],
+      agent: { agentId: "test-agent", name: "mock-acp", version: "1.2.3" },
     });
     assert.ok(restartCalled);
   });
 
   it("returns 500 when restart fails", async () => {
+    store.createTask("task-a", tmpDir, "auto", "test-agent", "session-a");
     mockBridge.restart = async () => {
       throw new Error("agent crashed");
     };
 
-    const res = await makeRequest(port, "POST", "/api/v1/agents/reload");
+    const res = await makeRequest(port, "POST", "/api/v1/tasks/task-a/reload");
     assert.equal(res.status, 500);
     const body = JSON.parse(res.body);
     assert.ok(body.error.includes("agent crashed"));
@@ -1059,13 +1061,15 @@ describe("POST /api/v1/agents/reload", () => {
   });
 
   it("returns 409 when already reloading", async () => {
+    store.createTask("task-a", tmpDir, "auto", "test-agent", "session-a");
     mockBridge.reloading = true;
 
-    const res = await makeRequest(port, "POST", "/api/v1/agents/reload");
+    const res = await makeRequest(port, "POST", "/api/v1/tasks/task-a/reload");
     assert.equal(res.status, 409);
   });
 
   it("returns 503 when bridge is not available", async () => {
+    store.createTask("task-a", tmpDir, "auto", "test-agent", "session-a");
     const handler = createRequestHandler({
       attachmentSecret: Buffer.alloc(32, 7),
       store,
@@ -1081,7 +1085,7 @@ describe("POST /api/v1/agents/reload", () => {
     );
     const port2 = (server2.address() as { port: number }).port;
 
-    const res = await makeRequest(port2, "POST", "/api/v1/agents/reload");
+    const res = await makeRequest(port2, "POST", "/api/v1/tasks/task-a/reload");
     assert.equal(res.status, 503);
 
     await new Promise<void>((resolve) =>
