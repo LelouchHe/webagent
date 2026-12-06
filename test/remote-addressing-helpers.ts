@@ -88,6 +88,7 @@ export interface NodeCounters {
   permissionResponses: number;
   configWrites: Array<{ sessionId: string; id: string; value: string }>;
   sessionsCreated: number;
+  reloads: Record<string, number>;
 }
 
 export interface AddressingNode {
@@ -194,6 +195,9 @@ function buildAgentRegistry(
         promptForText: () => Promise<string>;
       } = {
         ...mockBridgeStubs(),
+        restart: async () => {
+          counters.reloads[agentId] = (counters.reloads[agentId] ?? 0) + 1;
+        },
         agentId,
         isAvailable: () => isExecutionAvailable(),
         start: async () => {
@@ -282,6 +286,7 @@ export async function createAddressingNode(
     permissionResponses: 0,
     configWrites: [],
     sessionsCreated: 0,
+    reloads: {},
   };
   const outbound: RecordedOutboundRequest[] = [];
   const pendingPermissions = new Map<

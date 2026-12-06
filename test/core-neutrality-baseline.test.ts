@@ -192,10 +192,6 @@ describe("core neutrality baseline: addressed routes forward to direct child pee
       ["POST", `/api/v1/tasks/${remoteChildId}/compact`, {}],
       ["POST", `/api/v1/tasks/${remoteChildId}/bash`, { command: "echo 1" }],
       ["POST", `/api/v1/tasks/${remoteChildId}/bash/cancel`],
-      ["DELETE", `/api/v1/tasks/${remoteChildId}`],
-    ];
-
-    const deferredDirectCases: Array<[string, string, unknown?]> = [
       ["POST", `/api/v1/tasks/${remoteChildId}/archive`],
       ["POST", `/api/v1/tasks/${remoteChildId}/unarchive`],
       [
@@ -205,25 +201,35 @@ describe("core neutrality baseline: addressed routes forward to direct child pee
       ],
       [
         "POST",
-        `/api/v1/tasks/${localParentId}/messages`,
-        { targetTaskId: remoteChildId, body: "hello" },
+        `/api/v1/tasks/${remoteChildId}/prompt`,
+        {
+          text: "attachment",
+          attachments: [
+            {
+              kind: "file",
+              attachmentId: "att",
+              displayName: "note.txt",
+              mimeType: "text/plain",
+            },
+          ],
+        },
       ],
+      ["DELETE", `/api/v1/tasks/${remoteChildId}`],
     ];
-    for (const [method, path, body] of deferredDirectCases) {
-      const callsBefore: number = peerFetchCalls;
-      const res = await reqJson(port, method, path, { body });
-      assert.equal(
-        res.status,
-        409,
-        `${method} ${path} on direct remote child should reject locally with 409 remote_unsupported`,
-      );
-      assert.equal((res.body as { code?: string }).code, "remote_unsupported");
-      assert.equal(
-        peerFetchCalls,
-        callsBefore,
-        `${method} ${path} deferred command must not forward to the linked peer`,
-      );
-    }
+
+    const callsBeforeLocalMessage = peerFetchCalls;
+    const localMessage = await reqJson(
+      port,
+      "POST",
+      `/api/v1/tasks/${localParentId}/messages`,
+      { body: { targetTaskId: remoteChildId, body: "hello" } },
+    );
+    assert.equal(localMessage.status, 404);
+    assert.equal(
+      peerFetchCalls,
+      callsBeforeLocalMessage,
+      "a local source with a target not on this owner must terminate locally",
+    );
 
     for (const [method, path, body] of cases) {
       const callsBefore: number = peerFetchCalls;

@@ -680,15 +680,15 @@ describe("Image upload", () => {
     assert.equal(res.headers["x-content-type-options"], "nosniff");
   });
 
-  it("rejects invalid task ID with 400", async () => {
+  it("routes an unknown attachment task as a task-not-routed miss", async () => {
     const res = await uploadFile(
       "bad%20id!",
       "tiny.png",
       "image/png",
       fakePngBytes(),
     );
-    assert.equal(res.status, 400);
-    assert.ok(JSON.parse(res.body).error.includes("Invalid task ID"));
+    assert.equal(res.status, 404);
+    assert.equal(JSON.parse(res.body).code, "task_not_routed");
   });
 
   it("rejects oversized upload via content-length header", async () => {
@@ -1006,12 +1006,7 @@ describe("POST /api/v1/agents/reload", () => {
       restartCalled = true;
     };
 
-    const res = await makeRequest(
-      port,
-      "POST",
-      "/api/v1/agents/reload",
-      JSON.stringify({ taskId: "task-a" }),
-    );
+    const res = await makeRequest(port, "POST", "/api/v1/tasks/task-a/reload");
     assert.equal(res.status, 200);
     assert.ok(restartCalled);
   });
@@ -1034,8 +1029,7 @@ describe("POST /api/v1/agents/reload", () => {
     const res = await makeRequest(
       port,
       "POST",
-      "/api/v1/agents/reload",
-      JSON.stringify({ taskId: "retired-task" }),
+      "/api/v1/tasks/retired-task/reload",
     );
     // A removed owner is replaced implicitly, so the reload targets the agent
     // that now carries the task.
@@ -1054,8 +1048,7 @@ describe("POST /api/v1/agents/reload", () => {
     const res = await makeRequest(
       port,
       "POST",
-      "/api/v1/agents/reload",
-      JSON.stringify({ taskId: "unbound-task" }),
+      "/api/v1/tasks/unbound-task/reload",
     );
     assert.equal(res.status, 409);
     assert.match(JSON.parse(res.body).error, /no agent/);

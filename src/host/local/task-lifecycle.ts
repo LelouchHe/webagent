@@ -183,8 +183,16 @@ export function createLocalTaskLifecycle(deps: LocalTaskLifecycleDeps) {
         return { kind: "cannot_archive_root" };
       }
       const pendingAccount =
-        task.parent_id !== null &&
-        tasks?.hasOpenObligation(task.parent_id, taskId) === true;
+        task.parent_id !== null
+          ? tasks?.hasOpenObligation(task.parent_id, taskId) === true
+          : (() => {
+              const external = store.getExternalParentLink(taskId);
+              return (
+                external !== undefined &&
+                tasks?.hasOpenObligation(external.remote_task_id, taskId) ===
+                  true
+              );
+            })();
       let result: ReturnType<typeof store.archiveTask>;
       try {
         result = tasks ? tasks.archiveTask(taskId) : store.archiveTask(taskId);
@@ -240,6 +248,9 @@ export function createLocalTaskLifecycle(deps: LocalTaskLifecycleDeps) {
         taskId,
         parentId: result.parentId,
         parentPath: result.parentPath,
+        ...(result.originalParentRemote
+          ? { originalParentRemote: result.originalParentRemote }
+          : {}),
       };
     },
 

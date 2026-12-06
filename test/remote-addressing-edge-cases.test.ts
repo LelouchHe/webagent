@@ -11,11 +11,71 @@ import {
   mcpToolCall,
 } from "./remote-addressing-helpers.ts";
 import { waitFor } from "./fixtures.ts";
+import { MAX_RELAY_BODY_BYTES } from "../src/shared/sync/index.ts";
 
 function asObj(value: unknown): Record<string, unknown> {
   assert.equal(typeof value, "object");
   assert.ok(value !== null && !Array.isArray(value));
   return value as Record<string, unknown>;
+}
+
+function chunkedRequest(opts: {
+  origin: string;
+  path: string;
+  token: string;
+  opId?: string;
+  contentType?: string;
+  body: Buffer;
+}): Promise<{ status: number; body: string; connection: string | undefined }> {
+  return new Promise((resolve, reject) => {
+    const req = httpRequest(
+      new URL(opts.path, opts.origin),
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${opts.token}`,
+          ...(opts.opId ? { "X-Client-Op-Id": opts.opId } : {}),
+          ...(opts.contentType ? { "Content-Type": opts.contentType } : {}),
+        },
+      },
+      (res) => {
+        const chunks: Buffer[] = [];
+        res.on("data", (chunk: Buffer) => chunks.push(chunk));
+        res.on("end", () => {
+          resolve({
+            status: res.statusCode ?? 0,
+            body: Buffer.concat(chunks).toString("utf8"),
+            connection:
+              typeof res.headers.connection === "string"
+                ? res.headers.connection
+                : undefined,
+          });
+        });
+      },
+    );
+    req.once("error", reject);
+    req.end(opts.body);
+  });
+}
+
+function multipartFile(
+  mime = "text/plain",
+  content = Buffer.from("relay body"),
+): { contentType: string; body: Buffer } {
+  const boundary = "relay-boundary";
+  const body = Buffer.concat([
+    Buffer.from(
+      `--${boundary}\r\n` +
+        'Content-Disposition: form-data; name="file"; filename="note"\r\n' +
+        `Content-Type: ${mime}\r\n\r\n`,
+    ),
+    content,
+    Buffer.from(`\r\n--${boundary}--\r\n`),
+  ]);
+  return {
+    contentType: `multipart/form-data; boundary=${boundary}`,
+    body,
+  };
 }
 
 describe("PR ② review edge cases: pre-send disconnect, completed-op replay, two-endpoint dedup, and warm-up setConfig", () => {
@@ -291,7 +351,8 @@ describe("PR ② review edge cases: pre-send disconnect, completed-op replay, tw
       assert.equal(bothLocal.status, 202);
       assert.equal(hub.outbound.length, 0);
 
-      // 2. Neither end is a direct remote child (both missing) -> falls through to local handler (404, not task_not_routed) with ZERO outbound calls.
+      // 2. A missing source id uses normal direct-child fan-out and ends as a
+      // routing miss; target fields never select a second route.
       const bothMissing = await apiRequest(
         hub.origin,
         "POST",
@@ -302,15 +363,11 @@ describe("PR ② review edge cases: pre-send disconnect, completed-op replay, tw
         },
       );
       assert.equal(bothMissing.status, 404);
-      assert.equal(
-        asObj(bothMissing.body).code,
-        undefined,
-        "non-direct two-endpoint miss falls through to local handler 404",
-      );
+      assert.equal(asObj(bothMissing.body).code, "task_not_routed");
       assert.equal(
         hub.outbound.length,
-        0,
-        "two-endpoint messages must never fan out",
+        2,
+        "the missing source checks each direct candidate once",
       );
 
       // 2b. Local message accepted -> 202 lost -> target deleted -> unrelated remote child exists ->
@@ -373,44 +430,103 @@ describe("PR ② review edge cases: pre-send disconnect, completed-op replay, tw
         "local replay after target deletion must make zero outbound calls",
       );
 
-      // 3. Either end is a direct remote child -> 409 remote_unsupported with ZERO outbound calls.
-      for (const [src, dst] of [
-        [hub.store.rootTaskId, r1Id],
-        [r1Id, hub.store.rootTaskId],
-        ["missing-src", r2Id],
-        [r1Id, r2Id],
-      ]) {
-        const directRes = await apiRequest(
-          hub.origin,
-          "POST",
-          `/api/v1/tasks/${src}/messages`,
-          {
-            token: hub.userToken,
-            body: { targetTaskId: dst, body: "hi direct" },
-          },
-        );
-        assert.equal(directRes.status, 409);
-        assert.equal(asObj(directRes.body).code, "remote_unsupported");
-      }
-      assert.equal(
-        hub.outbound.length,
-        0,
-        "direct-child two-endpoint messages must reject locally without forwarding",
-      );
-
-      // 4. Scoped local hit on owner -> 409 remote_unsupported.
-      const scopedLocal = await apiRequest(
+      const owner1Child = await apiRequest(
         owner1.origin,
+        "POST",
+        "/api/v1/tasks",
+        {
+          token: owner1.userToken,
+          body: {
+            parentId: r1Id,
+            agentId: "mock",
+            title: "Owner1 Adjacent",
+          },
+        },
+      );
+      const owner1ChildId = String(asObj(owner1Child.body).id);
+
+      // 3. The source Task ID selects one owner. Results are the owner's
+      // ordinary collaboration result and never fan out by target.
+      const acceptedOpId = `op-remote-adjacent-${randomUUID()}`;
+      const accepted = await apiRequest(
+        hub.origin,
         "POST",
         `/api/v1/tasks/${r1Id}/messages`,
         {
-          token: owner1.userToken,
-          parentsScope: r1Id,
-          body: { targetTaskId: owner1.store.rootTaskId, body: "scoped hi" },
+          token: hub.userToken,
+          opId: acceptedOpId,
+          body: {
+            targetTaskId: owner1ChildId,
+            body: "owner-adjacent",
+          },
         },
       );
-      assert.equal(scopedLocal.status, 409);
-      assert.equal(asObj(scopedLocal.body).code, "remote_unsupported");
+      assert.equal(accepted.status, 202);
+      const acceptedReplay = await apiRequest(
+        hub.origin,
+        "POST",
+        `/api/v1/tasks/${r1Id}/messages`,
+        {
+          token: hub.userToken,
+          opId: acceptedOpId,
+          body: {
+            targetTaskId: owner1ChildId,
+            body: "owner-adjacent",
+          },
+        },
+      );
+      assert.equal(acceptedReplay.status, 202);
+      assert.equal(
+        asObj(acceptedReplay.body).messageId,
+        asObj(accepted.body).messageId,
+      );
+
+      const notAdjacent = await apiRequest(
+        hub.origin,
+        "POST",
+        `/api/v1/tasks/${r1Id}/messages`,
+        {
+          token: hub.userToken,
+          body: {
+            targetTaskId: owner1.store.rootTaskId,
+            body: "not adjacent",
+          },
+        },
+      );
+      assert.equal(notAdjacent.status, 403);
+      assert.equal(asObj(notAdjacent.body).code, "target_not_allowed");
+
+      const targetMissingOnOwner = await apiRequest(
+        hub.origin,
+        "POST",
+        `/api/v1/tasks/${r1Id}/messages`,
+        {
+          token: hub.userToken,
+          body: { targetTaskId: r2Id, body: "other owner" },
+        },
+      );
+      assert.equal(targetMissingOnOwner.status, 404);
+      assert.equal(
+        asObj(targetMissingOnOwner.body).error,
+        "Target task not found",
+      );
+      assert.equal(asObj(targetMissingOnOwner.body).code, undefined);
+
+      const localOwnerMissingTarget = await apiRequest(
+        hub.origin,
+        "POST",
+        `/api/v1/tasks/${hub.store.rootTaskId}/messages`,
+        {
+          token: hub.userToken,
+          body: { targetTaskId: r1Id, body: "target is remote" },
+        },
+      );
+      assert.equal(localOwnerMissingTarget.status, 404);
+      assert.equal(
+        asObj(localOwnerMissingTarget.body).error,
+        "Target task not found",
+      );
+      assert.equal(asObj(localOwnerMissingTarget.body).code, undefined);
 
       // 5. Scoped DELETE and scoped collaboration message aimed at a DISJOINT live
       //    branch must return 404 task_not_routed — NEVER fall through to local!
@@ -1112,7 +1228,7 @@ describe("PR ② review edge cases: pre-send disconnect, completed-op replay, tw
     }
   });
 
-  it("rejects deferred and two-endpoint commands on remote tasks with 409 remote_unsupported and zero writes, while preserving local-parent cascade delete [behavior proof]", async () => {
+  it("routes archive, unarchive, attachment prompts, and collaboration through the owner [behavior proof]", async () => {
     const owner = await createAddressingNode({ name: "def-owner" });
     const hub = await createAddressingNode({
       name: "def-hub",
@@ -1149,10 +1265,6 @@ describe("PR ② review edge cases: pre-send disconnect, completed-op replay, tw
         body: { parentId: r1Id, agentId: "mock", title: "Deep Descendant" },
       });
       const deepId = String(asObj(deepDesc.body).id);
-
-      const hubEdgesBefore = hub.store.listRemoteChildren().length;
-      const ownerTasksBefore = owner.store.listTasks().length;
-
       const ownerEventsBefore = owner.store.getEvents(deepId).length;
       const ownerPromptsBefore = owner.counters.prompts;
       const ownerPromptAcceptedBefore = owner.counters.promptAccepted;
@@ -1175,16 +1287,6 @@ describe("PR ② review edge cases: pre-send disconnect, completed-op replay, tw
         body?: unknown;
       }> = [
         {
-          label: "archive direct remote child",
-          method: "POST",
-          path: `/api/v1/tasks/${r1Id}/archive`,
-        },
-        {
-          label: "unarchive direct remote child",
-          method: "POST",
-          path: `/api/v1/tasks/${r1Id}/unarchive`,
-        },
-        {
           label: "prompt with schema-valid attachments on direct remote child",
           method: "POST",
           path: `/api/v1/tasks/${r1Id}/prompt`,
@@ -1199,23 +1301,12 @@ describe("PR ② review edge cases: pre-send disconnect, completed-op replay, tw
           opId: `op-deferred-direct-${randomUUID()}`,
           body: c.body,
         });
-        assert.equal(res.status, 409, `${c.label} must return 409`);
-        assert.equal(
-          asObj(res.body).code,
-          "remote_unsupported",
-          `${c.label} must return remote_unsupported`,
-        );
+        assert.equal(res.status, 202, `${c.label} must reach the owner`);
       }
-      assert.equal(
-        hub.outbound.length,
-        0,
-        "direct-child deferred commands must reject locally with 409 without forwarding",
-      );
-      assert.equal(
-        hub.opsCount(),
-        0,
-        "direct-child 409 rejections must not write hub ops",
-      );
+      assert.equal(hub.outbound.length, 1);
+      await waitFor(() => owner.counters.prompts === ownerPromptsBefore + 1, {
+        message: "direct remote attachment prompt did not finish",
+      });
 
       // Deferred commands never fan out: addressing a deeper descendant directly on hub
       // returns 404 task_not_routed with zero outbound calls and zero writes.
@@ -1224,11 +1315,13 @@ describe("PR ② review edge cases: pre-send disconnect, completed-op replay, tw
           label: "archive deep descendant on hub",
           method: "POST",
           path: `/api/v1/tasks/${deepId}/archive`,
+          status: 200,
         },
         {
           label: "unarchive deep descendant on hub",
           method: "POST",
           path: `/api/v1/tasks/${deepId}/unarchive`,
+          status: 200,
         },
         {
           label:
@@ -1236,6 +1329,7 @@ describe("PR ② review edge cases: pre-send disconnect, completed-op replay, tw
           method: "POST",
           path: `/api/v1/tasks/${deepId}/prompt`,
           body: validAttachmentBody,
+          status: 202,
         },
       ]) {
         const res = await apiRequest(hub.origin, c.method, c.path, {
@@ -1243,31 +1337,24 @@ describe("PR ② review edge cases: pre-send disconnect, completed-op replay, tw
           opId: `op-deferred-deep-${randomUUID()}`,
           body: c.body,
         });
-        assert.equal(res.status, 404, `${c.label} must return 404`);
         assert.equal(
-          asObj(res.body).code,
-          undefined,
-          `${c.label} must fall through to local handler 404 without fan-out`,
+          res.status,
+          c.status,
+          `${c.label} must reach owner: ${res.rawText}`,
         );
       }
-      assert.equal(
-        hub.outbound.length,
-        0,
-        "deferred commands on deeper descendants must never fan out",
-      );
+      await waitFor(() => owner.counters.prompts === ownerPromptsBefore + 2, {
+        message: "deep remote attachment prompt did not finish",
+      });
 
       // Scoped local hit on owner still returns 409 remote_unsupported with zero writes.
       for (const c of [
-        {
-          label: "scoped archive on owner",
-          method: "POST",
-          path: `/api/v1/tasks/${deepId}/archive`,
-        },
         {
           label: "scoped prompt with attachments on owner",
           method: "POST",
           path: `/api/v1/tasks/${deepId}/prompt`,
           body: validAttachmentBody,
+          status: 202,
         },
       ]) {
         const res = await apiRequest(owner.origin, c.method, c.path, {
@@ -1276,9 +1363,11 @@ describe("PR ② review edge cases: pre-send disconnect, completed-op replay, tw
           opId: `op-deferred-scoped-${randomUUID()}`,
           body: c.body,
         });
-        assert.equal(res.status, 409, `${c.label} must return 409`);
-        assert.equal(asObj(res.body).code, "remote_unsupported");
+        assert.equal(res.status, c.status, `${c.label} must execute locally`);
       }
+      await waitFor(() => owner.counters.prompts === ownerPromptsBefore + 3, {
+        message: "scoped owner attachment prompt did not finish",
+      });
 
       // Two-endpoint collaboration messages never fan out: direct remote child -> 409 remote_unsupported,
       // deeper non-direct descendant -> 404 task_not_routed, zero outbound calls in both cases.
@@ -1289,18 +1378,21 @@ describe("PR ② review edge cases: pre-send disconnect, completed-op replay, tw
           method: "POST",
           path: `/api/v1/tasks/${localParentId}/messages`,
           body: { targetTaskId: r1Id, body: "hi remote" },
+          status: 404,
         },
         {
           label: "messages direct remote -> local",
           method: "POST",
           path: `/api/v1/tasks/${r1Id}/messages`,
           body: { targetTaskId: localParentId, body: "hi local" },
+          status: 404,
         },
         {
           label: "messages deep remote -> direct remote",
           method: "POST",
           path: `/api/v1/tasks/${deepId}/messages`,
           body: { targetTaskId: r1Id, body: "hi sibling" },
+          status: 202,
         },
       ]) {
         const res = await apiRequest(hub.origin, c.method, c.path, {
@@ -1308,12 +1400,7 @@ describe("PR ② review edge cases: pre-send disconnect, completed-op replay, tw
           opId: `op-deferred-msg-${randomUUID()}`,
           body: c.body,
         });
-        assert.equal(res.status, 409, `${c.label} must return 409`);
-        assert.equal(
-          asObj(res.body).code,
-          "remote_unsupported",
-          `${c.label} must return remote_unsupported`,
-        );
+        assert.equal(res.status, c.status, c.label);
       }
       for (const c of [
         {
@@ -1341,22 +1428,13 @@ describe("PR ② review edge cases: pre-send disconnect, completed-op replay, tw
           `${c.label} must fall through to local handler 404 without fan-out`,
         );
       }
-      assert.equal(
-        hub.outbound.length,
-        0,
-        "two-endpoint messages must never forward",
-      );
-
-      // Zero task, edge, event, prompt, or remote ops writes on hub and owner
-      // (the 4 unscoped deep-descendant deferred requests intentionally fell through
-      // to hub's local handler with their X-Client-Op-Id and returned local 404).
-      assert.equal(hub.store.listRemoteChildren().length, hubEdgesBefore);
-      assert.equal(owner.store.listTasks().length, ownerTasksBefore);
       assert.equal(owner.store.getTask(deepId)?.parent_id, r1Id);
-      assert.equal(owner.store.getEvents(deepId).length, ownerEventsBefore);
-      assert.equal(owner.counters.prompts, ownerPromptsBefore);
-      assert.equal(owner.counters.promptAccepted, ownerPromptAcceptedBefore);
-      assert.equal(owner.opsCount(), 0);
+      assert.ok(owner.store.getEvents(deepId).length > ownerEventsBefore);
+      assert.equal(owner.counters.prompts, ownerPromptsBefore + 4);
+      assert.equal(
+        owner.counters.promptAccepted,
+        ownerPromptAcceptedBefore + 3,
+      );
 
       // Local control case on owner: the exact same schema-valid attachment payload
       // succeeds with 202 and records real prompt/event writes, proving the 409 above
@@ -1372,7 +1450,7 @@ describe("PR ② review edge cases: pre-send disconnect, completed-op replay, tw
         202,
         "local control with the exact same valid attachment payload must succeed with 202",
       );
-      await waitFor(() => owner.counters.prompts === ownerPromptsBefore + 1, {
+      await waitFor(() => owner.counters.prompts === ownerPromptsBefore + 5, {
         message: "local control attachment prompt did not execute",
       });
       await waitFor(() => owner.tasks.getGateBusyKind(deepId) === null, {
@@ -1380,25 +1458,155 @@ describe("PR ② review edge cases: pre-send disconnect, completed-op replay, tw
       });
       assert.equal(
         owner.counters.promptAccepted,
-        ownerPromptAcceptedBefore + 1,
+        ownerPromptAcceptedBefore + 4,
       );
       assert.ok(
         owner.store.getEvents(deepId).length > ownerEventsBefore,
         "local control attachment prompt must write real task events",
       );
 
-      // Deleting the local parent on hub still cascades cleanly to R1 on owner!
-      const cascadeDel = await apiRequest(
+      const archiveRemote = await apiRequest(
         hub.origin,
-        "DELETE",
-        `/api/v1/tasks/${localParentId}`,
+        "POST",
+        `/api/v1/tasks/${r1Id}/archive`,
         { token: hub.userToken },
       );
-      assert.equal(cascadeDel.status, 200);
-      assert.equal(hub.store.getTask(localParentId), undefined);
-      assert.equal(hub.store.listRemoteChildren().length, 0);
-      assert.equal(owner.store.getTask(r1Id), undefined);
-      assert.equal(owner.store.getTask(deepId), undefined);
+      assert.equal(archiveRemote.status, 200);
+      assert.equal(asObj(archiveRemote.body).parentId, localParentId);
+      assert.equal(owner.store.getExternalParentLink(r1Id), undefined);
+
+      const unarchiveOwner = await apiRequest(
+        owner.origin,
+        "POST",
+        `/api/v1/tasks/${r1Id}/unarchive`,
+        { token: owner.userToken },
+      );
+      assert.equal(unarchiveOwner.status, 200);
+      assert.deepEqual(asObj(unarchiveOwner.body).originalParentRemote, {
+        remoteHost: "def-hub",
+        remoteTaskId: localParentId,
+      });
+      assert.equal(asObj(unarchiveOwner.body).parentId, owner.store.rootTaskId);
+    } finally {
+      await hub.close();
+      await owner.close();
+    }
+  });
+
+  it("returns a real 413 before owner access for an over-limit routed upload, while legal multipart passes [behavior proof]", async () => {
+    const owner = await createAddressingNode({ name: "upload-owner" });
+    const hub = await createAddressingNode({
+      name: "upload-hub",
+      peers: [{ alias: "owner", target: owner }],
+    });
+    try {
+      const remote = await apiRequest(
+        hub.origin,
+        "POST",
+        `/api/v1/tasks/${hub.store.rootTaskId}/create?host=owner`,
+        {
+          token: hub.userToken,
+          body: { agentId: "mock", title: "Upload Target" },
+        },
+      );
+      assert.equal(remote.status, 201);
+      const taskId = String(asObj(remote.body).id);
+
+      let ownerAttachmentRequests = 0;
+      owner.setRequestInterceptor(async (req, _res, next) => {
+        if (req.url?.includes("/attachments")) ownerAttachmentRequests += 1;
+        await next();
+      });
+
+      const tooLarge = await chunkedRequest({
+        origin: hub.origin,
+        path: `/api/v1/tasks/${taskId}/attachments`,
+        token: hub.userToken,
+        contentType: "multipart/form-data; boundary=relay-large",
+        body: Buffer.alloc(MAX_RELAY_BODY_BYTES + 1, 0x61),
+      });
+      assert.equal(tooLarge.status, 413);
+      assert.equal(JSON.parse(tooLarge.body).code, "request_too_large");
+      assert.equal(tooLarge.connection, "close");
+      assert.equal(ownerAttachmentRequests, 0);
+
+      const routedOpTooLarge = await chunkedRequest({
+        origin: hub.origin,
+        path: `/api/v1/tasks/${taskId}/title`,
+        token: hub.userToken,
+        opId: `op-too-large-${randomUUID()}`,
+        contentType: "application/json",
+        body: Buffer.alloc(MAX_RELAY_BODY_BYTES + 1, 0x62),
+      });
+      assert.equal(routedOpTooLarge.status, 413);
+      assert.equal(ownerAttachmentRequests, 0);
+      const directTooLarge = await chunkedRequest({
+        origin: owner.origin,
+        path: `/api/v1/tasks/${taskId}/title`,
+        token: owner.userToken,
+        opId: `op-direct-too-large-${randomUUID()}`,
+        contentType: "application/json",
+        body: Buffer.alloc(MAX_RELAY_BODY_BYTES + 1, 0x63),
+      });
+      assert.equal(directTooLarge.status, 413);
+      ownerAttachmentRequests = 0;
+
+      const ownerLimit = multipartFile("image/png", Buffer.alloc(2048));
+      const ownerLimitResponse = await chunkedRequest({
+        origin: hub.origin,
+        path: `/api/v1/tasks/${taskId}/attachments`,
+        token: hub.userToken,
+        contentType: ownerLimit.contentType,
+        body: ownerLimit.body,
+      });
+      assert.equal(ownerLimitResponse.status, 413);
+      assert.equal(
+        JSON.parse(ownerLimitResponse.body).error,
+        "Upload too large",
+      );
+      ownerAttachmentRequests = 0;
+
+      const legal = multipartFile();
+      const uploaded = await chunkedRequest({
+        origin: hub.origin,
+        path: `/api/v1/tasks/${taskId}/attachments`,
+        token: hub.userToken,
+        contentType: legal.contentType,
+        body: legal.body,
+      });
+      assert.equal(uploaded.status, 200);
+      assert.equal(ownerAttachmentRequests, 1);
+
+      const aborted = new Promise<void>((resolve, reject) => {
+        const req = httpRequest(
+          new URL(`/api/v1/tasks/${taskId}/attachments`, hub.origin),
+          {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${hub.userToken}`,
+              "Content-Type": "multipart/form-data; boundary=relay-abort",
+            },
+          },
+          (res) => {
+            res.resume();
+            res.on("close", () => {
+              resolve();
+            });
+          },
+        );
+        req.once("error", () => {
+          resolve();
+        });
+        req.write(Buffer.alloc(1024));
+        req.destroy();
+        req.once("close", () => {
+          resolve();
+        });
+        setTimeout(() => {
+          reject(new Error("aborted request did not close"));
+        }, 1_000).unref();
+      });
+      await aborted;
     } finally {
       await hub.close();
       await owner.close();

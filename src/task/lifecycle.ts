@@ -839,9 +839,15 @@ export class TaskLifecycleController {
    * and the task stays attached.
    */
   archiveTask(taskId: string): ArchiveTaskResult | undefined {
-    const result = this.deps.store.archiveTask(taskId);
-    if (result?.status === "archived" && result.parentId !== null)
-      this.deps.obligations.dropEdge(result.parentId, taskId);
+    const externalParent = this.deps.store.getExternalParentLink(taskId);
+    const result = this.deps.store.archiveTask(taskId, this.deleteStoreOptions);
+    if (result?.status === "archived" && result.parentId !== null) {
+      if (externalParent) {
+        this.closeExternalAccountIfOpen(taskId, externalParent.remote_task_id);
+      } else {
+        this.deps.obligations.dropEdge(result.parentId, taskId);
+      }
+    }
     return result;
   }
 

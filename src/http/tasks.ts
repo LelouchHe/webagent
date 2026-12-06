@@ -9,6 +9,7 @@ import {
 } from "../contracts/index.ts";
 import { HTTP_STATUS } from "../http-status.ts";
 import { handleCollaborationMessageRoute } from "./collaboration-messages-route.ts";
+import { handleTaskAgentReload } from "./reload.ts";
 import {
   COLLABORATION_MESSAGE_ROUTE_RE,
   getValidatedClientOpId,
@@ -323,6 +324,9 @@ async function handleUnarchive(
         taskId: result.taskId,
         parentId: result.parentId,
         parentPath: result.parentPath,
+        ...(result.originalParentRemote
+          ? { originalParentRemote: result.originalParentRemote }
+          : {}),
       });
       return;
   }
@@ -581,6 +585,12 @@ function handleTaskSubroutes(ctx: RouteContext): RouteDispatchResult {
       readBody,
       json,
     });
+  }
+
+  // POST /api/v1/tasks/:id/reload
+  const reloadMatch = url.match(/^\/api\/v1\/tasks\/([^/]+)\/reload\/?$/);
+  if (reloadMatch && req.method === "POST") {
+    return handleTaskAgentReload(ctx, reloadMatch[1]);
   }
 
   // POST /api/v1/tasks/:sourceTaskId/messages

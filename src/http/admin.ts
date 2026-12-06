@@ -9,13 +9,13 @@ import {
   PushRegisterClientRequestSchema,
   PushSubscribeRequestSchema,
   PushUnsubscribeRequestSchema,
-  ReloadAgentRequestSchema,
   VisibilityRequestSchema,
 } from "../contracts/index.ts";
 import { HTTP_STATUS } from "../http-status.ts";
 import { isoFromMillis, isoFromMillisOrNull } from "../shared/time.ts";
 import { errorMessage } from "../types.ts";
 import { AGENT_PROBE_PATH_RE, TOKEN_DELETE_ROUTE_RE } from "./ops-adapter.ts";
+import { writeAgentReloadResult } from "./reload.ts";
 import {
   json,
   principalByRequest,
@@ -210,61 +210,10 @@ async function handleAgentProbe(
 }
 
 async function handleAgentsReload(ctx: RouteContext): Promise<void> {
-  const { req, res, deps, readBody } = ctx;
-  const result = await deps.system.reloadAgent(async () => {
-    let raw: string;
-    try {
-      raw = await readBody(req);
-    } catch {
-      return { kind: "invalid_json" };
-    }
-    if (!raw) return { kind: "ok" };
-    let rawParsed: unknown;
-    try {
-      rawParsed = JSON.parse(raw) as unknown;
-    } catch {
-      return { kind: "invalid_json" };
-    }
-    const validated = ReloadAgentRequestSchema.safeParse(rawParsed);
-    if (!validated.success) {
-      return { kind: "invalid_input", message: "Invalid taskId" };
-    }
-    return { kind: "ok", taskId: validated.data.taskId };
-  });
-  switch (result.kind) {
-    case "ok":
-      json(res, HTTP_STATUS.OK, { ok: true });
-      return;
-    case "manager_unavailable":
-      json(res, HTTP_STATUS.SERVICE_UNAVAILABLE, {
-        error: "Task manager not available",
-      });
-      return;
-    case "invalid_input":
-      json(res, HTTP_STATUS.BAD_REQUEST, { error: result.message });
-      return;
-    case "no_binding":
-      json(res, HTTP_STATUS.CONFLICT, {
-        error: "Task has no agent to reload",
-      });
-      return;
-    case "not_found":
-      json(res, HTTP_STATUS.NOT_FOUND, { error: result.message });
-      return;
-    case "agent_not_ready":
-      json(res, HTTP_STATUS.SERVICE_UNAVAILABLE, {
-        error: "Agent not ready yet",
-      });
-      return;
-    case "already_reloading":
-      json(res, HTTP_STATUS.CONFLICT, { error: result.message });
-      return;
-    case "failed":
-      json(res, HTTP_STATUS.INTERNAL_SERVER_ERROR, {
-        error: result.message,
-      });
-      return;
-  }
+  const result = await ctx.deps.system.reloadAgent(async () => ({
+    kind: "ok",
+  }));
+  writeAgentReloadResult(ctx.res, result);
 }
 
 function handleAdminBasicRoutes(ctx: RouteContext): boolean {

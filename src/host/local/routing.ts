@@ -7,7 +7,11 @@ export type LocalRouteTarget =
   | { readonly kind: "edges"; readonly edges: readonly TaskRoutingEdge[] };
 
 export interface LocalTaskRoutingPort {
-  resolveTarget(taskId: string, scope: TaskRoutingScope): LocalRouteTarget;
+  resolveTarget(
+    taskId: string,
+    scope: TaskRoutingScope,
+    options?: { allowArchivedTarget?: boolean },
+  ): LocalRouteTarget;
   hasCandidateEdges(scope: TaskRoutingScope): boolean;
 }
 
@@ -34,12 +38,16 @@ export function isTaskInLiveSubtree(
 }
 
 export function createLocalTaskRouting(deps: {
-  store: Pick<Store, "getTask" | "listRemoteChildren">;
+  store: Pick<Store, "getTask" | "getLatestArchiveFact" | "listRemoteChildren">;
 }): LocalTaskRoutingPort {
   const { store } = deps;
 
   return {
-    resolveTarget(taskId: string, scope: TaskRoutingScope): LocalRouteTarget {
+    resolveTarget(
+      taskId: string,
+      scope: TaskRoutingScope,
+      options?: { allowArchivedTarget?: boolean },
+    ): LocalRouteTarget {
       // Narrow scope first: an absent or tombstoned scope root yields an empty
       // scope and an immediate miss before inspecting local hits or edges.
       if (scope.kind === "subtree") {
@@ -51,18 +59,31 @@ export function createLocalTaskRouting(deps: {
         }
       }
 
-      const inScope = (localTaskId: string): boolean =>
+      const inLiveScope = (localTaskId: string): boolean =>
         scope.kind === "all"
           ? store.getTask(localTaskId) !== undefined
           : isTaskInLiveSubtree(store, localTaskId, scope.rootTaskId);
+      const isRestorableInScope = (localTaskId: string): boolean => {
+        if (scope.kind !== "subtree" || options?.allowArchivedTarget !== true) {
+          return false;
+        }
+        const task = store.getTask(localTaskId);
+        if (task?.parent_id !== null) return false;
+        const originalParentId =
+          store.getLatestArchiveFact(localTaskId)?.originalParentId ?? null;
+        return (
+          originalParentId !== null &&
+          isTaskInLiveSubtree(store, originalParentId, scope.rootTaskId)
+        );
+      };
 
-      if (inScope(taskId)) {
+      if (inLiveScope(taskId) || isRestorableInScope(taskId)) {
         return { kind: "local" };
       }
 
       const edges: TaskRoutingEdge[] = [];
       for (const link of store.listRemoteChildren()) {
-        if (!inScope(link.local_task_id)) continue;
+        if (!inLiveScope(link.local_task_id)) continue;
         edges.push({
           host: link.remote_host,
           remoteTaskId: link.remote_task_id,

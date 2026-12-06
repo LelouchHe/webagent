@@ -1107,11 +1107,17 @@ describe("Prompt REST API", () => {
         ["PUT", `/api/v1/tasks/${taskId}/config/model`],
         ["POST", `/api/v1/tasks/${taskId}/clear`],
         ["POST", `/api/v1/tasks/${taskId}/compact`],
-        ["POST", "/api/v1/agents/reload"],
       ] as const) {
         const res = await makeRequest(port, method, path, "null");
         assert.equal(res.status, 400, `${method} ${path} with "null"`);
       }
+      const instanceReload = await makeRequest(
+        port,
+        "POST",
+        "/api/v1/agents/reload",
+        "null",
+      );
+      assert.equal(instanceReload.status, 200);
 
       // Permission response: 503 when unbound before body read; 400 when bound with JSON "null"
       tasks.pendingPermissions.set("req-unbound-test", {

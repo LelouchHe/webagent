@@ -781,4 +781,41 @@ export class TasksStore {
       .prepare(`UPDATE tasks SET ${column} = ? WHERE id = ?`)
       .run(storedValue, id);
   }
+
+  getLatestArchiveFact(id: string): {
+    originalParentId: string;
+    originalParentRemoteHost: string | null;
+  } | null {
+    const rows = this.db
+      .prepare(
+        `SELECT data FROM events
+         WHERE task_id = ? AND type = 'system_message'
+         ORDER BY seq DESC`,
+      )
+      .all(id) as Array<{ data: string }>;
+    for (const row of rows) {
+      try {
+        const data = JSON.parse(row.data) as {
+          kind?: unknown;
+          originalParentId?: unknown;
+          originalParentRemoteHost?: unknown;
+        };
+        if (
+          data.kind === "task_archive" &&
+          typeof data.originalParentId === "string"
+        ) {
+          return {
+            originalParentId: data.originalParentId,
+            originalParentRemoteHost:
+              typeof data.originalParentRemoteHost === "string"
+                ? data.originalParentRemoteHost
+                : null,
+          };
+        }
+      } catch {
+        // Ignore malformed rows.
+      }
+    }
+    return null;
+  }
 }

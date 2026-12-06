@@ -192,6 +192,50 @@ describe("task archive", () => {
     assert.equal(store.getTask("area")?.parent_id, null);
   });
 
+  it("atomically cuts an external parent and emits one account failure [behavior proof]", () => {
+    const parentId = "hub-parent";
+    store.createExternalParentTask({
+      id: "external-child",
+      cwd: dir,
+      source: "agent",
+      agentId: "agent-a",
+      agentSessionId: "external-session",
+      externalParentId: parentId,
+      remoteHost: "hub",
+      title: "External",
+      creationAnchor: { kind: "task_created", title: "Task created", body: "" },
+    });
+    const deliveryId = "incoming-parent-message";
+    store.applyLinkPushOperation({
+      remoteRole: "parent",
+      remoteHost: "hub",
+      envelope: {
+        id: deliveryId,
+        category: "message",
+        data: {
+          sourceTaskId: parentId,
+          targetTaskId: "external-child",
+          sourceLabel: "Parent",
+          body: "do work",
+        },
+      },
+    });
+    const result = store.archiveTask("external-child", {
+      hasOpenExternalAccount: () => true,
+    });
+    assert.equal(result?.status, "archived");
+    assert.equal(store.getExternalParentLink("external-child"), undefined);
+    assert.equal(
+      store.getCollaborationDelivery(deliveryId)?.failure_reason,
+      "link_mismatch",
+    );
+    const rows = store.listOutbox("parent", "hub", 0);
+    const relations = rows.filter((row) => row.category === "relation");
+    assert.equal(relations.length, 1);
+    assert.equal(JSON.parse(relations[0].data_json).accountOpen, false);
+    assert.equal(rows.filter((row) => row.category === "receipt").length, 1);
+  });
+
   it("cuts queued work across the subtree boundary, both directions", () => {
     // Sibling trees: area (being archived, with child work) and other.
     store.createTask(

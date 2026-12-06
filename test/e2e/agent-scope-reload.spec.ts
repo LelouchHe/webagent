@@ -162,9 +162,9 @@ test("reloading one agent leaves a client watching another agent's task alone", 
 
     // Reload the agent B is *not* bound to. The POST answers once the reload
     // finished, so it doubles as the completion barrier for this phase.
-    const reloadA = await page.request.post(`${origin}/api/v1/agents/reload`, {
-      data: { taskId: taskA },
-    });
+    const reloadA = await page.request.post(
+      `${origin}/api/v1/tasks/${taskA}/reload`,
+    );
     expect(reloadA.ok()).toBeTruthy();
 
     // Watching B: still connected, idle, no reload transcript, history intact
@@ -194,9 +194,9 @@ test("reloading one agent leaves a client watching another agent's task alone", 
     // starts after the prompt settled, so it can only see the reload's busy
     // flash — shorter than a poll interval, hence the observer.
     await watchBusyButton(page);
-    const reloadB = await page.request.post(`${origin}/api/v1/agents/reload`, {
-      data: { taskId: taskB },
-    });
+    const reloadB = await page.request.post(
+      `${origin}/api/v1/tasks/${taskB}/reload`,
+    );
     expect(reloadB.ok()).toBeTruthy();
     await expect(page.locator("#messages")).toContainText(RELOADING_LINE);
     await expect(page.locator("#messages")).toContainText(RELOADED_LINE);

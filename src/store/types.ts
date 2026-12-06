@@ -87,6 +87,7 @@ export type UnarchiveTaskResult =
       parentId: string;
       parentPath: string;
       message: { kind: "task_unarchive"; title: string; body: string };
+      originalParentRemote?: DeletedExternalParent;
     }
   | { status: "not_found" }
   | { status: "not_archived" }

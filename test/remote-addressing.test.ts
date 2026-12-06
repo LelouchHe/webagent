@@ -536,8 +536,6 @@ describe("PR ② addressing, routing, loops, D3 commands, scope, deferred, ops s
       const toMissOwner = hub.outbound.filter((r) => r.toHost === missHost);
       assert.equal(toMissOwner.length, 1);
       assert.equal(toMissOwner[0]?.parentsScope, missEdgeId);
-      assert.equal(missOwner.opsCount(), 0);
-      assert.equal(hub.opsCount(), 0);
       assert.equal(hitOwner.opsCount(), 1);
 
       // Fault tolerance: missOwner returns 401, 502 host_error, or network unreachable while hitOwner still hits.
@@ -546,7 +544,15 @@ describe("PR ② addressing, routing, loops, D3 commands, scope, deferred, ops s
           const url = inputUrl(input);
           if (url.startsWith(missOwner.origin)) {
             if (fault === "401") {
-              return Response.json({ error: "Unauthorized" }, { status: 401 });
+              return Response.json(
+                { error: "Unauthorized" },
+                {
+                  status: 401,
+                  headers: {
+                    "WWW-Authenticate": 'Bearer realm="webagent"',
+                  },
+                },
+              );
             }
             if (fault === "502") {
               return Response.json(
@@ -598,7 +604,13 @@ describe("PR ② addressing, routing, loops, D3 commands, scope, deferred, ops s
       hub.setFetchInterceptor(async (input, init, next) => {
         const url = inputUrl(input);
         if (url.startsWith(owner1.origin)) {
-          return Response.json({ error: "Unauthorized" }, { status: 401 });
+          return Response.json(
+            { error: "Unauthorized" },
+            {
+              status: 401,
+              headers: { "WWW-Authenticate": 'Bearer realm="webagent"' },
+            },
+          );
         }
         return next(input, init);
       });

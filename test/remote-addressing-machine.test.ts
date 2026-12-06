@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
-import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, truncateSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "node:test";
+import { MAX_RELAY_BODY_BYTES } from "../src/shared/sync/index.ts";
 import {
   apiRequest,
   createAddressingNode,
@@ -91,6 +92,10 @@ describe("two-stage machine addressing (?at=&host=)", () => {
       mkdirSync(join(r2Dir, "sub-r2"), { recursive: true });
       mkdirSync(join(r2Dir, ".secret-r2"), { recursive: true });
       writeFileSync(join(r1Dir, "note.txt"), "hello r1");
+      writeFileSync(join(r2Dir, "owner-note.txt"), "signed owner bytes");
+      const largePath = join(r2Dir, "owner-large.bin");
+      writeFileSync(largePath, "");
+      truncateSync(largePath, MAX_RELAY_BODY_BYTES + 1);
 
       hub.store.touchRecentPath(hubDir);
       // Touch two distinct recents on R1 so `limit=1` genuinely truncates 2 -> 1
@@ -261,6 +266,54 @@ describe("two-stage machine addressing (?at=&host=)", () => {
         (asObj(r2Agents.body).agents as Array<{ id: string }>).map((a) => a.id),
         ["r2-agent"],
       );
+
+      const r2Info = await fetchJsonWithHeaders(
+        hub.origin,
+        `/api/v1/files/info?path=${encodeURIComponent(join(r2Dir, "owner-note.txt"))}&at=${encodeURIComponent(r2TaskId)}`,
+        hub.userToken,
+      );
+      assert.equal(r2Info.status, 200);
+      const signedPath = String(asObj(r2Info.body).contentUrl);
+      assert.match(signedPath, /^\/api\/v1\/files\/content\?/);
+      const addressedContentUrl = `${signedPath}&at=${encodeURIComponent(r2TaskId)}`;
+      const signedContent = await fetch(`${hub.origin}${addressedContentUrl}`);
+      assert.equal(signedContent.status, 200);
+      assert.equal(await signedContent.text(), "signed owner bytes");
+      assert.equal(signedContent.headers.get("cache-control"), "no-store");
+      assert.equal(
+        signedContent.headers.get("x-content-type-options"),
+        "nosniff",
+      );
+      assert.equal(
+        signedContent.headers.get("content-security-policy"),
+        "default-src 'none'",
+      );
+      assert.match(
+        signedContent.headers.get("content-disposition") ?? "",
+        /^inline; filename="owner-note\.txt"/,
+      );
+
+      const invalidContent = await fetch(
+        `${hub.origin}${addressedContentUrl.replace(/sig=[^&]+/, "sig=invalid")}`,
+      );
+      const invalidText = await invalidContent.text();
+      assert.equal(invalidContent.status, 401);
+      assert.equal(JSON.parse(invalidText).error, "Unauthorized");
+      assert.equal(invalidText.includes("signed owner bytes"), false);
+
+      const largeInfo = await fetchJsonWithHeaders(
+        hub.origin,
+        `/api/v1/files/info?path=${encodeURIComponent(join(r2Dir, "owner-large.bin"))}&at=${encodeURIComponent(r2TaskId)}`,
+        hub.userToken,
+      );
+      assert.equal(largeInfo.status, 200);
+      const largeResponse = await fetch(
+        `${hub.origin}${String(asObj(largeInfo.body).contentUrl)}&at=${encodeURIComponent(r2TaskId)}`,
+      );
+      const largeText = await largeResponse.text();
+      assert.equal(largeResponse.status, 502);
+      assert.equal(JSON.parse(largeText).code, "response_too_large");
+      assert.equal(largeResponse.headers.get("content-disposition") ?? "", "");
 
       // 5. host-only (no at): stage 2 directly on entry hub
       hub.outbound.length = 0;
@@ -435,7 +488,8 @@ describe("two-stage machine addressing (?at=&host=)", () => {
       assert.equal(timedOut.status, 504);
       assert.equal(asObj(timedOut.body).code, "host_error");
 
-      // 8. Upstream 401 -> 502 upstream_unauthorized
+      // 8. Resource-signature 401 is terminal; a Bearer challenge still maps
+      // to the peer credential failure.
       r1.setRequestInterceptor(async (_req, res) => {
         res.writeHead(401, { "Content-Type": "application/json" });
         res.end(JSON.stringify({ error: "Unauthorized" }));
@@ -447,8 +501,25 @@ describe("two-stage machine addressing (?at=&host=)", () => {
         { token: hub.userToken },
       );
       r1.setRequestInterceptor(undefined);
-      assert.equal(unauthUpstream.status, 502);
-      assert.equal(asObj(unauthUpstream.body).code, "upstream_unauthorized");
+      assert.equal(unauthUpstream.status, 401);
+      assert.equal(asObj(unauthUpstream.body).code, undefined);
+
+      r1.setRequestInterceptor(async (_req, res) => {
+        res.writeHead(401, {
+          "Content-Type": "application/json",
+          "WWW-Authenticate": 'Bearer realm="webagent"',
+        });
+        res.end(JSON.stringify({ error: "Unauthorized" }));
+      });
+      const bearerUpstream = await apiRequest(
+        hub.origin,
+        "GET",
+        `/api/v1/agents?host=peer-r1`,
+        { token: hub.userToken },
+      );
+      r1.setRequestInterceptor(undefined);
+      assert.equal(bearerUpstream.status, 502);
+      assert.equal(asObj(bearerUpstream.body).code, "upstream_unauthorized");
     } finally {
       await Promise.all([hub.close(), r1.close()]);
     }
