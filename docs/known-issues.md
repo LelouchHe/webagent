@@ -167,11 +167,10 @@ time. An entry without a "closing condition" is a wish, not an issue.
   terminal frame reaching the viewer (delete, archive, or `child_left`
   ordering), the page falls into the same state as an equivalent local task
   today. *Closing:* follow local lifecycle UX improvements if needed.
-- **Relayed attachment URLs are owner-signed and push suppression is local.**
-  Attachment URLs inside raw relayed frames are signed by the owner and do not
-  open on the hub, and Web Push suppression is not coordinated cross-host.
-  *Closing:* cross-host attachment proxying and push coordination are deferred
-  to contract-12.
+- **Web Push suppression is local to the receiving instance.** A remote event
+  is relayed independently of the user's other visible clients, so push
+  suppression is not coordinated cross-host. *Closing:* define one
+  cross-instance visibility contract if remote Web Push is enabled.
 - **A frame emitted before the hub records a new child edge has no live route.**
   The owner can commit and emit the frame before the create response lets the
   hub persist its direct-child relation. A reopened task uses the normal
@@ -345,6 +344,13 @@ time. An entry without a "closing condition" is a wish, not an issue.
   the original `200`; the browser confirms the task is gone via `GET /tasks/:id`
   (`404`) and leaves the page to its recorded logical parent. *Closing:*
   accepted boundary (no scoped-ops widening or hub tombstone).
+- **A hub cannot restore an archived descendant after its local original-parent
+  fact is gone.** If a mounted subtree's grandchild is archived and then its
+  local original parent is deleted, a request through the hub cannot prove the
+  detached edge belonged to a still-routable branch. Direct owner restore keeps
+  the ordinary local missing-parent fallback. *Closing:* add a durable,
+  caller-visible archive origin fact only if real use needs hub recovery across
+  that deletion window.
 - **Stage-2 gateway failure classified as a stage-1 candidate failure.** On
   two-stage machine-addressed reads (`?at=T&host=X`), `src/host/addressing.ts`
   treats `502`/`504` responses carrying `host_error` or `upstream_unauthorized`

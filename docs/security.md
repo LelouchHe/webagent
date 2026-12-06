@@ -207,15 +207,20 @@ and therefore cannot mint arbitrary file URLs.
 A stolen signed URL is usable only for its single bound path and at most one
 hour (or until the next server restart).
 
-Cross-host byte routes keep the owner as the signing authority. A caller adds
-`at=<taskId>` (and optional `host=<neighbor>`) only as routing metadata; every
-forwarder preserves the original path, `sig`, and `exp`, and the owner validates
-the original capability without re-signing. Each hop queries only its own
-direct candidate edges, and anonymous signed-content routing has no global
-hop/count cache. Consequently, a miss may reveal that a task edge or neighbor
-was checked, configured, reachable, or timed out. A valid signature still
-returns only the bound owner's bytes; an invalid or expired signature returns a
-`401` JSON body without any protected file bytes.
+Cross-host byte routes keep the owner as the signing authority. Attachment
+content paths already carry `/tasks/<id>/attachments/<file>` in the signed URL,
+so Task ID routing needs no extra address. File-viewer content instead adds
+machine addressing to the same signed URL: `at=<taskId>` locates the Task's
+owner, `host=<neighbor>` forwards once from the entry instance, and
+`at=<taskId>&host=<neighbor>` performs both stages. Every forwarder preserves
+the original path, `sig`, and `exp`, and the owner validates the original
+capability without re-signing. Each hop queries only its own direct candidate
+edges, and anonymous signed-content routing has no global hop/count cache.
+Consequently, a miss may reveal that a task edge or neighbor was checked,
+configured, reachable, or timed out. A valid signature still returns only the
+bound owner's bytes. A `401` is produced only after the request reached the
+attachment/file resource handler and failed `sig`/`exp` verification; it
+contains JSON and no protected bytes.
 
 The relay distinguishes resource capability failures from peer authentication:
 a `401` carrying a Bearer `WWW-Authenticate` challenge remains a peer

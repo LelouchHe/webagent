@@ -1504,17 +1504,19 @@ Two rules follow from it:
 | E9 | R1's `task_list` has no entry for its external parent P, and reading P is refused; R1 may still `task_send` to P. | Approved |
 | E10 | Remote create requires an explicit agent. | Approved |
 | E11 | Task-id addressing reaches only tasks in this instance's downward direct-child subtrees; unrelated tasks on an owner return `404 task_not_routed`. | Approved |
-| E12 | A task archived across an external parent edge is restored to its owner's Root; the original remote parent is not reattached. | Approved |
+| E12 | Removed. | Removed |
 | E13 | Opening Inbox while viewing a remote task consumes on the hub with hub-local defaults; inheriting configuration from the remote source is deferred. | Approved |
 | E14 | Remote tasks do not emit Web Push notifications yet. | Approved |
 | E15 | R1 may share a title with a hub sibling task; callers disambiguate by task id. | Approved |
 | E16 | Resetting or replacing an owner's SQLite database is not covered by history recovery. | Approved |
 | E17 | Unknown task ids fan out sequentially across all in-scope direct child edges before returning `404 task_not_routed` (no routing cache or learning). | Approved |
-| E18 | A child-to-parent message already in the owner's outbox at archive time can arrive before the hub applies `child_left`. | Approved |
-| E19 | Routed request and response bodies are buffered only up to 64 MiB. A larger relay upload returns `413 request_too_large`; a larger file download succeeds only directly on its owner and returns `502 response_too_large` through a hub. | Approved |
-| E20 | Cross-instance user `@` delivery is deferred. The request is still routed by the source Task, and the owner returns its local adjacency or missing-target result. | Deferred |
-| E21 | Cross-instance share behavior is deferred. | Deferred |
-| E22 | A forwarded write's idempotency scope on the owner is the authenticated peer plus `opId`, so distinct callers behind one hub can collide on the same `opId`; direct local calls retain their direct caller scope. | Approved |
+| E18 | Removed. | Removed |
+| E19 | A task archived across an external parent edge is restored to its owner's Root; the original remote parent is not reattached. Archive and unarchive use the same external-parent detachment logic. | Approved |
+| E20 | A child-to-parent message already in the owner's outbox at archive or unarchive time can arrive before the hub applies `child_left`. | Approved |
+| E21 | Routed request and response bodies are buffered only up to 64 MiB. A larger relay upload returns `413 request_too_large`; a larger file download succeeds only directly on its owner and returns `502 response_too_large` through a hub. | Approved |
+| E22 | Cross-instance user `@` delivery is deferred. The request is still routed by the source Task, and the owner returns its local adjacency or missing-target result. | Deferred |
+| E23 | Cross-instance share behavior is deferred. | Deferred |
+| E24 | A forwarded write's idempotency scope on the owner is the authenticated peer plus `opId`, so distinct callers behind one hub can collide on the same `opId`; direct local calls retain their direct caller scope. | Approved |
 
 ## Current status
 

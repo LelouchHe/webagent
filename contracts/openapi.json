@@ -106,7 +106,7 @@
         }
       },
       "BadGateway": {
-        "description": "Upstream host unreachable, rejected credentials, or returned a response too large for the relay",
+        "description": "Upstream host unreachable, rejected credentials, or a terminal response_too_large from a file relay",
         "content": {
           "application/json": {
             "schema": {
@@ -448,11 +448,24 @@
               }
             }
           },
+          "400": {
+            "description": "Invalid Task ID encoding or X-Client-Op-Id"
+          },
           "404": {
             "$ref": "#/components/responses/TaskNotRouted"
           },
           "409": {
             "description": "Task has no binding or its agent is already reloading"
+          },
+          "413": {
+            "description": "Routed reload request body exceeded the fixed relay limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas/common.json#/$defs/ErrorResponse"
+                }
+              }
+            }
           },
           "503": {
             "description": "Task manager or the bound agent is unavailable",

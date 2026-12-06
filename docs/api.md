@@ -163,7 +163,10 @@ Machine-level read endpoints (`GET /api/v1/agents`, `GET /api/v1/hosts`, `GET /a
 - `GET /api/v1/agents` — cold-safe configured agent directory (`defaultAgentId`, `agents[{ id, info }]`; read-only, never starts a process; allowed for `api`, `admin`)
 - `GET /api/v1/agents/:agentId` — cold-safe agent detail (`{ id, info, configOptions }`, `configOptions: AgentConfigOption[] | null` without `currentValue`, `null` when unobserved; `404 agent_not_found` for unconfigured id; read-only, never starts a process; allowed for `api`, `admin`)
 - `POST /api/v1/agents/:agentId/probe` — probe a configured agent's config options via an internal probe session (`{ id, info, configOptions }` with non-null `AgentConfigOption[]`, no `currentValue`; may start the agent process on demand; rejects `X-Client-Op-Id` with `400 op_id_not_supported`, never enters `ops`; `404 agent_not_found`, `503 agent_unavailable`, `502 agent_probe_failed`, `504 agent_probe_timeout`; allowed for `api`, `admin`)
-- `POST /api/v1/agents/reload` — restart an agent subprocess (default agent or bound agent for `taskId`)
+- `POST /api/v1/agents/reload` — restart every agent subprocess already started
+  on this instance; the endpoint has no request body.
+- `POST /api/v1/tasks/:id/reload` — restart the agent bound to that Task; the
+  Task ID routes the request to its owner.
 - `GET /api/v1/config` — workspace static config (`rootTaskId`, `defaultAgentId`, `cancelTimeout`, `recentPathsLimit`)
 - `GET /api/v1/version` — public server version probe (`{ server }`)
 - `GET /api/v1/recent-paths` — recently used task directories (`?limit=`)

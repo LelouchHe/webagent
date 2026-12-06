@@ -73,16 +73,27 @@ spot gaps, and decide what still needs to be added without reading every spec.
   - external archive account boundary: an open parent account and an inbound
     queued agent delivery are cut in one transaction, produce one failed edge
     receipt plus one `child_left accountOpen=false`, close the in-memory
-    account after commit, and leave unrelated processing untouched
-  - bounded routed uploads: a real chunked request with no `Content-Length`
-    receives a complete `413 Connection: close` before the owner is contacted;
-    the local op-replay read is capped too, legal multipart still passes, and
-    an actively aborted client closes without owner work
-  - three-instance signed file flow: `?at=&host=` and pure `?host=` route real
-    metadata, `contentUrl` bytes, invalid signatures, all security headers, and
-    an over-64-MiB download (`502 response_too_large`) across A → B → C
-  - browser file viewer captures the Task address for list/info/content and
-    partitions candidate cache keys by Task, including an encoded path
+    account after commit, and leave unrelated processing untouched. The real
+    TaskManager + link-feed variant also proves both account shapes: queued
+    delivery gives one failed receipt plus `child_left accountOpen=false`; no
+    queued delivery gives only `child_left accountOpen=true`, with explicit
+    post-commit close and one parent notice in each shape.
+  - bounded routed uploads: a raw HTTP chunked request sends 64 MiB+1 in
+    multiple writes without a terminating chunk or EOF, observes
+    `Transfer-Encoding: chunked`, and receives the complete
+    `413 Connection: close`; the owner sees zero attachment/title requests.
+    A direct request proves the local read cap, legal multipart passes, and
+    abort happens only after the entry observes a body chunk. The 64 MiB test
+    value is independent of the implementation constant.
+  - three-instance signed file flow: the same encoded hub/r1/r2 path proves real
+    metadata → signed content for `?at=&host=` and pure `?host=`, invalid and
+    expired signatures, a genuine wrong peer Bearer token, and all security
+    headers. A bad candidate precedes the real 64 MiB+ terminal
+    `502 response_too_large`; headers with an unfinished body become
+    `504 host_error`.
+  - browser file viewer captures the Task address for list/info/content,
+    partitions cache by Task, rejects stale picker rows, and reads the owner
+    copy of a same-name encoded file instead of the hub copy.
   - ops seam & idempotency: routing before `ops` claim, zero hub `ops` rows on
     forwarded writes, raw body Buffer and raw URL preservation (`409 op_conflict`
     on JSON whitespace or trailing-slash diffs), pre-routing replay of completed
@@ -1076,7 +1087,11 @@ spot gaps, and decide what still needs to be added without reading every spec.
   - title generation trigger for untitled tasks
   - image support in prompts
   - input validation and bridge-not-ready errors
-  - 400 boundary tightening across write routes (`prompt` with `attachments: false`/`0`/`""`/`null`, and `"null"`/`[]` JSON bodies across `prompt`/`title`/`bash`/`config`/`clear`/`compact`/`permissions`/`agents/reload`), with and without `X-Client-Op-Id`, verifying zero side effects and preserved 404/409/503 business error precedence
+  - 400 boundary tightening across body-parsed routes (`prompt` with
+    `attachments: false`/`0`/`""`/`null`, and `"null"`/`[]` JSON bodies across
+    `prompt`/`title`/`bash`/`config`/`clear`/`compact`/`permissions`), with and
+    without `X-Client-Op-Id`; instance reload has no body parser, while Task
+    reload retains its real 400/409/413/503 routing and business precedence
   - raw `//` storage/broadcast with canonical `/command` Agent forwarding
   - undeclared Agent command rejection before prompt side effects
 
@@ -1929,8 +1944,10 @@ spot gaps, and decide what still needs to be added without reading every spec.
     transcript line, keeps the watched task's id and history, and its next
     prompt still round-trips
   - reverse control: reloading the watched task's own agent *does* show the
-    busy phase (a `^C` flash caught by a DOM observer, not a poll) and the
-    completion line — without it the negative assertions would be vacuous
+    busy phase (a `^C` flash caught by a DOM observer, not a poll) and exactly
+    one observer completion line; a real browser slash-command initiator also
+    emits exactly one success. Frontend unit coverage separately forces both
+    HTTP-first and event-first ordering through the same `handleEvent` path.
   - the reloaded task is usable afterwards, with its history intact
 
 - `multi-agent-task.spec.ts` (suite server, two configured agents)
