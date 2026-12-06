@@ -89,11 +89,7 @@ export class LinkedTasksStream {
       }
       const frame = parsed as Record<string, unknown>;
       if (!connected) {
-        if (
-          frame.type === "connected" &&
-          typeof frame.clientId === "string" &&
-          !("agent" in frame)
-        ) {
+        if (frame.type === "connected" && typeof frame.clientId === "string") {
           connected = true;
           this.supervisor.connected(attempt);
           this.options.onConnected();

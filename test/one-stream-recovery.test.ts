@@ -134,7 +134,7 @@ describe("14a one-stream recovery acceptance (5, 6, 7, 8)", () => {
       };
 
       const clientId = browser.state.clientId;
-      node.sseManager.emitResync(task.id);
+      node.sseManager.emitResync([task.id]);
       await waitUntil(() => snapshotReads === 1 && listReads === 1, 5_000);
       const clientAfterFirst = browser.state.clientId;
       node.store.updateTaskTitle(task.id, "Latest");
@@ -144,7 +144,7 @@ describe("14a one-stream recovery acceptance (5, 6, 7, 8)", () => {
         { text: "after-second-resync" },
         { from_ref: "agent" },
       );
-      node.sseManager.emitResync(task.id);
+      node.sseManager.emitResync([task.id]);
       await waitUntil(() => snapshotReads >= 2 && listReads >= 2, 5_000);
       releaseFirst();
 
@@ -603,7 +603,7 @@ describe("14a one-stream recovery acceptance (5, 6, 7, 8)", () => {
         token: tokenAonB,
         source: "linked-tasks",
       });
-      nodeB.sseManager.emitResync(childX.id);
+      nodeB.sseManager.emitResync([childX.id]);
       await waitUntil(
         () =>
           countFrames(

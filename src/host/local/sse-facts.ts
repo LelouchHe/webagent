@@ -1,13 +1,9 @@
 import type { Store } from "../../store/index.ts";
 import type { LinkedTaskRoot, SseRelationFacts } from "../../sse-manager.ts";
 
-export interface RemoteChildEdge {
-  readonly localParentTaskId: string;
-}
-
 export interface LocalSseFacts extends SseRelationFacts {
-  /** Current remote child edges pointing to a specific peer host. */
-  listRemoteChildEdgesForHost(host: string): RemoteChildEdge[];
+  /** Local parent task ids of the remote child edges pointing to `host`. */
+  listRemoteChildParents(host: string): string[];
   /** Resolve a direct remote child edge `(host, remoteTaskId)` to its local parent task id. */
   resolveRemoteChildParent(host: string, remoteTaskId: string): string | null;
 }
@@ -38,13 +34,11 @@ export function createLocalSseFacts(deps: {
       if (!link) return null;
       return { root: current.id, remoteHost: link.remote_host };
     },
-    listRemoteChildEdgesForHost(host: string): RemoteChildEdge[] {
+    listRemoteChildParents(host: string): string[] {
       return store
         .listRemoteChildren()
         .filter((row) => row.remote_host === host)
-        .map((row) => ({
-          localParentTaskId: row.local_task_id,
-        }));
+        .map((row) => row.local_task_id);
     },
     resolveRemoteChildParent(
       host: string,

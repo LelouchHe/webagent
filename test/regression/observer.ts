@@ -264,7 +264,7 @@ if (process.env.WEBAGENT_REGRESSION_SQL === "1") {
   // ordinary browser (`source=tasks`) handshake reads and business-logic reads counted:
   // 1. `linked-tasks` SSE stream admission (`GET /api/v1/events/stream?source=linked-tasks`):
   //    initial `pendingCount`.
-  // 2. `linked-tasks` connect/resync edge lookup (`listRemoteChildEdgesForHost`).
+  // 2. `linked-tasks` connect/resync edge lookup (`listRemoteChildParents`).
   // 3. `linked-tasks` relation filtering and mount-point lookup (`resolveLinkedTaskRoot`,
   //    `resolveRemoteChildParent`).
   // 4. Link-sync transport reads (`LinkSyncOwner.pump`, `LinkSyncHubConsumer`,

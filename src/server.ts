@@ -263,15 +263,11 @@ const hostRegistry = new HostRegistry(config.hosts, {
       host,
       openStream: (signal) => connection.openLinkedTasksStream(signal),
       onConnected: () => {
-        sseManager.emitResync(
-          localSseFacts
-            .listRemoteChildEdgesForHost(host)
-            .map((edge) => edge.localParentTaskId),
-        );
+        sseManager.emitResync(localSseFacts.listRemoteChildParents(host));
       },
       onResync: (root) => {
         const localParent = localSseFacts.resolveRemoteChildParent(host, root);
-        if (localParent) sseManager.emitResync(localParent);
+        if (localParent) sseManager.emitResync([localParent]);
       },
       onFrame: (root, frame) => {
         const localParent = localSseFacts.resolveRemoteChildParent(host, root);

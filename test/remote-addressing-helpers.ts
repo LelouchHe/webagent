@@ -466,9 +466,7 @@ export async function createAddressingNode(
                 onConnected: () => {
                   relayConnects.push({ host });
                   sseManager.emitResync(
-                    localSseFacts
-                      .listRemoteChildEdgesForHost(host)
-                      .map((edge) => edge.localParentTaskId),
+                    localSseFacts.listRemoteChildParents(host),
                   );
                 },
                 onResync: (root) => {
@@ -476,7 +474,7 @@ export async function createAddressingNode(
                     host,
                     root,
                   );
-                  if (localParent) sseManager.emitResync(localParent);
+                  if (localParent) sseManager.emitResync([localParent]);
                 },
                 onFrame: (root, frame) => {
                   const localParent = localSseFacts.resolveRemoteChildParent(

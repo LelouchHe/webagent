@@ -109,10 +109,7 @@ export class SseManager {
     if (this.heartbeatTimer) return;
     this.heartbeatTimer = setInterval(() => {
       for (const client of [...this.clients.values()]) {
-        if (client.res.writableEnded) {
-          this.remove(client.id, "closed");
-          continue;
-        }
+        if (client.res.writableEnded) continue;
         if (client.tokenHash && this.isTokenHashRevoked?.(client.tokenHash)) {
           try {
             client.res.end();
@@ -179,11 +176,7 @@ export class SseManager {
         reason,
         clients: this.clients.size,
       });
-      try {
-        client.onClose?.();
-      } catch {
-        /* cleanup must not block removal notification */
-      }
+      client.onClose?.();
     }
     this.onRemoveCallback?.(id);
   }
@@ -336,34 +329,28 @@ export class SseManager {
 
   /** Notify linked peers and force local browser consumers through physical
    * reconnect recovery. */
-  emitResync(taskIds: string | readonly string[]): void {
-    const uniqueTaskIds = new Set(
-      typeof taskIds === "string" ? [taskIds] : taskIds,
-    );
-    if (uniqueTaskIds.size === 0) return;
+  emitResync(taskIds: readonly string[]): void {
+    if (taskIds.length === 0) return;
     const snapshot = [...this.clients.values()];
     if (snapshot.length === 0) return;
 
-    let rootsByHost: Map<string, Set<string>> | null = null;
+    const rootsByHost = new Map<string, Set<string>>();
+    for (const taskId of taskIds) {
+      const linked = this.relationFacts?.resolveLinkedTaskRoot(taskId);
+      if (!linked) continue;
+      let roots = rootsByHost.get(linked.remoteHost);
+      if (!roots) {
+        roots = new Set();
+        rootsByHost.set(linked.remoteHost, roots);
+      }
+      roots.add(linked.root);
+    }
 
     this.closeTaskSubscribers(snapshot);
     for (const client of snapshot) {
       if (client.res.writableEnded || client.source !== "linked-tasks")
         continue;
       if (!client.tokenName) continue;
-      if (!rootsByHost) {
-        rootsByHost = new Map();
-        for (const taskId of uniqueTaskIds) {
-          const linked = this.relationFacts?.resolveLinkedTaskRoot(taskId);
-          if (!linked) continue;
-          let roots = rootsByHost.get(linked.remoteHost);
-          if (!roots) {
-            roots = new Set();
-            rootsByHost.set(linked.remoteHost, roots);
-          }
-          roots.add(linked.root);
-        }
-      }
       const roots = rootsByHost.get(client.tokenName);
       if (!roots) continue;
       for (const root of roots) {

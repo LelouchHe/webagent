@@ -331,7 +331,7 @@ describe("14a one-stream server acceptance (1, 2, 3, 4, 9)", () => {
         taskId: extTask.id,
         text: "chunk-1",
       });
-      srv.sseManager.emitResync(extTask.id);
+      srv.sseManager.emitResync([extTask.id]);
 
       await waitUntil(
         () => linkedFrames.some((f) => f.data?.includes('"type":"resync"')),
