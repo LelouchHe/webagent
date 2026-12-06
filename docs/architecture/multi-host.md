@@ -91,8 +91,8 @@ that would lead back (`T → X`) starts at an ancestor outside the current scope
 ```
 
 A hit ends the search: the executing service answers through its normal local
-path, and every hop returns that response unchanged (including `Content-Type`
-and `Cache-Control`).
+path, and every hop returns that response unchanged, including the relayed
+response headers listed under the two-stage rules below.
 
 ```text
  Browser ──POST /tasks/T/prompt (op K)──▶ hub   T not local; edge P→R1 in scope; no ops claim
@@ -142,8 +142,8 @@ Browser          Hub                  N (owns T)            X (in N's [hosts.*])
    |               |                      |  (no Parents header) |
    |               |                      |                      | local handler
    |               |                      |<-- status, body -----|
-   |               |                      |  Content-Type,       |
-   |               |                      |  Cache-Control       |
+   |               |                      |  relayed headers     |
+   |               |                      |                      |
    |               |<-- unchanged --------|                      |
    |<-- unchanged -|                      |                      |
 ```
@@ -170,7 +170,8 @@ Rules at each receiving instance (`handleMachineRouting` in
   a Bearer challenge `401` to `502 upstream_unauthorized`; a signed-resource
   `401` remains terminal.
 
-**Miss vs. terminal and the `ops` seam.** Routing runs after authentication and
+**Miss vs. terminal and the `ops` seam.** Routing runs after authentication (or,
+for the two signed-URL GETs, after the public-route whitelist) and
 before `opsAdapter.handle` (`src/http/task-routing.ts` + `src/host/addressing.ts`).
 Only the executing service claims and writes `ops` rows; forwarding hops reuse
 the raw request body `Buffer` and raw URL unchanged so `ops` fingerprinting and
@@ -192,8 +193,40 @@ target is not on that owner, the owner's terminal `404` is returned without
 searching another branch. `DELETE` retains the same raw forwarding and durable
 relation behavior.
 
-<!-- TODO: draw the bounded task-request relay diagram in the settled
-architecture pass. -->
+**Signed content through the relay.** Images, attachments, and file content
+are loaded by `<img>`, media, and download links that cannot carry a bearer
+token, so they are public routes authenticated by an HMAC `sig`/`exp` that only
+the signing instance can produce. The URL is minted by the owner at egress and
+travels back unchanged; the entry instance routes it by the Task ID in the
+path (attachments) or by `at`/`host` (file content) and never verifies or
+re-signs it. Every hop buffers at most 64 MiB in each direction.
+
+```text
+Browser            Hub (entry)                    Owner of R1
+   |-- read R1 events (bearer) ---------------------->| egress signs:
+   |<------ /tasks/R1/attachments/a.png?exp&sig ------|   HMAC(owner secret,
+   |                 |                                |        path:exp)
+   |-- GET that URL ->| public route, no bearer:      |
+   |   (no bearer)    | do not verify; R1 not local   |
+   |                  |-- same URL, peer bearer ----->| verify sig with
+   |                  |                               |   owner secret
+   |                  |<-- 200 bytes + headers -------|   (peer bearer
+   |<-- 200 ----------|   Content-Type, Cache-Control, |    never skips it)
+   |                  |   Content-Disposition,        |
+   |                  |   X-Content-Type-Options, CSP |
+```
+
+Failure shapes at the entry:
+
+```text
+owner reply                         entry returns
+401 from the resource handler       401 unchanged (bad, expired, or
+  (no WWW-Authenticate)               non-canonical signed URL; no bytes)
+401 with WWW-Authenticate: Bearer   502 upstream_unauthorized (peer credential)
+body over 64 MiB                    502 response_too_large (terminal)
+request body over 64 MiB            413 at the hop that hits the cap; the
+                                      next hop is never contacted
+```
 
 ## Credential cutover
 
@@ -1319,19 +1352,25 @@ partial effects.
 
 ## When a remote child leaves
 
-Deleting R1 (hard or soft) or unarchiving it under the owner's Root detaches
-it from P. The owner writes `relation(child_left)` to its outbox in the same
-transaction as the local change. `accountOpen` is true if P had an open
-account on R1 and no newly failed inbound delivery on that edge already
-reports the failure by receipt.
+Deleting R1 (hard or soft), archiving it, or unarchiving it under the owner's
+Root detaches it from P. All three run on the owner, whichever instance the
+request entered through; the hub only forwards. The owner writes
+`relation(child_left)` to its outbox in the same transaction as the local
+change. `accountOpen` is true if P had an open account on R1 and no newly
+failed inbound delivery on that edge already reports the failure by receipt.
 
 ```text
 Owner: R1 leaves P                          Hub: P
   transaction:
-    delete R1 or reattach it under Root
-    remove the external-parent relation
+    delete R1, record task_archive,
+      or reattach it under Root
+    detach the external parent edge first:
+      fail queued inbound on that edge
+      remove the external-parent relation
+      enqueue child_left(P, R1, accountOpen)
+    then fail other cross-boundary queued
+      deliveries (archive only)
     enqueue any new failure receipts
-    enqueue child_left(P, R1, accountOpen)
   after commit: close the external account
     without a separate notice
   earlier queued entries -----------------> apply before child_left
@@ -1342,11 +1381,35 @@ Owner: R1 leaves P                          Hub: P
                                               advance feed cursor; no receipt
 ```
 
+Detaching the external edge before the general cleanup matters: if the general
+cleanup failed the queued P→R1 delivery first, the detach would no longer see
+it and would report `accountOpen: true`, so P would get a failure notice twice
+(once by receipt, once by `child_left`).
+
+Archiving R1 from the hub's browser shows the ordering the user sees: the
+command reply can arrive before the hub applies `child_left`, so R1 stays
+under P on the hub until the feed catches up (E2).
+
+```text
+Browser          Hub (P)                         Owner (R1)
+   |-- POST /tasks/R1/archive -->|                    |
+   |               | R1 not local: forward ---------->|
+   |               |                                  | archive transaction
+   |               |<------------- 200 archived ------| (see above)
+   |<-- 200 -------|                                  |
+   |               |<-- link feed: child_left --------|
+   |               | remove R1 under P                |
+   |<-- resync ----|                                  |
+```
+
+A later unarchive on the owner finds the recorded remote original parent and
+falls back to the owner's Root (E19); the hub edge is not recreated.
+
 An absent or mismatched child row is a no-op apart from cursor progress.
-The DELETE response alone never removes the hub's child row: earlier feed
-entries must still be able to use it while P survives. Unarchive only fails
-queued inbound deliveries on the edge it cuts; re-archiving does not
-reconnect it. Archiving P on the hub keeps its remote child links and any
+The DELETE or archive response alone never removes the hub's child row:
+earlier feed entries must still be able to use it while P survives. Unarchive
+only fails queued inbound deliveries on the edge it cuts; re-archiving does
+not reconnect it. Archiving P on the hub keeps its remote child links and any
 accepted inbound deliveries queued on those links; genuine local
 cross-boundary deliveries still fail.
 
