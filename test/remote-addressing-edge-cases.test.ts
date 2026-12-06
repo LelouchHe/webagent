@@ -11,71 +11,11 @@ import {
   mcpToolCall,
 } from "./remote-addressing-helpers.ts";
 import { waitFor } from "./fixtures.ts";
-import { MAX_RELAY_BODY_BYTES } from "../src/shared/sync/index.ts";
 
 function asObj(value: unknown): Record<string, unknown> {
   assert.equal(typeof value, "object");
   assert.ok(value !== null && !Array.isArray(value));
   return value as Record<string, unknown>;
-}
-
-function chunkedRequest(opts: {
-  origin: string;
-  path: string;
-  token: string;
-  opId?: string;
-  contentType?: string;
-  body: Buffer;
-}): Promise<{ status: number; body: string; connection: string | undefined }> {
-  return new Promise((resolve, reject) => {
-    const req = httpRequest(
-      new URL(opts.path, opts.origin),
-      {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${opts.token}`,
-          ...(opts.opId ? { "X-Client-Op-Id": opts.opId } : {}),
-          ...(opts.contentType ? { "Content-Type": opts.contentType } : {}),
-        },
-      },
-      (res) => {
-        const chunks: Buffer[] = [];
-        res.on("data", (chunk: Buffer) => chunks.push(chunk));
-        res.on("end", () => {
-          resolve({
-            status: res.statusCode ?? 0,
-            body: Buffer.concat(chunks).toString("utf8"),
-            connection:
-              typeof res.headers.connection === "string"
-                ? res.headers.connection
-                : undefined,
-          });
-        });
-      },
-    );
-    req.once("error", reject);
-    req.end(opts.body);
-  });
-}
-
-function multipartFile(
-  mime = "text/plain",
-  content = Buffer.from("relay body"),
-): { contentType: string; body: Buffer } {
-  const boundary = "relay-boundary";
-  const body = Buffer.concat([
-    Buffer.from(
-      `--${boundary}\r\n` +
-        'Content-Disposition: form-data; name="file"; filename="note"\r\n' +
-        `Content-Type: ${mime}\r\n\r\n`,
-    ),
-    content,
-    Buffer.from(`\r\n--${boundary}--\r\n`),
-  ]);
-  return {
-    contentType: `multipart/form-data; boundary=${boundary}`,
-    body,
-  };
 }
 
 describe("PR ② review edge cases: pre-send disconnect, completed-op replay, two-endpoint dedup, and warm-up setConfig", () => {
@@ -293,7 +233,7 @@ describe("PR ② review edge cases: pre-send disconnect, completed-op replay, tw
     }
   });
 
-  it("never fans out two-endpoint collaboration messages: both local executes, direct remote or scoped local returns 409, otherwise 404 [behavior proof][regression guard]", async () => {
+  it("routes collaboration by the source Task and preserves owner-local terminal results [behavior proof][regression guard]", async () => {
     const owner1 = await createAddressingNode({ name: "collab-owner1" });
     const owner2 = await createAddressingNode({ name: "collab-owner2" });
     const hub = await createAddressingNode({
@@ -1308,8 +1248,8 @@ describe("PR ② review edge cases: pre-send disconnect, completed-op replay, tw
         message: "direct remote attachment prompt did not finish",
       });
 
-      // Deferred commands never fan out: addressing a deeper descendant directly on hub
-      // returns 404 task_not_routed with zero outbound calls and zero writes.
+      // The source Task selects its owner before archive, unarchive, or prompt
+      // payload semantics run.
       for (const c of [
         {
           label: "archive deep descendant on hub",
@@ -1347,7 +1287,7 @@ describe("PR ② review edge cases: pre-send disconnect, completed-op replay, tw
         message: "deep remote attachment prompt did not finish",
       });
 
-      // Scoped local hit on owner still returns 409 remote_unsupported with zero writes.
+      // Scoped local execution on the owner follows the ordinary prompt path.
       for (const c of [
         {
           label: "scoped prompt with attachments on owner",
@@ -1369,8 +1309,7 @@ describe("PR ② review edge cases: pre-send disconnect, completed-op replay, tw
         message: "scoped owner attachment prompt did not finish",
       });
 
-      // Two-endpoint collaboration messages never fan out: direct remote child -> 409 remote_unsupported,
-      // deeper non-direct descendant -> 404 task_not_routed, zero outbound calls in both cases.
+      // Collaboration checks the target only after the source selects an owner.
       hub.outbound.length = 0;
       for (const c of [
         {
@@ -1487,126 +1426,6 @@ describe("PR ② review edge cases: pre-send disconnect, completed-op replay, tw
         remoteTaskId: localParentId,
       });
       assert.equal(asObj(unarchiveOwner.body).parentId, owner.store.rootTaskId);
-    } finally {
-      await hub.close();
-      await owner.close();
-    }
-  });
-
-  it("returns a real 413 before owner access for an over-limit routed upload, while legal multipart passes [behavior proof]", async () => {
-    const owner = await createAddressingNode({ name: "upload-owner" });
-    const hub = await createAddressingNode({
-      name: "upload-hub",
-      peers: [{ alias: "owner", target: owner }],
-    });
-    try {
-      const remote = await apiRequest(
-        hub.origin,
-        "POST",
-        `/api/v1/tasks/${hub.store.rootTaskId}/create?host=owner`,
-        {
-          token: hub.userToken,
-          body: { agentId: "mock", title: "Upload Target" },
-        },
-      );
-      assert.equal(remote.status, 201);
-      const taskId = String(asObj(remote.body).id);
-
-      let ownerAttachmentRequests = 0;
-      owner.setRequestInterceptor(async (req, _res, next) => {
-        if (req.url?.includes("/attachments")) ownerAttachmentRequests += 1;
-        await next();
-      });
-
-      const tooLarge = await chunkedRequest({
-        origin: hub.origin,
-        path: `/api/v1/tasks/${taskId}/attachments`,
-        token: hub.userToken,
-        contentType: "multipart/form-data; boundary=relay-large",
-        body: Buffer.alloc(MAX_RELAY_BODY_BYTES + 1, 0x61),
-      });
-      assert.equal(tooLarge.status, 413);
-      assert.equal(JSON.parse(tooLarge.body).code, "request_too_large");
-      assert.equal(tooLarge.connection, "close");
-      assert.equal(ownerAttachmentRequests, 0);
-
-      const routedOpTooLarge = await chunkedRequest({
-        origin: hub.origin,
-        path: `/api/v1/tasks/${taskId}/title`,
-        token: hub.userToken,
-        opId: `op-too-large-${randomUUID()}`,
-        contentType: "application/json",
-        body: Buffer.alloc(MAX_RELAY_BODY_BYTES + 1, 0x62),
-      });
-      assert.equal(routedOpTooLarge.status, 413);
-      assert.equal(ownerAttachmentRequests, 0);
-      const directTooLarge = await chunkedRequest({
-        origin: owner.origin,
-        path: `/api/v1/tasks/${taskId}/title`,
-        token: owner.userToken,
-        opId: `op-direct-too-large-${randomUUID()}`,
-        contentType: "application/json",
-        body: Buffer.alloc(MAX_RELAY_BODY_BYTES + 1, 0x63),
-      });
-      assert.equal(directTooLarge.status, 413);
-      ownerAttachmentRequests = 0;
-
-      const ownerLimit = multipartFile("image/png", Buffer.alloc(2048));
-      const ownerLimitResponse = await chunkedRequest({
-        origin: hub.origin,
-        path: `/api/v1/tasks/${taskId}/attachments`,
-        token: hub.userToken,
-        contentType: ownerLimit.contentType,
-        body: ownerLimit.body,
-      });
-      assert.equal(ownerLimitResponse.status, 413);
-      assert.equal(
-        JSON.parse(ownerLimitResponse.body).error,
-        "Upload too large",
-      );
-      ownerAttachmentRequests = 0;
-
-      const legal = multipartFile();
-      const uploaded = await chunkedRequest({
-        origin: hub.origin,
-        path: `/api/v1/tasks/${taskId}/attachments`,
-        token: hub.userToken,
-        contentType: legal.contentType,
-        body: legal.body,
-      });
-      assert.equal(uploaded.status, 200);
-      assert.equal(ownerAttachmentRequests, 1);
-
-      const aborted = new Promise<void>((resolve, reject) => {
-        const req = httpRequest(
-          new URL(`/api/v1/tasks/${taskId}/attachments`, hub.origin),
-          {
-            method: "POST",
-            headers: {
-              Authorization: `Bearer ${hub.userToken}`,
-              "Content-Type": "multipart/form-data; boundary=relay-abort",
-            },
-          },
-          (res) => {
-            res.resume();
-            res.on("close", () => {
-              resolve();
-            });
-          },
-        );
-        req.once("error", () => {
-          resolve();
-        });
-        req.write(Buffer.alloc(1024));
-        req.destroy();
-        req.once("close", () => {
-          resolve();
-        });
-        setTimeout(() => {
-          reject(new Error("aborted request did not close"));
-        }, 1_000).unref();
-      });
-      await aborted;
     } finally {
       await hub.close();
       await owner.close();

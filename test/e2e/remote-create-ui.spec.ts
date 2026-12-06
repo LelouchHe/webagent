@@ -78,6 +78,7 @@ test("contract-15: cross-host /new, +, /clear, completion, validation, status ba
   const peerSubDir = join(peerCwd, "peer-sub");
   const leafCwd = join(root, "leaf-cwd");
   const leafSubDir = join(leafCwd, "leaf-sub");
+  const sameFileName = "same owner # file.txt";
 
   let hub: SpecServer | null = null;
   let peer: SpecServer | null = null;
@@ -92,6 +93,10 @@ test("contract-15: cross-host /new, +, /clear, completion, validation, status ba
       mkdir(peerSubDir, { recursive: true }),
       mkdir(peerAltCwd, { recursive: true }),
       mkdir(leafSubDir, { recursive: true }),
+    ]);
+    await Promise.all([
+      writeFile(join(hubCwd, sameFileName), "hub file bytes"),
+      writeFile(join(peerCwd, sameFileName), "peer owner file bytes"),
     ]);
 
     // 1. Start leaf (peer2): only has `leaf-agent`
@@ -270,6 +275,17 @@ test("contract-15: cross-host /new, +, /clear, completion, validation, status ba
       }),
     ).toBe(true);
     await page.locator("#input").fill("");
+
+    await submitCommand(page, `/view ${sameFileName}`);
+    await expect(page.locator("#file-viewer")).toBeVisible();
+    await expect(page.locator("#file-viewer-content")).toContainText(
+      "peer owner file bytes",
+      { timeout: 10_000 },
+    );
+    await expect(page.locator("#file-viewer-content")).not.toContainText(
+      "hub file bytes",
+    );
+    await page.locator("#file-viewer-close").click();
 
     // F. On remote task R1, `/clear peer-alt:` uses owner-only agent and keeps same task id
     await submitCommand(page, "/clear peer-alt:");
