@@ -370,7 +370,10 @@ export interface MachineAddress {
   host?: string | null;
 }
 
-function withMachineAddress(url: string, address?: MachineAddress): string {
+export function withMachineAddress(
+  url: string,
+  address?: MachineAddress,
+): string {
   if (!address) return url;
   const parts: string[] = [];
   if (address.at) parts.push(`at=${encodeURIComponent(address.at)}`);
@@ -629,8 +632,10 @@ export function getRecentPaths(
 
 export function reloadAgent(taskId?: string): Promise<void> {
   return postWrite(
-    "/api/v1/agents/reload",
-    taskId === undefined ? {} : { taskId },
+    taskId === undefined
+      ? "/api/v1/agents/reload"
+      : "/api/v1/tasks/" + encodeURIComponent(taskId) + "/reload",
+    {},
     undefined,
     SYNC_REQUEST_DEFAULTS.slowWrite,
     true,

@@ -139,7 +139,10 @@ export async function unarchiveArchivedTask(taskId: string): Promise<void> {
     const result = await api.unarchiveTask(taskId);
     noteTaskUnarchived(taskId);
     const destination = result.parentPath === "@/" ? "Root" : result.parentPath;
-    addSystem(`notify: restored to ${destination}`);
+    const formerParent = result.originalParentRemote
+      ? ` (original parent @${result.originalParentRemote.remoteHost}:${result.originalParentRemote.remoteTaskId} is remote)`
+      : "";
+    addSystem(`notify: restored to ${destination}${formerParent}`);
   } catch (err) {
     const e = err as api.ApiError;
     if (e.status === HTTP_STATUS.CONFLICT) {

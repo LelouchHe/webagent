@@ -33,6 +33,10 @@ import {
   setSnapshotExtrasApplier,
 } from "./state.ts";
 import {
+  finishReloadFeedbackFromEvent,
+  noteAgentReloadStart,
+} from "./reload-feedback.ts";
+import {
   addMessage,
   addSystem,
   addSystemMessage,
@@ -2045,7 +2049,9 @@ export function handleEvent(
         const name = msg.agent.name;
         const ver = msg.agent.version;
         const label = name && ver ? `${name} ${ver}` : "Agent";
-        addSystem(`${label} reloaded.`);
+        if (finishReloadFeedbackFromEvent(msg.agentId)) {
+          addSystem(`${label} reloaded.`);
+        }
         setBusy(false);
       }
       break;
@@ -2586,6 +2592,7 @@ export function handleEvent(
       break;
 
     case "agent_reloading":
+      noteAgentReloadStart(msg.agentId);
       // Reload state belongs to one agent. A reload of an agent this client is
       // not watching is not this task's busy state.
       if (state.taskAgentId === null || msg.agentId !== state.taskAgentId) {

@@ -16,6 +16,11 @@ import {
 } from "./state.ts";
 import { addSystem, formatLocalTime } from "./render.ts";
 import * as api from "./api.ts";
+import {
+  beginReloadFeedback,
+  cancelReloadFeedback,
+  finishReloadFeedbackFromHttp,
+} from "./reload-feedback.ts";
 import { consumeAndSwitch, switchToTask } from "./task-navigation.ts";
 import { log, getLogLevel, type LogLevel } from "./log.ts";
 import {
@@ -678,11 +683,19 @@ export const ROOT: CmdNode = {
       desc: "Reload agent",
       onSelect: () => {
         addSystem("Reloading agent…");
-        api.reloadAgent(state.taskId ?? undefined).catch((err) => {
-          addSystem(
-            `err: ${err instanceof Error ? err.message : "Failed to reload agent"}`,
-          );
-        });
+        const feedback = beginReloadFeedback(state.taskId);
+        api
+          .reloadAgent(state.taskId ?? undefined)
+          .then(() => {
+            finishReloadFeedbackFromHttp(feedback);
+          })
+          .catch((err) => {
+            if (cancelReloadFeedback(feedback)) {
+              addSystem(
+                `err: ${err instanceof Error ? err.message : "Failed to reload agent"}`,
+              );
+            }
+          });
       },
     },
     {

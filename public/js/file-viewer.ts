@@ -220,31 +220,41 @@ async function renderTextFile(
 }
 
 /** Open a metadata-confirmed regular file in the responsive viewer. */
-export async function openFileInfo(info: api.FileInfo): Promise<void> {
+export async function openFileInfo(
+  info: api.FileInfo,
+  address?: api.MachineAddress,
+): Promise<void> {
+  const contentInfo =
+    info.contentUrl && address
+      ? {
+          ...info,
+          contentUrl: api.withMachineAddress(info.contentUrl, address),
+        }
+      : info;
   if (info.kind !== "file") {
     showShell(info.pathDisplay ?? info.path);
     showNotice("Not a regular file");
     return;
   }
-  if (!info.contentUrl) {
+  if (!contentInfo.contentUrl) {
     showShell(info.pathDisplay ?? info.path);
     showNotice("File content is temporarily unavailable");
     return;
   }
 
-  const mime = info.mime?.toLowerCase() ?? "application/octet-stream";
-  if (!isPreviewable(info, mime)) {
+  const mime = contentInfo.mime?.toLowerCase() ?? "application/octet-stream";
+  if (!isPreviewable(contentInfo, mime)) {
     closeFileViewer();
-    triggerDownload(info);
+    triggerDownload(contentInfo);
     return;
   }
 
-  const generation = showShell(info.pathDisplay ?? info.path);
+  const generation = showShell(contentInfo.pathDisplay ?? contentInfo.path);
   if (mime.startsWith("image/")) {
-    renderImage(info);
+    renderImage(contentInfo);
     return;
   }
-  await renderTextFile(info, generation);
+  await renderTextFile(contentInfo, generation);
 }
 
 export function closeFileViewer(): void {

@@ -25,6 +25,15 @@ export interface FileBrowserItem {
   size: number | null;
   mtime: number;
   parent?: boolean;
+  address?: api.MachineAddress;
+}
+
+function currentFileAddress(): api.MachineAddress {
+  return { at: state.taskId ?? undefined };
+}
+
+function isCurrentAddress(address?: api.MachineAddress): boolean {
+  return (address?.at ?? null) === (state.taskId ?? null);
 }
 
 function directoryInput(path: string): string {
@@ -45,15 +54,20 @@ export function viewFetchKey(query: string): string {
     target.directory === "/"
       ? target.directory
       : target.directory.replace(/\/+$/, "");
-  return wantsHidden(target.filter) ? `${directory}\u0000hidden` : directory;
+  const address = state.taskId ?? "";
+  return `${address}\u0000${
+    wantsHidden(target.filter) ? `${directory}\u0000hidden` : directory
+  }`;
 }
 
 export async function fetchViewItems(
   query: string,
 ): Promise<FileBrowserItem[]> {
   const target = resolveBrowseTarget(query, state.taskCwd);
+  const address = currentFileAddress();
   const result = await api.listFiles(target.directory, {
     includeHidden: wantsHidden(target.filter),
+    ...address,
   });
   const items: FileBrowserItem[] = [];
   if (result.parent !== result.path) {
@@ -65,11 +79,13 @@ export async function fetchViewItems(
       size: null,
       mtime: 0,
       parent: true,
+      address,
     });
   }
   for (const entry of result.entries) {
     items.push({
       ...entry,
+      address,
       path: joinListedPath(result.path, entry.name),
       pathDisplay: joinListedPath(
         result.pathDisplay ?? result.path,
@@ -110,7 +126,14 @@ export function viewItemSpec(item: unknown): SlashItemSpec {
       secondary: row.parent ? "parent" : "folder",
       fill: directoryInput(row.pathDisplay).slice("/view ".length),
       continueOnFill: true,
+      isSelectable: () => isCurrentAddress(row.address),
+      onUnavailable: () =>
+        addSystem("view: task changed; reopen the directory"),
       onSelect: () => {
+        if (!isCurrentAddress(row.address)) {
+          addSystem("view: task changed; reopen the directory");
+          return;
+        }
         enterViewDirectory(row.pathDisplay);
       },
     };
@@ -119,22 +142,33 @@ export function viewItemSpec(item: unknown): SlashItemSpec {
     primary: row.name,
     secondary: formatSize(row.size),
     fill: row.pathDisplay,
-    onSelect: () => openViewPath(row.pathDisplay),
+    isSelectable: () => isCurrentAddress(row.address),
+    onUnavailable: () => addSystem("view: task changed; reopen the file"),
+    onSelect: () => openViewPath(row.pathDisplay, row.address),
   };
 }
 
 /** Enter dispatch: directory → drill down; file → responsive viewer. */
-export async function openViewPath(query: string): Promise<void> {
+export async function openViewPath(
+  query: string,
+  capturedAddress = currentFileAddress(),
+): Promise<void> {
   try {
+    if (!isCurrentAddress(capturedAddress)) {
+      throw new Error("Task changed; reopen the file picker");
+    }
     // Same fold the create path uses, so a file opened from the picker is the
     // one the picker listed.
     const path = foldCwdPath(resolveViewPath(query, state.taskCwd));
-    const info = await api.getFileInfo(path);
+    const info = await api.getFileInfo(path, capturedAddress);
+    if (!isCurrentAddress(capturedAddress)) {
+      throw new Error("Task changed; reopen the file picker");
+    }
     if (info.kind === "dir") {
       enterViewDirectory(info.pathDisplay ?? info.path);
       return;
     }
-    await openFileInfo(info);
+    await openFileInfo(info, capturedAddress);
   } catch (err) {
     addSystem(
       `view: ${err instanceof Error ? err.message : "Unable to open path"}`,

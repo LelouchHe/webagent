@@ -8,6 +8,7 @@ describe("commands", () => {
   let dom: any;
   let commands: any;
   let events: any;
+  let reloadFeedback: typeof import("../public/js/reload-feedback.ts");
   let fetchCalls: Array<{ url: string; init?: any }>;
   const ROOT_ID = "root-commands-test";
 
@@ -18,6 +19,7 @@ describe("commands", () => {
     dom = stateMod.dom;
     await import("../public/js/render.ts");
     events = await import("../public/js/events.ts");
+    reloadFeedback = await import("../public/js/reload-feedback.ts");
     commands = await import("../public/js/commands.ts");
   });
 
@@ -1539,22 +1541,34 @@ describe("commands", () => {
     });
 
     describe("/reload", () => {
-      it("calls POST /api/v1/agents/reload and shows system message", async () => {
+      it("calls task-addressed reload and confirms HTTP completion", async () => {
         setFetch(() => ({
           ok: true,
           json: async () => ({ ok: true }),
           text: async () => '{"ok":true}',
         }));
+        state.taskId = "s1";
+        state.taskAgentId = "mock";
+        state.busy = true;
+        state.busyKind = "bash";
 
         const handled = await commands.handleSlashCommand("/reload");
         await new Promise((r) => setTimeout(r, 0));
 
         assert.equal(handled, true);
         const reloadCall = fetchCalls.find(
-          (c) => c.url === "/api/v1/agents/reload" && c.init?.method === "POST",
+          (c) =>
+            c.url === "/api/v1/tasks/s1/reload" && c.init?.method === "POST",
         );
-        assert.ok(reloadCall, "expected POST /api/v1/agents/reload");
+        assert.ok(reloadCall, "expected POST /api/v1/tasks/s1/reload");
         assert.ok(messageLines().some((l) => l.includes("Reloading")));
+        assert.ok(messageLines().some((l) => l.includes("Agent reloaded")));
+        assert.equal(state.busy, true);
+        reloadFeedback.noteAgentReloadStart("mock");
+        assert.equal(
+          reloadFeedback.finishReloadFeedbackFromEvent("mock"),
+          true,
+        );
       });
 
       it("shows error on reload failure", async () => {
