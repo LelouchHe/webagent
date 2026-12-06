@@ -466,18 +466,6 @@ time. An entry without a "closing condition" is a wish, not an issue.
 
 ## Browser sync and SharedWorker
 
-- **A `pagehide` `bye` is not covered if the page later returns without a
-  persisted `pageshow`.** The hub removes the port, while that page has no path
-  that re-sends `hello`. The resume liveness check can detect a terminated
-  worker, but it does not repair this reachable lifecycle ordering. *Closing:*
-  observe a real device sequence with `bye` followed by no persisted `pageshow`;
-  then re-register the port through the existing `hello` path rather than
-  selecting a different transport.
-- **A resume-time reload can discard content sent within its two-second probe
-  window.** Content submitted during that window but not yet delivered may be
-  lost when the page reloads; a slow SharedWorker that answers just after the
-  deadline also causes one extra reload. *Closing:* observe an actual content
-  loss in real use.
 - **The 5-second SSE grace period on last-tab close is a best-effort upper
   bound.** Browsers decide when to terminate a `SharedWorker` once it has zero
   active documents (HTML Standard §10.2.3); WebAgent does not add leader

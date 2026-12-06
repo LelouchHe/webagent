@@ -12,7 +12,7 @@ spot gaps, and decide what still needs to be added without reading every spec.
 - Browser E2E tests: `test/e2e/*.spec.ts`
 - External behavior regression goldens: `test/regression/scenarios/*.ts`
 - Current focus of the suite:
-  - browser migration onto `shared/sync` (`test/sync.test.ts`, `test/browser-sync.test.ts`, `test/e2e/shared-worker-sync.spec.ts`): `sendSyncRequest` 409 `op_aborted`/`unknown->4xx`/backoff/`beforeSend`, `SyncFeedConsumer` `ephemeral` + `catchUpOnConnect` + `external` liveness, server outer-commit `events` feed publication, `PreviewReconciler` streaming watermark, declarative `{ taskIds }` `/visibility` + `X-Visibility-Rev`, static same-origin `SharedWorker` single-SSE multiplexing under strict CSP, and numbered resume probes that reload the page when the probe deadline expires
+  - browser migration onto `shared/sync` (`test/sync.test.ts`, `test/browser-sync.test.ts`, `test/e2e/shared-worker-sync.spec.ts`): `sendSyncRequest` 409 `op_aborted`/`unknown->4xx`/backoff/`beforeSend`, `SyncFeedConsumer` `ephemeral` + `catchUpOnConnect` + `external` liveness, server outer-commit `events` feed publication, `PreviewReconciler` streaming watermark, declarative `{ taskIds }` `/visibility` + `X-Visibility-Rev`, and static same-origin `SharedWorker` single-SSE multiplexing under strict CSP
   - task lifecycle and restore behavior
   - cross-client synchronization
   - permission and cancel lifecycles
@@ -1353,7 +1353,7 @@ spot gaps, and decide what still needs to be added without reading every spec.
   - help output and shortcut listing
   - version display in `?` / help command
 
-- `test/connection.test.ts` and `test/connection-liveness.test.ts`
+- `test/connection.test.ts`
   - hash-based task resume
   - last-task auto-resume with the Root fallback, identified by the task list's `isRoot` flag rather than by the id's value
   - new-task creation when no previous task exists
@@ -1361,9 +1361,6 @@ spot gaps, and decide what still needs to be added without reading every spec.
   - one connection epoch, bumped on connect and on disconnect: a config response that arrives after the stream dropped (before any reconnect) installs nothing
   - incremental sync on reconnect when task matches
   - visibility-change sync (hidden→visible)
-  - SharedWorker resume liveness with current-id acknowledgements, stale
-    reply rejection, deadline cancellation, unconditional timeout reload, and
-    transparent in-tab fallback
   - task-switch abort on generation change
   - no-op sync when no new events
 

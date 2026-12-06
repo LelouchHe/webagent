@@ -8,28 +8,10 @@ import {
   type TabToHubMessage,
 } from "./sync-hub.ts";
 import { browserHttp, getStoredToken } from "./auth-fetch.ts";
-import { getLogLevel, log } from "./log.ts";
+import { log } from "./log.ts";
 
 const clog = log.scope("sse");
 const WORKER_READY_TIMEOUT_MS = 2_000;
-let deferredTransportLog: "SharedWorker" | "in-tab" | null = null;
-
-function recordTransportSelection(transport: "SharedWorker" | "in-tab"): void {
-  const level = getLogLevel();
-  if (level === "debug" || level === "info") {
-    deferredTransportLog = null;
-  } else {
-    deferredTransportLog = transport;
-  }
-  clog.info("sync transport selected", { transport });
-}
-
-export function flushDeferredTransportLog(): void {
-  if (!deferredTransportLog) return;
-  const transport = deferredTransportLog;
-  deferredTransportLog = null;
-  clog.info("sync transport selected", { transport });
-}
 
 export interface TabPortClient {
   postMessage(msg: TabToHubMessage): void;
@@ -73,7 +55,6 @@ export function connectToSyncHub(callbacks: {
     tabPort.onMessage((msg) => {
       if (disposed) return;
       if (msg.type === "ready") {
-        recordTransportSelection("in-tab");
         callbacks.onReady(client, hub);
         return;
       }
@@ -137,7 +118,6 @@ export function connectToSyncHub(callbacks: {
             },
           };
           activePort = client;
-          recordTransportSelection("SharedWorker");
           callbacks.onReady(client, null);
           return;
         }
