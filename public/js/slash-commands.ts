@@ -16,6 +16,7 @@ import {
 } from "./state.ts";
 import { addSystem, formatLocalTime } from "./render.ts";
 import * as api from "./api.ts";
+import { reloadCurrentAgent } from "./reload-action.ts";
 import { consumeAndSwitch, switchToTask } from "./task-navigation.ts";
 import { log, getLogLevel, type LogLevel } from "./log.ts";
 import {
@@ -676,14 +677,7 @@ export const ROOT: CmdNode = {
     {
       name: "/reload",
       desc: "Reload agent",
-      onSelect: () => {
-        addSystem("Reloading agent…");
-        api.reloadAgent(state.taskId ?? undefined).catch((err) => {
-          addSystem(
-            `err: ${err instanceof Error ? err.message : "Failed to reload agent"}`,
-          );
-        });
-      },
+      onSelect: reloadCurrentAgent,
     },
     {
       name: "/rename",

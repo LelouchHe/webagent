@@ -314,6 +314,10 @@ export class Store {
     return this.tasks.getTask(id);
   }
 
+  getLatestArchiveFact(id: string) {
+    return this.tasks.getLatestArchiveFact(id);
+  }
+
   getParentTask(id: string) {
     return this.tasks.getParentTask(id);
   }
@@ -455,8 +459,8 @@ export class Store {
     }
   }
 
-  archiveTask(id: string) {
-    return this.taskLifecycle.archiveTask(id);
+  archiveTask(id: string, options?: TaskDeleteStoreOptions) {
+    return this.taskLifecycle.archiveTask(id, options);
   }
 
   unarchiveTask(id: string, options?: TaskDeleteStoreOptions) {

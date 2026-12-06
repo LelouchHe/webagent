@@ -1,16 +1,16 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type {
   ForwardTaskResponse,
-  TaskRoutePlan,
   TaskRoutingEdge,
   TaskRoutingPort,
   TaskRoutingScope,
 } from "../api/index.ts";
-import { CollaborationMessageRequestSchema } from "../contracts/index.ts";
 import { HTTP_STATUS } from "../http-status.ts";
+import { MAX_RELAY_BODY_BYTES } from "../shared/sync/index.ts";
 import {
   getBufferedRequestBody,
   isOpsBypassedRoute,
+  isOpsRejectedRoute,
   OPS_WRITE_METHODS,
   parseClientOpIdHeader,
   readFullRequestBody,
@@ -20,10 +20,6 @@ import {
 
 export const TASK_NOT_ROUTED_CODE = "task_not_routed";
 export const HOST_NOT_CONFIGURED_CODE = "host_not_configured";
-export const REMOTE_UNSUPPORTED_CODE = "remote_unsupported";
-export const REMOTE_UNSUPPORTED_ERROR =
-  "This operation is not supported for remote tasks; run it on the instance that owns the task";
-
 export type ParsedParentsScope =
   | { kind: "all" }
   | { kind: "subtree"; rootTaskId: string }
@@ -75,10 +71,8 @@ type MatchedTaskRoute =
   | {
       kind: "single";
       taskId: string;
-      deferred: boolean;
-      checkPromptAttachments: boolean;
+      allowArchivedTarget: boolean;
     }
-  | { kind: "collaboration"; sourceTaskId: string }
   | { kind: "machine"; at: string | null; host: string | null }
   | { kind: "invalid_uri" };
 
@@ -95,6 +89,7 @@ const MACHINE_ADDRESSED_PATHS = new Set([
   "/api/v1/recent-paths",
   "/api/v1/files/info",
   "/api/v1/files/list",
+  "/api/v1/files/content",
 ]);
 
 function stripAddressingParams(url: string): string {
@@ -111,7 +106,7 @@ function stripAddressingParams(url: string): string {
  * Subpaths under `/api/v1/tasks/{id}/` that live outside `TaskHost` and stay
  * local to the receiving instance without task-id addressing.
  */
-const NON_ROUTED_TASK_SUBPATHS = new Set(["attachments", "share", "images"]);
+const NON_ROUTED_TASK_SUBPATHS = new Set(["share"]);
 
 function decodeTaskId(raw: string): string | null {
   try {
@@ -159,13 +154,11 @@ function matchAddressedTaskRoute(
   const taskId = decodeTaskId(rawId);
   if (taskId === null) return { kind: "invalid_uri" };
 
-  if (method === "POST" && subPath === "messages") {
-    return { kind: "collaboration", sourceTaskId: taskId };
-  }
-  const deferred =
-    method === "POST" && (subPath === "archive" || subPath === "unarchive");
-  const checkPromptAttachments = method === "POST" && subPath === "prompt";
-  return { kind: "single", taskId, deferred, checkPromptAttachments };
+  return {
+    kind: "single",
+    taskId,
+    allowArchivedTarget: method === "POST" && subPath === "unarchive",
+  };
 }
 
 function isResponseClosed(res: ServerResponse): boolean {
@@ -186,13 +179,6 @@ function writeTaskNotRouted(res: ServerResponse): void {
   writeJson(res, HTTP_STATUS.NOT_FOUND, {
     error: "Task not found",
     code: TASK_NOT_ROUTED_CODE,
-  });
-}
-
-function writeRemoteUnsupported(res: ServerResponse): void {
-  writeJson(res, HTTP_STATUS.CONFLICT, {
-    error: REMOTE_UNSUPPORTED_ERROR,
-    code: REMOTE_UNSUPPORTED_CODE,
   });
 }
 
@@ -219,6 +205,15 @@ function writeForwardTerminalOrGateway(
   if (result.cacheControl !== undefined) {
     headers["Cache-Control"] = result.cacheControl;
   }
+  if (result.contentDisposition !== undefined) {
+    headers["Content-Disposition"] = result.contentDisposition;
+  }
+  if (result.xContentTypeOptions !== undefined) {
+    headers["X-Content-Type-Options"] = result.xContentTypeOptions;
+  }
+  if (result.contentSecurityPolicy !== undefined) {
+    headers["Content-Security-Policy"] = result.contentSecurityPolicy;
+  }
   res.writeHead(result.status, headers);
   res.end(result.body);
 }
@@ -233,7 +228,7 @@ async function readAndBufferBody(
     return { kind: "ok", bytes: existing };
   }
   onRequestBodyReadStart?.(req.url ?? "/");
-  const outcome = await readFullRequestBody(req);
+  const outcome = await readFullRequestBody(req, MAX_RELAY_BODY_BYTES);
   if (outcome.kind === "aborted") {
     if (!isResponseClosed(res)) res.end();
     return { kind: "done" };
@@ -244,32 +239,25 @@ async function readAndBufferBody(
     });
     return { kind: "done" };
   }
+  if (outcome.kind === "too_large") {
+    if (!isResponseClosed(res)) {
+      const socket = res.socket;
+      res.writeHead(HTTP_STATUS.PAYLOAD_TOO_LARGE, {
+        "Content-Type": "application/json",
+        Connection: "close",
+      });
+      res.end(
+        JSON.stringify({
+          error: "Request body is too large",
+          code: "request_too_large",
+        }),
+      );
+      socket?.end();
+    }
+    return { kind: "done" };
+  }
   setBufferedRequestBody(req, outcome.bytes);
   return { kind: "ok", bytes: outcome.bytes };
-}
-
-function hasPromptAttachmentReferences(rawBody: Buffer): boolean {
-  try {
-    const parsed: unknown = JSON.parse(rawBody.toString("utf-8"));
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-      return false;
-    }
-    const attachments = (parsed as { attachments?: unknown }).attachments;
-    return Array.isArray(attachments) && attachments.length > 0;
-  } catch {
-    return false;
-  }
-}
-
-function extractCollaborationTargetId(rawBody: Buffer): string | null {
-  try {
-    const parsed: unknown = JSON.parse(rawBody.toString("utf-8"));
-    const validated = CollaborationMessageRequestSchema.safeParse(parsed);
-    if (!validated.success || !validated.data.body.trim()) return null;
-    return validated.data.targetTaskId;
-  } catch {
-    return null;
-  }
 }
 
 function requestContentType(req: IncomingMessage): string | undefined {
@@ -307,42 +295,6 @@ async function forwardEdges(
   });
 }
 
-async function isRequestDeferred(
-  ctx: RoutingContext,
-  route: Extract<MatchedTaskRoute, { kind: "single" }>,
-  preBufferedBody: Buffer | undefined,
-): Promise<
-  { kind: "done" } | { kind: "ok"; deferred: boolean; body?: Buffer }
-> {
-  if (route.deferred) {
-    return { kind: "ok", deferred: true, body: preBufferedBody };
-  }
-  if (!route.checkPromptAttachments) {
-    return { kind: "ok", deferred: false, body: preBufferedBody };
-  }
-  let body = preBufferedBody;
-  if (body === undefined) {
-    const bodyOutcome = await readAndBufferBody(
-      ctx.req,
-      ctx.res,
-      ctx.onRequestBodyReadStart,
-    );
-    if (bodyOutcome.kind === "done") return { kind: "done" };
-    body = bodyOutcome.bytes;
-  }
-  return {
-    kind: "ok",
-    deferred: hasPromptAttachmentReferences(body),
-    body,
-  };
-}
-
-function finishDeferredMiss(ctx: RoutingContext): "handled" | "local" {
-  if (ctx.scope.kind === "all") return "local";
-  writeTaskNotRouted(ctx.res);
-  return "handled";
-}
-
 function shouldCheckCompletedOpBeforeRouting(ctx: RoutingContext): boolean {
   return (
     ctx.scope.kind === "all" &&
@@ -370,39 +322,20 @@ async function handleSingleTaskRouting(
     }
   }
 
-  const plan = ctx.taskRouter.planRoute(route.taskId, ctx.scope);
+  const plan = ctx.taskRouter.planRoute(route.taskId, ctx.scope, {
+    allowArchivedTarget: route.allowArchivedTarget,
+  });
 
   if (plan.kind === "miss") {
-    const check = await isRequestDeferred(ctx, route, preBufferedBody);
-    if (check.kind === "done") return "handled";
-    if (check.deferred) return finishDeferredMiss(ctx);
     writeTaskNotRouted(ctx.res);
     return "handled";
   }
 
   if (plan.kind === "local") {
-    if (ctx.scope.kind === "subtree") {
-      const check = await isRequestDeferred(ctx, route, preBufferedBody);
-      if (check.kind === "done") return "handled";
-      if (check.deferred) {
-        writeRemoteUnsupported(ctx.res);
-        return "handled";
-      }
-    }
     return "local";
   }
 
-  const check = await isRequestDeferred(ctx, route, preBufferedBody);
-  if (check.kind === "done") return "handled";
-  if (check.deferred) {
-    if (isDirectEdgePlan(route.taskId, plan)) {
-      writeRemoteUnsupported(ctx.res);
-      return "handled";
-    }
-    return finishDeferredMiss(ctx);
-  }
-
-  let body = check.body;
+  let body = preBufferedBody;
   if (body === undefined && OPS_WRITE_METHODS.has(ctx.method)) {
     const bodyOutcome = await readAndBufferBody(
       ctx.req,
@@ -420,57 +353,6 @@ async function handleSingleTaskRouting(
   }
   writeForwardTerminalOrGateway(ctx.res, forwarded);
   return "handled";
-}
-
-function isDirectEdgePlan(taskId: string, plan: TaskRoutePlan): boolean {
-  return (
-    plan.kind === "forward" &&
-    plan.edges.some((edge) => edge.remoteTaskId === taskId)
-  );
-}
-
-async function handleCollaborationRouting(
-  ctx: RoutingContext,
-  sourceTaskId: string,
-): Promise<"handled" | "local"> {
-  const sourcePlan = ctx.taskRouter.planRoute(sourceTaskId, ctx.scope);
-  if (
-    (ctx.scope.kind === "subtree" && sourcePlan.kind === "local") ||
-    isDirectEdgePlan(sourceTaskId, sourcePlan)
-  ) {
-    writeRemoteUnsupported(ctx.res);
-    return "handled";
-  }
-  if (
-    ctx.scope.kind === "all" &&
-    sourcePlan.kind !== "forward" &&
-    !ctx.taskRouter.hasCandidateEdges(ctx.scope)
-  ) {
-    return "local";
-  }
-
-  const bodyOutcome = await readAndBufferBody(
-    ctx.req,
-    ctx.res,
-    ctx.onRequestBodyReadStart,
-  );
-  if (bodyOutcome.kind === "done") return "handled";
-
-  const targetTaskId = extractCollaborationTargetId(bodyOutcome.bytes);
-  if (targetTaskId === null) {
-    return finishDeferredMiss(ctx);
-  }
-
-  const targetPlan = ctx.taskRouter.planRoute(targetTaskId, ctx.scope);
-  if (
-    (ctx.scope.kind === "subtree" && targetPlan.kind === "local") ||
-    isDirectEdgePlan(targetTaskId, targetPlan)
-  ) {
-    writeRemoteUnsupported(ctx.res);
-    return "handled";
-  }
-
-  return finishDeferredMiss(ctx);
 }
 
 async function handleMachineRouting(
@@ -546,6 +428,13 @@ export async function routeTaskRequest(
   let clientOpId: string | null = null;
   if (OPS_WRITE_METHODS.has(method)) {
     const parsedOpId = parseClientOpIdHeader(req);
+    if (parsedOpId.kind !== "absent" && isOpsRejectedRoute(method, url, path)) {
+      writeJson(res, HTTP_STATUS.BAD_REQUEST, {
+        error: "X-Client-Op-Id is not supported on this endpoint",
+        code: "op_id_not_supported",
+      });
+      return "handled";
+    }
     if (parsedOpId.kind === "invalid") {
       writeJson(res, HTTP_STATUS.BAD_REQUEST, {
         error: "Invalid X-Client-Op-Id header",
@@ -593,9 +482,6 @@ export async function routeTaskRequest(
     };
     if (matched.kind === "machine") {
       return await handleMachineRouting(ctx, matched);
-    }
-    if (matched.kind === "collaboration") {
-      return await handleCollaborationRouting(ctx, matched.sourceTaskId);
     }
     return await handleSingleTaskRouting(ctx, matched);
   } finally {

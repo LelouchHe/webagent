@@ -1,6 +1,6 @@
 # Test Scenarios
 
-Last updated: 2026-11-30
+Last updated: 2026-12-06
 
 This file is a scenario-level map of the current automated test suite.
 It is intentionally higher-level than raw test names so we can review coverage,
@@ -26,7 +26,8 @@ spot gaps, and decide what still needs to be added without reading every spec.
   - Local file viewer (arbitrary paths, signed bytes, slash picker, responsive viewer)
   - cross-instance Task lifecycle over ordinary `api` credentials, explicit
     parent/cancel/delete classification, deferred ACP, durable links, and
-    same-name credential rotation
+    same-name credential rotation, plus owner-routed reload/archive/attachment/file
+    parity
 
 ### Multi-host collaboration
 
@@ -37,7 +38,7 @@ spot gaps, and decide what still needs to be added without reading every spec.
 - `test/sync-http.test.ts` (single HTTP request primitive `shared/sync/http`, dead user-remote cancel unreachability proof, credential/deadline/signal ownership, non-2xx unread stream behavior, outbox body timeout, and exact wire bytes)
   - unreachability proof: hub REST `POST /api/v1/tasks/:id/cancel` for live remote children, soft-deleted-parent children, and missing tasks is handled by `taskRouter` without entering hub `TaskHost.cancel`, while local cancel and owner agent-actor audit remain intact
   - `sendSyncHttp` primitive contract: single raw attempt, fixed `redirect: "error"`, exact `AbortSignal`, unread `Response`, no WebAgent headers, no retry, GET/HEAD body omission
-  - REST forwarding (`executeForwardHttpAttempt`): direct signal propagation for disconnect and 30s hop timer into `fetch` and response body read with/without `X-Client-Op-Id`, exact raw byte passthrough + default `Content-Type`, and end-to-end `Cache-Control: no-store` preservation on `GET /api/v1/files/info|list?host=`
+  - REST forwarding (`executeForwardHttpAttempt`): direct signal propagation for disconnect and 30s hop timer into `fetch` and response body read with/without `X-Client-Op-Id`, exact raw byte passthrough + default `Content-Type`; all five safe response headers survive, Bearer challenge 401 is classified separately from signed-resource 401, and `response_too_large` remains terminal after an earlier bad candidate
   - link outbox read & push: feed-signal-only credential resolution before independent 8s outbox read timer covering both fetch and body read (stalled 200 body fails as `invalid_response` at 8s), non-2xx (`401`/`403`) `unauthorized` without consuming response stream, push attempt-signal forwarding + non-JSON body → `null`, and exact wire bytes
   - `HostConnection` commands (`create`, `cancel`, `delete`, `status`, `events`, `listAgents`, `getAgent`, `probeAgent`): up-front single credential resolution and token reuse across retries, hardcoded `8s`/`40s` directory deadlines, `401` → `host_unauthorized`, and exact wire bytes / headers / `X-Client-Op-Id` reuse
 - `test/eslint-boundaries.test.ts` (includes `no-restricted-globals` and `no-restricted-properties` fixtures for direct network primitives across Node, browser, and Worker: positive/negative checks, same-file line-level ratchet adjacency, and coexistence with existing `no-restricted-syntax` and `no-restricted-imports` rules)
@@ -62,18 +63,39 @@ spot gaps, and decide what still needs to be added without reading every spec.
   - `X-WebAgent-Parents` scope narrowing before local hit and direct-child fast
     path, strict `400 invalid_parents_scope` on empty/whitespace/comma/duplicate
     headers, and immediate `404` on missing or tombstoned scope root
-  - deferred remote commands (`DELETE`, `archive`, `unarchive`, `prompt` with
-    schema-valid attachment references) and two-endpoint
-    `POST /tasks/:id/messages` never fan out: the routing layer rejects with
-    `409 remote_unsupported` without forwarding only on scoped local hits or
-    direct remote children (even when offline), and everything else falls
-    through to the local handler (preserving local message replay after target
-    deletion with an unrelated remote child present, and returning the local
-    handler's `404` for deeper remote descendants) — all with zero task/edge/ops
-    writes on remote sides while local-parent cascade delete stays intact
-    (including stale cascade DELETE and explicit MCP `/status`/`/cancel` scoped
-    with `X-WebAgent-Parents: <targetId>` making zero fan-out calls to an
-    offline unrelated child branch)
+  - task-bound command parity: remote reload, archive/unarchive (including an
+    archived deep Task remaining addressable by its original parent fact),
+    attachment-bearing prompt, and collaboration messages all route by the
+    source Task and execute through the owner's local handler. Collaboration
+    proves adjacent `202`, same-key replay, non-adjacent `403`, and absent target
+    terminal `404`; stale cascade DELETE and explicit MCP `/status`/`/cancel`
+    still avoid unrelated branches
+  - external archive account boundary: an open parent account and an inbound
+    queued agent delivery are cut in one transaction, produce one failed edge
+    receipt plus one `child_left accountOpen=false`, close the in-memory
+    account after commit, and leave unrelated processing untouched. The real
+    TaskManager + link-feed variant also proves both account shapes: queued
+    delivery gives one failed receipt plus `child_left accountOpen=false`; no
+    queued delivery gives only `child_left accountOpen=true`, with explicit
+    post-commit close and one parent notice in each shape.
+  - bounded routed uploads: a raw HTTP chunked request sends 64 MiB+1 in
+    multiple writes without a terminating chunk or EOF, observes
+    `Transfer-Encoding: chunked`, and receives the complete
+    `413 Connection: close`; the owner sees zero attachment/title requests.
+    A direct request proves the local read cap, legal multipart passes, and
+    abort happens only after the entry observes a body chunk. The 64 MiB test
+    value is independent of the implementation constant; exactly 64 MiB reaches
+    the owner handler and returns JSON validation `400`, not relay `413`.
+  - three-instance signed file flow: the same encoded hub/r1/r2 path proves real
+    metadata → signed content for `?at=&host=` and pure `?host=`, invalid and
+    expired signatures generated with the corresponding owner's secret, a
+    genuine wrong peer Bearer token, distinct per-instance secrets, outbound
+    hop addresses, and all security headers. A bad candidate precedes the real 64 MiB+ terminal
+    `502 response_too_large`; headers with an unfinished body become
+    `504 host_error`.
+  - browser file viewer captures the Task address for list/info/content,
+    partitions cache by Task, rejects stale picker rows, and reads the owner
+    copy of a same-name encoded file instead of the hub copy.
   - ops seam & idempotency: routing before `ops` claim, zero hub `ops` rows on
     forwarded writes, raw body Buffer and raw URL preservation (`409 op_conflict`
     on JSON whitespace or trailing-slash diffs), pre-routing replay of completed
@@ -1067,7 +1089,11 @@ spot gaps, and decide what still needs to be added without reading every spec.
   - title generation trigger for untitled tasks
   - image support in prompts
   - input validation and bridge-not-ready errors
-  - 400 boundary tightening across write routes (`prompt` with `attachments: false`/`0`/`""`/`null`, and `"null"`/`[]` JSON bodies across `prompt`/`title`/`bash`/`config`/`clear`/`compact`/`permissions`/`agents/reload`), with and without `X-Client-Op-Id`, verifying zero side effects and preserved 404/409/503 business error precedence
+  - 400 boundary tightening across body-parsed routes (`prompt` with
+    `attachments: false`/`0`/`""`/`null`, and `"null"`/`[]` JSON bodies across
+    `prompt`/`title`/`bash`/`config`/`clear`/`compact`/`permissions`), with and
+    without `X-Client-Op-Id`; instance reload has no body parser, while Task
+    reload retains its real 400/409/413/503 routing and business precedence
   - raw `//` storage/broadcast with canonical `/command` Agent forwarding
   - undeclared Agent command rejection before prompt side effects
 
@@ -1920,8 +1946,12 @@ spot gaps, and decide what still needs to be added without reading every spec.
     transcript line, keeps the watched task's id and history, and its next
     prompt still round-trips
   - reverse control: reloading the watched task's own agent *does* show the
-    busy phase (a `^C` flash caught by a DOM observer, not a poll) and the
-    completion line — without it the negative assertions would be vacuous
+    busy phase (a `^C` flash caught by a DOM observer, not a poll), while
+    `connected` emits no success message. A real browser slash-command
+    initiator emits exactly one HTTP-driven success. Unit coverage proves a
+    resolved/rejected HTTP request still emits once when the UI resets or a
+    disconnect happens before completion, and proves `connected` only clears
+    busy.
   - the reloaded task is usable afterwards, with its history intact
 
 - `multi-agent-task.spec.ts` (suite server, two configured agents)

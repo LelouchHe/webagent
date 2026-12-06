@@ -14,6 +14,7 @@ describe("connection", () => {
   let dom: any;
   let render: any;
   let connection: any;
+  let reloadAction: typeof import("../public/js/reload-action.ts");
   let fetchCalls: Array<{ url: string; init?: RequestInit }>;
   let timeoutCalls: number[];
   let timeoutFns: (() => void)[];
@@ -60,6 +61,7 @@ describe("connection", () => {
     dom = stateMod.dom;
     render = await import("../public/js/render.ts");
     connection = await import("../public/js/connection.ts");
+    reloadAction = await import("../public/js/reload-action.ts");
   });
 
   after(() => {
@@ -1568,9 +1570,69 @@ describe("connection", () => {
       false,
       "handleEvent should have cleared agentReloading",
     );
-    assert.ok(
-      dom.messages.textContent.includes("copilot 2.0 reloaded"),
-      "should show reloaded message",
+    assert.equal(
+      dom.messages.textContent.includes("reloaded"),
+      false,
+      "connected only clears reload busy state",
     );
   });
+
+  for (const outcome of [
+    {
+      name: "success",
+      response: {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          ok: true,
+          agent: { agentId: "mock", name: "mock-acp", version: "1.2.3" },
+        }),
+      },
+      text: "mock-acp 1.2.3 reloaded.",
+    },
+    {
+      name: "failure",
+      response: {
+        ok: false,
+        status: 400,
+        json: async () => ({ error: "agent crashed" }),
+      },
+      text: "agent crashed",
+    },
+  ]) {
+    it(`keeps the HTTP reload ${outcome.name} after a real SSE EOF`, async () => {
+      history.replaceState(null, "", "/#reload-task");
+      let resolveReload!: (response: MockResponse) => void;
+      setFetch(async (url: string) => {
+        if (url.includes("/visibility")) return mockResponse({});
+        if (url.split("?")[0] === "/api/v1/tasks/reload-task")
+          return mockResponse(taskResponse("reload-task"));
+        if (url.startsWith("/api/v1/tasks/reload-task/events"))
+          return mockResponse([]);
+        if (url === "/api/v1/tasks/reload-task/reload")
+          return new Promise((resolve) => {
+            resolveReload = resolve;
+          });
+        throw new Error(`Unexpected fetch: ${url}`);
+      });
+
+      connection.connect();
+      const es = await latestES();
+      await flush();
+      fireConnected(es, `cl-reload-${outcome.name}`);
+      await flush();
+      state.taskId = "reload-task";
+
+      reloadAction.reloadCurrentAgent();
+      es.onerror();
+      await flush();
+      resolveReload(outcome.response);
+      await flush();
+
+      const results = [...dom.messages.children]
+        .map((row: HTMLElement) => row.textContent)
+        .filter((line: string) => line.includes(outcome.text));
+      assert.equal(results.length, 1);
+    });
+  }
 });

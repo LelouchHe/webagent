@@ -155,6 +155,9 @@ export interface TaskLifecycleDeps {
   restartBridge(bridge: SessionBridge): Promise<void>;
 }
 
+/** An agent whose process a reload restarted, as it reported itself. */
+type ReloadedAgent = { agentId: string; name: string; version: string };
+
 export class TaskLifecycleController {
   private readonly deps: TaskLifecycleDeps;
   private remoteTaskDeleter: RemoteTaskDeleter | undefined;
@@ -587,28 +590,13 @@ export class TaskLifecycleController {
   }
 
   /**
-   * Reload one agent's process. With a task id the target is that task's
-   * binding agent; without one, only agents that already have a process are
-   * reloaded — an ordinary read must never start one.
+   * Reload the agent bound to one task. Resolving starts the agent when it is
+   * not running; reloading a just-started process is a no-op restart, which
+   * keeps `/reload` "make this agent healthy" rather than "start it twice".
    */
-  async reloadAgent(taskId?: string): Promise<void> {
-    if (taskId) {
-      // Resolving starts the agent when it is not running; reloading a
-      // just-started process is a no-op restart, which keeps `/reload` "make
-      // this agent healthy" rather than "start it twice".
-      const { agentId } = await this.deps.resolveTaskExecution(taskId);
-      await this.reloadStartedAgent(agentId);
-      return;
-    }
-    const started = this.deps.agents
-      .listExisting()
-      .filter((adapter) => adapter.bridge !== null);
-    if (started.length === 0) {
-      throw new AgentNotReadyError(this.deps.store.rootTaskId);
-    }
-    for (const adapter of started) {
-      await this.reloadStartedAgent(adapter.agentId);
-    }
+  async reloadAgent(taskId: string): Promise<ReloadedAgent> {
+    const { agentId } = await this.deps.resolveTaskExecution(taskId);
+    return this.reloadStartedAgent(agentId);
   }
 
   /**
@@ -616,14 +604,22 @@ export class TaskLifecycleController {
    * concurrent `resolve` waits for the reload instead of starting a second
    * process beside it.
    */
-  private reloadStartedAgent(agentId: string): Promise<void> {
-    return this.deps.agents.reload(agentId, async (adapter) => {
+  private async reloadStartedAgent(agentId: string): Promise<ReloadedAgent> {
+    let info: { name: string; version: string } | null = null;
+    await this.deps.agents.reload(agentId, async (adapter) => {
       const bridge = adapter.bridge as SessionBridge | null;
       if (!bridge?.restart)
         throw new AgentNotReadyError(this.deps.store.rootTaskId);
       if (bridge.reloading) throw new Error("Already reloading");
       await this.deps.restartBridge(bridge);
+      info = bridge.agentInfo ?? null;
     });
+    const reported = info as { name: string; version: string } | null;
+    return {
+      agentId,
+      name: reported?.name ?? "unknown",
+      version: reported?.version ?? "?",
+    };
   }
 
   setRemoteTaskDeleter(deleter: RemoteTaskDeleter | undefined): void {
@@ -839,9 +835,15 @@ export class TaskLifecycleController {
    * and the task stays attached.
    */
   archiveTask(taskId: string): ArchiveTaskResult | undefined {
-    const result = this.deps.store.archiveTask(taskId);
-    if (result?.status === "archived" && result.parentId !== null)
-      this.deps.obligations.dropEdge(result.parentId, taskId);
+    const externalParent = this.deps.store.getExternalParentLink(taskId);
+    const result = this.deps.store.archiveTask(taskId, this.deleteStoreOptions);
+    if (result?.status === "archived" && result.parentId !== null) {
+      if (externalParent) {
+        this.closeExternalAccountIfOpen(taskId, externalParent.remote_task_id);
+      } else {
+        this.deps.obligations.dropEdge(result.parentId, taskId);
+      }
+    }
     return result;
   }
 

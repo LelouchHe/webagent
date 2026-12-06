@@ -892,7 +892,10 @@ describe("slash menu — Tab vs Click behavior", () => {
     commands.updateSlashMenu();
     await new Promise((r) => setTimeout(r, 10));
 
-    assert.equal(fetchCalls[0].url, "/api/v1/files/list?path=%2Fwork");
+    assert.equal(
+      fetchCalls[0].url,
+      `/api/v1/files/list?path=%2Fwork&at=${state.taskId}`,
+    );
     assert.match(dom.slashMenu.textContent, /src\//);
     assert.match(dom.slashMenu.textContent, /README\.md/);
 
@@ -913,7 +916,9 @@ describe("slash menu — Tab vs Click behavior", () => {
     );
     assert.ok(
       fetchCalls.some(
-        (call) => call.url === "/api/v1/files/list?path=~%2Fwork%2Fsrc",
+        (call) =>
+          call.url ===
+          `/api/v1/files/list?path=~%2Fwork%2Fsrc&at=${state.taskId}`,
       ),
     );
   });
@@ -961,10 +966,37 @@ describe("slash menu — Tab vs Click behavior", () => {
     assert.equal(dom.input.value, "/view ~/work/src/");
     assert.ok(
       fetchCalls.some(
-        (call) => call.url === "/api/v1/files/list?path=~%2Fwork%2Fsrc",
+        (call) =>
+          call.url ===
+          `/api/v1/files/list?path=~%2Fwork%2Fsrc&at=${state.taskId}`,
       ),
     );
     assert.match(dom.slashMenu.textContent, /inner\.ts/);
+  });
+
+  it("Tab rejects a /view row after its task address changes", async () => {
+    state.taskId = "view-a";
+    state.taskCwd = "/work";
+    globalThis.fetch = (async (url: string) => {
+      fetchCalls.push({ url });
+      return {
+        ok: true,
+        text: async () =>
+          JSON.stringify({
+            path: "/work",
+            parent: "/",
+            truncated: false,
+            entries: [{ name: "src", kind: "dir", size: null, mtime: 1 }],
+          }),
+      };
+    }) as any;
+    dom.input.value = "/view ";
+    commands.updateSlashMenu();
+    await new Promise((r) => setTimeout(r, 10));
+    state.taskId = "view-b";
+    commands.handleSlashMenuKey(makeTabEvent());
+    assert.equal(dom.input.value, "/view ");
+    assert.equal(dom.slashMenu.classList.contains("active"), false);
   });
 
   it("uses a view-style @ picker for navigation and Task targets", async () => {

@@ -136,11 +136,6 @@ export type HostStatusListResponse = z.infer<
   typeof HostStatusListResponseSchema
 >;
 
-export const ReloadAgentRequestSchema = z.object({
-  taskId: z.string().optional(),
-});
-export type ReloadAgentRequest = z.infer<typeof ReloadAgentRequestSchema>;
-
 export const VisibilityRequestSchema = z.object({
   taskIds: z.array(z.string().min(1)),
 });
@@ -239,3 +234,13 @@ export const PushUnsubscribeRequestSchema = z.object({
 export type PushUnsubscribeRequest = z.infer<
   typeof PushUnsubscribeRequestSchema
 >;
+
+export const AgentReloadResponseSchema = z.strictObject({
+  ok: z.literal(true),
+  agent: z.strictObject({
+    agentId: z.string(),
+    name: z.string(),
+    version: z.string(),
+  }),
+});
+export type AgentReloadResponse = z.infer<typeof AgentReloadResponseSchema>;

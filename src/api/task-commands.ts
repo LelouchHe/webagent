@@ -267,6 +267,10 @@ export type UnarchiveResult =
       taskId: string;
       parentId: string | null;
       parentPath: string | null;
+      originalParentRemote?: {
+        remoteHost: string;
+        remoteTaskId: string;
+      };
     }
   | { kind: "not_found" }
   | { kind: "not_archived" }

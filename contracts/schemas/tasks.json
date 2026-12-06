@@ -561,19 +561,6 @@
         }
       }
     },
-    "RemoteUnsupportedError": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["error", "code"],
-      "properties": {
-        "error": {
-          "type": "string"
-        },
-        "code": {
-          "const": "remote_unsupported"
-        }
-      }
-    },
     "RoutingGatewayError": {
       "type": "object",
       "additionalProperties": false,
@@ -918,6 +905,19 @@
         },
         "parentPath": {
           "type": ["string", "null"]
+        },
+        "originalParentRemote": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["remoteHost", "remoteTaskId"],
+          "properties": {
+            "remoteHost": {
+              "type": "string"
+            },
+            "remoteTaskId": {
+              "type": "string"
+            }
+          }
         }
       }
     },

@@ -5,6 +5,7 @@ import type {
   AcceptedResponse,
   AgentDirectoryEntry,
   AgentDirectoryResponse,
+  AgentReloadResponse,
   ArchiveTaskResponse,
   BootstrapTaskResponse,
   CancelTaskResponse,
@@ -121,7 +122,7 @@ export async function withTimeout<T>(
 
 function postWrite<T = unknown>(
   url: string,
-  body: Record<string, unknown>,
+  body?: Record<string, unknown>,
   clientOpId?: string,
   preset: {
     timeoutMs: number;
@@ -275,7 +276,7 @@ export type ArchiveTaskResult = ArchiveTaskResponse;
 export function archiveTask(id: string): Promise<ArchiveTaskResult> {
   return postWrite<ArchiveTaskResult>(
     `/api/v1/tasks/${encodeURIComponent(id)}/archive`,
-    {},
+    undefined,
   );
 }
 
@@ -284,7 +285,7 @@ export type UnarchiveTaskResult = UnarchiveTaskResponse;
 export function unarchiveTask(id: string): Promise<UnarchiveTaskResult> {
   return postWrite<UnarchiveTaskResult>(
     `/api/v1/tasks/${encodeURIComponent(id)}/unarchive`,
-    {},
+    undefined,
   );
 }
 
@@ -370,7 +371,10 @@ export interface MachineAddress {
   host?: string | null;
 }
 
-function withMachineAddress(url: string, address?: MachineAddress): string {
+export function withMachineAddress(
+  url: string,
+  address?: MachineAddress,
+): string {
   if (!address) return url;
   const parts: string[] = [];
   if (address.at) parts.push(`at=${encodeURIComponent(address.at)}`);
@@ -627,10 +631,10 @@ export function getRecentPaths(
 
 // --- Agents ---
 
-export function reloadAgent(taskId?: string): Promise<void> {
-  return postWrite(
-    "/api/v1/agents/reload",
-    taskId === undefined ? {} : { taskId },
+export function reloadAgent(taskId: string): Promise<AgentReloadResponse> {
+  return postWrite<AgentReloadResponse>(
+    "/api/v1/tasks/" + encodeURIComponent(taskId) + "/reload",
+    undefined,
     undefined,
     SYNC_REQUEST_DEFAULTS.slowWrite,
     true,

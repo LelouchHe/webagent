@@ -67,6 +67,7 @@ describe("POST /api/v1/tasks/:id/archive", () => {
   let apiToken: string;
   let broadcasts: AgentEvent[];
   let owed: boolean;
+  let obligationEdge: [string, string] | undefined;
   let dropped: Array<[string, string]>;
 
   beforeEach(async () => {
@@ -94,6 +95,7 @@ describe("POST /api/v1/tasks/:id/archive", () => {
     apiToken = (await authStore.addToken("api1", "api")).token;
 
     owed = false;
+    obligationEdge = undefined;
     dropped = [];
     broadcasts = [];
     const fakeTasks = {
@@ -101,7 +103,10 @@ describe("POST /api/v1/tasks/:id/archive", () => {
       configOptionsForTask: () => [],
       applyStoredConfig: (options: unknown) => options,
       warmTaskInBackground: () => {},
-      hasOpenObligation: () => owed,
+      hasOpenObligation: (sourceTaskId: string, targetTaskId: string) => {
+        obligationEdge = [sourceTaskId, targetTaskId];
+        return owed;
+      },
       archiveTask: (id: string) => {
         const result = store.archiveTask(id);
         if (result?.parentId) dropped.push([result.parentId, id]);
@@ -207,6 +212,30 @@ describe("POST /api/v1/tasks/:id/archive", () => {
     const body = JSON.parse(res.body) as { pendingAccount: boolean };
     assert.equal(body.pendingAccount, true);
     assert.deepEqual(dropped, [["area", "work"]]);
+  });
+
+  it("reports an external pending account with the parent-to-child key", async () => {
+    store.createExternalParentTask({
+      id: "external-work",
+      cwd: dir,
+      source: "agent",
+      agentId: "agent-a",
+      agentSessionId: "external-session",
+      externalParentId: "hub-parent",
+      remoteHost: "hub",
+      title: "External Work",
+      creationAnchor: { kind: "task_created", title: "Task created", body: "" },
+    });
+    owed = true;
+    const res = await req(
+      port,
+      "POST",
+      "/api/v1/tasks/external-work/archive",
+      apiToken,
+    );
+    assert.equal(res.status, 200);
+    assert.equal(JSON.parse(res.body).pendingAccount, true);
+    assert.deepEqual(obligationEdge, ["hub-parent", "external-work"]);
   });
 
   it("marks queued deliveries across the cut edge as interrupted", async () => {

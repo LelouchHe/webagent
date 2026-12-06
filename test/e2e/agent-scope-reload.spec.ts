@@ -19,20 +19,18 @@ import {
 /**
  * A reload is agent-scoped, not workspace-scoped.
  *
- * `POST /api/v1/bridge/reload { taskId }` reloads the agent bound to that task.
+ * `POST /api/v1/tasks/:id/reload` reloads the agent bound to that task.
  * A client watching a *different* agent's task must not learn about it: no busy
  * state, no reload transcript line, no interruption of its own history or
  * stream. The reverse case is the control that keeps the negative assertions
  * honest — reloading the agent that *does* carry the watched task has to show
- * the busy phase and the completion line on that same page.
+ * the busy phase, while success is reported only to a reload requester.
  */
 
 const E2E_TOKEN = readRunToken();
 const IDLE_LABEL = "↵";
 const BUSY_LABEL = "^C";
 const RELOADING_LINE = "Agent reloading…";
-// Both agents run the same mock binary, so both report this identity.
-const RELOADED_LINE = "mock-agent 0.1.0 reloaded.";
 
 /** Bind an existing task to a named agent through the documented rotation. */
 async function clearToAgent(
@@ -162,9 +160,9 @@ test("reloading one agent leaves a client watching another agent's task alone", 
 
     // Reload the agent B is *not* bound to. The POST answers once the reload
     // finished, so it doubles as the completion barrier for this phase.
-    const reloadA = await page.request.post(`${origin}/api/v1/agents/reload`, {
-      data: { taskId: taskA },
-    });
+    const reloadA = await page.request.post(
+      `${origin}/api/v1/tasks/${taskA}/reload`,
+    );
     expect(reloadA.ok()).toBeTruthy();
 
     // Watching B: still connected, idle, no reload transcript, history intact
@@ -173,7 +171,7 @@ test("reloading one agent leaves a client watching another agent's task alone", 
     await expectConnectionStatus(page, "connected");
     await expect(page.locator("#send-btn")).toHaveText(IDLE_LABEL);
     await expect(page.locator("#messages")).not.toContainText(RELOADING_LINE);
-    await expect(page.locator("#messages")).not.toContainText(RELOADED_LINE);
+    await expect(page.locator("#messages")).not.toContainText("reloaded.");
     await expect(page.locator("#messages")).toContainText("history for task B");
     expect(await currentTaskId(page)).toBe(taskB);
 
@@ -185,7 +183,7 @@ test("reloading one agent leaves a client watching another agent's task alone", 
       "Echo: B still works during the other agent's reload",
     );
     await expect(page.locator("#messages")).not.toContainText(RELOADING_LINE);
-    await expect(page.locator("#messages")).not.toContainText(RELOADED_LINE);
+    await expect(page.locator("#messages")).not.toContainText("reloaded.");
     await expect(page.locator("#send-btn")).toHaveText(IDLE_LABEL);
 
     // Reverse control: the agent that carries B. This client must see the
@@ -194,14 +192,24 @@ test("reloading one agent leaves a client watching another agent's task alone", 
     // starts after the prompt settled, so it can only see the reload's busy
     // flash — shorter than a poll interval, hence the observer.
     await watchBusyButton(page);
-    const reloadB = await page.request.post(`${origin}/api/v1/agents/reload`, {
-      data: { taskId: taskB },
-    });
+    const reloadB = await page.request.post(
+      `${origin}/api/v1/tasks/${taskB}/reload`,
+    );
     expect(reloadB.ok()).toBeTruthy();
     await expect(page.locator("#messages")).toContainText(RELOADING_LINE);
-    await expect(page.locator("#messages")).toContainText(RELOADED_LINE);
+    await expect(page.locator("#messages")).not.toContainText("reloaded.");
     await expect(page.locator("#send-btn")).toHaveText(IDLE_LABEL);
     expect(await busyTransitions(page)).toBeGreaterThan(0);
+    await sendPrompt(page, "/reload");
+    await expect
+      .poll(() =>
+        page
+          .locator("#messages .system-msg")
+          .filter({ hasText: /reloaded\.$/ })
+          .count(),
+      )
+      .toBe(1);
+    await expect(page.locator("#send-btn")).toHaveText(IDLE_LABEL);
 
     // A is usable again after its own reload, with its history intact. The
     // switch is in-page (a hash-only `goto` does not reload the document), so

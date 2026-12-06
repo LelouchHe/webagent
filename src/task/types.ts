@@ -35,6 +35,7 @@ export type SessionBridge = Pick<
     /** Restart this agent's process (agent-scoped reload). */
     restart?: AgentBridge["restart"];
     reloading?: AgentBridge["reloading"];
+    agentInfo?: AgentBridge["agentInfo"];
   };
 
 export type DeliveryBridge = SessionBridge &

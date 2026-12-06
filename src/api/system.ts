@@ -18,15 +18,16 @@ export type SystemVersionResult = SystemVersionResponse;
 export type RecentPathView = RecentPathEntry;
 export type HostStatusView = HostStatusEntry;
 
-export type ReloadAgentBodyReadResult =
-  | { kind: "ok"; taskId?: string }
-  | { kind: "invalid_json" }
-  | { kind: "invalid_input"; message: string };
+/** An agent whose process a reload restarted, as it reported itself. */
+export interface ReloadedAgentView {
+  agentId: string;
+  name: string;
+  version: string;
+}
 
 export type ReloadAgentResult =
-  | { kind: "ok" }
+  | { kind: "ok"; agent: ReloadedAgentView }
   | { kind: "manager_unavailable" }
-  | { kind: "invalid_input"; message: string }
   | { kind: "no_binding" }
   | { kind: "not_found"; message: string }
   | { kind: "agent_not_ready" }
@@ -40,8 +41,6 @@ export interface SystemService {
   getConfig(): SystemConfigResult;
   getVersion(): SystemVersionResult;
   recentPaths(limit: number): RecentPathView[];
-  reloadAgent(
-    readInput: () => Promise<ReloadAgentBodyReadResult>,
-  ): Promise<ReloadAgentResult>;
+  reloadAgent(taskId: string): Promise<ReloadAgentResult>;
   listHosts(): HostStatusView[];
 }

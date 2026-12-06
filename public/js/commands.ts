@@ -455,6 +455,18 @@ export function hideSlashMenu(): void {
   dismissedFor = dismissedInput;
 }
 
+function canUseCandidate(candidate: Candidate): boolean {
+  if (candidate.kind === "separator" || candidate.kind === "placeholder") {
+    return false;
+  }
+  if (candidate.spec.isSelectable?.() === false) {
+    hideSlashMenu();
+    candidate.spec.onUnavailable?.();
+    return false;
+  }
+  return true;
+}
+
 /**
  * Whether the menu owns the input: it is showing, or it is an `+`/`@` view
  * with no rows yet that is still waiting for its data. Escape dismisses both.
@@ -496,7 +508,7 @@ function tabComplete(): void {
   const pathPrefix = dom.slashMenu.dataset.pathPrefix ?? "";
   const preserveInput = menuInputOverride !== null;
 
-  if (c.kind === "separator" || c.kind === "placeholder") return;
+  if (!canUseCandidate(c)) return;
 
   if (c.kind === "subcommand" && c.node) {
     const nodeChildren = c.node.children ?? [];
@@ -548,7 +560,7 @@ async function clickItem(idx: number): Promise<void> {
   const pathPrefix = dom.slashMenu.dataset.pathPrefix ?? "";
   const preserveInput = menuInputOverride !== null;
 
-  if (c.kind === "separator" || c.kind === "placeholder") return;
+  if (!canUseCandidate(c)) return;
 
   if (c.kind === "subcommand" && c.node) {
     const childNodes = c.node.children ?? [];

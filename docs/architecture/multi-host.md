@@ -91,8 +91,8 @@ that would lead back (`T → X`) starts at an ancestor outside the current scope
 ```
 
 A hit ends the search: the executing service answers through its normal local
-path, and every hop returns that response unchanged (including `Content-Type`
-and `Cache-Control`).
+path, and every hop returns that response unchanged, including the relayed
+response headers listed under the two-stage rules below.
 
 ```text
  Browser ──POST /tasks/T/prompt (op K)──▶ hub   T not local; edge P→R1 in scope; no ops claim
@@ -108,7 +108,8 @@ REST routes follow one ownership rule:
 - **Task-targeted operations** live under `/api/v1/tasks/:id/...`; `:id` is
   both the operation target and the routing address.
 - **Machine-level reads** (`GET /api/v1/agents`, `/api/v1/hosts`,
-  `/api/v1/recent-paths`, `/api/v1/files/info`, `/api/v1/files/list`) stay at
+  `/api/v1/recent-paths`, `/api/v1/files/info`, `/api/v1/files/list`,
+  `/api/v1/files/content`) stay at
   the top level and accept optional routing-layer query parameters
   `at=<taskId>` (locate the owning instance `N`) and `host=<neighbor>` (forward
   one hop from `N` to a neighbor configured under `N`'s `[hosts.*]`). `at` is
@@ -141,8 +142,8 @@ Browser          Hub                  N (owns T)            X (in N's [hosts.*])
    |               |                      |  (no Parents header) |
    |               |                      |                      | local handler
    |               |                      |<-- status, body -----|
-   |               |                      |  Content-Type,       |
-   |               |                      |  Cache-Control       |
+   |               |                      |  relayed headers     |
+   |               |                      |                      |
    |               |<-- unchanged --------|                      |
    |<-- unchanged -|                      |                      |
 ```
@@ -162,12 +163,15 @@ Rules at each receiving instance (`handleMachineRouting` in
 - `host=X` not in `N`'s `[hosts.*]`: `400 host_not_configured`.
 - `host=X` configured: one direct hop to `X` without `X-WebAgent-Parents`, so
   `X` sees an ordinary local request and cannot forward again. A terminal
-  reply passes its status and body through, with `Cache-Control` when present
-  and `Content-Type` (JSON when absent). Failures map through the same mapper
+  reply passes its status and body through, including `Content-Type`,
+  `Cache-Control`, `Content-Disposition`, `X-Content-Type-Options`, and
+  `Content-Security-Policy` when present. Failures map through the same mapper
   as stage-1 forwarding: network `502 host_error`, timeout `504 host_error`,
-  upstream `401` to `502 upstream_unauthorized`.
+  a Bearer challenge `401` to `502 upstream_unauthorized`; a signed-resource
+  `401` remains terminal.
 
-**Miss vs. terminal and the `ops` seam.** Routing runs after authentication and
+**Miss vs. terminal and the `ops` seam.** Routing runs after authentication (or,
+for the two signed-URL GETs, after the public-route whitelist) and
 before `opsAdapter.handle` (`src/http/task-routing.ts` + `src/host/addressing.ts`).
 Only the executing service claims and writes `ops` rows; forwarding hops reuse
 the raw request body `Buffer` and raw URL unchanged so `ops` fingerprinting and
@@ -176,20 +180,53 @@ conflict detection (`409 op_conflict`) remain exact. A routing miss returns
 Once a task hits locally, its execution result (including sub-resource `404` or
 business `503`) is terminal and passed back unchanged. Unreachable or errored
 hops become `502 host_error`, hop timeouts `504 host_error`, and upstream `401`
-credential rejections `502 upstream_unauthorized`. Without `X-Client-Op-Id`,
+Bearer credential rejections `502 upstream_unauthorized`. Without `X-Client-Op-Id`,
 client disconnect aborts the in-flight hop and skips remaining edges; with
 `X-Client-Op-Id`, an already-forwarded write completes on the owner and replays
 identically.
 
-**Deferred and two-endpoint commands.** `archive`, `unarchive`, `prompt` with
-attachment references, and two-endpoint collaboration messages
-(`POST /api/v1/tasks/:sourceTaskId/messages` when either endpoint is remote)
-return `409 remote_unsupported` when scoped or remote, with zero writes on
-either side. `DELETE /api/v1/tasks/:id` forwards raw by id to the owning
-instance (for a direct remote child, the owner recognizes the peer and durably
-emits `child_left` over link). Internal local-parent cascade `DELETE` and MCP
-direct-edge calls keep their existing transports (carrying
-`X-WebAgent-Parents: <target id>`).
+**Task-bound operations use one owner path.** Reload, archive, unarchive,
+attachment upload/download, attachment-bearing prompts, and collaboration
+messages execute through the owner's ordinary local handler. Collaboration
+still permits only the source Task's local parent and direct children; if the
+target is not on that owner, the owner's terminal `404` is returned without
+searching another branch. `DELETE` retains the same raw forwarding and durable
+relation behavior.
+
+**Signed content through the relay.** Images, attachments, and file content
+are loaded by `<img>`, media, and download links that cannot carry a bearer
+token, so they are public routes authenticated by an HMAC `sig`/`exp` that only
+the signing instance can produce. The URL is minted by the owner at egress and
+travels back unchanged; the entry instance routes it by the Task ID in the
+path (attachments) or by `at`/`host` (file content) and never verifies or
+re-signs it. Every hop buffers at most 64 MiB in each direction.
+
+```text
+Browser            Hub (entry)                    Owner of R1
+   |-- read R1 events (bearer) ---------------------->| egress signs:
+   |<------ /tasks/R1/attachments/a.png?exp&sig ------|   HMAC(owner secret,
+   |                 |                                |        path:exp)
+   |-- GET that URL ->| public route, no bearer:      |
+   |   (no bearer)    | do not verify; R1 not local   |
+   |                  |-- same URL, peer bearer ----->| verify sig with
+   |                  |                               |   owner secret
+   |                  |<-- 200 bytes + headers -------|   (peer bearer
+   |<-- 200 ----------|   Content-Type, Cache-Control, |    never skips it)
+   |                  |   Content-Disposition,        |
+   |                  |   X-Content-Type-Options, CSP |
+```
+
+Failure shapes at the entry:
+
+```text
+owner reply                         entry returns
+401 from the resource handler       401 unchanged (bad, expired, or
+  (no WWW-Authenticate)               non-canonical signed URL; no bytes)
+401 with WWW-Authenticate: Bearer   502 upstream_unauthorized (peer credential)
+body over 64 MiB                    502 response_too_large (terminal)
+request body over 64 MiB            413 at the hop that hits the cap; the
+                                      next hop is never contacted
+```
 
 ## Credential cutover
 
@@ -317,13 +354,21 @@ Three layers compose over `shared/sync/http`, each keeping its own rules:
 
 - **Routing-layer forwarding**: `src/host/addressing.ts` handles
   candidate-edge fan-out, multi-hop `X-WebAgent-Parents` replacement, and
-  gateway error translation (`401 → 502`, timeout `→ 504`, network `→ 502`);
+  gateway error translation (Bearer `401 → 502`, timeout `→ 504`, network
+  `→ 502`);
   `src/host/remote/forward.ts` makes one raw-byte passthrough attempt per edge.
   One per-hop timer (`REMOTE_TIMEOUTS.forwardHop`, 30s)
   starts before credential resolution and covers credential fetch, HTTP send,
   and response body read; disconnect is honored before/during credential
   resolution for all requests, and in-flight only when `X-Client-Op-Id` is
   absent.
+- **Bounded relay bodies**: routing-owned request bodies and every forwarded
+  response body share the fixed 64 MiB `MAX_RELAY_BODY_BYTES`. The reader
+  counts delivered bytes, stops before buffering over the cap, cancels or drains
+  the remaining stream, and returns `413 request_too_large` for an incoming
+  request or a terminal `502 response_too_large` JSON for an oversized owner
+  response. Local handlers that do not give their body to the router retain
+  their resource-specific streaming and upload policies.
 - **`HostConnection` commands (`src/host/remote/connection.ts`)**: compose over
   `sendSyncRequest` (`shared/sync/request`) and `shared/sync/http` directly —
   never through the routing layer's gateway translation (which would rewrite
@@ -357,13 +402,8 @@ result in `src/http/ops-adapter.ts` before `planRoute` and replay locally; that
 check hashes raw request bytes for idempotent replay and is byte passthrough,
 not body-field addressing.
 
-Two existing body-reading exceptions in `src/http/task-routing.ts` remain
-documented with explicit closing conditions:
-
-| Route | Body fields read | Closing condition |
-| --- | --- | --- |
-| `POST /api/v1/tasks/:id/prompt` | non-empty `attachments` → `409 remote_unsupported` | Cross-host attachment transfer |
-| `POST /api/v1/tasks/:id/messages` | `targetTaskId` → `409 remote_unsupported` | Cross-host user `@` messages routed by URL source task |
+No body field is parsed by the router: writes are buffered only for exact-byte
+replay or forwarding.
 
 ## Idempotent operations
 
@@ -391,7 +431,10 @@ headers return `400 invalid_op_id`):
 
 Outside the existing fact-based create and collaboration paths, `opId` stays at
 the HTTP wire boundary — `TaskOps`, `TaskManager`, `Store`, and MCP tools take
-no new `opId` parameters. On hub → owner hops, `HostConnection.cancelTask` and
+no new `opId` parameters. A forwarded write is scoped on the owner by the
+authenticated peer token name plus `opId`, not by the original browser caller:
+two different callers behind one hub therefore share that forwarded idempotency
+scope. On hub → owner hops, `HostConnection.cancelTask` and
 `HostConnection.deleteTask` each generate a single-hop `randomUUID()`, re-run
 their `beforeSend` fence before every HTTP send (stopping as `unknown` if a
 retry fence fails after an initial unknown attempt), retry up to 2 times on
@@ -1309,19 +1352,25 @@ partial effects.
 
 ## When a remote child leaves
 
-Deleting R1 (hard or soft) or unarchiving it under the owner's Root detaches
-it from P. The owner writes `relation(child_left)` to its outbox in the same
-transaction as the local change. `accountOpen` is true if P had an open
-account on R1 and no newly failed inbound delivery on that edge already
-reports the failure by receipt.
+Deleting R1 (hard or soft), archiving it, or unarchiving it under the owner's
+Root detaches it from P. All three run on the owner, whichever instance the
+request entered through; the hub only forwards. The owner writes
+`relation(child_left)` to its outbox in the same transaction as the local
+change. `accountOpen` is true if P had an open account on R1 and no newly
+failed inbound delivery on that edge already reports the failure by receipt.
 
 ```text
 Owner: R1 leaves P                          Hub: P
   transaction:
-    delete R1 or reattach it under Root
-    remove the external-parent relation
+    delete R1, record task_archive,
+      or reattach it under Root
+    detach the external parent edge first:
+      fail queued inbound on that edge
+      remove the external-parent relation
+      enqueue child_left(P, R1, accountOpen)
+    then fail other cross-boundary queued
+      deliveries (archive only)
     enqueue any new failure receipts
-    enqueue child_left(P, R1, accountOpen)
   after commit: close the external account
     without a separate notice
   earlier queued entries -----------------> apply before child_left
@@ -1332,11 +1381,35 @@ Owner: R1 leaves P                          Hub: P
                                               advance feed cursor; no receipt
 ```
 
+Detaching the external edge before the general cleanup matters: if the general
+cleanup failed the queued P→R1 delivery first, the detach would no longer see
+it and would report `accountOpen: true`, so P would get a failure notice twice
+(once by receipt, once by `child_left`).
+
+Archiving R1 from the hub's browser shows the ordering the user sees: the
+command reply can arrive before the hub applies `child_left`, so R1 stays
+under P on the hub until the feed catches up (E2).
+
+```text
+Browser          Hub (P)                         Owner (R1)
+   |-- POST /tasks/R1/archive -->|                    |
+   |               | R1 not local: forward ---------->|
+   |               |                                  | archive transaction
+   |               |<------------- 200 archived ------| (see above)
+   |<-- 200 -------|                                  |
+   |               |<-- link feed: child_left --------|
+   |               | remove R1 under P                |
+   |<-- resync ----|                                  |
+```
+
+A later unarchive on the owner finds the recorded remote original parent and
+falls back to the owner's Root (E19); the hub edge is not recreated.
+
 An absent or mismatched child row is a no-op apart from cursor progress.
-The DELETE response alone never removes the hub's child row: earlier feed
-entries must still be able to use it while P survives. Unarchive only fails
-queued inbound deliveries on the edge it cuts; re-archiving does not
-reconnect it. Archiving P on the hub keeps its remote child links and any
+The DELETE or archive response alone never removes the hub's child row:
+earlier feed entries must still be able to use it while P survives. Unarchive
+only fails queued inbound deliveries on the edge it cuts; re-archiving does
+not reconnect it. Archiving P on the hub keeps its remote child links and any
 accepted inbound deliveries queued on those links; genuine local
 cross-boundary deliveries still fail.
 
@@ -1494,13 +1567,19 @@ Two rules follow from it:
 | E9 | R1's `task_list` has no entry for its external parent P, and reading P is refused; R1 may still `task_send` to P. | Approved |
 | E10 | Remote create requires an explicit agent. | Approved |
 | E11 | Task-id addressing reaches only tasks in this instance's downward direct-child subtrees; unrelated tasks on an owner return `404 task_not_routed`. | Approved |
-| E12 | Remote `archive`, `unarchive`, `prompt` with attachment references, and cross-instance collaboration messages return `409 remote_unsupported`; attachments, share links, and file viewer remain local (deferred to contract-12). | Approved |
-| E13 | Opening inbox from a remote task materializes and consumes on the hub with hub defaults (deferred to contract-12). | Approved |
+| E12 | Removed. | Removed |
+| E13 | Opening Inbox while viewing a remote task consumes on the hub with hub-local defaults; inheriting configuration from the remote source is deferred. | Approved |
 | E14 | Remote tasks do not emit Web Push notifications yet. | Approved |
 | E15 | R1 may share a title with a hub sibling task; callers disambiguate by task id. | Approved |
 | E16 | Resetting or replacing an owner's SQLite database is not covered by history recovery. | Approved |
 | E17 | Unknown task ids fan out sequentially across all in-scope direct child edges before returning `404 task_not_routed` (no routing cache or learning). | Approved |
-| E18 | When signed content URLs are enabled, `GET /api/v1/files/info` returns a relative `contentUrl` signed by the owning instance; when addressed cross-host through a hub (`?at=`/`?host=`), that URL is not usable against the hub origin (deferred to the remote file viewer slice). | Approved |
+| E18 | Removed. | Removed |
+| E19 | A task archived across an external parent edge is restored to its owner's Root; the original remote parent is not reattached. Archive and unarchive use the same external-parent detachment logic. | Approved |
+| E20 | A child-to-parent message already in the owner's outbox at archive or unarchive time can arrive before the hub applies `child_left`. | Approved |
+| E21 | Routed request and response bodies are buffered only up to 64 MiB. A larger relay upload returns `413 request_too_large`; a larger file download succeeds only directly on its owner and returns `502 response_too_large` through a hub. | Approved |
+| E22 | Cross-instance user `@` delivery is deferred. The request is still routed by the source Task, and the owner returns its local adjacency or missing-target result. | Deferred |
+| E23 | Cross-instance share behavior is deferred. | Deferred |
+| E24 | A forwarded write's idempotency scope on the owner is the authenticated peer plus `opId`, so distinct callers behind one hub can collide on the same `opId`; direct local calls retain their direct caller scope. | Approved |
 
 ## Current status
 
@@ -1518,7 +1597,8 @@ Two rules follow from it:
 | Offline handoff timeout T | Yes, hub pusher (`limits.remote_delivery_timeout`, default 10 min) |
 | Restart and reconnect | Yes, from durable cursors; no full catch-up |
 | Remote cancel | Yes, REST via D2 addressing (verbatim `X-Client-Op-Id`), MCP `task_cancel` via single-hop fenced request |
-| Remote delete, title sync, and archive boundary | Yes, direct remote `DELETE` forwarded raw (owner emits `child_left`), synchronous children-first parent DELETE, owner `relation(child_title)` title sync stored on `remote_tasks.title`, hub archive preserves live remote child edges; remote `archive`/`unarchive` return `409 remote_unsupported` |
+| Remote delete, title sync, and archive boundary | Yes, direct remote `DELETE`, `archive`, and `unarchive` run on the Task owner; external archive detaches the parent edge and enqueues `child_left`, while unarchive falls back to the owner's Root and records the remote original |
+| Task-bound reload, attachments, and file viewer | Yes, reload uses `/tasks/{id}/reload`; attachment task routes and signed file content forward by Task/machine address without re-signing |
 | Host display (`@host`) | Yes, status bar `@host` relative to parent, `/switch` hub-relative `agent@host:cwd` for remote placeholders and local rows, `@` candidates omit host |
 | Remote agent directory (`agent_list` / `agent_get` with on-demand probe) | Yes, one-attempt requests; cold owner agents probed via `POST /agents/:id/probe` |
 | SSE relay, detail `children`, & browser `@` remote navigation | Yes, one `linked-tasks` stream per peer with live relation filtering and `root` remapping, `resync` recovery, detail `children` + external `parentId`, `@` remote neighborhood, bare `+`/`/new` |

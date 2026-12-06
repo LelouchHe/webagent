@@ -126,13 +126,20 @@ async function handleAttachmentUpload(
       });
       stream.on("data", (chunk: Buffer) => {
         bytesWritten += chunk.length;
-        if (bytesWritten > limit) {
+        if (bytesWritten > limit && !limitExceeded) {
           limitExceeded = true;
           stream.unpipe(ws);
           ws.destroy();
           stream.resume();
           req.unpipe(bb);
           req.resume();
+          void (async () => {
+            await writeDone;
+            await cleanupTmp();
+            await finish(HTTP_STATUS.PAYLOAD_TOO_LARGE, {
+              error: "Upload too large",
+            });
+          })();
         }
       });
       stream.on("error", (err: Error) => {
@@ -285,8 +292,10 @@ async function handleAttachmentGet(
     res.writeHead(HTTP_STATUS.OK, headers);
     res.end(fileData);
   } catch {
-    res.writeHead(HTTP_STATUS.NOT_FOUND);
-    res.end("Not found");
+    res.writeHead(HTTP_STATUS.NOT_FOUND, {
+      "Content-Type": "application/json",
+    });
+    res.end(JSON.stringify({ error: "Not found" }));
   }
 }
 

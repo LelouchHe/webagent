@@ -102,9 +102,10 @@ REST task commands address tasks solely by task id; each instance knows only its
 - **`X-WebAgent-Parents` (service-to-service only):** optional single task-id header added automatically by forwarding services to narrow routing to that task's live local subtree. Clients and browsers do not send it. Invalid, empty, whitespace-containing, comma-joined, or duplicate values return `400` (`code: "invalid_parents_scope"`).
 - **Routing and forwarding:** when a task id is live locally within scope, the request executes locally. Otherwise the service checks direct remote child edges within scope (trying a direct child match first, or fanning out sequentially to candidate child edges in scope), replacing `X-WebAgent-Parents` with each candidate edge's child task id, authenticating with the per-hop peer bearer token, and forwarding the raw URL and raw body bytes unchanged.
 - **Miss vs. terminal responses:** `404` with `code: "task_not_routed"` is the routing-layer miss signal decided before business execution and `ops` claim. Any other response from a downstream hit (including sub-resource `404` or business `503`) is terminal and returned unchanged.
-- **Gateway errors:** unreachable or errored upstream hops map to `502` (`code: "host_error"`), hop timeouts to `504` (`code: "host_error"`), and upstream `401` credential rejections to `502` (`code: "upstream_unauthorized"`).
-- **Deferred operations** (`POST /archive`, `POST /unarchive`, `POST /prompt` with attachment references) never fan out: a local unscoped target executes normally; a scoped local hit or a target that is a direct remote child returns `409` (`code: "remote_unsupported"`) without forwarding; any other non-local target returns `404` (`code: "task_not_routed"`) without forwarding. All with zero writes. `DELETE /api/v1/tasks/:id` forwards raw by id to the owning instance.
-- **Two-endpoint messages:** `POST /api/v1/tasks/:sourceTaskId/messages` never fans out: the routing layer rejects with `409` (`code: "remote_unsupported"`) without forwarding only when scoped-local or when either end is a direct remote child (even if the owner is offline); everything else falls through to the local handler (preserving idempotent replay after target deletion, or returning the local `404`).
+- **Gateway errors:** unreachable or errored upstream hops map to `502` (`code: "host_error"`), hop timeouts to `504` (`code: "host_error"`), and a Bearer challenge `401` maps to `502` (`code: "upstream_unauthorized"`). Capability-signature `401` responses remain terminal.
+- **Task-bound operations:** reload, archive, unarchive, attachments, and attachment-bearing prompts all route by the Task ID to the owner. `POST /api/v1/tasks/:id/reload` is the only reload endpoint. `DELETE /api/v1/tasks/:id` continues to forward raw by id.
+- **Two-endpoint messages:** `POST /api/v1/tasks/:sourceTaskId/messages` routes by the source Task only. The owner runs the ordinary parent/direct-child authorization: `202` for an adjacent local target, `403 target_not_allowed` for a non-adjacent owner-local target, and terminal `404` when the target is not on that owner. Target Task IDs never drive additional route fan-out.
+- **Relay limit:** routing-owned request and response bodies stop at 64 MiB. An over-limit request returns `413 request_too_large`; an over-limit owner response returns terminal `502 response_too_large`. Local streaming handlers remain unchanged when the routing layer did not buffer them.
 - **Explicit-edge calls** (internal parent-delete cascades, MCP status/events/cancel) keep their existing transports; reads, cancel, and cascade delete carry `X-WebAgent-Parents: <target id>` so the receiver only checks its own task and never fans out.
 
 ### Authentication and Scopes
@@ -152,7 +153,7 @@ All paths, query parameters, request/response schemas, and status codes are auth
 
 ### Agents, Config and System
 
-Machine-level read endpoints (`GET /api/v1/agents`, `GET /api/v1/hosts`, `GET /api/v1/recent-paths`, `GET /api/v1/files/info`, `GET /api/v1/files/list`) accept optional routing-layer query parameters:
+Machine-level read endpoints (`GET /api/v1/agents`, `GET /api/v1/hosts`, `GET /api/v1/recent-paths`, `GET /api/v1/files/info`, `GET /api/v1/files/list`, `GET /api/v1/files/content`) accept optional routing-layer query parameters:
 
 - `at=<taskId>` — locate the instance `N` owning `<taskId>` (using downward `X-WebAgent-Parents` routing when not local). `at` is only a location marker, not an operation target; it is stripped on arrival. Returns `404 task_not_routed` if `<taskId>` is not reachable within scope.
 - `host=<neighbor>` — optional neighbor alias configured under `[hosts.*]` on `N`. After stripping `at` and `host`, `N` forwards the `GET` one hop to that neighbor without `X-WebAgent-Parents` and returns status, `Content-Type`, `Cache-Control`, and raw body verbatim (including filesystem `404`/`403`). Returns `400 host_not_configured` if `<neighbor>` is not configured on `N`, or `502`/`504` (`host_error`, `upstream_unauthorized`) on gateway failure.
@@ -162,7 +163,10 @@ Machine-level read endpoints (`GET /api/v1/agents`, `GET /api/v1/hosts`, `GET /a
 - `GET /api/v1/agents` — cold-safe configured agent directory (`defaultAgentId`, `agents[{ id, info }]`; read-only, never starts a process; allowed for `api`, `admin`)
 - `GET /api/v1/agents/:agentId` — cold-safe agent detail (`{ id, info, configOptions }`, `configOptions: AgentConfigOption[] | null` without `currentValue`, `null` when unobserved; `404 agent_not_found` for unconfigured id; read-only, never starts a process; allowed for `api`, `admin`)
 - `POST /api/v1/agents/:agentId/probe` — probe a configured agent's config options via an internal probe session (`{ id, info, configOptions }` with non-null `AgentConfigOption[]`, no `currentValue`; may start the agent process on demand; rejects `X-Client-Op-Id` with `400 op_id_not_supported`, never enters `ops`; `404 agent_not_found`, `503 agent_unavailable`, `502 agent_probe_failed`, `504 agent_probe_timeout`; allowed for `api`, `admin`)
-- `POST /api/v1/agents/reload` — restart an agent subprocess (default agent or bound agent for `taskId`)
+- `POST /api/v1/tasks/:id/reload` — restart the agent bound to that Task; the
+  Task ID routes the request to its owner. Returns
+  `{ ok: true, agent: { agentId, name, version } }`, the name and version the new
+  process reported at `initialize`.
 - `GET /api/v1/config` — workspace static config (`rootTaskId`, `defaultAgentId`, `cancelTimeout`, `recentPathsLimit`)
 - `GET /api/v1/version` — public server version probe (`{ server }`)
 - `GET /api/v1/recent-paths` — recently used task directories (`?limit=`)
@@ -186,7 +190,7 @@ External ingress messages for users or tasks. See [Messages / Inbox](messages.md
 ### Attachments, Files and Share
 
 - `POST /api/v1/tasks/:id/attachments` / `GET /api/v1/tasks/:id/attachments/:file` — multipart upload and HMAC-signed download (see [Uploads](uploads.md))
-- `GET /api/v1/files/info` / `GET /api/v1/files/list` / `GET /api/v1/files/content` — read-only local file viewer (`content` uses HMAC-signed URLs)
+- `GET /api/v1/files/info` / `GET /api/v1/files/list` / `GET /api/v1/files/content` — read-only file viewer; `content` uses an owner-signed HMAC URL and accepts the same `at` / `host` machine-address routing as metadata.
 - `POST /api/v1/tasks/:id/share` / `GET /api/v1/tasks/:id/share/preview` / `POST /api/v1/tasks/:id/share/publish` / `PATCH /api/v1/tasks/:id/share` / `DELETE /api/v1/tasks/:id/share` — owner share lifecycle
 - `GET /api/v1/share/by` / `PUT /api/v1/share/by` / `GET /api/v1/shares` — owner display-name preference and active share list
 - `GET /api/v1/shared/:token/events`, `GET /s/:token`, `GET /s/_/:file`, `GET /s/:token/attachments/:file` — public read-only share viewer (no Bearer auth; returns `410` for unknown, revoked, or expired tokens; outer `share` and `SharedEvent` DTOs never expose `taskId`, `fromRef`, or `ownerLabel`).

@@ -5,7 +5,6 @@ import type {
   AgentProbeResult,
   HostStatusView,
   RecentPathView,
-  ReloadAgentBodyReadResult,
   ReloadAgentResult,
   SystemConfigResult,
   SystemService,
@@ -85,24 +84,14 @@ export function createSystemService(deps: SystemServiceDeps): SystemService {
       }));
     },
 
-    async reloadAgent(
-      readInput: () => Promise<ReloadAgentBodyReadResult>,
-    ): Promise<ReloadAgentResult> {
+    async reloadAgent(taskId: string): Promise<ReloadAgentResult> {
       if (!tasks) return { kind: "manager_unavailable" };
-      const parsed = await readInput();
-      if (parsed.kind === "invalid_json") {
-        return { kind: "invalid_input", message: "Invalid JSON" };
-      }
-      if (parsed.kind === "invalid_input") {
-        return { kind: "invalid_input", message: parsed.message };
-      }
-      const taskId = parsed.taskId;
-      if (taskId && !store.hasBinding(taskId)) {
+      if (!store.hasBinding(taskId)) {
         return { kind: "no_binding" };
       }
       try {
-        await tasks.reloadAgent(taskId);
-        return { kind: "ok" };
+        const agent = await tasks.reloadAgent(taskId);
+        return { kind: "ok", agent };
       } catch (err: unknown) {
         if (err instanceof TaskNotFoundError) {
           return { kind: "not_found", message: err.message };

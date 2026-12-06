@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdtempSync, mkdirSync, rmSync } from "node:fs";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
@@ -88,6 +88,7 @@ export interface NodeCounters {
   permissionResponses: number;
   configWrites: Array<{ sessionId: string; id: string; value: string }>;
   sessionsCreated: number;
+  reloads: Record<string, number>;
 }
 
 export interface AddressingNode {
@@ -111,6 +112,7 @@ export interface AddressingNode {
   counters: NodeCounters;
   outbound: RecordedOutboundRequest[];
   pendingPermissions: Map<string, { requestId: string; toolName: string }>;
+  attachmentSecret: Buffer;
   setFetchInterceptor(fn: FetchInterceptor | undefined): void;
   setRequestInterceptor(
     fn:
@@ -194,6 +196,9 @@ function buildAgentRegistry(
         promptForText: () => Promise<string>;
       } = {
         ...mockBridgeStubs(),
+        restart: async () => {
+          counters.reloads[agentId] = (counters.reloads[agentId] ?? 0) + 1;
+        },
         agentId,
         isAvailable: () => isExecutionAvailable(),
         start: async () => {
@@ -282,8 +287,12 @@ export async function createAddressingNode(
     permissionResponses: 0,
     configWrites: [],
     sessionsCreated: 0,
+    reloads: {},
   };
   const outbound: RecordedOutboundRequest[] = [];
+  const attachmentSecret = createHash("sha256")
+    .update(`attachment:${options.name}`)
+    .digest();
   const pendingPermissions = new Map<
     string,
     { requestId: string; toolName: string }
@@ -613,7 +622,7 @@ export async function createAddressingNode(
       publicDir: join(dir, "public"),
       dataDir: dir,
       limits: { bash_output: 1024, image_upload: 1024 },
-      attachmentSecret: Buffer.alloc(32, 7),
+      attachmentSecret,
       authStore,
       mcpEndpoint,
       linkSyncOwner,
@@ -697,6 +706,7 @@ export async function createAddressingNode(
     counters,
     outbound,
     pendingPermissions,
+    attachmentSecret,
     setFetchInterceptor(fn) {
       fetchInterceptor = fn;
     },
@@ -773,7 +783,7 @@ export async function createAddressingNode(
         publicDir: join(dir, "public"),
         dataDir: dir,
         limits: { bash_output: 1024, image_upload: 1024 },
-        attachmentSecret: Buffer.alloc(32, 7),
+        attachmentSecret,
         authStore,
         mcpEndpoint,
         linkSyncOwner,

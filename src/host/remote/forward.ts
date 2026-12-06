@@ -1,10 +1,12 @@
 import { PARENTS_SCOPE_HEADER } from "../../api/index.ts";
 import {
+  MAX_RELAY_BODY_BYTES,
   sendSyncHttp,
   type SyncHttpFetch,
   type SyncTimer,
 } from "../../shared/sync/index.ts";
 import { errorMessage } from "../../types.ts";
+import { HTTP_STATUS } from "../../http-status.ts";
 import { buildRemoteUrl, createTimeoutSignal } from "./http.ts";
 import { FORWARD_REQUEST_TIMEOUT_MS } from "./timeouts.ts";
 
@@ -27,6 +29,10 @@ export type ForwardHttpAttemptResult =
       readonly status: number;
       readonly contentType: string;
       readonly cacheControl?: string;
+      readonly contentDisposition?: string;
+      readonly xContentTypeOptions?: string;
+      readonly contentSecurityPolicy?: string;
+      readonly wwwAuthenticate?: string;
       readonly body: Buffer;
     }
   | { readonly kind: "aborted" }
@@ -39,6 +45,64 @@ export interface ForwardHttpDeps {
   readonly resolveToken: (signal?: AbortSignal) => Promise<string>;
   readonly defaultTimeoutMs: number;
   readonly timer?: SyncTimer;
+}
+
+async function readForwardResponseBody(
+  response: Response,
+): Promise<{ bytes: Buffer; tooLarge: boolean }> {
+  const chunks: Buffer[] = [];
+  let bytesRead = 0;
+  const reader = response.body?.getReader();
+  if (!reader) return { bytes: Buffer.alloc(0), tooLarge: false };
+  for (;;) {
+    const next = await reader.read();
+    if (next.done) break;
+    const chunk = Buffer.from(next.value);
+    bytesRead += chunk.length;
+    if (bytesRead > MAX_RELAY_BODY_BYTES) {
+      await reader.cancel("relay response limit exceeded").catch(() => {});
+      return {
+        bytes: Buffer.from(
+          JSON.stringify({
+            error: "Upstream response exceeded the relay limit",
+            code: "response_too_large",
+          }),
+        ),
+        tooLarge: true,
+      };
+    }
+    chunks.push(chunk);
+  }
+  return { bytes: Buffer.concat(chunks, bytesRead), tooLarge: false };
+}
+
+function forwardResponse(
+  response: Response,
+  body: Buffer,
+): Extract<ForwardHttpAttemptResult, { kind: "response" }> {
+  const optional = (name: string): Record<string, string> => {
+    const value = response.headers.get(name);
+    if (value === null) return {};
+    const key = {
+      "cache-control": "cacheControl",
+      "content-disposition": "contentDisposition",
+      "x-content-type-options": "xContentTypeOptions",
+      "content-security-policy": "contentSecurityPolicy",
+      "www-authenticate": "wwwAuthenticate",
+    }[name];
+    return key ? { [key]: value } : {};
+  };
+  return {
+    kind: "response",
+    status: response.status,
+    contentType: response.headers.get("content-type") ?? "application/json",
+    ...optional("cache-control"),
+    ...optional("content-disposition"),
+    ...optional("x-content-type-options"),
+    ...optional("content-security-policy"),
+    ...optional("www-authenticate"),
+    body,
+  };
 }
 
 async function resolveForwardToken(
@@ -136,17 +200,15 @@ export async function executeForwardHttpAttempt(
         },
         { fetch: deps.fetchImpl },
       );
-      const responseBytes = Buffer.from(await response.arrayBuffer());
-      const contentType =
-        response.headers.get("content-type") ?? "application/json";
-      const cacheControl = response.headers.get("cache-control") ?? undefined;
-      return {
-        kind: "response",
-        status: response.status,
-        contentType,
-        ...(cacheControl !== undefined ? { cacheControl } : {}),
-        body: responseBytes,
-      };
+      const body = await readForwardResponseBody(response);
+      return body.tooLarge
+        ? {
+            kind: "response",
+            status: HTTP_STATUS.BAD_GATEWAY,
+            contentType: "application/json",
+            body: body.bytes,
+          }
+        : forwardResponse(response, body.bytes);
     } catch (error) {
       if (cancelInFlight && input.signal?.aborted) {
         return { kind: "aborted" };

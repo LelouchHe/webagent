@@ -1539,22 +1539,41 @@ describe("commands", () => {
     });
 
     describe("/reload", () => {
-      it("calls POST /api/v1/agents/reload and shows system message", async () => {
+      it("calls task-addressed reload and confirms HTTP completion", async () => {
         setFetch(() => ({
           ok: true,
-          json: async () => ({ ok: true }),
-          text: async () => '{"ok":true}',
+          json: async () => ({
+            ok: true,
+            agent: { agentId: "mock", name: "mock-acp", version: "1.2.3" },
+          }),
+          text: async () =>
+            '{"ok":true,"agent":{"agentId":"mock","name":"mock-acp","version":"1.2.3"}}',
         }));
+        state.taskId = "s1";
+        state.taskAgentId = "mock";
+        state.busy = true;
+        state.busyKind = "bash";
 
         const handled = await commands.handleSlashCommand("/reload");
         await new Promise((r) => setTimeout(r, 0));
 
         assert.equal(handled, true);
         const reloadCall = fetchCalls.find(
-          (c) => c.url === "/api/v1/agents/reload" && c.init?.method === "POST",
+          (c) =>
+            c.url === "/api/v1/tasks/s1/reload" && c.init?.method === "POST",
         );
-        assert.ok(reloadCall, "expected POST /api/v1/agents/reload");
+        assert.ok(reloadCall, "expected POST /api/v1/tasks/s1/reload");
         assert.ok(messageLines().some((l) => l.includes("Reloading")));
+        assert.ok(
+          messageLines().some((l) => l.includes("mock-acp 1.2.3 reloaded.")),
+        );
+        assert.equal(state.busy, true);
+        assert.equal(
+          messageLines().filter((line) =>
+            line.includes("mock-acp 1.2.3 reloaded."),
+          ).length,
+          1,
+        );
       });
 
       it("shows error on reload failure", async () => {
@@ -1564,6 +1583,7 @@ describe("commands", () => {
           json: async () => ({ error: "agent crashed" }),
           text: async () => '{"error":"agent crashed"}',
         }));
+        state.taskId = "s1";
 
         const handled = await commands.handleSlashCommand("/reload");
         await new Promise((r) => setTimeout(r, 0));
@@ -1573,6 +1593,13 @@ describe("commands", () => {
           messageLines().some(
             (l: string) => l.includes("agent crashed") || l.includes("Failed"),
           ),
+        );
+        assert.equal(
+          messageLines().filter(
+            (line: string) =>
+              line.includes("agent crashed") || line.includes("Failed"),
+          ).length,
+          1,
         );
       });
     });

@@ -64,6 +64,9 @@ export interface ForwardTerminalResponse {
   readonly status: number;
   readonly contentType: string;
   readonly cacheControl?: string;
+  readonly contentDisposition?: string;
+  readonly xContentTypeOptions?: string;
+  readonly contentSecurityPolicy?: string;
   readonly body: Buffer;
 }
 
@@ -95,7 +98,11 @@ export type ForwardHostResponse =
   | ForwardGatewayError;
 
 export interface TaskRoutingPort {
-  planRoute(taskId: string, scope: TaskRoutingScope): TaskRoutePlan;
+  planRoute(
+    taskId: string,
+    scope: TaskRoutingScope,
+    options?: { allowArchivedTarget?: boolean },
+  ): TaskRoutePlan;
   hasCandidateEdges(scope: TaskRoutingScope): boolean;
   forwardRequest(input: ForwardTaskRequestInput): Promise<ForwardTaskResponse>;
   forwardToHost(input: ForwardHostRequestInput): Promise<ForwardHostResponse>;

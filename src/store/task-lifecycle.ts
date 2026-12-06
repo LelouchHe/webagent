@@ -44,13 +44,17 @@ export class TaskLifecycleStore {
    * naming the parent it came from. Children stay attached to it, so they need
    * no rows of their own.
    */
-  archiveTask(id: string): ArchiveTaskResult | undefined {
+  archiveTask(
+    id: string,
+    options?: TaskDeleteStoreOptions,
+  ): ArchiveTaskResult | undefined {
     const task = this.store.getTask(id);
     if (!task) return undefined;
     if (this.store.isRootTaskId(id)) {
       throw new Error("Root task cannot be archived");
     }
-    if (task.parent_id === null) {
+    const externalParent = this.remoteRelations.getExternalParentLink(id);
+    if (task.parent_id === null && !externalParent) {
       return {
         status: "already_archived",
         taskId: id,
@@ -59,17 +63,21 @@ export class TaskLifecycleStore {
         message: null,
       };
     }
-    const parentId = task.parent_id;
+    const parentId = task.parent_id ?? externalParent!.remote_task_id;
     // Everything this operation persists — detach, transcript fact, and the
     // queued cross-tree delivery marks — commits or rolls back together. The
     // caller drops the in-memory obligation edge only after this returns.
     const archived = this.store.writeOutbox(() => {
-      const parentPath = this.store.getTaskPath(parentId) ?? parentId;
-      this.store.db
-        .prepare(
-          "UPDATE tasks SET parent_id = NULL WHERE id = ? AND parent_id = ?",
-        )
-        .run(id, parentId);
+      const parentPath = externalParent
+        ? `@${externalParent.remote_host}:${parentId}`
+        : (this.store.getTaskPath(parentId) ?? parentId);
+      if (!externalParent) {
+        this.store.db
+          .prepare(
+            "UPDATE tasks SET parent_id = NULL WHERE id = ? AND parent_id = ?",
+          )
+          .run(id, parentId);
+      }
       const message: ArchiveSystemMessage = {
         kind: "task_archive",
         title: "Task archived",
@@ -84,11 +92,21 @@ export class TaskLifecycleStore {
           ...message,
           originalParentId: parentId,
           originalParentPath: parentPath,
+          ...(externalParent
+            ? { originalParentRemoteHost: externalParent.remote_host }
+            : {}),
         },
         { from_ref: "system" },
       );
-      const failedDeliveryIds =
-        this.markQueuedDeliveriesAcrossSubtreeBoundary(id);
+      const detached = externalParent
+        ? this.detachExternalParent(id, options)
+        : { failedDeliveryIds: [] as string[] };
+      const failedDeliveryIds = [
+        ...new Set([
+          ...detached.failedDeliveryIds,
+          ...this.markQueuedDeliveriesAcrossSubtreeBoundary(id),
+        ]),
+      ];
       return {
         result: {
           status: "archived" as const,
@@ -129,7 +147,26 @@ export class TaskLifecycleStore {
     if (parent?.deleted_at !== null) {
       return { parentId: root.id, fellBackToRoot: true, originalMissing: true };
     }
-    if (this.store.getTaskLineage(originalParentId)?.[0] !== rootTaskId) {
+    if (this.remoteRelations.getExternalParentLink(originalParentId)) {
+      return {
+        parentId: originalParentId,
+        fellBackToRoot: false,
+        originalMissing: false,
+      };
+    }
+    const lineage = this.store.getTaskLineage(originalParentId);
+    const lineageRoot = lineage?.[0];
+    if (
+      lineageRoot &&
+      this.remoteRelations.getExternalParentLink(lineageRoot)
+    ) {
+      return {
+        parentId: originalParentId,
+        fellBackToRoot: false,
+        originalMissing: false,
+      };
+    }
+    if (lineageRoot !== rootTaskId) {
       return null;
     }
     return {
@@ -137,6 +174,50 @@ export class TaskLifecycleStore {
       fellBackToRoot: false,
       originalMissing: false,
     };
+  }
+
+  private resolveUnarchiveDestination(
+    originalParentId: string | null,
+    originalParentRemoteHost: string | null,
+  ): {
+    target: {
+      parentId: string;
+      fellBackToRoot: boolean;
+      originalMissing: boolean;
+    } | null;
+    originalParentRemote?: DeletedExternalParent;
+  } {
+    if (!originalParentRemoteHost || !originalParentId) {
+      return {
+        target: this.resolveUnarchiveTarget(originalParentId),
+      };
+    }
+    const root = this.store.getTask(this.store.getRootTaskId());
+    return {
+      originalParentRemote: {
+        remoteHost: originalParentRemoteHost,
+        remoteTaskId: originalParentId,
+      },
+      target: root
+        ? {
+            parentId: root.id,
+            fellBackToRoot: true,
+            originalMissing: false,
+          }
+        : null,
+    };
+  }
+
+  private originalParentFallbackLabel(
+    originalParentId: string | null,
+    originalParentRemote: DeletedExternalParent | undefined,
+  ): string {
+    if (originalParentRemote) {
+      return `@${originalParentRemote.remoteHost}:${originalParentRemote.remoteTaskId} (remote; owner Root used)`;
+    }
+    return originalParentId === null
+      ? "none recorded"
+      : `${originalParentId} no longer exists`;
   }
 
   /**
@@ -166,32 +247,14 @@ export class TaskLifecycleStore {
         };
       }
 
-      const archivedRows = this.store.db
-        .prepare(
-          `SELECT data FROM events
-           WHERE task_id = ? AND type = 'system_message'
-           ORDER BY seq DESC`,
-        )
-        .all(id) as Array<{ data: string }>;
-      let originalParentId: string | null = null;
-      for (const row of archivedRows) {
-        try {
-          const data = JSON.parse(row.data) as {
-            kind?: unknown;
-            originalParentId?: unknown;
-          };
-          if (
-            data.kind === "task_archive" &&
-            typeof data.originalParentId === "string"
-          ) {
-            originalParentId = data.originalParentId;
-            break;
-          }
-        } catch {
-          // Ignore malformed rows; the latest valid archive fact still wins.
-        }
-      }
-      const target = this.resolveUnarchiveTarget(originalParentId);
+      const archiveFact = this.store.getLatestArchiveFact(id);
+      const originalParentId = archiveFact?.originalParentId ?? null;
+      const originalParentRemoteHost =
+        archiveFact?.originalParentRemoteHost ?? null;
+      const { target, originalParentRemote } = this.resolveUnarchiveDestination(
+        originalParentId,
+        originalParentRemoteHost,
+      );
       if (!target) {
         return {
           result: {
@@ -248,10 +311,10 @@ export class TaskLifecycleStore {
       if (fellBackToRoot) {
         bodyEntries.push({
           label: "original parent",
-          value:
-            originalParentId === null
-              ? "none recorded"
-              : `${originalParentId} no longer exists`,
+          value: this.originalParentFallbackLabel(
+            originalParentId,
+            originalParentRemote,
+          ),
         });
       }
       const message = {
@@ -271,14 +334,17 @@ export class TaskLifecycleStore {
                 fellBackToRoot: true,
                 originalParentId: originalParentId ?? undefined,
                 originalParentMissing: originalMissing,
+                ...(originalParentRemote ? { originalParentRemote } : {}),
               }
             : {}),
         },
         { from_ref: "system" },
       );
 
-      const { failedDeliveryIds, externalParent } =
-        this.detachExternalParentOnUnarchive(id, options);
+      const { failedDeliveryIds, externalParent } = this.detachExternalParent(
+        id,
+        options,
+      );
 
       return {
         result: {
@@ -287,6 +353,7 @@ export class TaskLifecycleStore {
           parentId: targetParentId,
           parentPath,
           message,
+          ...(originalParentRemote ? { originalParentRemote } : {}),
           ...(externalParent ? { externalParent } : {}),
         },
         failedDeliveryIds,
@@ -296,7 +363,7 @@ export class TaskLifecycleStore {
     return out.result;
   }
 
-  private detachExternalParentOnUnarchive(
+  private detachExternalParent(
     id: string,
     options?: TaskDeleteStoreOptions,
   ): {
