@@ -39,6 +39,7 @@ import {
   setStatePatchGapRecovery,
   setRouteAnnouncer,
 } from "./events.ts";
+import { invalidateReloadFeedback } from "./reload-feedback.ts";
 import * as api from "./api.ts";
 import {
   getStoredToken,
@@ -804,6 +805,7 @@ async function resumeAndLoad(
 }
 
 function cleanup(): void {
+  invalidateReloadFeedback();
   beginConnectionEpoch();
   beginTaskTopologyGeneration();
   discardInFlightReplays();

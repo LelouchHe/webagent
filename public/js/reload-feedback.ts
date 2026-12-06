@@ -31,6 +31,10 @@ export function beginReloadFeedback(taskId: string | null): symbol {
   return token;
 }
 
+export function invalidateReloadFeedback(): void {
+  clearPending();
+}
+
 export function finishReloadFeedbackFromHttp(token: symbol): void {
   const reload = pending;
   if (reload?.token !== token) return;

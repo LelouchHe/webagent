@@ -84,3 +84,25 @@ it("deduplicates event-first reload completion", () => {
   feedback.finishReloadFeedbackFromHttp(token);
   assert.equal(reloadTextCount(), 1);
 });
+
+it("does not let HTTP-only feedback swallow a later reload after reconnect", () => {
+  resetState(state, dom);
+  state.taskId = "task-a";
+  state.taskAgentId = "agent-a";
+  const first = feedback.beginReloadFeedback("task-a");
+  feedback.finishReloadFeedbackFromHttp(first);
+  assert.equal(reloadTextCount(), 1);
+
+  feedback.invalidateReloadFeedback();
+  resetState(state, dom);
+  state.taskId = "task-a";
+  state.taskAgentId = "agent-a";
+  events.handleEvent({ type: "agent_reloading", agentId: "agent-a" });
+  events.handleEvent({
+    type: "connected",
+    agentId: "agent-a",
+    agent: { name: "agent-a", version: "2" },
+    configOptions: [],
+  });
+  assert.equal(reloadTextCount(), 1);
+});
