@@ -582,11 +582,11 @@ async function extendTaskPath(
     directory?.children ?? resolveNeighborhoodPathNodes(neighborhood, path);
   await Promise.all(
     visible.map(async (node) => {
-      if (!node.host || !node.childrenUnknown) return;
+      if (!node.childrenUnknown) return;
       try {
         await hydrate(node);
       } catch (error) {
-        log.debug("Remote task detail unavailable for menu row", {
+        log.debug("Task detail unavailable for menu row", {
           taskId: node.id,
           error,
         });

@@ -407,6 +407,7 @@ describe("PR ③: browser @ navigation on hub & remote tasks and bare create", (
     assert.ok(menuRows().includes("HubSibling"));
     assert.match(dom.slashMenu.textContent, /waiting/);
     assert.equal(detailReadCounts.get("r1-owner"), 1);
+    assert.equal(detailReadCounts.get("hub-sib"), undefined);
     assert.equal(detailReadCounts.get("r2-owner2"), undefined);
 
     await openMenuAndWait("@R1Title/", "done");
@@ -421,6 +422,23 @@ describe("PR ③: browser @ navigation on hub & remote tasks and bare create", (
 
     await taskCommand.executeTaskCommand("@R1Title/R2Chain/ChainLeaf");
     assert.deepEqual(switchedTo, ["r2-leaf"]);
+  });
+
+  it("shows a local sibling's children from a remote view, even when its summary has no host", async () => {
+    state.taskId = "r1-owner";
+    topology.setCurrentTask("r1-owner", { parentId: "p-hub", agentId: "mock" });
+    topology.setViewedTaskArchived("r1-owner", true);
+    detailsById.get("hub-sib")!.children.push({
+      id: "hub-leaf",
+      title: "HubLeaf",
+      workflowStatus: "idle",
+    });
+
+    await openMenuAndWait("@../", "HubSibling/");
+    assert.ok(menuRows().includes("HubSibling/"));
+    assert.equal(detailReadCounts.get("hub-sib"), 1);
+    assert.equal(detailReadCounts.get("hub-leaf"), undefined);
+    assert.deepEqual(switchedTo, []);
   });
 
   it("navigates remote R1 children, @.., siblings, and absolute / from hub Root despite remote archived=true", async () => {
