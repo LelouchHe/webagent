@@ -24,15 +24,13 @@ import {
  * state, no reload transcript line, no interruption of its own history or
  * stream. The reverse case is the control that keeps the negative assertions
  * honest — reloading the agent that *does* carry the watched task has to show
- * the busy phase and the completion line on that same page.
+ * the busy phase, while success is reported only to a reload requester.
  */
 
 const E2E_TOKEN = readRunToken();
 const IDLE_LABEL = "↵";
 const BUSY_LABEL = "^C";
 const RELOADING_LINE = "Agent reloading…";
-// Both agents run the same mock binary, so both report this identity.
-const RELOADED_LINE = "mock-agent 0.1.0 reloaded.";
 
 /** Bind an existing task to a named agent through the documented rotation. */
 async function clearToAgent(
@@ -173,7 +171,7 @@ test("reloading one agent leaves a client watching another agent's task alone", 
     await expectConnectionStatus(page, "connected");
     await expect(page.locator("#send-btn")).toHaveText(IDLE_LABEL);
     await expect(page.locator("#messages")).not.toContainText(RELOADING_LINE);
-    await expect(page.locator("#messages")).not.toContainText(RELOADED_LINE);
+    await expect(page.locator("#messages")).not.toContainText("reloaded.");
     await expect(page.locator("#messages")).toContainText("history for task B");
     expect(await currentTaskId(page)).toBe(taskB);
 
@@ -185,7 +183,7 @@ test("reloading one agent leaves a client watching another agent's task alone", 
       "Echo: B still works during the other agent's reload",
     );
     await expect(page.locator("#messages")).not.toContainText(RELOADING_LINE);
-    await expect(page.locator("#messages")).not.toContainText(RELOADED_LINE);
+    await expect(page.locator("#messages")).not.toContainText("reloaded.");
     await expect(page.locator("#send-btn")).toHaveText(IDLE_LABEL);
 
     // Reverse control: the agent that carries B. This client must see the
@@ -199,15 +197,9 @@ test("reloading one agent leaves a client watching another agent's task alone", 
     );
     expect(reloadB.ok()).toBeTruthy();
     await expect(page.locator("#messages")).toContainText(RELOADING_LINE);
-    await expect(page.locator("#messages")).toContainText(RELOADED_LINE);
+    await expect(page.locator("#messages")).not.toContainText("reloaded.");
     await expect(page.locator("#send-btn")).toHaveText(IDLE_LABEL);
     expect(await busyTransitions(page)).toBeGreaterThan(0);
-    const observerSuccessCount = await page
-      .locator("#messages .system-msg")
-      .filter({ hasText: /reloaded\.$/ })
-      .count();
-    expect(observerSuccessCount).toBe(1);
-
     await sendPrompt(page, "/reload");
     await expect
       .poll(() =>
@@ -216,7 +208,7 @@ test("reloading one agent leaves a client watching another agent's task alone", 
           .filter({ hasText: /reloaded\.$/ })
           .count(),
       )
-      .toBe(2);
+      .toBe(1);
     await expect(page.locator("#send-btn")).toHaveText(IDLE_LABEL);
 
     // A is usable again after its own reload, with its history intact. The

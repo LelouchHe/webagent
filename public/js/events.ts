@@ -32,7 +32,6 @@ import {
   setRuntimeHydrationReconciler,
   setSnapshotExtrasApplier,
 } from "./state.ts";
-import { finishReloadFeedbackFromEvent } from "./reload-feedback.ts";
 import {
   addMessage,
   addSystem,
@@ -2043,12 +2042,6 @@ export function handleEvent(
       if (state.agentReloading && state.agentReloadingAgentId === msg.agentId) {
         state.agentReloading = false;
         state.agentReloadingAgentId = null;
-        const name = msg.agent.name;
-        const ver = msg.agent.version;
-        const label = name && ver ? `${name} ${ver}` : "Agent";
-        if (finishReloadFeedbackFromEvent(msg.agentId)) {
-          addSystem(`${label} reloaded.`);
-        }
         setBusy(false);
       }
       break;

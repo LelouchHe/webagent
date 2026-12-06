@@ -2479,7 +2479,8 @@
             "$ref": "#/components/responses/TaskNotRouted"
           },
           "413": {
-            "$ref": "#/components/responses/RelayRequestTooLarge"
+            "$ref": "#/components/responses/RelayRequestTooLarge",
+            "description": "Routing relay exceeded 64 MiB, or the owner attachment handler exceeded its configured upload limit (`Upload too large`)"
           },
           "502": {
             "$ref": "#/components/responses/BadGateway"

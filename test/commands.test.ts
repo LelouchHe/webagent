@@ -8,7 +8,6 @@ describe("commands", () => {
   let dom: any;
   let commands: any;
   let events: any;
-  let reloadFeedback: typeof import("../public/js/reload-feedback.ts");
   let fetchCalls: Array<{ url: string; init?: any }>;
   const ROOT_ID = "root-commands-test";
 
@@ -19,7 +18,6 @@ describe("commands", () => {
     dom = stateMod.dom;
     await import("../public/js/render.ts");
     events = await import("../public/js/events.ts");
-    reloadFeedback = await import("../public/js/reload-feedback.ts");
     commands = await import("../public/js/commands.ts");
   });
 
@@ -1565,8 +1563,9 @@ describe("commands", () => {
         assert.ok(messageLines().some((l) => l.includes("Agent reloaded")));
         assert.equal(state.busy, true);
         assert.equal(
-          reloadFeedback.finishReloadFeedbackFromEvent("mock"),
-          false,
+          messageLines().filter((line) => line.includes("Agent reloaded"))
+            .length,
+          1,
         );
       });
 
@@ -1586,6 +1585,38 @@ describe("commands", () => {
           messageLines().some(
             (l: string) => l.includes("agent crashed") || l.includes("Failed"),
           ),
+        );
+        assert.equal(
+          messageLines().filter(
+            (line: string) =>
+              line.includes("agent crashed") || line.includes("Failed"),
+          ).length,
+          1,
+        );
+      });
+
+      it("reports HTTP completion even after a disconnect reset", async () => {
+        let resolveReload!: (value: unknown) => void;
+        setFetch(
+          () =>
+            new Promise((resolve) => {
+              resolveReload = resolve;
+            }),
+        );
+        state.taskId = "s1";
+        await commands.handleSlashCommand("/reload");
+        resetState(state, dom);
+        state.taskId = "s1";
+        resolveReload({
+          ok: true,
+          json: async () => ({ ok: true }),
+          text: async () => '{"ok":true}',
+        });
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        assert.equal(
+          messageLines().filter((line) => line.includes("Agent reloaded"))
+            .length,
+          1,
         );
       });
 

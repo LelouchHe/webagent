@@ -6591,7 +6591,7 @@ describe("events", () => {
       return dom.messages.textContent ?? "";
     }
 
-    /** Dispatch a reload and its completion, asserting both halves. */
+    /** Dispatch a reload event and verify connected performs busy cleanup only. */
     function expectReloadCycle(agentId: string) {
       events.handleEvent({ type: "agent_reloading", agentId });
       assert.equal(state.agentReloading, true, "reload state is installed");
@@ -6609,9 +6609,10 @@ describe("events", () => {
       });
       assert.equal(state.agentReloading, false, "the reload completed");
       assert.equal(state.busy, false, "completion clears busy");
-      assert.ok(
+      assert.equal(
         systemText().includes("reloaded"),
-        "the reloaded notice is shown",
+        false,
+        "connected does not show an HTTP-request result",
       );
     }
 
@@ -6738,7 +6739,7 @@ describe("events", () => {
       assert.ok(msgs.some((m) => m.includes("reloading")));
     });
 
-    it("connected after agent_reloading shows reloaded message and clears busy", () => {
+    it("connected after agent_reloading clears busy without a success message", () => {
       state.taskId = "s1";
       state.taskAgentId = "test-agent";
       state.agentReloading = true;
@@ -6755,7 +6756,10 @@ describe("events", () => {
       assert.equal(state.agentReloading, false);
       assert.equal(state.busy, false);
       const msgs = [...dom.messages.children].map((el: any) => el.textContent);
-      assert.ok(msgs.some((m) => m.includes("reloaded")));
+      assert.equal(
+        msgs.some((m) => m.includes("reloaded")),
+        false,
+      );
     });
 
     it("ignores another agent's reload while watching B", () => {

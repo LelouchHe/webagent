@@ -35,6 +35,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
   and the browser keeps the originating Task address for metadata and content.
 - **Remote task creation accepts `model` and `thinking`.** The hub forwards them to the owner, which validates them against the new session exactly as a local create does. `POST /api/v1/tasks` and `POST /api/v1/tasks/:id/create` accept the same optional fields; an unsupported or invalid value returns `400` and creates nothing. See [API](docs/api.md).
 
+### Changed
+
+- **Reload success is reported only to the requester.** `/reload` now writes
+  one success or failure line from its HTTP result, on both local and remote
+  Tasks. SSE `connected` clears reload busy state but no longer emits a success
+  line for other browser tabs.
+
 ### Fixed
 
 - **Task references are marked by relation, not by the active list.** References to the viewed Task, its parent, and its direct children are not marked as exited. This includes a round-trip Task created back on this instance by a remote child and a child archived together with its parent.

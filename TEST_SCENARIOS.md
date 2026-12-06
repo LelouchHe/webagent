@@ -1946,12 +1946,12 @@ spot gaps, and decide what still needs to be added without reading every spec.
     transcript line, keeps the watched task's id and history, and its next
     prompt still round-trips
   - reverse control: reloading the watched task's own agent *does* show the
-    busy phase (a `^C` flash caught by a DOM observer, not a poll) and exactly
-    one observer completion line; a real browser slash-command initiator also
-    emits exactly one success. Frontend unit coverage separately forces both
-    HTTP-first and event-first ordering through the same `handleEvent` path,
-    plus a later same-task/same-agent reload after reconnect invalidated the
-    older pending record.
+    busy phase (a `^C` flash caught by a DOM observer, not a poll), while
+    `connected` emits no success message. A real browser slash-command
+    initiator emits exactly one HTTP-driven success. Unit coverage proves a
+    resolved/rejected HTTP request still emits once when the UI resets or a
+    disconnect happens before completion, and proves `connected` only clears
+    busy.
   - the reloaded task is usable afterwards, with its history intact
 
 - `multi-agent-task.spec.ts` (suite server, two configured agents)

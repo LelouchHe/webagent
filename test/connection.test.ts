@@ -1568,9 +1568,10 @@ describe("connection", () => {
       false,
       "handleEvent should have cleared agentReloading",
     );
-    assert.ok(
-      dom.messages.textContent.includes("copilot 2.0 reloaded"),
-      "should show reloaded message",
+    assert.equal(
+      dom.messages.textContent.includes("reloaded"),
+      false,
+      "connected only clears reload busy state",
     );
   });
 });

@@ -183,7 +183,8 @@ The operational form of that sentence:
   disconnect, and restart clear that agent's streaming, plans, usage, pending
   permissions, busy claims, and live-task membership; the `connected` event
   names its agent, and the client only lets the agent carrying its current
-  task complete a reload. *Why:* an unrelated agent coming up must not unlock
+  task clear reload busy state. Reload success/failure text comes only from
+  the initiating HTTP request; `connected` never generates that notice. *Why:* an unrelated agent coming up must not unlock
   another client's stuck turn.
 - **Root has three first-use states, and one materialization path.** A task
   with no binding *attaches* an execution, a binding holding its own empty slot
