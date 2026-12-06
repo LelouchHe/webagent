@@ -200,8 +200,8 @@ belongs to the current tab-to-hub port session and probe id. Hiding the page
 or disposing the connection cancels the deadline.
 
 ```
-tab -> active hub: check_liveness(id)
 tab: arm 2s deadline first
+tab -> active hub: check_liveness(id)
 hub -> sending tab port: liveness_ack(id)
 tab: matching id -> cancel deadline
 tab: deadline -> reload page

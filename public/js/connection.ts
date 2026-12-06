@@ -642,7 +642,7 @@ function ensureLeaseRenewal(): void {
 let tokenSubInstalled = false;
 
 export function connect(): void {
-  syncLiveness.reset();
+  syncLiveness.cancel();
   stopTaskFeedConsumer();
   activeHubSession?.dispose();
   activeHubSession = null;

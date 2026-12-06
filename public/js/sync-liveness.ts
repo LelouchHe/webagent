@@ -16,10 +16,6 @@ export class SyncLivenessProbe {
     this.send = send;
   }
 
-  reset(): void {
-    this.cancel();
-  }
-
   start(owner: object): void {
     if (document.hidden) return;
     this.cancel();

@@ -12,7 +12,7 @@ spot gaps, and decide what still needs to be added without reading every spec.
 - Browser E2E tests: `test/e2e/*.spec.ts`
 - External behavior regression goldens: `test/regression/scenarios/*.ts`
 - Current focus of the suite:
-  - browser migration onto `shared/sync` (`test/sync.test.ts`, `test/browser-sync.test.ts`, `test/e2e/shared-worker-sync.spec.ts`): `sendSyncRequest` 409 `op_aborted`/`unknown->4xx`/backoff/`beforeSend`, `SyncFeedConsumer` `ephemeral` + `catchUpOnConnect` + `external` liveness, server outer-commit `events` feed publication, `PreviewReconciler` streaming watermark, declarative `{ taskIds }` `/visibility` + `X-Visibility-Rev`, static same-origin `SharedWorker` single-SSE multiplexing under strict CSP, and numbered resume probes that reload only when existing client state can be preserved
+  - browser migration onto `shared/sync` (`test/sync.test.ts`, `test/browser-sync.test.ts`, `test/e2e/shared-worker-sync.spec.ts`): `sendSyncRequest` 409 `op_aborted`/`unknown->4xx`/backoff/`beforeSend`, `SyncFeedConsumer` `ephemeral` + `catchUpOnConnect` + `external` liveness, server outer-commit `events` feed publication, `PreviewReconciler` streaming watermark, declarative `{ taskIds }` `/visibility` + `X-Visibility-Rev`, static same-origin `SharedWorker` single-SSE multiplexing under strict CSP, and numbered resume probes that reload the page when the probe deadline expires
   - task lifecycle and restore behavior
   - cross-client synchronization
   - permission and cancel lifecycles
