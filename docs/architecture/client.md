@@ -98,6 +98,7 @@ All frontend source lives in `public/js/*.ts`. esbuild bundles it into a content
 | **`api.ts`**               | REST client — typed `fetch` wrappers for every server endpoint                                      | `createTask()`, `sendMessage()`, `cancelTask()`, etc.                                     |
 | **`agent-directory.ts`**   | The configured agent directory from `GET /config` / bootstrap: ids in configuration order, default agent (no liveness) | `installAgentDirectory()`, `configuredAgentIds()`, `getDefaultAgentId()`                          |
 | **`task-topology.ts`**     | The current task's parent reference, the list-arrival flag, and the pickers' display cache | `loadTaskList()`, `taskListSource`, `setCurrentTask()`, `noteTaskArchived()`, `parentOf()`, `isParentResolved()`, `entryAgentLabel()` |
+| **`task-relations.ts`**    | The viewed task's self, parent, and direct children, derived from task detail | `currentTaskRelations()`, `setRelationsView()`, `invalidateTaskRelations()` |
 | **`create-command.ts`**    | Coordinate grammar and path rules: `agent@host:cwd` parsing, cwd resolution and probe, cross-host path validation, preview, failure rescue | `parseCoordinate()`, `resolveCreateCwd()`, `validateCrossHostPath()`, `agentRescueCommand()` |
 | **`coordinate-input.ts`**  | The one coordinate menu shared by `+` / `/new` / `/clear`: action row, host rows, recent-path then live-directory rows, hint and warnings, all read from the target machine | `buildCoordinateMenuCandidates()` |
 | **`coordinate-submit.ts`** | The one submit pipeline behind that menu: captured submission context, generation fences, owner/target addressing, target agent check, path precheck | `captureSubmissionContext()`, `resolveCoordinateSubmission()`, `targetAddress()` |
@@ -699,20 +700,26 @@ marks unknown. The detail names the parent but not its title, so a parent
 reference cannot show a rename.
 
 ```text
-Activation with detail -> reuse the detail if no invalidation intervened
-Create without detail / stream registration / live structural event
-    -> GET viewed task detail (answered by its owner)
-    -> latest read only -> self + parent + direct children -> transcript marks
-
-@ Enter / Tab -> task neighborhood
-    -> use the task tree when it covers the requested path
-    -> for missing external ancestry, follow the task detail chain
+[Task detail (owner)] ---> [task-relations.ts] ---> [task-ref-marks.ts]
+        |                          |
+        | missing ancestor detail  | parent edge
+        v                          v
+     +-----------------------------------+
+     |       task-neighborhood.ts        | ------> [@ Enter / Tab]
+     +-----------------------------------+
+                        ^
+                        |
+             [Task tree (active/archived)]
 ```
 
-Activation already supplies the parent ID, so relative navigation can use
-that edge while the reference marks are still loading. The picker keeps the
-local subtree available while fetching external ancestors. A history load
-clears another task's relation snapshot before rendering its first row.
+Activation reuses its detail unless an invalidation intervened. A create
+without detail, a new stream registration, or a live structural event can
+trigger a fresh read; only the latest read applies. A history load clears
+another task's relation snapshot before rendering its first row.
+
+Relative navigation can use the parent ID from activation while the relation
+snapshot is loading. It uses the task tree when it covers the requested path
+and fetches missing external ancestors without replacing the local subtree.
 
 ---
 
