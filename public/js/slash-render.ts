@@ -31,6 +31,9 @@ export interface SlashItemSpec {
   /** Selection action (Click, or Tab+Enter). Missing = click completes via
    *  the same fill Tab uses instead of executing. */
   onSelect?: () => void | Promise<void>;
+  /** Recheck a live candidate before Tab/click; stale rows are discarded. */
+  isSelectable?: () => boolean;
+  onUnavailable?: () => void;
 }
 
 /** Prefix glyph chosen by the walker, not the spec author. */

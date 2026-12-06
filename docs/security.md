@@ -207,6 +207,29 @@ and therefore cannot mint arbitrary file URLs.
 A stolen signed URL is usable only for its single bound path and at most one
 hour (or until the next server restart).
 
+Cross-host byte routes keep the owner as the signing authority. Attachment
+content paths already carry `/tasks/<id>/attachments/<file>` in the signed URL,
+so Task ID routing needs no extra address. File-viewer content instead adds
+machine addressing to the same signed URL: `at=<taskId>` locates the Task's
+owner, `host=<neighbor>` forwards once from the entry instance, and
+`at=<taskId>&host=<neighbor>` performs both stages. Every forwarder preserves
+the original path, `sig`, and `exp`, and the owner validates the original
+capability without re-signing. Each hop queries only its own direct candidate
+edges, and anonymous signed-content routing has no global hop/count cache.
+Consequently, a miss may reveal that a task edge or neighbor was checked,
+configured, reachable, or timed out. A valid signature still returns only the
+bound owner's bytes. A `401` is produced only after the request reached the
+attachment/file resource handler: either `sig`/`exp` verification fails, or a
+valid signature is followed by canonical-path rejection (for example, a
+symlink retarget). It contains JSON and no protected bytes.
+
+The relay distinguishes resource capability failures from peer authentication:
+a `401` carrying a Bearer `WWW-Authenticate` challenge remains a peer
+credential failure (`502 upstream_unauthorized`); a signature `401` is passed
+through. Request and response bodies read by a routing hop are bounded at
+64 MiB, and oversized responses terminate as `502 response_too_large` without
+forwarding partial bytes or the owner's content headers.
+
 ## Content Security Policy
 
 Every HTML entrypoint response carries a strict CSP:

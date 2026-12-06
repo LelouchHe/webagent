@@ -680,15 +680,15 @@ describe("Image upload", () => {
     assert.equal(res.headers["x-content-type-options"], "nosniff");
   });
 
-  it("rejects invalid task ID with 400", async () => {
+  it("routes an unknown attachment task as a task-not-routed miss", async () => {
     const res = await uploadFile(
       "bad%20id!",
       "tiny.png",
       "image/png",
       fakePngBytes(),
     );
-    assert.equal(res.status, 400);
-    assert.ok(JSON.parse(res.body).error.includes("Invalid task ID"));
+    assert.equal(res.status, 404);
+    assert.equal(JSON.parse(res.body).code, "task_not_routed");
   });
 
   it("rejects oversized upload via content-length header", async () => {
@@ -915,7 +915,7 @@ describe("Push API routes", () => {
   });
 });
 
-describe("POST /api/v1/agents/reload", () => {
+describe("POST /api/v1/tasks/:id/reload", () => {
   let store: Store;
   let tmpDir: string;
   let publicDir: string;
@@ -976,24 +976,30 @@ describe("POST /api/v1/agents/reload", () => {
   });
 
   it("returns 200 on successful reload", async () => {
+    store.createTask("task-a", tmpDir, "auto", "test-agent", "session-a");
     let restartCalled = false;
     mockBridge.restart = async () => {
       restartCalled = true;
+      mockBridge.agentInfo = { name: "mock-acp", version: "1.2.3" };
     };
 
-    const res = await makeRequest(port, "POST", "/api/v1/agents/reload");
+    const res = await makeRequest(port, "POST", "/api/v1/tasks/task-a/reload");
     assert.equal(res.status, 200);
     const body = JSON.parse(res.body);
-    assert.equal(body.ok, true);
+    assert.deepEqual(body, {
+      ok: true,
+      agent: { agentId: "test-agent", name: "mock-acp", version: "1.2.3" },
+    });
     assert.ok(restartCalled);
   });
 
   it("returns 500 when restart fails", async () => {
+    store.createTask("task-a", tmpDir, "auto", "test-agent", "session-a");
     mockBridge.restart = async () => {
       throw new Error("agent crashed");
     };
 
-    const res = await makeRequest(port, "POST", "/api/v1/agents/reload");
+    const res = await makeRequest(port, "POST", "/api/v1/tasks/task-a/reload");
     assert.equal(res.status, 500);
     const body = JSON.parse(res.body);
     assert.ok(body.error.includes("agent crashed"));
@@ -1006,12 +1012,7 @@ describe("POST /api/v1/agents/reload", () => {
       restartCalled = true;
     };
 
-    const res = await makeRequest(
-      port,
-      "POST",
-      "/api/v1/agents/reload",
-      JSON.stringify({ taskId: "task-a" }),
-    );
+    const res = await makeRequest(port, "POST", "/api/v1/tasks/task-a/reload");
     assert.equal(res.status, 200);
     assert.ok(restartCalled);
   });
@@ -1034,8 +1035,7 @@ describe("POST /api/v1/agents/reload", () => {
     const res = await makeRequest(
       port,
       "POST",
-      "/api/v1/agents/reload",
-      JSON.stringify({ taskId: "retired-task" }),
+      "/api/v1/tasks/retired-task/reload",
     );
     // A removed owner is replaced implicitly, so the reload targets the agent
     // that now carries the task.
@@ -1054,21 +1054,22 @@ describe("POST /api/v1/agents/reload", () => {
     const res = await makeRequest(
       port,
       "POST",
-      "/api/v1/agents/reload",
-      JSON.stringify({ taskId: "unbound-task" }),
+      "/api/v1/tasks/unbound-task/reload",
     );
     assert.equal(res.status, 409);
     assert.match(JSON.parse(res.body).error, /no agent/);
   });
 
   it("returns 409 when already reloading", async () => {
+    store.createTask("task-a", tmpDir, "auto", "test-agent", "session-a");
     mockBridge.reloading = true;
 
-    const res = await makeRequest(port, "POST", "/api/v1/agents/reload");
+    const res = await makeRequest(port, "POST", "/api/v1/tasks/task-a/reload");
     assert.equal(res.status, 409);
   });
 
   it("returns 503 when bridge is not available", async () => {
+    store.createTask("task-a", tmpDir, "auto", "test-agent", "session-a");
     const handler = createRequestHandler({
       attachmentSecret: Buffer.alloc(32, 7),
       store,
@@ -1084,7 +1085,7 @@ describe("POST /api/v1/agents/reload", () => {
     );
     const port2 = (server2.address() as { port: number }).port;
 
-    const res = await makeRequest(port2, "POST", "/api/v1/agents/reload");
+    const res = await makeRequest(port2, "POST", "/api/v1/tasks/task-a/reload");
     assert.equal(res.status, 503);
 
     await new Promise<void>((resolve) =>

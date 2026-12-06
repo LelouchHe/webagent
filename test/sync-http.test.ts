@@ -8,6 +8,7 @@ import { DirectoryError, TaskRemoteCancelError } from "../src/api/index.ts";
 import { AuthStore } from "../src/auth-store.ts";
 import { ExecutionAuthority } from "../src/execution-authority.ts";
 import {
+  createTaskRouter,
   executeForwardHttpAttempt,
   HostConnection,
   HostConnectionFailure,
@@ -439,6 +440,55 @@ describe("shared/sync/http primitive", () => {
 });
 
 describe("REST forwarding via shared/sync/http", () => {
+  it("keeps response_too_large terminal after an earlier candidate failure [regression guard]", async () => {
+    const router = createTaskRouter({
+      local: {
+        resolveTarget: () => ({ kind: "miss" }),
+        hasCandidateEdges: () => false,
+      },
+      remote: {
+        async forwardHttpRequest(host) {
+          return host === "bad"
+            ? { kind: "timeout", reason: "stalled" }
+            : {
+                kind: "response",
+                status: 502,
+                contentType: "application/json",
+                body: Buffer.from(
+                  JSON.stringify({
+                    error: "Upstream response exceeded the relay limit",
+                    code: "response_too_large",
+                  }),
+                ),
+              };
+        },
+      },
+    });
+    const result = await router.forwardRequest({
+      method: "GET",
+      url: "/api/v1/files/content?sig=s&exp=1",
+      clientOpId: null,
+      edges: [
+        {
+          host: "bad",
+          remoteTaskId: "root",
+          localParentTaskId: "root",
+        },
+        {
+          host: "owner",
+          remoteTaskId: "root",
+          localParentTaskId: "root",
+        },
+      ],
+    });
+    assert.equal(result.kind, "terminal");
+    assert.equal(result.status, 502);
+    assert.equal(
+      JSON.parse(result.body.toString("utf8")).code,
+      "response_too_large",
+    );
+  });
+
   it("propagates disconnect and 30s hop-timer signals to fetch and body read according to opId [regression guard]", async () => {
     // 1. Without opId: disconnect aborts fetch signal and body read -> aborted
     const caller1 = new AbortController();
@@ -532,6 +582,9 @@ describe("REST forwarding via shared/sync/http", () => {
       status: 200,
       headers: {
         "Content-Type": "application/json",
+        "Content-Disposition": 'inline; filename="owner.json"',
+        "X-Content-Type-Options": "nosniff",
+        "Content-Security-Policy": "default-src 'none'",
         ...(idx === 0 ? { "Cache-Control": "no-store" } : {}),
       },
       body: '{"ok":true}',
@@ -555,6 +608,9 @@ describe("REST forwarding via shared/sync/http", () => {
       );
       assert.equal(res1.kind, "response");
       assert.equal(res1.cacheControl, "no-store");
+      assert.equal(res1.contentDisposition, 'inline; filename="owner.json"');
+      assert.equal(res1.xContentTypeOptions, "nosniff");
+      assert.equal(res1.contentSecurityPolicy, "default-src 'none'");
       assert.equal(
         capture.captured[0]?.headers["content-type"],
         "application/json",

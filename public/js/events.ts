@@ -2042,10 +2042,6 @@ export function handleEvent(
       if (state.agentReloading && state.agentReloadingAgentId === msg.agentId) {
         state.agentReloading = false;
         state.agentReloadingAgentId = null;
-        const name = msg.agent.name;
-        const ver = msg.agent.version;
-        const label = name && ver ? `${name} ${ver}` : "Agent";
-        addSystem(`${label} reloaded.`);
         setBusy(false);
       }
       break;
@@ -2603,7 +2599,6 @@ export function handleEvent(
         state.agentReloadingAgentId = null;
         setBusy(false);
       }
-      addSystem(`err: Agent reload failed: ${msg.error}`);
       break;
 
     case "error":

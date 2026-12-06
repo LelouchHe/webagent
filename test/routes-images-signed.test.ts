@@ -165,6 +165,18 @@ describe("image signed URLs", () => {
     assert.equal(r.status, 200);
   });
 
+  it("returns a JSON 404 for a signed attachment file that is gone", async () => {
+    const path = "/api/v1/tasks/sess1/attachments/missing.png";
+    const signed = await req(
+      port,
+      "GET",
+      `${path}?${signAttachmentUrl(path, attachmentSecret, 60)}`,
+    );
+    assert.equal(signed.status, 404);
+    assert.equal(signed.headers["content-type"], "application/json");
+    assert.deepEqual(JSON.parse(signed.body), { error: "Not found" });
+  });
+
   it("re-signs owner Root history against the derived task attachment path", async () => {
     const rootId = store.ensureRootTask(tmpDir).id;
     store.attachAgentSession(rootId, "test-agent", "root-agent-session");

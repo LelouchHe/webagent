@@ -37,6 +37,10 @@ export interface StoreInternal {
   writeOutbox<T>(fn: () => T): T;
   recordPendingOutboxEntry(row: OutboxRow): void;
   getTask(id: string): TaskRow | undefined;
+  getLatestArchiveFact(id: string): {
+    originalParentId: string;
+    originalParentRemoteHost: string | null;
+  } | null;
   getTaskIncludingDeleted(id: string): TaskRow | undefined;
   getTaskPath(id: string): string | undefined;
   getTaskLineage(id: string): string[] | undefined;
@@ -114,6 +118,10 @@ export interface StoreInternalFacade {
   readonly rootTaskId: string;
   isRootTaskId(taskId: string): boolean;
   getTask(id: string): TaskRow | undefined;
+  getLatestArchiveFact(id: string): {
+    originalParentId: string;
+    originalParentRemoteHost: string | null;
+  } | null;
   getTaskIncludingDeleted(id: string): TaskRow | undefined;
   getTaskPath(id: string): string | undefined;
   getTaskLineage(id: string): string[] | undefined;
@@ -195,6 +203,7 @@ export function createStoreInternal(
       wiring.recordPendingOutboxEntry(row);
     },
     getTask: (id) => facade.getTask(id),
+    getLatestArchiveFact: (id) => facade.getLatestArchiveFact(id),
     getTaskIncludingDeleted: (id) => facade.getTaskIncludingDeleted(id),
     getTaskPath: (id) => facade.getTaskPath(id),
     getTaskLineage: (id) => facade.getTaskLineage(id),

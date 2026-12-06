@@ -89,6 +89,47 @@ describe("/view Enter dispatch", () => {
     assert.match(dom.fileViewerContent.textContent, /file body/);
   });
 
+  it("captures the viewed task address for metadata and signed content", async () => {
+    state.taskId = "remote-task";
+    infoBody = {
+      path: "/work/name with spaces.md",
+      pathDisplay: "~/work/name with spaces.md",
+      name: "name with spaces.md",
+      kind: "file",
+      size: 9,
+      mtime: 1,
+      mime: "text/plain",
+      maxBytes: 1024,
+      contentUrl: "/api/v1/files/content?path=signed&exp=1&sig=s",
+    };
+
+    await handleSlashCommand("/view name with spaces.md");
+
+    assert.match(fetchCalls[0], /at=remote-task$/);
+    assert.equal(
+      fetchCalls[1],
+      "/api/v1/files/content?path=signed&exp=1&sig=s&at=remote-task",
+    );
+  });
+
+  it("rejects a picker row after its task address changes", async () => {
+    state.taskId = "task-a";
+    const view = await import("../public/js/view-command.ts");
+    const row = {
+      name: "file.txt",
+      path: "/owner-a/file.txt",
+      pathDisplay: "/owner-a/file.txt",
+      kind: "file" as const,
+      size: 1,
+      mtime: 1,
+      address: { at: "task-a" },
+    };
+    state.taskId = "task-b";
+    await view.viewItemSpec(row).onSelect?.();
+    assert.equal(fetchCalls.length, 0);
+    assert.match(dom.messages.textContent ?? "", /Task changed/);
+  });
+
   it("opens /view with no argument at the current cwd", async () => {
     infoBody = {
       path: "/work",
@@ -167,6 +208,10 @@ describe("/view Enter dispatch", () => {
         view.viewFetchKey("/work/."),
         view.viewFetchKey("/other/."),
       );
+      state.taskId = "task-a";
+      const taskAKey = view.viewFetchKey("/work/");
+      state.taskId = "task-b";
+      assert.notEqual(view.viewFetchKey("/work/"), taskAKey);
     });
 
     it("matches dot entries by prefix and excludes plain names", () => {

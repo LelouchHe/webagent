@@ -105,22 +105,19 @@
           }
         }
       },
-      "RemoteUnsupported": {
-        "description": "Deferred cross-host command reached a remote task; run it on the owning instance",
-        "content": {
-          "application/json": {
-            "schema": {
-              "$ref": "./schemas/tasks.json#/$defs/RemoteUnsupportedError"
-            }
-          }
-        }
-      },
       "BadGateway": {
-        "description": "Upstream host unreachable or rejected credentials",
+        "description": "Upstream host unreachable, rejected credentials, or a terminal response_too_large from the bounded relay",
         "content": {
           "application/json": {
             "schema": {
-              "$ref": "./schemas/tasks.json#/$defs/RoutingGatewayError"
+              "anyOf": [
+                {
+                  "$ref": "./schemas/tasks.json#/$defs/RoutingGatewayError"
+                },
+                {
+                  "$ref": "./schemas/common.json#/$defs/ErrorResponse"
+                }
+              ]
             }
           }
         }
@@ -164,6 +161,16 @@
       },
       "FilePermissionDenied": {
         "description": "Filesystem permission denied on the target path",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "./schemas/common.json#/$defs/ErrorResponse"
+            }
+          }
+        }
+      },
+      "RelayRequestTooLarge": {
+        "description": "The request body read by the bounded routing relay exceeded 64 MiB",
         "content": {
           "application/json": {
             "schema": {
@@ -377,33 +384,51 @@
         }
       }
     },
-    "/api/v1/agents/reload": {
+    "/api/v1/tasks/{id}/reload": {
       "post": {
-        "operationId": "reloadAgent",
-        "tags": ["system"],
-        "requestBody": {
-          "required": false,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "./schemas/system.json#/$defs/ReloadAgentRequest"
-              }
+        "operationId": "reloadTaskAgent",
+        "tags": ["tasks"],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
             }
+          },
+          {
+            "$ref": "#/components/parameters/ClientOpId"
+          },
+          {
+            "$ref": "#/components/parameters/ParentsScope"
           }
-        },
+        ],
         "responses": {
           "200": {
-            "description": "Agent reloaded",
+            "description": "Task's agent reloaded",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "./schemas/common.json#/$defs/OkResponse"
+                  "$ref": "./schemas/system.json#/$defs/AgentReloadResponse"
                 }
               }
             }
           },
           "400": {
-            "description": "Invalid request",
+            "description": "Invalid Task ID encoding or X-Client-Op-Id"
+          },
+          "404": {
+            "$ref": "#/components/responses/TaskNotRouted"
+          },
+          "409": {
+            "description": "Task has no binding or its agent is already reloading"
+          },
+          "413": {
+            "$ref": "#/components/responses/RelayRequestTooLarge"
+          },
+          "503": {
+            "description": "Task manager or the bound agent is unavailable",
             "content": {
               "application/json": {
                 "schema": {
@@ -411,13 +436,14 @@
                 }
               }
             }
+          },
+          "502": {
+            "$ref": "#/components/responses/BadGateway"
+          },
+          "504": {
+            "$ref": "#/components/responses/GatewayTimeout"
           }
-        },
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/ClientOpId"
-          }
-        ]
+        }
       }
     },
     "/api/v1/hosts": {
@@ -1195,7 +1221,7 @@
             }
           },
           "502": {
-            "description": "Upstream routing gateway failure (host_error / upstream_unauthorized) or remote create placement rejected, unknown, or partial_success",
+            "description": "Upstream routing gateway failure (host_error / upstream_unauthorized) or remote create placement rejected, unknown, or partial_success; includes terminal relay response_too_large",
             "content": {
               "application/json": {
                 "schema": {
@@ -1216,6 +1242,9 @@
           },
           "504": {
             "$ref": "#/components/responses/GatewayTimeout"
+          },
+          "413": {
+            "$ref": "#/components/responses/RelayRequestTooLarge"
           }
         }
       }
@@ -1324,24 +1353,17 @@
             "$ref": "#/components/responses/TaskNotRouted"
           },
           "409": {
-            "description": "Remote delete unsupported (code: remote_unsupported), or local task busy / remote delete rejected / state changed",
+            "description": "Local task busy, remote delete rejected, or task state changed",
             "content": {
               "application/json": {
                 "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "./schemas/tasks.json#/$defs/RemoteUnsupportedError"
-                    },
-                    {
-                      "$ref": "./schemas/common.json#/$defs/ErrorResponse"
-                    }
-                  ]
+                  "$ref": "./schemas/common.json#/$defs/ErrorResponse"
                 }
               }
             }
           },
           "502": {
-            "description": "Upstream routing gateway failure (host_error / upstream_unauthorized) or remote cascade delete outcome unknown",
+            "description": "Upstream routing gateway failure (host_error / upstream_unauthorized) or remote cascade delete outcome unknown; includes terminal relay response_too_large",
             "content": {
               "application/json": {
                 "schema": {
@@ -1359,6 +1381,9 @@
           },
           "504": {
             "$ref": "#/components/responses/GatewayTimeout"
+          },
+          "413": {
+            "$ref": "#/components/responses/RelayRequestTooLarge"
           }
         }
       }
@@ -1597,6 +1622,9 @@
           },
           "504": {
             "$ref": "#/components/responses/GatewayTimeout"
+          },
+          "413": {
+            "$ref": "#/components/responses/RelayRequestTooLarge"
           }
         }
       }
@@ -1659,6 +1687,9 @@
           },
           "504": {
             "$ref": "#/components/responses/GatewayTimeout"
+          },
+          "413": {
+            "$ref": "#/components/responses/RelayRequestTooLarge"
           }
         }
       }
@@ -1702,6 +1733,9 @@
           },
           "504": {
             "$ref": "#/components/responses/GatewayTimeout"
+          },
+          "413": {
+            "$ref": "#/components/responses/RelayRequestTooLarge"
           }
         }
       }
@@ -1763,6 +1797,9 @@
           },
           "504": {
             "$ref": "#/components/responses/GatewayTimeout"
+          },
+          "413": {
+            "$ref": "#/components/responses/RelayRequestTooLarge"
           }
         }
       }
@@ -1807,6 +1844,9 @@
                 }
               }
             }
+          },
+          "413": {
+            "$ref": "#/components/responses/RelayRequestTooLarge"
           },
           "404": {
             "$ref": "#/components/responses/TaskNotRouted"
@@ -1878,6 +1918,9 @@
           },
           "504": {
             "$ref": "#/components/responses/GatewayTimeout"
+          },
+          "413": {
+            "$ref": "#/components/responses/RelayRequestTooLarge"
           }
         }
       }
@@ -1931,6 +1974,9 @@
           },
           "504": {
             "$ref": "#/components/responses/GatewayTimeout"
+          },
+          "413": {
+            "$ref": "#/components/responses/RelayRequestTooLarge"
           }
         }
       }
@@ -1969,14 +2015,14 @@
           "404": {
             "$ref": "#/components/responses/TaskNotRouted"
           },
-          "409": {
-            "$ref": "#/components/responses/RemoteUnsupported"
-          },
           "502": {
             "$ref": "#/components/responses/BadGateway"
           },
           "504": {
             "$ref": "#/components/responses/GatewayTimeout"
+          },
+          "413": {
+            "$ref": "#/components/responses/RelayRequestTooLarge"
           }
         }
       }
@@ -2016,18 +2062,11 @@
             "$ref": "#/components/responses/TaskNotRouted"
           },
           "409": {
-            "description": "Remote unarchive unsupported (code: remote_unsupported) or local task/ancestor conflict",
+            "description": "Original-parent or title conflict",
             "content": {
               "application/json": {
                 "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "./schemas/tasks.json#/$defs/RemoteUnsupportedError"
-                    },
-                    {
-                      "$ref": "./schemas/common.json#/$defs/ErrorResponse"
-                    }
-                  ]
+                  "$ref": "./schemas/common.json#/$defs/ErrorResponse"
                 }
               }
             }
@@ -2037,6 +2076,9 @@
           },
           "504": {
             "$ref": "#/components/responses/GatewayTimeout"
+          },
+          "413": {
+            "$ref": "#/components/responses/RelayRequestTooLarge"
           }
         }
       }
@@ -2110,6 +2152,9 @@
           },
           "504": {
             "$ref": "#/components/responses/GatewayTimeout"
+          },
+          "413": {
+            "$ref": "#/components/responses/RelayRequestTooLarge"
           }
         }
       }
@@ -2225,6 +2270,9 @@
           },
           "504": {
             "$ref": "#/components/responses/GatewayTimeout"
+          },
+          "413": {
+            "$ref": "#/components/responses/RelayRequestTooLarge"
           }
         }
       }
@@ -2308,18 +2356,11 @@
             }
           },
           "409": {
-            "description": "Remote collaboration endpoint unsupported (code: remote_unsupported) or client operation ID conflict",
+            "description": "Client operation ID conflict",
             "content": {
               "application/json": {
                 "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "./schemas/tasks.json#/$defs/RemoteUnsupportedError"
-                    },
-                    {
-                      "$ref": "./schemas/common.json#/$defs/ErrorResponse"
-                    }
-                  ]
+                  "$ref": "./schemas/common.json#/$defs/ErrorResponse"
                 }
               }
             }
@@ -2339,6 +2380,9 @@
           },
           "504": {
             "$ref": "#/components/responses/GatewayTimeout"
+          },
+          "413": {
+            "$ref": "#/components/responses/RelayRequestTooLarge"
           }
         }
       }
@@ -2355,6 +2399,9 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "$ref": "#/components/parameters/ParentsScope"
           }
         ],
         "requestBody": {
@@ -2384,6 +2431,19 @@
                 }
               }
             }
+          },
+          "404": {
+            "$ref": "#/components/responses/TaskNotRouted"
+          },
+          "413": {
+            "$ref": "#/components/responses/RelayRequestTooLarge",
+            "description": "Routing relay exceeded 64 MiB, or the owner attachment handler exceeded its configured upload limit (`Upload too large`)"
+          },
+          "502": {
+            "$ref": "#/components/responses/BadGateway"
+          },
+          "504": {
+            "$ref": "#/components/responses/GatewayTimeout"
           }
         }
       }
@@ -2438,6 +2498,32 @@
                 }
               }
             }
+          },
+          "401": {
+            "description": "Signed URL is invalid or expired"
+          },
+          "404": {
+            "description": "Task routing miss or terminal missing attachment",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "./schemas/tasks.json#/$defs/TaskNotRoutedError"
+                    },
+                    {
+                      "$ref": "./schemas/common.json#/$defs/ErrorResponse"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "502": {
+            "$ref": "#/components/responses/BadGateway"
+          },
+          "504": {
+            "$ref": "#/components/responses/GatewayTimeout"
           }
         }
       }
@@ -2583,6 +2669,12 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "$ref": "#/components/parameters/AtTask"
+          },
+          {
+            "$ref": "#/components/parameters/HostNeighbor"
           }
         ],
         "responses": {
@@ -2596,6 +2688,18 @@
                 }
               }
             }
+          },
+          "401": {
+            "description": "Signed URL is invalid or expired, or the signed canonical path no longer resolves to itself"
+          },
+          "404": {
+            "$ref": "#/components/responses/FileOrRouteNotFound"
+          },
+          "502": {
+            "$ref": "#/components/responses/BadGateway"
+          },
+          "504": {
+            "$ref": "#/components/responses/GatewayTimeout"
           }
         }
       }

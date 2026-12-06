@@ -636,7 +636,9 @@ export class TaskManager implements ObligationHost {
     return this.execution.isAgentConfigured(agentId);
   }
 
-  reloadAgent(taskId?: string): Promise<void> {
+  reloadAgent(
+    taskId: string,
+  ): ReturnType<TaskLifecycleController["reloadAgent"]> {
     return this.lifecycle.reloadAgent(taskId);
   }
 

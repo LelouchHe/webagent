@@ -204,6 +204,7 @@ export class AgentBridge extends EventEmitter {
   readonly agentId: string;
   private readonly sessionIds: AgentSessionIds;
   reloading = false;
+  agentInfo: { name: string; version: string } | null = null;
   private attachmentDispatcher: AttachmentDispatcher | null = null;
 
   constructor(
@@ -327,7 +328,8 @@ export class AgentBridge extends EventEmitter {
         );
       }
 
-      const agentInfo = init.agentInfo;
+      const { name = "unknown", version = "?" } = init.agentInfo ?? {};
+      this.agentInfo = { name, version };
       this.sessionCapabilities =
         init.agentCapabilities?.sessionCapabilities ?? null;
       this.loadSessionSupported = init.agentCapabilities?.loadSession ?? false;
@@ -335,10 +337,7 @@ export class AgentBridge extends EventEmitter {
       this.ready = true;
       this.emit("event", {
         type: "connected",
-        agent: {
-          name: agentInfo?.name ?? "unknown",
-          version: agentInfo?.version ?? "?",
-        },
+        agent: this.agentInfo,
         agentId: this.agentId,
         configOptions: [],
       } satisfies AgentEvent);

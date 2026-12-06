@@ -711,7 +711,6 @@ describe("REST /api/v1/agents directory, ops rejection, peer api auth, and real 
       ["GET", "/api/v1/agents/agent-a"],
       ["POST", "/api/v1/agents/agent-a/probe"],
       ["GET", "/api/v1/hosts"],
-      ["POST", "/api/v1/agents/reload"],
     ]) {
       assert.equal((await srv.req(m, p)).status, 401);
     }
@@ -719,10 +718,6 @@ describe("REST /api/v1/agents directory, ops rejection, peer api auth, and real 
     assert.equal(
       (await srv.req("GET", "/api/v1/hosts", srv.hostToken)).status,
       200,
-    );
-    assert.equal(
-      (await srv.req("POST", "/api/v1/agents/reload", srv.hostToken)).status,
-      503,
     );
     // Invalid agent coordinates miss the route; the api credential is not a
     // source of route authorization.
