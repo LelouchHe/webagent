@@ -24,6 +24,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 
 ### Fixed
 
+- **PWA pages can recover from a terminated sync SharedWorker.** Returning to
+  the foreground now probes the worker with a numbered reply; a timed-out
+  worker reloads the page when no local draft or in-flight send would be lost,
+  and otherwise shows a refresh-required notice.
 - **Task references are marked by relation, not by the active list.** References to the viewed Task, its parent, and its direct children are not marked as exited. This includes a round-trip Task created back on this instance by a remote child and a child archived together with its parent.
 - **`@..` climbs from a round-trip Task to its remote parent.** A Task whose parent lives on another instance used to have nowhere to go up from; Enter and Tab now follow its detail to the parent.
 - **Remote task creation accepts agents whose config choices send `_meta: null`.** ACP allows a null `_meta`; Copilot sends one, and the calling instance used to report an incomplete create response even though the owner had created the task.

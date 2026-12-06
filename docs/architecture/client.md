@@ -115,7 +115,7 @@ The remaining modules, by area:
 | Files | `file-browser.ts` (`/view` path semantics), `view-command.ts` (`/view` menu), `file-viewer.ts` (read-only viewer) |
 | Shell | `auth-fetch.ts` (`browserHttp`: Bearer injection, 401 handling), `login.ts` / `login-core.ts`, `theme.ts`, `log.ts` (in-page logger), `local-reset.ts`, `inbox-indicator.ts`, `live-source.ts` |
 | Share viewer | `share/viewer.ts`, `share/commands.ts`, `share/attachment-rewriter.ts` — see [Share Links](../share.md) |
-| Browser sync | `sync-hub.ts` (one physical SSE + tab ports), `sync-client.ts` (SharedWorker/fallback transport), `sync-worker.ts` (static same-origin SharedWorker), and the generic `src/shared/sync` consumer |
+| Browser sync | `sync-hub.ts` (one physical SSE + tab ports), `sync-hub-client.ts` (SharedWorker/fallback transport), `sync-liveness.ts` (resume-time worker probe), `sync-worker.ts` (static same-origin SharedWorker), and the generic `src/shared/sync` consumer |
 
 **Dependency graph** (arrows = imports):
 
@@ -164,7 +164,10 @@ The module imports trigger side effects (event listeners, theme initialization).
 ### Shared sync transport
 
 `connect()` opens one `SyncHub` through a static same-origin SharedWorker, with
-an in-tab fallback when SharedWorker is unavailable. The hub opens
+an in-tab fallback when SharedWorker is unavailable or does not become ready
+within the startup deadline. Transport selection is based on detected
+capability, not platform or User-Agent; an installed iOS PWA uses the same
+decision path. The selected transport is logged at startup. The hub opens
 `GET /api/v1/events/stream?source=tasks` with the bearer token through
 `sendSyncHttp`, reads frames with `readSseFrames`, and fans `feed_entry`,
 ephemeral, and control messages to tab ports. Each tab routes feed entries
@@ -188,9 +191,33 @@ row changes a conversation. Ephemeral events bypass the durable feed position
 and apply only to their real semantics (for example runtime warm-up or bash
 termination).
 
+When a page becomes visible after being suspended, it probes the selected hub
+with a numbered `check_liveness` message and arms a two-second deadline before
+sending. The hub replies directly on that port with `liveness_ack` for the same
+id. The reply only proves that the worker is alive; it does not prove
+authentication or SSE connectivity. A reply ends the probe only while it
+belongs to the current connection generation and probe id. Hiding the page or
+disposing the connection cancels the deadline.
+
+```
+tab -> active hub: check_liveness(id)
+tab: arm 2s deadline first
+hub -> sending tab port: liveness_ack(id)
+tab: matching id -> cancel deadline
+tab: deadline -> reload if no local work would be lost
+              -> otherwise show one refresh-required notice
+```
+
+Reload safety is decided only from existing state: composer text, pending
+attachments, or a submitted send whose own echo has not completed. The
+in-tab hub follows the same probe protocol and normally acknowledges
+synchronously. This is a resume-time worker check, not a periodic heartbeat;
+SSE reconnection remains owned by the hub supervisor.
+
 **SSE message handling:**
 
 - `connected` event → stores `state.clientId`, reports visibility via REST
+- `liveness_ack` → cancels the matching current worker probe
 - `feed_entry` → ordered per-task `SyncFeedConsumer` apply
 - `ephemeral` / `control` → dispatched to `handleEvent()`
 - `disconnected` → the hub and consumer recover; a new generation rejects stale
