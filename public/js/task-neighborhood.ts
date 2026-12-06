@@ -8,11 +8,13 @@ import type { TaskPath } from "../../src/task-path.ts";
 import * as api from "./api.ts";
 import {
   deriveLive,
+  isLiveError,
   onceSource,
   refreshingSource,
   type LiveSource,
   type LiveState,
 } from "./live-source.ts";
+import { log } from "./log.ts";
 import {
   currentParentId,
   isViewedTaskArchived,
@@ -34,6 +36,7 @@ export interface TaskNode {
   host?: string;
   parentId: string | null;
   children: TaskNode[];
+  childrenUnknown?: boolean;
 }
 
 export interface TaskNeighborhood {
@@ -54,6 +57,7 @@ function nodeFromDetailChild(
       host: child.host,
       parentId,
       children: [],
+      childrenUnknown: true,
     };
   }
   return {
@@ -63,6 +67,7 @@ function nodeFromDetailChild(
     workflowStatus: child.workflowStatus,
     parentId,
     children: [],
+    childrenUnknown: true,
   };
 }
 
@@ -96,6 +101,7 @@ export function buildLocalTreeMap(tree: TaskTreeData): Map<string, TaskNode> {
       host: r.host,
       parentId: r.parentId,
       children: [],
+      childrenUnknown: true,
     });
   }
   linkTaskNodes(map);
@@ -453,15 +459,6 @@ export function resetArchivedTaskTreeCacheForTest(): void {
   archivedTaskTreeSource = refreshingSource(() => api.listTaskTree(true));
 }
 
-function isLiveError(state: unknown): state is { error: string } {
-  return (
-    typeof state === "object" &&
-    state !== null &&
-    !Array.isArray(state) &&
-    "error" in state
-  );
-}
-
 async function tryLoadArchivedTree(): Promise<TaskTreeData | null> {
   try {
     return await api.listTaskTree(true);
@@ -479,7 +476,7 @@ async function tryLoadArchivedTree(): Promise<TaskTreeData | null> {
  *   Root for absolute `/` paths). An archived-list failure never blocks the
  *   detail fallback.
  */
-export async function loadTaskNeighborhood(
+async function loadBaseNeighborhood(
   currentId: string | null,
   path: TaskPath,
 ): Promise<TaskNeighborhood> {
@@ -527,14 +524,186 @@ export async function loadTaskNeighborhood(
   return fetchRemoteNeighborhood(currentId, path);
 }
 
-/**
- * Live neighborhood source for `@` autocomplete candidates:
- * - Keeps local tasks subscribed live to `taskTreeSource` /
- *   `archivedTaskTreeSource`, deciding active vs archived by actual list
- *   membership so concurrent topology changes update an open menu.
- * - Uses `onceSource` for a missing task or missing external ancestry.
- */
+type ReadDetail = (id: string) => Promise<TaskDetail>;
+
+async function hydrateTaskNode(
+  node: TaskNode,
+  map: Map<string, TaskNode>,
+  readDetail: ReadDetail,
+): Promise<void> {
+  if (!node.childrenUnknown) return;
+  const detail = await readDetail(node.id);
+  if (!isTaskDetailShape(detail) || detail.id !== node.id) {
+    throw new Error(`Invalid task detail for ${node.id}`);
+  }
+  node.workflowStatus = detail.workflowStatus;
+  node.childrenUnknown = false;
+  for (const child of detail.children) {
+    if (node.children.some((item) => item.id === child.id)) continue;
+    const entry = map.get(child.id) ?? nodeFromDetailChild(child, node.id);
+    entry.parentId = node.id;
+    map.set(entry.id, entry);
+    node.children.push(entry);
+  }
+}
+
+async function extendTaskPath(
+  base: TaskNeighborhood,
+  path: TaskPath,
+  readDetail: ReadDetail,
+): Promise<TaskNeighborhood> {
+  if (![...base.map.values()].some((node) => node.childrenUnknown)) return base;
+  const map = new Map<string, TaskNode>(
+    [...base.map].map(([id, node]) => [id, { ...node, children: [] }]),
+  );
+  linkTaskNodes(map);
+  const neighborhood = {
+    map,
+    current: base.current && map.get(base.current.id),
+    absoluteRoot: base.absoluteRoot && map.get(base.absoluteRoot.id),
+  };
+  const prefix: TaskPath = { absolute: path.absolute, segments: [] };
+  for (const segment of path.segments) {
+    if (segment !== "." && segment !== "..") {
+      await Promise.all(
+        resolveNeighborhoodPathNodes(neighborhood, prefix, true).map((node) =>
+          hydrateTaskNode(node, map, readDetail),
+        ),
+      );
+    }
+    prefix.segments.push(segment);
+  }
+  return neighborhood;
+}
+
+async function publishNeighborhoodMenu(
+  neighborhood: TaskNeighborhood,
+  path: TaskPath,
+  readDetail: ReadDetail,
+  publish: (value: TaskNeighborhood) => void,
+  showPartial: boolean,
+): Promise<void> {
+  const resolved = resolveNeighborhoodPathNodes(
+    neighborhood,
+    path,
+    !path.trailingSlash,
+  );
+  const directory = resolved.length === 1 ? resolved[0] : undefined;
+  const hydrateRow = async (node: TaskNode): Promise<void> => {
+    try {
+      await hydrateTaskNode(node, neighborhood.map, readDetail);
+    } catch (error) {
+      log.debug("Task detail unavailable for menu row", {
+        taskId: node.id,
+        error,
+      });
+    }
+  };
+  if (directory?.childrenUnknown) {
+    if (path.trailingSlash) {
+      await hydrateTaskNode(directory, neighborhood.map, readDetail);
+    } else {
+      if (showPartial) publish(neighborhood);
+      await hydrateRow(directory);
+    }
+  }
+  publish(neighborhood);
+  const visible =
+    directory?.children ??
+    (path.trailingSlash
+      ? []
+      : resolveNeighborhoodPathNodes(neighborhood, path));
+  await Promise.all(
+    visible.map(async (node) => {
+      if (!node.childrenUnknown) return;
+      await hydrateRow(node);
+      publish(neighborhood);
+    }),
+  );
+}
+
+export async function loadTaskNeighborhood(
+  currentId: string | null,
+  path: TaskPath,
+): Promise<TaskNeighborhood> {
+  return extendTaskPath(
+    await loadBaseNeighborhood(currentId, path),
+    path,
+    api.getTask,
+  );
+}
+
 export function createNeighborhoodSource(
+  currentId: string | null,
+  path: TaskPath,
+  menu = true,
+): LiveSource<TaskNeighborhood> {
+  const base = createBaseNeighborhoodSource(currentId, path);
+  let expanded: LiveState<TaskNeighborhood> | undefined;
+  return {
+    read() {
+      return expanded ?? base.read();
+    },
+    watch(onChange) {
+      const reads = new Map<string, Promise<TaskDetail>>();
+      const readDetail: ReadDetail = (id) => {
+        const existing = reads.get(id);
+        if (existing) return existing;
+        const request = api.getTask(id);
+        reads.set(id, request);
+        return request;
+      };
+      let revision = 0;
+      const refresh = () => {
+        const current = ++revision;
+        const value = base.read();
+        if (value === "loading" || isLiveError(value)) {
+          expanded = undefined;
+          onChange();
+          return;
+        }
+        const publish = (next: LiveState<TaskNeighborhood>) => {
+          if (current !== revision) return;
+          expanded = next;
+          onChange();
+        };
+        void extendTaskPath(value, path, readDetail)
+          .then(async (next) => {
+            if (current !== revision) return;
+            if (!menu) {
+              publish(next);
+              return;
+            }
+            // A refresh keeps its selectable rows until the directory is ready.
+            const showPartial = expanded === undefined || isLiveError(expanded);
+            await publishNeighborhoodMenu(
+              next,
+              path,
+              readDetail,
+              publish,
+              showPartial,
+            );
+          })
+          .catch((error: unknown) => {
+            publish({
+              error:
+                error instanceof Error
+                  ? error.message
+                  : "Task detail unavailable",
+            });
+          });
+      };
+      const stopBase = base.watch(refresh);
+      refresh();
+      return () => {
+        stopBase();
+        revision++;
+      };
+    },
+  };
+}
+/** Start from either local list, falling back to task detail for missing ancestry. */
+function createBaseNeighborhoodSource(
   currentId: string | null,
   path: TaskPath,
 ): LiveSource<TaskNeighborhood> {

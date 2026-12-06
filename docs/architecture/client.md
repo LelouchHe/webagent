@@ -702,7 +702,7 @@ reference cannot show a rename.
 ```text
 [Task detail (owner)] ---> [task-relations.ts] ---> [task-ref-marks.ts]
         |                          |
-        | missing ancestor detail  | parent edge
+        | missing path / row detail | parent edge
         v                          v
      +-----------------------------------+
      |       task-neighborhood.ts        | ------> [@ Enter / Tab]
@@ -720,6 +720,15 @@ another task's relation snapshot before rendering its first row.
 Relative navigation can use the parent ID from activation while the relation
 snapshot is loading. It uses the task tree when it covers the requested path
 and fetches missing external ancestors without replacing the local subtree.
+
+When browsing, `@` renders the available rows first. It reads visible rows
+whose children are unknown by task ID to fill in workflow status and show
+whether they have children. A child summary returned by the owner's detail
+may lack a host label and still need that read. Each row updates as its detail
+arrives; browsing a child loads the next level rather than prefetching the
+subtree. Typed paths use the same detail lookup for missing intermediate nodes.
+Path resolution only fills those missing steps; the menu separately decides
+which visible rows to load and when to repaint.
 
 ---
 

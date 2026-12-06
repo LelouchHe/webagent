@@ -358,11 +358,11 @@ describe("PR ③: browser @ navigation on hub & remote tasks and bare create", (
     topology.setViewedTaskArchived("p-hub", false);
 
     // @ from hub parent shows local child AND R1 remote child placeholder
-    await openMenuAndWait("@", "R1Title");
+    await openMenuAndWait("@", "R1Title/");
     const rows = menuRows();
     assert.ok(rows.includes(".."));
     assert.ok(rows.includes("HubSibling"));
-    assert.ok(rows.includes("R1Title"));
+    assert.ok(rows.includes("R1Title/"));
 
     // Enter on @R1Title navigates to r1-owner
     await taskCommand.executeTaskCommand("@R1Title");
@@ -375,6 +375,120 @@ describe("PR ③: browser @ navigation on hub & remote tasks and bare create", (
     assert.ok(switchRows.includes("R1Title"));
   });
 
+  it("hydrates remote navigation one visible level at a time without waiting on other hosts", async (t) => {
+    state.taskId = "p-hub";
+    topology.setCurrentTask("p-hub", { parentId: "root-hub", agentId: "mock" });
+    detailsById.get("r1-owner")!.workflowStatus = "waiting";
+    detailsById.get("r2-owner2")!.workflowStatus = "done";
+    detailsById.get("r1-owner")!.children.push({
+      id: "slow",
+      title: "Slow",
+      host: "another-owner",
+    });
+    const fetch = globalThis.fetch;
+    let slowRequested = false;
+    let releaseSlow!: () => void;
+    const slow = new Promise<void>((resolve) => {
+      releaseSlow = resolve;
+    });
+    t.after(() => {
+      releaseSlow();
+      globalThis.fetch = fetch;
+    });
+    globalThis.fetch = async (input, init) => {
+      if (input === "/api/v1/tasks/slow") {
+        slowRequested = true;
+        await slow;
+      }
+      return fetch(input, init);
+    };
+    await openMenuAndWait("@", "waiting");
+    assert.ok(menuRows().includes("R1Title/"));
+    assert.ok(menuRows().includes("HubSibling"));
+    assert.match(dom.slashMenu.textContent, /waiting/);
+    assert.equal(detailReadCounts.get("r1-owner"), 1);
+    assert.equal(detailReadCounts.get("hub-sib"), undefined);
+    assert.equal(detailReadCounts.get("r2-owner2"), undefined);
+
+    await openMenuAndWait("@R1Title/", "done");
+    assert.ok(menuRows().includes("OwnerSub"));
+    assert.ok(menuRows().includes("Slow"));
+    assert.ok(slowRequested, "another visible remote read is still pending");
+    assert.ok(menuRows().includes("R2Chain/"));
+    assert.match(dom.slashMenu.textContent, /done/);
+    assert.equal(detailReadCounts.get("r2-owner2"), 1);
+    assert.equal(detailReadCounts.get("r2-leaf"), undefined);
+    assert.deepEqual(switchedTo, []);
+
+    for (let i = 0; i < menuRows().indexOf("R2Chain/"); i++) {
+      commands.handleSlashMenuKey(
+        new window.KeyboardEvent("keydown", { key: "ArrowDown" }),
+      );
+    }
+    const selected = () =>
+      dom.slashMenu
+        .querySelector(".selected .slash-primary")
+        ?.textContent.trim();
+    assert.equal(selected(), "R2Chain/");
+    await topology.loadTaskListFresh();
+    await tick();
+    assert.equal(
+      selected(),
+      "R2Chain/",
+      "a list refresh must not reset nested selection",
+    );
+
+    await taskCommand.executeTaskCommand("@R1Title/R2Chain/ChainLeaf");
+    assert.deepEqual(switchedTo, ["r2-leaf"]);
+  });
+
+  it("keeps navigation available while an exact target's child list is slow or unavailable", async (t) => {
+    state.taskId = "p-hub";
+    topology.setCurrentTask("p-hub", { parentId: "root-hub", agentId: "mock" });
+    const fetch = globalThis.fetch;
+    let finish!: (response: Response) => void;
+    const detail = new Promise<Response>((resolve) => {
+      finish = resolve;
+    });
+    t.after(() => {
+      finish(jsonResp({ error: "Peer unavailable" }, 502));
+      globalThis.fetch = fetch;
+    });
+    globalThis.fetch = async (input, init) =>
+      input === "/api/v1/tasks/r2-owner2" ? detail : fetch(input, init);
+
+    await openMenuAndWait("@R1Title/R2Chain", "navigate");
+    assert.ok(
+      menuRows().includes("navigate"),
+      "navigate before the child list arrives",
+    );
+    assert.ok(menuRows().includes(".."));
+    finish(jsonResp({ error: "Peer unavailable" }, 502));
+    await tick();
+    assert.ok(
+      menuRows().includes("navigate"),
+      "navigate after the child list fails",
+    );
+    assert.ok(menuRows().includes(".."));
+  });
+
+  it("shows a local sibling's children from a remote view, even when its summary has no host", async () => {
+    state.taskId = "r1-owner";
+    topology.setCurrentTask("r1-owner", { parentId: "p-hub", agentId: "mock" });
+    topology.setViewedTaskArchived("r1-owner", true);
+    detailsById.get("hub-sib")!.children.push({
+      id: "hub-leaf",
+      title: "HubLeaf",
+      workflowStatus: "idle",
+    });
+
+    await openMenuAndWait("@../", "HubSibling/");
+    assert.ok(menuRows().includes("HubSibling/"));
+    assert.equal(detailReadCounts.get("hub-sib"), 1);
+    assert.equal(detailReadCounts.get("hub-leaf"), undefined);
+    assert.deepEqual(switchedTo, []);
+  });
+
   it("navigates remote R1 children, @.., siblings, and absolute / from hub Root despite remote archived=true", async () => {
     state.taskId = "r1-owner";
     state.taskCwd = "/owner/only-dir";
@@ -382,11 +496,11 @@ describe("PR ③: browser @ navigation on hub & remote tasks and bare create", (
     topology.setViewedTaskArchived("r1-owner", true);
 
     // 1) @ lists remote detail children (OwnerSub, R2Chain) and ..
-    await openMenuAndWait("@", "OwnerSub");
+    await openMenuAndWait("@", "R2Chain/");
     const rows = menuRows();
     assert.ok(rows.includes(".."));
     assert.ok(rows.includes("OwnerSub"));
-    assert.ok(rows.includes("R2Chain"));
+    assert.ok(rows.includes("R2Chain/"));
 
     // 2) Re-reads remote detail when candidates are built so new children show up
     const readsBefore = detailReadCounts.get("r1-owner") ?? 0;
@@ -815,6 +929,14 @@ describe("PR ③: browser @ navigation on hub & remote tasks and bare create", (
     const ambigRows = menuRows();
     assert.ok(ambigRows.includes("Worker/"));
     assert.ok(ambigRows.includes("Worker"));
+
+    await tick();
+    const remoteReads = detailReadCounts.get("remote-worker");
+    dom.input.value = "@Worker/";
+    commands.updateSlashMenu();
+    await tick();
+    assert.deepEqual(menuRows(), [], "an ambiguous directory is not browsable");
+    assert.equal(detailReadCounts.get("remote-worker"), remoteReads);
   });
 
   it("omitted parentAgentId on external-parent detail triggers parent lookup so matching non-default agent shows no mismatch prefix", async () => {
@@ -1205,23 +1327,24 @@ describe("PR ③: browser @ navigation on hub & remote tasks and bare create", (
     }
   });
 
-  it("@ candidates show no host, placeholder rows leave status column empty, and next @ re-read shows updated title [behavior proof][regression guard]", async () => {
+  it("@ candidates show owner workflow status, not host, and the next @ re-read shows an updated title", async () => {
+    detailsById.get("r1-owner")!.workflowStatus = "waiting";
     await taskNavigation.switchToTask("p-hub");
     await tick();
-    await openMenuAndWait("@", "R1Title");
+    await openMenuAndWait("@", "waiting");
 
     const items = Array.from<HTMLElement>(
       dom.slashMenu.querySelectorAll(".slash-item"),
     );
     const r1Item = items.find(
       (el) =>
-        el.querySelector(".slash-primary")?.textContent.trim() === "R1Title",
+        el.querySelector(".slash-primary")?.textContent.trim() === "R1Title/",
     );
     assert.ok(r1Item);
     assert.equal(
       r1Item.querySelector(".slash-secondary")?.textContent ?? "",
-      "",
-      "placeholder row in @ must not borrow status column for host",
+      "waiting",
+      "the status column comes from the owner's detail",
     );
     assert.ok(
       !r1Item.textContent.includes("owner"),
@@ -1237,8 +1360,8 @@ describe("PR ③: browser @ navigation on hub & remote tasks and bare create", (
     ];
     dom.input.value = "";
     commands.updateSlashMenu();
-    await openMenuAndWait("@", "RenamedR1");
-    assert.ok(menuRows().includes("RenamedR1"));
+    await openMenuAndWait("@", "RenamedR1/");
+    assert.ok(menuRows().includes("RenamedR1/"));
   });
 
   it("/exit on R1 returns browser to logical parent P (normal response, SSE task_deleted first, and lost 200 confirmed via 404 read) [behavior proof]", async () => {
