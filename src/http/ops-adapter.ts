@@ -169,14 +169,17 @@ function writeStoredResponse(
 
 export type BodyReadOutcome =
   | { kind: "ok"; bytes: Buffer }
+  | { kind: "too_large" }
   | { kind: "aborted" }
   | { kind: "error"; error: unknown };
 
 export function readFullRequestBody(
   req: IncomingMessage,
+  maxBytes?: number,
 ): Promise<BodyReadOutcome> {
   return new Promise((resolve) => {
     const chunks: Buffer[] = [];
+    let bytesRead = 0;
     let settled = false;
     const finish = (outcome: BodyReadOutcome) => {
       if (settled) return;
@@ -189,7 +192,15 @@ export function readFullRequestBody(
       resolve(outcome);
     };
     const onData = (chunk: Buffer | string) => {
-      chunks.push(typeof chunk === "string" ? Buffer.from(chunk) : chunk);
+      if (settled) return;
+      const bytes = typeof chunk === "string" ? Buffer.from(chunk) : chunk;
+      bytesRead += bytes.length;
+      if (maxBytes !== undefined && bytesRead > maxBytes) {
+        finish({ kind: "too_large" });
+        req.resume();
+        return;
+      }
+      chunks.push(bytes);
     };
     const onEnd = () => {
       if (req.aborted || (req.destroyed && req.complete === false)) {
@@ -532,6 +543,15 @@ export function createOpsAdapter(deps: OpsAdapterDeps): OpsAdapter {
         : await readFullRequestBody(req);
     if (bodyResult.kind === "aborted") {
       if (!isResponseClosed(res)) res.end();
+      return;
+    }
+    if (bodyResult.kind === "too_large") {
+      sendJsonError(
+        res,
+        HTTP_STATUS.PAYLOAD_TOO_LARGE,
+        "Request body is too large",
+        "request_too_large",
+      );
       return;
     }
     if (bodyResult.kind === "error") {

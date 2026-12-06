@@ -62,7 +62,25 @@ function mapForwardAttempt(
       host,
     };
   }
-  if (attempt.status === HTTP_STATUS.UNAUTHORIZED) {
+  if (attempt.kind === "response_too_large") {
+    return {
+      kind: "terminal",
+      status: HTTP_STATUS.BAD_GATEWAY,
+      contentType: "application/json",
+      body: Buffer.from(
+        JSON.stringify({
+          error: "Upstream response exceeded the relay limit",
+          code: "response_too_large",
+        }),
+      ),
+    };
+  }
+  if (
+    attempt.status === HTTP_STATUS.UNAUTHORIZED &&
+    attempt.wwwAuthenticate
+      ?.split(",")
+      .some((challenge) => /^Bearer(?:\s|$)/i.test(challenge.trim()))
+  ) {
     return {
       kind: "gateway_error",
       status: HTTP_STATUS.BAD_GATEWAY,
@@ -78,6 +96,15 @@ function mapForwardAttempt(
     ...(attempt.cacheControl !== undefined
       ? { cacheControl: attempt.cacheControl }
       : {}),
+    ...(attempt.contentDisposition !== undefined
+      ? { contentDisposition: attempt.contentDisposition }
+      : {}),
+    ...(attempt.xContentTypeOptions !== undefined
+      ? { xContentTypeOptions: attempt.xContentTypeOptions }
+      : {}),
+    ...(attempt.contentSecurityPolicy !== undefined
+      ? { contentSecurityPolicy: attempt.contentSecurityPolicy }
+      : {}),
     body: attempt.body,
   };
 }
@@ -90,32 +117,42 @@ function classifyCandidateTerminal(
   | { kind: "failure"; failure: ForwardGatewayError }
   | { kind: "terminal"; response: ForwardTerminalResponse } {
   const { status, body } = response;
-  const parsed = tryParseJsonObject(body);
-  if (status === HTTP_STATUS.NOT_FOUND && parsed?.code === "task_not_routed") {
-    return { kind: "miss" };
+  if (status === HTTP_STATUS.NOT_FOUND) {
+    const parsed = tryParseJsonObject(body);
+    if (parsed?.code === "task_not_routed") return { kind: "miss" };
   }
-
   if (
-    (status === HTTP_STATUS.BAD_GATEWAY ||
-      status === HTTP_STATUS.GATEWAY_TIMEOUT) &&
-    (parsed?.code === "host_error" || parsed?.code === "upstream_unauthorized")
+    status === HTTP_STATUS.BAD_GATEWAY ||
+    status === HTTP_STATUS.GATEWAY_TIMEOUT
   ) {
-    return {
-      kind: "failure",
-      failure: {
-        kind: "gateway_error",
-        status:
-          status === HTTP_STATUS.GATEWAY_TIMEOUT
-            ? HTTP_STATUS.GATEWAY_TIMEOUT
-            : HTTP_STATUS.BAD_GATEWAY,
-        code: parsed.code,
-        error:
-          typeof parsed.error === "string"
-            ? parsed.error
-            : `Upstream host ${host} returned HTTP ${status}`,
-        host: typeof parsed.host === "string" ? parsed.host : host,
-      },
-    };
+    const parsed = tryParseJsonObject(body);
+    if (
+      status === HTTP_STATUS.BAD_GATEWAY &&
+      parsed?.code === "response_too_large"
+    ) {
+      return { kind: "terminal", response };
+    }
+    if (
+      parsed?.code === "host_error" ||
+      parsed?.code === "upstream_unauthorized"
+    ) {
+      return {
+        kind: "failure",
+        failure: {
+          kind: "gateway_error",
+          status:
+            status === HTTP_STATUS.GATEWAY_TIMEOUT
+              ? HTTP_STATUS.GATEWAY_TIMEOUT
+              : HTTP_STATUS.BAD_GATEWAY,
+          code: parsed.code,
+          error:
+            typeof parsed.error === "string"
+              ? parsed.error
+              : `Upstream host ${host} returned HTTP ${status}`,
+          host: typeof parsed.host === "string" ? parsed.host : host,
+        },
+      };
+    }
   }
 
   return { kind: "terminal", response };
@@ -128,8 +165,12 @@ export function createTaskRouter(deps: {
   const { local, remote } = deps;
 
   return {
-    planRoute(taskId: string, scope: TaskRoutingScope): TaskRoutePlan {
-      const target = local.resolveTarget(taskId, scope);
+    planRoute(
+      taskId: string,
+      scope: TaskRoutingScope,
+      options?: { allowArchivedTarget?: boolean },
+    ): TaskRoutePlan {
+      const target = local.resolveTarget(taskId, scope, options);
       if (target.kind === "local" || target.kind === "miss") {
         return target;
       }
