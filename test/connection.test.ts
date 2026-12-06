@@ -1580,8 +1580,15 @@ describe("connection", () => {
   for (const outcome of [
     {
       name: "success",
-      response: { ok: true, status: 200, json: async () => ({ ok: true }) },
-      text: "Agent reloaded.",
+      response: {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          ok: true,
+          agents: [{ agentId: "mock", name: "mock-acp", version: "1.2.3" }],
+        }),
+      },
+      text: "mock-acp 1.2.3 reloaded.",
     },
     {
       name: "failure",

@@ -18,8 +18,15 @@ export type SystemVersionResult = SystemVersionResponse;
 export type RecentPathView = RecentPathEntry;
 export type HostStatusView = HostStatusEntry;
 
+/** An agent whose process a reload restarted, as it reported itself. */
+export interface ReloadedAgentView {
+  agentId: string;
+  name: string;
+  version: string;
+}
+
 export type ReloadAgentResult =
-  | { kind: "ok" }
+  | { kind: "ok"; agents: ReloadedAgentView[] }
   | { kind: "manager_unavailable" }
   | { kind: "no_binding" }
   | { kind: "not_found"; message: string }

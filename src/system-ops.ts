@@ -90,8 +90,8 @@ export function createSystemService(deps: SystemServiceDeps): SystemService {
         return { kind: "no_binding" };
       }
       try {
-        await tasks.reloadAgent(taskId);
-        return { kind: "ok" };
+        const agents = await tasks.reloadAgent(taskId);
+        return { kind: "ok", agents };
       } catch (err: unknown) {
         if (err instanceof TaskNotFoundError) {
           return { kind: "not_found", message: err.message };

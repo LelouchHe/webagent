@@ -1542,8 +1542,12 @@ describe("commands", () => {
       it("calls task-addressed reload and confirms HTTP completion", async () => {
         setFetch(() => ({
           ok: true,
-          json: async () => ({ ok: true }),
-          text: async () => '{"ok":true}',
+          json: async () => ({
+            ok: true,
+            agents: [{ agentId: "mock", name: "mock-acp", version: "1.2.3" }],
+          }),
+          text: async () =>
+            '{"ok":true,"agents":[{"agentId":"mock","name":"mock-acp","version":"1.2.3"}]}',
         }));
         state.taskId = "s1";
         state.taskAgentId = "mock";
@@ -1560,11 +1564,14 @@ describe("commands", () => {
         );
         assert.ok(reloadCall, "expected POST /api/v1/tasks/s1/reload");
         assert.ok(messageLines().some((l) => l.includes("Reloading")));
-        assert.ok(messageLines().some((l) => l.includes("Agent reloaded")));
+        assert.ok(
+          messageLines().some((l) => l.includes("mock-acp 1.2.3 reloaded.")),
+        );
         assert.equal(state.busy, true);
         assert.equal(
-          messageLines().filter((line) => line.includes("Agent reloaded"))
-            .length,
+          messageLines().filter((line) =>
+            line.includes("mock-acp 1.2.3 reloaded."),
+          ).length,
           1,
         );
       });

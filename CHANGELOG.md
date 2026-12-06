@@ -12,7 +12,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
   `POST /api/v1/tasks/:id/reload` to reload the agent bound to one Task, including
   a remote Task. `POST /api/v1/agents/reload` is now instance-level and takes no
   body; older clients that still send `{ taskId }` there reload the instance's
-  agents that are already started instead. Routed bodies read by the relay also
+  agents that are already started instead. Both return
+  `{ ok: true, agents: [{ agentId, name, version }] }`, and `/reload` shows the
+  reloaded agent's name and version. Routed bodies read by the relay also
   now have a
   fixed 64 MiB ceiling, far above JSON control requests: an over-limit write
   with `X-Client-Op-Id` returns `413 request_too_large`.

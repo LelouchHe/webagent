@@ -58,19 +58,28 @@ it("does not write Task A's delayed result into Task B", async () => {
   state.taskId = "a";
   reload.reloadCurrentAgent();
   state.taskId = "b";
-  resolve(new Response('{"ok":true}', { status: 200 }));
+  resolve(
+    new Response(
+      '{"ok":true,"agents":[{"agentId":"mock","name":"mock-acp","version":"1.2.3"}]}',
+      { status: 200 },
+    ),
+  );
   await new Promise((done) => setTimeout(done, 0));
   assert.equal(
-    lines().some((line) => line.includes("Agent reloaded")),
+    lines().some((line) => line.includes("mock-acp 1.2.3 reloaded.")),
     false,
   );
 
   state.taskId = "a";
-  globalThis.fetch = async () => new Response('{"ok":true}', { status: 200 });
+  globalThis.fetch = async () =>
+    new Response(
+      '{"ok":true,"agents":[{"agentId":"mock","name":"mock-acp","version":"1.2.3"}]}',
+      { status: 200 },
+    );
   reload.reloadCurrentAgent();
   await new Promise((done) => setTimeout(done, 0));
   assert.equal(
-    lines().filter((line) => line.includes("Agent reloaded")).length,
+    lines().filter((line) => line.includes("mock-acp 1.2.3 reloaded.")).length,
     1,
   );
 });

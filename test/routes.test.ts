@@ -979,12 +979,16 @@ describe("POST /api/v1/agents/reload", () => {
     let restartCalled = false;
     mockBridge.restart = async () => {
       restartCalled = true;
+      mockBridge.agentInfo = { name: "mock-acp", version: "1.2.3" };
     };
 
     const res = await makeRequest(port, "POST", "/api/v1/agents/reload");
     assert.equal(res.status, 200);
     const body = JSON.parse(res.body);
-    assert.equal(body.ok, true);
+    assert.deepEqual(body, {
+      ok: true,
+      agents: [{ agentId: "test-agent", name: "mock-acp", version: "1.2.3" }],
+    });
     assert.ok(restartCalled);
   });
 

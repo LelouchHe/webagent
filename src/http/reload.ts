@@ -9,7 +9,7 @@ export function writeAgentReloadResult(
 ): void {
   switch (result.kind) {
     case "ok":
-      json(res, HTTP_STATUS.OK, { ok: true });
+      json(res, HTTP_STATUS.OK, { ok: true, agents: result.agents });
       return;
     case "manager_unavailable":
       json(res, HTTP_STATUS.SERVICE_UNAVAILABLE, {

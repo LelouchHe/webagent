@@ -5,6 +5,7 @@ import type {
   AcceptedResponse,
   AgentDirectoryEntry,
   AgentDirectoryResponse,
+  AgentReloadResponse,
   ArchiveTaskResponse,
   BootstrapTaskResponse,
   CancelTaskResponse,
@@ -630,8 +631,8 @@ export function getRecentPaths(
 
 // --- Agents ---
 
-export function reloadAgent(taskId?: string): Promise<void> {
-  return postWrite(
+export function reloadAgent(taskId?: string): Promise<AgentReloadResponse> {
+  return postWrite<AgentReloadResponse>(
     taskId === undefined
       ? "/api/v1/agents/reload"
       : "/api/v1/tasks/" + encodeURIComponent(taskId) + "/reload",

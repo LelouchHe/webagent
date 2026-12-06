@@ -167,6 +167,8 @@ Machine-level read endpoints (`GET /api/v1/agents`, `GET /api/v1/hosts`, `GET /a
   on this instance; the endpoint has no request body.
 - `POST /api/v1/tasks/:id/reload` — restart the agent bound to that Task; the
   Task ID routes the request to its owner.
+  Both reload endpoints return `{ ok: true, agents: [{ agentId, name, version }] }`
+  with each restarted agent as its new process reported itself at `initialize`.
 - `GET /api/v1/config` — workspace static config (`rootTaskId`, `defaultAgentId`, `cancelTimeout`, `recentPathsLimit`)
 - `GET /api/v1/version` — public server version probe (`{ server }`)
 - `GET /api/v1/recent-paths` — recently used task directories (`?limit=`)

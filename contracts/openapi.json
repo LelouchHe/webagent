@@ -394,7 +394,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "./schemas/common.json#/$defs/OkResponse"
+                  "$ref": "./schemas/system.json#/$defs/AgentReloadResponse"
                 }
               }
             }
@@ -453,7 +453,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "./schemas/common.json#/$defs/OkResponse"
+                  "$ref": "./schemas/system.json#/$defs/AgentReloadResponse"
                 }
               }
             }

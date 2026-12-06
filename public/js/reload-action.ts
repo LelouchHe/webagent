@@ -8,9 +8,12 @@ export function reloadCurrentAgent(): void {
   const taskId = requestedTaskId ?? undefined;
   api
     .reloadAgent(taskId)
-    .then(() => {
+    .then((res) => {
       if (state.taskId !== requestedTaskId) return;
-      addSystem("Agent reloaded.");
+      const label = res.agents
+        .map((agent) => `${agent.name} ${agent.version}`)
+        .join(", ");
+      addSystem(`${label || "Agent"} reloaded.`);
     })
     .catch((err) => {
       if (state.taskId !== requestedTaskId) return;
