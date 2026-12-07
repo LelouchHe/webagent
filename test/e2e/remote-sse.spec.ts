@@ -217,13 +217,27 @@ test("remote task live streaming, permission approval, @ navigation, bare + and 
 
     // 6) URL hash opens remote task directly (fresh page load), then owner restart (SQLite kept) recovers open page
     await page.goto("about:blank");
+    const taskPath = `/api/v1/tasks/${r1Id}`;
+    let snapshots = 0;
+    page.on("response", (response) => {
+      const url = new URL(response.url());
+      if (
+        response.ok() &&
+        url.pathname === `${taskPath}/snapshot` &&
+        url.searchParams.get("warm") === "1"
+      ) {
+        snapshots++;
+      }
+    });
     await gotoOriginConnected(page, `${hub.origin}/#${r1Id}`);
     await expect.poll(() => currentTaskId(page)).toBe(r1Id);
     await expect(page.locator(".msg.assistant")).toHaveCount(2);
+    await expect.poll(() => snapshots).toBeGreaterThan(0);
 
     const ownerPort = owner.port;
     await stopSpecServer(owner);
     owner = null;
+    const snapshotsBeforeRestart = snapshots;
 
     writeSpecConfig(ownerConfig, {
       dataDir: ownerDir,
@@ -232,10 +246,23 @@ test("remote task live streaming, permission approval, @ navigation, bare + and 
     });
     owner = await startSpecServer(ownerConfig);
 
+    // The old browser stream can still say "connected" until the hub rejoins the owner.
+    await expect
+      .poll(() => snapshots, { timeout: 15_000 })
+      .toBeGreaterThan(snapshotsBeforeRestart);
     await expectConnectionStatus(page, "connected", { timeout: 15_000 });
     await expect.poll(() => currentTaskId(page)).toBe(r1Id);
 
-    await sendPrompt(page, "after owner restart");
+    const [accepted] = await Promise.all([
+      page.waitForResponse(
+        (response) =>
+          response.request().method() === "POST" &&
+          new URL(response.url()).pathname === `${taskPath}/prompt`,
+        { timeout: 5_000 },
+      ),
+      sendPrompt(page, "after owner restart"),
+    ]);
+    expect(accepted.status()).toBe(202);
     await expect(page.locator(".msg.assistant").last()).toContainText(
       "Echo: after owner restart",
       { timeout: 15_000 },

@@ -1248,7 +1248,8 @@ spot gaps, and decide what still needs to be added without reading every spec.
   - `Ctrl+M` mode cycle
   - slash command bypass while busy
   - send-button label switching (↵ vs ^C) while busy
-  - not-connected and not-ready warnings
+  - not-connected and not-ready warnings; pressing Enter while disconnected
+    keeps the draft intact and sends nothing
 
 - `test/input-disabled-writes.test.ts` (counts every write to `dom.input.disabled`)
   - busy flapping, `updateModeUI()`, `config_option_update`, and
@@ -2028,7 +2029,8 @@ spot gaps, and decide what still needs to be added without reading every spec.
     by relative name, a sibling via `@../`, `@..` back to hub parent, and bare
     `+` / bare `/new` on a remote task create children on the owner
   - URL hash `#<id>` opens a remote task directly, and owner restart (SQLite
-    kept) recovers live output on an open hub page
+    kept) triggers a fresh task snapshot on the open hub page before it sends
+    the next prompt and receives live output
   - chain `hub → owner → owner2` live output renders in a hub browser and `@..`
     from `R2` navigates to `R1`
 

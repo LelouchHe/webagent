@@ -42,6 +42,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 
 ### Fixed
 
+- **Prompt drafts survive a disconnected send attempt.** Pressing Enter while
+  disconnected leaves the draft in the input so you can send it after
+  reconnecting. It is not sent automatically.
 - **PWA pages can recover from a terminated sync SharedWorker.** Returning to
   the foreground now probes the worker with a numbered reply; a timed-out
   worker reloads the page after the two-second deadline.

@@ -689,12 +689,12 @@ describe("input", () => {
     assert.ok(!dom.inputArea.classList.contains("plan-mode"));
   });
 
-  it("does not send prompt when not connected and shows warning", () => {
+  it("keeps the draft and warns when Enter is pressed while disconnected", () => {
     state.taskId = "s1";
-    // clientId is null → not connected
-    dom.input.value = "hello";
+    const draft = "  hello\nstill drafting  ";
+    dom.input.value = draft;
 
-    clickSend();
+    keydown("Enter");
 
     assert.equal(fetchCalls.length, 0, "should not send when disconnected");
     assert.ok(
@@ -702,6 +702,7 @@ describe("input", () => {
       "should warn user",
     );
     assert.equal(state.busy, false, "should not enter busy state");
+    assert.equal(dom.input.value, draft);
   });
 
   it("does not send bash command when not connected", () => {
