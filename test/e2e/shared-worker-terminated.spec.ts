@@ -17,8 +17,8 @@ const E2E_TOKEN = readRunToken();
 // Simulates a mobile OS terminating the SharedWorker while the page is
 // suspended: the page keeps a dead MessagePort, and nothing reports it.
 test("a page whose SharedWorker was terminated reloads on resume and reconnects through a new worker", async ({
-  browser,
   context,
+  page: otherPage,
 }) => {
   const root = mkdtempSync(join(tmpdir(), "webagent-e2e-worker-killed-"));
   const dataDir = join(root, "data");
@@ -38,6 +38,8 @@ test("a page whose SharedWorker was terminated reloads on resume and reconnects 
   page.on("console", (msg) => consoleLines.push(msg.text()));
 
   try {
+    await otherPage.goto("/");
+    await expectConnectionStatus(otherPage, "connected");
     await page.addInitScript(
       ({ key, tok }: { key: string; tok: string }) => {
         localStorage.setItem(key, tok);
@@ -50,15 +52,22 @@ test("a page whose SharedWorker was terminated reloads on resume and reconnects 
       "sync transport selected {transport: SharedWorker}",
     );
 
-    const cdp = await browser.newBrowserCDPSession();
-    const sharedWorkers = async () =>
+    const cdp = await context.newCDPSession(page);
+    const sharedWorkers = async (origin: string) =>
       (await cdp.send("Target.getTargets")).targetInfos.filter(
-        (t) => t.type === "shared_worker",
+        (target) =>
+          target.type === "shared_worker" &&
+          target.url.startsWith(`${origin}/`),
       );
-    const [worker] = await sharedWorkers();
+    const otherOrigin = new URL(otherPage.url()).origin;
+    const [unrelatedWorker] = await sharedWorkers(otherOrigin);
+    expect(unrelatedWorker, "the other origin must have a worker").toBeTruthy();
+    const [worker] = await sharedWorkers(server.origin);
     expect(worker, "a SharedWorker target must exist").toBeTruthy();
     await cdp.send("Target.closeTarget", { targetId: worker.targetId });
-    await expect.poll(async () => (await sharedWorkers()).length).toBe(0);
+    await expect
+      .poll(async () => (await sharedWorkers(server.origin)).length)
+      .toBe(0);
 
     // Resume: the page becomes visible again and probes the dead port.
     const reloaded = page.waitForEvent("load");
@@ -71,8 +80,10 @@ test("a page whose SharedWorker was terminated reloads on resume and reconnects 
       "sync worker connection lost; reloading page",
     );
     await expectConnectionStatus(page, "connected");
-    expect((await sharedWorkers()).length).toBe(1);
-    await cdp.detach();
+    expect(await sharedWorkers(server.origin)).toHaveLength(1);
+    expect(
+      (await sharedWorkers(otherOrigin)).map((target) => target.targetId),
+    ).toContain(unrelatedWorker.targetId);
   } finally {
     await page.close();
     await stopSpecServer(server);
