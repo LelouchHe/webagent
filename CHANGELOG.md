@@ -6,56 +6,48 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-07
+
+This release makes remote tasks behave more like local tasks, improves browser
+recovery after a disconnect, and fixes duplicate streamed output.
+**Upgrade linked WebAgent instances together.** If you use the HTTP API
+directly, review the breaking changes before upgrading.
+
 ### ⚠️ BREAKING
 
-- **Reload moved to the Task URL.** `POST /api/v1/tasks/:id/reload` reloads the
-  agent bound to one Task, including a remote Task, and returns
-  `{ ok: true, agent: { agentId, name, version } }`. `POST /api/v1/agents/reload`
-  is removed. Routed bodies read by the relay also now have a fixed 64 MiB
-  ceiling, far above JSON control requests: an over-limit write
-  with `X-Client-Op-Id` returns `413 request_too_large`.
-- **Task creation addressing moved from the request body to the URL.** Clients now create child tasks via `POST /api/v1/tasks/:id/create[?host=<neighbor>]` (with no `parentId` or `host` fields in the JSON body), while `POST /api/v1/tasks` is narrowed to local-only creation on the receiving instance (no `host` field, no routing, and no `X-WebAgent-Parents` scoping). As a result, status codes and error precedence on `POST /api/v1/tasks/:id/create` follow standard single-task routing (for example, a missing or tombstoned parent id returns `404 task_not_routed` before body validation rather than `400`), calling `POST /api/v1/tasks` directly with a non-local `parentId` now treats it as an external parent instead of routing to its owner, and `POST /api/v1/tasks` no longer applies `X-WebAgent-Parents` (its OpenAPI contract moves `ParentsScope` and routing/placement `404`/`502`/`504` responses to `POST /api/v1/tasks/{id}/create`, retaining `404 target_deleted` for fact-based replay). See [API](docs/api.md).
-- **SSE integrations must send a bearer token and select `source`.**
-  `GET /api/v1/events/stream` now requires exactly one `source`:
-  `tasks`, `linked-tasks`, or `link`. `POST /api/v1/sse-ticket` and
-  `GET /api/v1/link/watch` are removed; link subscribers replay through the
-  unified endpoint with `source=link&after=<pos>`. Browser and hub clients
-  must update together. See [API](docs/api.md#sse-event-reference).
-
-- **User collaboration messages reach only the parent or a direct child.** `POST /api/v1/tasks/:sourceTaskId/messages` now returns `403` (`code: "target_not_allowed"`) for an unrelated local target; the browser `@` picker shows siblings as navigation only. See [API](docs/api.md).
+- **Event streams:** Use a bearer token with `GET /api/v1/events/stream` and
+  select exactly one `source`: `tasks`, `linked-tasks`, or `link`. The
+  `/api/v1/sse-ticket` and `/api/v1/link/watch` endpoints were removed.
+- **Task creation:** Use `POST /api/v1/tasks/:id/create[?host=<neighbor>]` to
+  create a child. Parent and destination addressing moved out of the request
+  body. `POST /api/v1/tasks` no longer routes creation to another instance.
+- **Reload:** Use `POST /api/v1/tasks/:id/reload`, including for remote tasks.
+  The instance-level `/api/v1/agents/reload` endpoint was removed. The browser
+  reports the result only to the tab that requested it.
+- **Collaboration messages:** You can send to a task's parent or direct child,
+  but not to a sibling or unrelated task. Siblings remain available for
+  navigation. Request bodies forwarded to another instance are capped at
+  64 MiB.
 
 ### Added
 
-- **Bound Tasks use one owner route across instances.** Remote reload,
-  archive/unarchive, attachment upload/download, attachment prompts,
-  collaboration source routing, and file viewing now execute through the
-  owner's normal handler. Signed file bytes are forwarded without re-signing,
-  and the browser keeps the originating Task address for metadata and content.
-- **Remote task creation accepts `model` and `thinking`.** The hub forwards them to the owner, which validates them against the new session exactly as a local create does. `POST /api/v1/tasks` and `POST /api/v1/tasks/:id/create` accept the same optional fields; an unsupported or invalid value returns `400` and creates nothing. See [API](docs/api.md).
-
-### Changed
-
-- **Reload success is reported only to the requester.** `/reload` now writes
-  one success or failure line from its HTTP result, on both local and remote
-  Tasks. SSE `connected` clears reload busy state but no longer emits a success
-  line for other browser tabs.
+- Remote tasks use their owner's normal handlers for reload, archive and
+  unarchive, attachments, and file viewing. Remote task creation now accepts
+  `model` and `thinking` with the same validation as local creation.
 
 ### Fixed
 
-- **Prompt drafts survive a disconnected send attempt.** Pressing Enter while
-  disconnected leaves the draft in the input so you can send it after
-  reconnecting. It is not sent automatically.
-- **PWA pages can recover from a terminated sync SharedWorker.** Returning to
-  the foreground now probes the worker with a numbered reply; a timed-out
-  worker reloads the page after the two-second deadline.
-- **The connection light recovers faster after an iOS resume.** The first
-  event-stream request after returning to the app could hang with no response
-  and no error, keeping the light yellow for 45 seconds or more. A request that
-  does not complete its handshake within 5 seconds is now abandoned and
-  retried.
-- **Task references are marked by relation, not by the active list.** References to the viewed Task, its parent, and its direct children are not marked as exited. This includes a round-trip Task created back on this instance by a remote child and a child archived together with its parent.
-- **`@..` climbs from a round-trip Task to its remote parent.** A Task whose parent lives on another instance used to have nowhere to go up from; Enter and Tab now follow its detail to the parent.
-- **Remote task creation accepts agents whose config choices send `_meta: null`.** ACP allows a null `_meta`; Copilot sends one, and the calling instance used to report an incomplete create response even though the owner had created the task.
+- Pressing Enter while disconnected leaves the draft in the input, without
+  automatically sending it after reconnect.
+- A PWA can recover when its background sync worker has been terminated. On
+  iOS, a stalled connection handshake is retried sooner after resuming.
+- Remote task navigation follows parent and sibling relationships more
+  reliably, including for tasks routed back to the current instance.
+- Streamed Markdown and assistant previews no longer duplicate in the
+  affected reconnect and rendering paths. Generated images retain their
+  aspect ratio.
+- Remote task creation works with agents that return `_meta: null` in their
+  configuration options.
 
 ## [0.14.0] - 2026-12-02
 
@@ -612,6 +604,7 @@ Initial release of WebAgent — a terminal-style web UI for ACP-compatible agent
 - **CI/CD**: GitHub Actions for CI (unit + E2E tests) and npm publishing on tag push
 - **npm package**: Published as `@lelouchhe/webagent`
 
+[0.15.0]: https://github.com/LelouchHe/webagent/compare/v0.14.0...v0.15.0
 [0.14.0]: https://github.com/LelouchHe/webagent/compare/v0.13.1...v0.14.0
 [0.13.1]: https://github.com/LelouchHe/webagent/compare/v0.13.0...v0.13.1
 [0.13.0]: https://github.com/LelouchHe/webagent/compare/v0.12.0...v0.13.0
