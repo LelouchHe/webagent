@@ -9,15 +9,15 @@ export function logHubDiag(
   event: string,
   data?: Record<string, unknown>,
 ): void {
-  clog.info(`hub ${event}`, data);
+  clog.debug(`hub ${event}`, data);
 }
 
 document.addEventListener("visibilitychange", () => {
-  clog.info("page visibility", { hidden: document.hidden });
+  clog.debug("page visibility", { hidden: document.hidden });
 });
 window.addEventListener("pagehide", (event: PageTransitionEvent) => {
-  clog.info("page hide", { persisted: event.persisted });
+  clog.debug("page hide", { persisted: event.persisted });
 });
 window.addEventListener("pageshow", (event: PageTransitionEvent) => {
-  clog.info("page show", { persisted: event.persisted });
+  clog.debug("page show", { persisted: event.persisted });
 });

@@ -33,7 +33,7 @@ export class SyncLivenessProbe {
       this.onTimeout();
     }, TIMEOUT_MS);
     this.active = { owner, probeId, sentAt: Date.now(), timer };
-    clog.info("liveness probe sent", { probeId });
+    clog.debug("liveness probe sent", { probeId });
     this.send(probeId);
   }
 
@@ -41,7 +41,7 @@ export class SyncLivenessProbe {
     if (this.active?.owner !== owner || this.active.probeId !== probeId) {
       return;
     }
-    clog.info("liveness probe acked", {
+    clog.debug("liveness probe acked", {
       probeId,
       rttMs: Date.now() - this.active.sentAt,
     });
