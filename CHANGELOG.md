@@ -48,7 +48,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 - **The connection light recovers faster after an iOS resume.** The first
   event-stream request after returning to the app could hang with no response
   and no error, keeping the light yellow for 45 seconds or more. A request that
-  does not complete its handshake within 10 seconds is now abandoned and
+  does not complete its handshake within 5 seconds is now abandoned and
   retried.
 - **Task references are marked by relation, not by the active list.** References to the viewed Task, its parent, and its direct children are not marked as exited. This includes a round-trip Task created back on this instance by a remote child and a child archived together with its parent.
 - **`@..` climbs from a round-trip Task to its remote parent.** A Task whose parent lives on another instance used to have nowhere to go up from; Enter and Tab now follow its detail to the parent.

@@ -20,7 +20,7 @@ export const HUB_LEASE_SWEEP_MS = 5_000;
  * dial can hang with neither headers nor an error (observed for 45 s through
  * a Cloudflare tunnel) while the next dial connects in ~0.2 s.
  */
-export const HUB_HANDSHAKE_TIMEOUT_MS = 10_000;
+export const HUB_HANDSHAKE_TIMEOUT_MS = 5_000;
 const RECONNECT_DELAY_MS = 3_000;
 
 export type TabToHubMessage =

@@ -220,17 +220,43 @@ each `liveness_ack`. The tab also logs page visibility, `pagehide`/`pageshow`,
 and each probe's send and acknowledgement. Diagnostics never change sync
 behavior.
 
-The hub bounds each dial with a 10-second handshake timeout, from the request
-to the `connected` frame, on top of the 45-second stall watchdog. Resume can
-fail in three ways, each covered by a different bound. The last two were
-observed on an iPhone PWA; the first is reproduced in a desktop browser e2e
-(`test/e2e/shared-worker-terminated.spec.ts`):
+**Stream recovery.** The hub's `StreamSupervisor` owns every reconnect of the
+single SSE stream, on every platform:
 
-| After resume                       | Seen as                     | Recovery                               |
-| ---------------------------------- | --------------------------- | -------------------------------------- |
-| The OS terminated the SharedWorker | Probe gets no reply         | Page reload after 2 s                  |
-| Worker alive, old stream dead      | No frame for 45 s or more   | Immediate redial on the watchdog tick  |
-| Worker alive, first redial hangs   | No headers and no error     | Handshake timeout 10 s, then retry 3 s |
+- The server sends a heartbeat every 15 s. A watchdog checks every 5 s and
+  treats 45 s without any frame as a stalled stream; `check_liveness` runs the
+  same check at once instead of waiting for the next tick.
+- Each dial must reach the `connected` frame within 5 s (handshake timeout),
+  measured from the request. A normal dial through a tunnel takes 0.1–0.3 s; a
+  fresh connection on a slow network needs several round trips, so a much
+  shorter bound would abort dials that would have succeeded.
+- A stalled stream is redialed immediately. A failed dial (network error,
+  non-2xx other than 401, handshake timeout) or a stream that ends is redialed
+  after 3 s.
+
+```text
+page becomes visible
+├─ tab -> hub: check_liveness(id), 2 s deadline armed
+│   ├─ liveness_ack(id) in time -> worker alive, nothing else
+│   └─ no reply -> worker gone -> reload page
+└─ hub (timers resume, or on check_liveness): silence check
+    ├─ last frame < 45 s ago -> keep the stream
+    └─ last frame >= 45 s ago -> stalled -> dial now
+        └─ dial: handshake deadline 5 s
+            ├─ connected frame -> connected
+            ├─ error / non-2xx -> retry in 3 s (401: auth handling)
+            └─ no connected frame by 5 s -> abort -> retry in 3 s
+```
+
+Resume can fail in three ways, each covered by a different bound. The last two
+were observed on an iPhone PWA; the first is reproduced in a desktop browser
+e2e (`test/e2e/shared-worker-terminated.spec.ts`):
+
+| After resume                       | Seen as                   | Recovery                              |
+| ---------------------------------- | ------------------------- | ------------------------------------- |
+| The OS terminated the SharedWorker | Probe gets no reply       | Page reload after 2 s                 |
+| Worker alive, old stream dead      | No frame for 45 s or more | Immediate redial on the watchdog tick |
+| Worker alive, first redial hangs   | No headers and no error   | Handshake timeout 5 s, then retry 3 s |
 
 **SSE message handling:**
 
