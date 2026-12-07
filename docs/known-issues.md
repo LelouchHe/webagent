@@ -473,6 +473,15 @@ time. An entry without a "closing condition" is a wish, not an issue.
   observe a real device sequence with `bye` followed by no persisted `pageshow`;
   then re-register the port through the existing `hello` path rather than
   selecting a different transport.
+- **The first SSE dial after an iOS resume can hang.** On an installed iOS PWA
+  reached through a Cloudflare tunnel, the first `events/stream` request after
+  a 12-minute suspension got neither headers nor an error for 45 s, while the
+  next dial connected in about 0.2 s. The hub's 10-second handshake timeout and
+  3-second retry bound the yellow light to about 13 s. Why the first request
+  hangs is inferred, not confirmed (likely a pooled connection that died during
+  suspension). *Closing:* a network trace of the hung request; if it shows a
+  reused dead connection that only aborting clears, accept the bound, otherwise
+  fix the cause.
 - **A resume-time reload can discard content sent within its two-second probe
   window.** Content submitted during that window but not yet delivered may be
   lost when the page reloads; a slow SharedWorker that answers just after the

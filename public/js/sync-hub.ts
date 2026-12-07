@@ -15,6 +15,12 @@ import type { TaskEventFeedEntry } from "./api.ts";
 export const HUB_GRACE_MS = 5_000;
 export const HUB_LEASE_TTL_MS = 25_000;
 export const HUB_LEASE_SWEEP_MS = 5_000;
+/**
+ * Bound from dial to the `connected` frame. After an iOS resume the first
+ * dial can hang with neither headers nor an error (observed for 45 s through
+ * a Cloudflare tunnel) while the next dial connects in ~0.2 s.
+ */
+export const HUB_HANDSHAKE_TIMEOUT_MS = 10_000;
 const RECONNECT_DELAY_MS = 3_000;
 
 export type TabToHubMessage =
@@ -201,6 +207,7 @@ export class SyncHub {
         });
         this.teardownStream({ enterBackoff: true });
       },
+      handshakeTimeoutMs: HUB_HANDSHAKE_TIMEOUT_MS,
       clock: this.clock,
     });
   }

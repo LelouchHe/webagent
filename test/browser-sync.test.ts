@@ -17,6 +17,7 @@ import {
 } from "../src/event-egress.ts";
 import { PreviewReconciler } from "../public/js/preview-reconciler.ts";
 import {
+  HUB_HANDSHAKE_TIMEOUT_MS,
   SyncHub,
   createDirectPortPair,
   type HubToTabMessage,
@@ -789,6 +790,61 @@ describe("contract-08 browser sync mechanisms", () => {
         taskId: "task-nav",
       });
       assert.deepEqual(visPosts.at(-1), ["task-nav"]);
+      hub.dispose();
+    });
+
+    it("aborts a dial that hangs without a response and dials again", () => {
+      const dials: AbortSignal[] = [];
+      const timers = new Map<number, { cb: () => void; ms: number }>();
+      let nextTimer = 0;
+      const hub = new SyncHub({
+        fetchImpl: ((url: string, init?: RequestInit) => {
+          if (url === "/api/v1/events/stream?source=tasks") {
+            if (init?.signal) dials.push(init.signal);
+            return new Promise<Response>(() => {});
+          }
+          return Promise.resolve({
+            ok: true,
+            status: 204,
+            json: async () => ({}),
+          } as Response);
+        }) as typeof fetch,
+        clock: {
+          now: () => 1_000,
+          setTimeout: (cb, ms) => {
+            nextTimer += 1;
+            timers.set(nextTimer, { cb, ms });
+            return nextTimer;
+          },
+          clearTimeout: (handle) => {
+            timers.delete(handle as number);
+          },
+          setInterval: () => 0,
+          clearInterval: () => {},
+        },
+      });
+      const fire = (ms: number) => {
+        const entry = [...timers].find(([, timer]) => timer.ms === ms);
+        assert.ok(entry, `a ${ms} ms timer must be pending`);
+        timers.delete(entry[0]);
+        entry[1].cb();
+      };
+
+      const tab = createDirectPortPair();
+      hub.attach(tab.hubPort);
+      tab.tabPort.postMessage({
+        type: "hello",
+        token: "tok",
+        visible: true,
+        taskId: "t1",
+      });
+      assert.equal(dials.length, 1);
+
+      fire(HUB_HANDSHAKE_TIMEOUT_MS);
+      assert.equal(dials[0]?.aborted, true, "the hung dial must be aborted");
+      fire(3_000);
+      assert.equal(dials.length, 2, "a new dial must follow the retry delay");
+      assert.equal(dials[1]?.aborted, false);
       hub.dispose();
     });
 
