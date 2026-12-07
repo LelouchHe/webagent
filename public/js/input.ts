@@ -103,10 +103,6 @@ function sendMessage() {
     return;
   }
 
-  setInputValue("");
-  dom.input.style.height = "auto";
-  dom.inputArea.classList.remove("bash-mode");
-
   if (!state.taskId) {
     addSystem("warn: Task not ready yet, please wait…");
     return;
@@ -116,6 +112,10 @@ function sendMessage() {
     addSystem("warn: Not connected, please retry");
     return;
   }
+
+  setInputValue("");
+  dom.input.style.height = "auto";
+  dom.inputArea.classList.remove("bash-mode");
 
   // The sender suppresses its own user_message SSE echo, so it must apply the
   // same turn boundary locally before mounting the optimistic user bubble.
