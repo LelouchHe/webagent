@@ -115,7 +115,7 @@ The remaining modules, by area:
 | Files | `file-browser.ts` (`/view` path semantics), `view-command.ts` (`/view` menu), `file-viewer.ts` (read-only viewer) |
 | Shell | `auth-fetch.ts` (`browserHttp`: Bearer injection, 401 handling), `login.ts` / `login-core.ts`, `theme.ts`, `log.ts` (in-page logger), `local-reset.ts`, `inbox-indicator.ts`, `live-source.ts` |
 | Share viewer | `share/viewer.ts`, `share/commands.ts`, `share/attachment-rewriter.ts` — see [Share Links](../share.md) |
-| Browser sync | `sync-hub.ts` (one physical SSE + tab ports), `sync-client.ts` (SharedWorker/fallback transport), `sync-worker.ts` (static same-origin SharedWorker), and the generic `src/shared/sync` consumer |
+| Browser sync | `sync-hub.ts` (one physical SSE + tab ports), `sync-hub-client.ts` (SharedWorker/fallback transport), `sync-liveness.ts` (resume-time worker probe), `sync-worker.ts` (static same-origin SharedWorker), and the generic `src/shared/sync` consumer |
 
 **Dependency graph** (arrows = imports):
 
@@ -164,7 +164,10 @@ The module imports trigger side effects (event listeners, theme initialization).
 ### Shared sync transport
 
 `connect()` opens one `SyncHub` through a static same-origin SharedWorker, with
-an in-tab fallback when SharedWorker is unavailable. The hub opens
+an in-tab fallback when SharedWorker is unavailable or does not become ready
+within the startup deadline. Transport selection is based on detected
+capability, not platform or User-Agent; an installed iOS PWA uses the same
+decision path. The selected transport is logged at startup. The hub opens
 `GET /api/v1/events/stream?source=tasks` with the bearer token through
 `sendSyncHttp`, reads frames with `readSseFrames`, and fans `feed_entry`,
 ephemeral, and control messages to tab ports. Each tab routes feed entries
@@ -188,9 +191,77 @@ row changes a conversation. Ephemeral events bypass the durable feed position
 and apply only to their real semantics (for example runtime warm-up or bash
 termination).
 
+When a page becomes visible after being suspended, it probes the selected hub
+with a numbered `check_liveness` message and arms a two-second deadline before
+sending. The hub replies directly on that port with `liveness_ack` for the same
+id. The reply only proves that the worker is alive; it does not prove
+authentication or SSE connectivity. A reply ends the probe only while it
+belongs to the current tab-to-hub port session and probe id. Hiding the page
+or disposing the connection cancels the deadline.
+
+```
+tab: arm 2s deadline first
+tab -> active hub: check_liveness(id)
+hub -> sending tab port: liveness_ack(id)
+tab: matching id -> cancel deadline
+tab: deadline -> reload page
+```
+
+The deadline always reloads the page. The in-tab hub follows the same probe
+protocol and normally acknowledges synchronously. This is a resume-time worker
+check, not a periodic heartbeat; SSE reconnection remains owned by the hub
+supervisor.
+
+For diagnosis, the hub reports `diag` messages that the tab writes to the
+`sse` log scope (visible at `debug`): stream attempts, responses, handshakes,
+EOF, and failures to every attached port, and a state snapshot (phase, time
+since the last stream frame and the last timer tick) on the probing port with
+each `liveness_ack`. The tab also logs page visibility, `pagehide`/`pageshow`,
+and each probe's send and acknowledgement. Diagnostics never change sync
+behavior.
+
+**Stream recovery.** The hub's `StreamSupervisor` owns every reconnect of the
+single SSE stream, on every platform:
+
+- The server sends a heartbeat every 15 s. A watchdog checks every 5 s and
+  treats 45 s without any frame as a stalled stream; `check_liveness` runs the
+  same check at once instead of waiting for the next tick.
+- Each dial must reach the `connected` frame within 5 s (handshake timeout),
+  measured from the request. A normal dial through a tunnel takes 0.1–0.3 s; a
+  fresh connection on a slow network needs several round trips, so a much
+  shorter bound would abort dials that would have succeeded.
+- A stalled stream is redialed immediately. A failed dial (network error,
+  non-2xx other than 401, handshake timeout) or a stream that ends is redialed
+  after 3 s.
+
+```text
+page becomes visible
+├─ tab -> hub: check_liveness(id), 2 s deadline armed
+│   ├─ liveness_ack(id) in time -> worker alive, nothing else
+│   └─ no reply -> worker gone -> reload page
+└─ hub (timers resume, or on check_liveness): silence check
+    ├─ last frame < 45 s ago -> keep the stream
+    └─ last frame >= 45 s ago -> stalled -> dial now
+        └─ dial: handshake deadline 5 s
+            ├─ connected frame -> connected
+            ├─ error / non-2xx -> retry in 3 s (401: auth handling)
+            └─ no connected frame by 5 s -> abort -> retry in 3 s
+```
+
+Resume can fail in three ways, each covered by a different bound. The last two
+were observed on an iPhone PWA; the first is reproduced in a desktop browser
+e2e (`test/e2e/shared-worker-terminated.spec.ts`):
+
+| After resume                       | Seen as                   | Recovery                              |
+| ---------------------------------- | ------------------------- | ------------------------------------- |
+| The OS terminated the SharedWorker | Probe gets no reply       | Page reload after 2 s                 |
+| Worker alive, old stream dead      | No frame for 45 s or more | Immediate redial on the watchdog tick |
+| Worker alive, first redial hangs   | No headers and no error   | Handshake timeout 5 s, then retry 3 s |
+
 **SSE message handling:**
 
 - `connected` event → stores `state.clientId`, reports visibility via REST
+- `liveness_ack` → cancels the matching current worker probe
 - `feed_entry` → ordered per-task `SyncFeedConsumer` apply
 - `ephemeral` / `control` → dispatched to `handleEvent()`
 - `disconnected` → the hub and consumer recover; a new generation rejects stale

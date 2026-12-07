@@ -466,6 +466,27 @@ time. An entry without a "closing condition" is a wish, not an issue.
 
 ## Browser sync and SharedWorker
 
+- **A `pagehide` `bye` is not covered if the page later returns without a
+  persisted `pageshow`.** The hub removes the port, while that page has no path
+  that re-sends `hello`. The resume liveness check can detect a terminated
+  worker, but it does not repair this reachable lifecycle ordering. *Closing:*
+  observe a real device sequence with `bye` followed by no persisted `pageshow`;
+  then re-register the port through the existing `hello` path rather than
+  selecting a different transport.
+- **The first SSE dial after an iOS resume can hang.** On an installed iOS PWA
+  reached through a Cloudflare tunnel, the first `events/stream` request after
+  a 12-minute suspension got neither headers nor an error for 45 s, while the
+  next dial connected in about 0.2 s. The hub's 5-second handshake timeout and
+  3-second retry bound the yellow light to about 8 s. Why the first request
+  hangs is inferred, not confirmed (likely a pooled connection that died during
+  suspension). *Closing:* a network trace of the hung request; if it shows a
+  reused dead connection that only aborting clears, accept the bound, otherwise
+  fix the cause.
+- **A resume-time reload can discard content sent within its two-second probe
+  window.** Content submitted during that window but not yet delivered may be
+  lost when the page reloads; a slow SharedWorker that answers just after the
+  deadline also causes one extra reload. *Closing:* observe an actual content
+  loss in real use.
 - **The 5-second SSE grace period on last-tab close is a best-effort upper
   bound.** Browsers decide when to terminate a `SharedWorker` once it has zero
   active documents (HTML Standard §10.2.3); WebAgent does not add leader

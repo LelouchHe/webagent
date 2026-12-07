@@ -17,6 +17,7 @@ import {
 } from "../src/event-egress.ts";
 import { PreviewReconciler } from "../public/js/preview-reconciler.ts";
 import {
+  HUB_HANDSHAKE_TIMEOUT_MS,
   SyncHub,
   createDirectPortPair,
   type HubToTabMessage,
@@ -343,6 +344,44 @@ describe("contract-08 browser sync mechanisms", () => {
   });
 
   describe("SyncHub multi-tab coordination", () => {
+    it("acknowledges the sending port before authentication and membership", () => {
+      const hub = new SyncHub();
+      const tab = createDirectPortPair();
+      const messages: HubToTabMessage[] = [];
+      tab.tabPort.onMessage((message) => messages.push(message));
+      hub.attach(tab.hubPort);
+
+      tab.tabPort.postMessage({
+        type: "check_liveness",
+        probeId: "pre-auth",
+      });
+      tab.tabPort.postMessage({ type: "bye" });
+      tab.tabPort.postMessage({
+        type: "check_liveness",
+        probeId: "after-bye",
+      });
+
+      assert.deepEqual(
+        messages.filter((message) => message.type === "liveness_ack"),
+        [
+          { type: "liveness_ack", probeId: "pre-auth" },
+          { type: "liveness_ack", probeId: "after-bye" },
+        ],
+      );
+      const snapshots = messages.filter(
+        (message) => message.type === "diag" && message.event === "liveness",
+      );
+      assert.equal(snapshots.length, 2);
+      assert.deepEqual(
+        snapshots.map((message) =>
+          message.type === "diag" ? message.data?.ports : undefined,
+        ),
+        [1, 0],
+        "the hub state snapshot reaches the probing port even after bye",
+      );
+      hub.dispose();
+    });
+
     it("shares one SSE across two tabs, broadcasts topology + pendingCount, aggregates visibility, and enforces 5s grace", async () => {
       let now = 1_000;
       const timers = new Map<
@@ -754,6 +793,61 @@ describe("contract-08 browser sync mechanisms", () => {
       hub.dispose();
     });
 
+    it("aborts a dial that hangs without a response and dials again", () => {
+      const dials: AbortSignal[] = [];
+      const timers = new Map<number, { cb: () => void; ms: number }>();
+      let nextTimer = 0;
+      const hub = new SyncHub({
+        fetchImpl: ((url: string, init?: RequestInit) => {
+          if (url === "/api/v1/events/stream?source=tasks") {
+            if (init?.signal) dials.push(init.signal);
+            return new Promise<Response>(() => {});
+          }
+          return Promise.resolve({
+            ok: true,
+            status: 204,
+            json: async () => ({}),
+          } as Response);
+        }) as typeof fetch,
+        clock: {
+          now: () => 1_000,
+          setTimeout: (cb, ms) => {
+            nextTimer += 1;
+            timers.set(nextTimer, { cb, ms });
+            return nextTimer;
+          },
+          clearTimeout: (handle) => {
+            timers.delete(handle as number);
+          },
+          setInterval: () => 0,
+          clearInterval: () => {},
+        },
+      });
+      const fire = (ms: number) => {
+        const entry = [...timers].find(([, timer]) => timer.ms === ms);
+        assert.ok(entry, `a ${ms} ms timer must be pending`);
+        timers.delete(entry[0]);
+        entry[1].cb();
+      };
+
+      const tab = createDirectPortPair();
+      hub.attach(tab.hubPort);
+      tab.tabPort.postMessage({
+        type: "hello",
+        token: "tok",
+        visible: true,
+        taskId: "t1",
+      });
+      assert.equal(dials.length, 1);
+
+      fire(HUB_HANDSHAKE_TIMEOUT_MS);
+      assert.equal(dials[0]?.aborted, true, "the hung dial must be aborted");
+      fire(3_000);
+      assert.equal(dials.length, 2, "a new dial must follow the retry delay");
+      assert.equal(dials[1]?.aborted, false);
+      hub.dispose();
+    });
+
     it("broadcasts connecting on dial/reconnect, notifies late tabs joining mid-dial, and resets to disconnected on stream failure", async () => {
       let resolveDial: ((res: Response) => void) | null = null;
       const scheduledTimers: Array<{ cb: () => void; ms: number }> = [];
@@ -785,7 +879,9 @@ describe("contract-08 browser sync mechanisms", () => {
 
       const tab1 = createDirectPortPair();
       const tab1Msgs: HubToTabMessage[] = [];
-      tab1.tabPort.onMessage((m) => tab1Msgs.push(m));
+      tab1.tabPort.onMessage((m) => {
+        if (m.type !== "diag") tab1Msgs.push(m);
+      });
       hub.attach(tab1.hubPort);
       tab1.tabPort.postMessage({
         type: "hello",
@@ -806,7 +902,9 @@ describe("contract-08 browser sync mechanisms", () => {
       // A second tab joins while the first dial is still awaiting stream response.
       const tab2 = createDirectPortPair();
       const tab2Msgs: HubToTabMessage[] = [];
-      tab2.tabPort.onMessage((m) => tab2Msgs.push(m));
+      tab2.tabPort.onMessage((m) => {
+        if (m.type !== "diag") tab2Msgs.push(m);
+      });
       hub.attach(tab2.hubPort);
       tab2.tabPort.postMessage({
         type: "hello",
@@ -845,7 +943,9 @@ describe("contract-08 browser sync mechanisms", () => {
       // A third tab joins during retry backoff -> immediately sees red (disconnected) indicator.
       const tab3 = createDirectPortPair();
       const tab3Msgs: HubToTabMessage[] = [];
-      tab3.tabPort.onMessage((m) => tab3Msgs.push(m));
+      tab3.tabPort.onMessage((m) => {
+        if (m.type !== "diag") tab3Msgs.push(m);
+      });
       hub.attach(tab3.hubPort);
       tab3.tabPort.postMessage({
         type: "hello",

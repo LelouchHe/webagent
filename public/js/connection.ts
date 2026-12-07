@@ -69,10 +69,12 @@ import {
 import type { SyncHub, HubToTabMessage, TabToHubMessage } from "./sync-hub.ts";
 import {
   connectToSyncHub,
+  flushDeferredTransportLog,
   postFallbackClearVisibilityBeacon,
   type TabPortClient,
 } from "./sync-hub-client.ts";
 import { HTTP_STATUS } from "../../src/http-status.ts";
+import { SyncLivenessProbe } from "./sync-liveness.ts";
 
 const clog = log.scope("sse");
 
@@ -126,6 +128,10 @@ async function registerPushEndpoint(clientId: string): Promise<void> {
 function sendToHub(msg: TabToHubMessage): void {
   activePort?.postMessage(msg);
 }
+
+const syncLiveness = new SyncLivenessProbe((probeId) => {
+  sendToHub({ type: "check_liveness", probeId });
+});
 
 function recordAdmissionToken(token: string | null): string {
   const admissionId = api.newOpId();
@@ -446,6 +452,7 @@ function handleHubConnected(
     watchHooks = null;
   }
   applyConnectedLogLevel(msg.debugLevel);
+  flushDeferredTransportLog();
   updateInboxCount(msg.pendingCount);
   if (msg.clientId !== prevClientId) {
     void registerPushEndpoint(msg.clientId);
@@ -544,8 +551,10 @@ function handleHubFocusAck(
 }
 
 function handleHubMessage(msg: HubToTabMessage): void {
+  // eslint-disable-next-line @typescript-eslint/switch-exhaustiveness-check -- ready is consumed by sync-hub-client
   switch (msg.type) {
-    case "ready":
+    case "liveness_ack":
+      if (activePort) syncLiveness.acknowledge(activePort, msg.probeId);
       return;
     case "connection_status":
       setConnectionStatus(msg.status, msg.status);
@@ -633,6 +642,7 @@ function ensureLeaseRenewal(): void {
 let tokenSubInstalled = false;
 
 export function connect(): void {
+  syncLiveness.cancel();
   stopTaskFeedConsumer();
   activeHubSession?.dispose();
   activeHubSession = null;
@@ -671,7 +681,8 @@ export function connect(): void {
 
 /** Probe on resume when a suspended browser runtime froze watchdog timers. */
 export function checkStreamLiveness(): void {
-  sendToHub({ type: "check_liveness" });
+  if (!activePort || document.hidden) return;
+  syncLiveness.start(activePort);
 }
 
 async function initializeTaskAndIntent(connectionEpoch: number): Promise<void> {
@@ -830,6 +841,7 @@ function cleanup(): void {
 
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) {
+    syncLiveness.cancel();
     sendToHub({ type: "visibility", visible: false, taskId: state.taskId });
     postFallbackClearVisibilityBeacon(fallbackHub);
   } else {
@@ -842,6 +854,7 @@ document.addEventListener("visibilitychange", () => {
 });
 
 window.addEventListener("pagehide", () => {
+  syncLiveness.cancel();
   // Reset readiness before bye so BFCache pageshow waits for real current
   // connected + focus_ack (even if the 5s grace elapsed and SSE tore down).
   hubConnected = false;

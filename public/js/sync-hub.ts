@@ -15,6 +15,12 @@ import type { TaskEventFeedEntry } from "./api.ts";
 export const HUB_GRACE_MS = 5_000;
 export const HUB_LEASE_TTL_MS = 25_000;
 export const HUB_LEASE_SWEEP_MS = 5_000;
+/**
+ * Bound from dial to the `connected` frame. After an iOS resume the first
+ * dial can hang with neither headers nor an error (observed for 45 s through
+ * a Cloudflare tunnel) while the next dial connects in ~0.2 s.
+ */
+export const HUB_HANDSHAKE_TIMEOUT_MS = 5_000;
 const RECONNECT_DELAY_MS = 3_000;
 
 export type TabToHubMessage =
@@ -43,11 +49,12 @@ export type TabToHubMessage =
       expectedAuthGen?: number;
       admissionId?: string;
     }
-  | { type: "check_liveness" }
+  | { type: "check_liveness"; probeId: string }
   | { type: "bye" };
 
 export type HubToTabMessage =
   | { type: "ready" }
+  | { type: "liveness_ack"; probeId: string }
   | {
       type: "connection_status";
       status: "connecting" | "disconnected";
@@ -73,7 +80,8 @@ export type HubToTabMessage =
   | { type: "ephemeral"; event: Record<string, unknown> }
   | { type: "control"; event: Record<string, unknown> }
   | { type: "auth_invalid"; authGen: number; admissionId?: string }
-  | { type: "auth_gen"; authGen: number };
+  | { type: "auth_gen"; authGen: number }
+  | { type: "diag"; event: string; data?: Record<string, unknown> };
 
 export interface SyncPort {
   postMessage(msg: HubToTabMessage): void;
@@ -161,6 +169,10 @@ export class SyncHub {
   private leaseTimer: unknown = null;
   private visibilityRev = 0;
   private lastSentTaskIdsKey: string | null = null;
+  // Diagnostics only: reported to tabs, never read by sync logic.
+  private streamAttempts = 0;
+  private lastFrameAt: number | null = null;
+  private lastSweepAt: number | null = null;
 
   constructor(deps: SyncHubDeps = {}) {
     this.fetchImpl = deps.fetchImpl;
@@ -182,9 +194,20 @@ export class SyncHub {
       retryDelay: (_failures, failure) =>
         failure.kind === "stalled" ? 0 : RECONNECT_DELAY_MS,
       run: (attempt) => this.openStream(attempt, this.authGen, this.token),
-      onFailure: () => {
+      onFailure: (failure) => {
+        this.diag("stream_failure", {
+          kind: failure.kind,
+          silentMs: failure.silentMs,
+          error:
+            failure.error instanceof Error
+              ? failure.error.message
+              : failure.error === undefined
+                ? undefined
+                : typeof failure.error,
+        });
         this.teardownStream({ enterBackoff: true });
       },
+      handshakeTimeoutMs: HUB_HANDSHAKE_TIMEOUT_MS,
       clock: this.clock,
     });
   }
@@ -360,6 +383,16 @@ export class SyncHub {
         this.handleAuthUpdate(entry, msg);
         return;
       case "check_liveness":
+        entry.port.postMessage({
+          type: "liveness_ack",
+          probeId: msg.probeId,
+        });
+        // Reply on the probing port: it may no longer be registered.
+        entry.port.postMessage({
+          type: "diag",
+          event: "liveness",
+          data: this.diagSnapshot(),
+        });
         this.supervisor.checkLiveness();
         return;
       case "bye":
@@ -425,6 +458,8 @@ export class SyncHub {
       authGen,
     });
 
+    this.streamAttempts += 1;
+    this.diag("stream_open", { attempt: this.streamAttempts });
     this.supervisor.beginHandshake(attempt);
 
     let res: Response;
@@ -449,6 +484,7 @@ export class SyncHub {
       await res.body?.cancel().catch(() => undefined);
       return;
     }
+    this.diag("stream_response", { status: res.status });
     if (res.status === HTTP_STATUS.UNAUTHORIZED) {
       await res.body?.cancel().catch(() => undefined);
       this.handleTerminalUnauthorized(authGen);
@@ -468,6 +504,7 @@ export class SyncHub {
     // Non-aborted EOF: StreamSupervisor does not retry on normal return of
     // run(), so treat EOF as a current-generation stream fault and reconnect.
     if (!attempt.isCurrent() || authGen !== this.authGen) return;
+    this.diag("stream_eof");
     this.teardownStream({ enterBackoff: true });
     this.supervisor.reconnect(attempt);
   }
@@ -481,6 +518,7 @@ export class SyncHub {
       for await (const { event, data } of readSseFrames(body, attempt.signal)) {
         if (!attempt.isCurrent() || authGen !== this.authGen) return;
         this.supervisor.noteActivity(attempt);
+        this.lastFrameAt = this.clock.now();
         if (event === "heartbeat") {
           if (this.clientId) {
             this.sendVisibilityNow(this.collectVisibleTaskIds());
@@ -520,6 +558,7 @@ export class SyncHub {
       this.pendingCount = raw.pendingCount;
     }
     this.supervisor.connected(attempt);
+    this.diag("stream_connected", { clientId: this.clientId });
     this.broadcastAuthenticated({
       type: "connected",
       clientId: this.clientId,
@@ -659,6 +698,26 @@ export class SyncHub {
     }
   }
 
+  /** Diagnostics go to every attached port, admitted or not. */
+  private diag(event: string, data?: Record<string, unknown>): void {
+    const msg: HubToTabMessage = { type: "diag", event, data };
+    for (const entry of this.ports.values()) entry.port.postMessage(msg);
+  }
+
+  private diagSnapshot(): Record<string, unknown> {
+    const now = this.clock.now();
+    const since = (at: number | null) => (at === null ? null : now - at);
+    return {
+      phase: this.connectionPhase,
+      sseConnected: this.sseConnected,
+      supervisorRunning: this.supervisorRunning,
+      ports: this.ports.size,
+      attempts: this.streamAttempts,
+      sinceFrameMs: since(this.lastFrameAt),
+      sinceSweepMs: since(this.lastSweepAt),
+    };
+  }
+
   private broadcastAuthenticated(msg: HubToTabMessage): void {
     for (const entry of this.ports.values()) {
       if (!entry.authenticated || entry.authGen !== this.authGen) continue;
@@ -739,6 +798,7 @@ export class SyncHub {
   private ensureLeaseSweep(): void {
     if (this.leaseTimer !== null) return;
     this.leaseTimer = this.clock.setInterval(() => {
+      this.lastSweepAt = this.clock.now();
       this.flushVisibilityIfChanged();
     }, HUB_LEASE_SWEEP_MS);
     (this.leaseTimer as { unref?: () => void } | null)?.unref?.();
