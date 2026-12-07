@@ -195,7 +195,9 @@ export class SyncHub {
           error:
             failure.error instanceof Error
               ? failure.error.message
-              : typeof failure.error,
+              : failure.error === undefined
+                ? undefined
+                : typeof failure.error,
         });
         this.teardownStream({ enterBackoff: true });
       },
