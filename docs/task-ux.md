@@ -200,7 +200,7 @@ another instance.
 Without a message body, submitting an exact target navigates to that Task. With
 a message body, it sends a collaboration message when the target is reachable
 from the current Task. The target is one shell-style word; everything after it
-is the message body, taken verbatim.
+is the message body, with surrounding whitespace trimmed.
 
 ```text
 @..                  navigate to the parent Task
