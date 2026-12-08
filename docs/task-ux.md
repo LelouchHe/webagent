@@ -30,7 +30,7 @@ while browsing `@..` fills `@../..`. A parent that cannot be read is shown as
 unavailable.
 
 Every Task can be navigated to. Only Tasks in the current collaboration scope
-(parent, direct child, or sibling) can receive a collaboration message from the
+(parent or direct child) can receive a collaboration message from the
 current Task. Navigation and collaboration are separate capabilities.
 
 Task paths are display and lookup addresses, not stable identities. URLs,
@@ -200,12 +200,13 @@ another instance.
 Without a message body, submitting an exact target navigates to that Task. With
 a message body, it sends a collaboration message when the target is reachable
 from the current Task. The target is one shell-style word; everything after it
-is the message body, taken verbatim.
+is the message body, with surrounding whitespace trimmed.
 
 ```text
-@../                 navigate to the parent Task
-@../backend          navigate to the concrete sibling target
-@../backend review   send a message to that sibling when allowed
+@..                  navigate to the parent Task
+@.. review           send a message to the parent Task
+@../backend          navigate to a sibling target (navigation only)
+@backend review      send a message to a direct child
 ```
 
 A navigation-only target can still be selected and opened. A communication
@@ -294,10 +295,10 @@ rejected at submission time, even though it may produce autocomplete results.
 
 | Input / row | Enter | Tab | Click |
 | --- | --- | --- | --- |
-| Exact target command | Submit and navigate | Fill the concrete path | Execute navigate immediately |
-| Reachable target row | Submit: navigate or send | Fill the concrete path, without a space | Fill the path; the user may type a body |
-| Navigation-only target row | Submit and navigate | Fill the concrete path, without a space | Navigate immediately |
-| Child suggestion with children | Submit its concrete target | Fill the concrete target | Navigate or prepare to send according to target capability |
+| Exact target command (`↵ navigate`) | Submit and navigate | Fill the concrete path | Execute navigate immediately |
+| Expandable target row (`› name/`) | Submit: navigate (or send if in scope) | Fill the concrete path, without a space | Fill the path and keep the menu open on that layer (`↵ navigate`, `..`, and its children) |
+| Reachable leaf target row | Submit: navigate or send | Fill the concrete path, without a space | Fill the path; the user may type a body |
+| Navigation-only leaf target row | Submit and navigate | Fill the concrete path, without a space | Navigate immediately |
 | Browse/path form ending in `/` | Submit the browse input | Preserve the path form | Continue showing that path layer |
 
 The selected row is the only place where a reachable target receives the

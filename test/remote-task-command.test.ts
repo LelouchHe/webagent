@@ -351,6 +351,26 @@ describe("PR ③: browser @ navigation on hub & remote tasks and bare create", (
     }
   }
 
+  function clickMenuRow(primary: string): void {
+    const row = Array.from(dom.slashMenu.querySelectorAll(".slash-item")).find(
+      (el: any) =>
+        el.querySelector(".slash-primary")?.textContent?.trim() === primary,
+    ) as any;
+    assert.ok(row, `expected menu row '${primary}'`);
+    row.dispatchEvent(
+      new (globalThis.window as any).MouseEvent("mousedown", { bubbles: true }),
+    );
+  }
+
+  async function waitForMenuSubstring(
+    expectedSubstring: string,
+  ): Promise<void> {
+    for (let i = 0; i < 30; i++) {
+      if (dom.slashMenu.textContent.includes(expectedSubstring)) return;
+      await tick();
+    }
+  }
+
   it("includes R1 remote child placeholder in hub @ candidates and /switch", async () => {
     state.taskId = "p-hub";
     state.taskCwd = "/hub/work";
@@ -487,6 +507,65 @@ describe("PR ③: browser @ navigation on hub & remote tasks and bare create", (
     assert.equal(detailReadCounts.get("hub-sib"), 1);
     assert.equal(detailReadCounts.get("hub-leaf"), undefined);
     assert.deepEqual(switchedTo, []);
+  });
+
+  it("clicking an expandable cross-host sibling row browses its layer instead of navigating [behavior proof]", async () => {
+    state.taskId = "hub-sib";
+    state.taskCwd = "/hub/work";
+    topology.setCurrentTask("hub-sib", { parentId: "p-hub", agentId: "mock" });
+    topology.setViewedTaskArchived("hub-sib", false);
+
+    await openMenuAndWait("@../", "R1Title/");
+    assert.deepEqual(menuRows(), ["..", "HubSibling", "R1Title/"]);
+
+    // Selecting the navigation-only expandable row must never show a send hint.
+    commands.handleSlashMenuKey({ key: "ArrowDown", preventDefault() {} });
+    commands.handleSlashMenuKey({ key: "ArrowDown", preventDefault() {} });
+    const selected = dom.slashMenu.querySelector(".slash-item.selected");
+    assert.equal(
+      selected?.querySelector(".slash-primary")?.textContent?.trim(),
+      "R1Title/",
+    );
+    assert.equal(
+      selected?.querySelector(".slash-prefix")?.textContent?.trim(),
+      "›",
+    );
+    assert.doesNotMatch(
+      selected?.querySelector(".slash-secondary")?.textContent ?? "",
+      /type message to send|or send a message/,
+    );
+
+    clickMenuRow("R1Title/");
+    await waitForMenuSubstring("OwnerSub");
+
+    assert.deepEqual(switchedTo, []);
+    assert.equal(dom.input.value, "@../R1Title");
+    assert.equal(dom.slashMenu.classList.contains("active"), true);
+    assert.deepEqual(menuRows(), ["navigate", "..", "OwnerSub", "R2Chain/"]);
+    assert.doesNotMatch(
+      dom.slashMenu.textContent ?? "",
+      /type message to send|or send a message/,
+    );
+  });
+
+  it("clicking a navigation-only leaf row still navigates immediately", async () => {
+    state.taskId = "r1-owner";
+    state.taskCwd = "/owner/only-dir";
+    topology.setCurrentTask("r1-owner", { parentId: "p-hub", agentId: "mock" });
+    topology.setViewedTaskArchived("r1-owner", true);
+
+    await openMenuAndWait("@../", "HubSibling");
+    assert.ok(menuRows().includes("HubSibling"));
+    assert.ok(!menuRows().includes("HubSibling/"));
+
+    clickMenuRow("HubSibling");
+    for (let i = 0; i < 30 && switchedTo.length === 0; i++) {
+      await tick();
+    }
+
+    assert.deepEqual(switchedTo, ["hub-sib"]);
+    assert.equal(dom.input.value, "");
+    assert.equal(dom.slashMenu.classList.contains("active"), false);
   });
 
   it("navigates remote R1 children, @.., siblings, and absolute / from hub Root despite remote archived=true", async () => {

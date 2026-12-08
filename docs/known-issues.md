@@ -19,6 +19,11 @@ time. An entry without a "closing condition" is a wish, not an issue.
   even though its descendants cannot be browsed until that branch is opened.
   *Closing:* load each branch's detail when a path enters it, without
   widening message delivery scope.
+- **An `@` row whose children are still loading looks like a leaf.** A
+  remote row's children arrive with its detail read; until then the row shows
+  no `›`, and clicking it navigates instead of browsing. The row repaints as
+  expandable once the read returns. *Closing:* fix if dogfood shows clicks
+  landing inside that window.
 - **A committed remote create can outlive a failed post-commit read/broadcast.**
   The durable owner task and hub link are already complete; only follow-up
   display refresh may fail. *Closing:* require presentation to be retriable

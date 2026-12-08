@@ -299,7 +299,10 @@ function addTaskTargetEntry(args: {
     args.primary !== ".";
   const displayPrimary = expandable ? `${args.primary}/` : args.primary;
   const prefix: Candidate["prefix"] = expandable ? "›" : "";
-  if (args.scopeIds.has(args.node.id) || args.forceCompletion) {
+  const inScope = args.scopeIds.has(args.node.id);
+  // Expandable rows always browse on click so the user can drill into
+  // children regardless of message scope; scope only enables sending.
+  if (inScope || args.forceCompletion || expandable) {
     args.candidates.push(
       makeCandidate({
         marker: args.marker,
@@ -308,9 +311,7 @@ function addTaskTargetEntry(args: {
         primary: displayPrimary,
         key: args.node.id,
         secondary: statusLabel(args.node),
-        selectedSecondary: args.scopeIds.has(args.node.id)
-          ? "type message to send"
-          : undefined,
+        selectedSecondary: inScope ? "type message to send" : undefined,
         prefix,
       }),
     );
